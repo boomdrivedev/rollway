@@ -8,12 +8,14 @@
 
 use std::path::Path;
 
+use rollway_rules::joining::LeftUnit;
 use rollway_rules::signed::Maker;
 use rollway_rules::{Refusal, Standing};
 use serde_json::json;
+use weir_terminal::Weight;
 
 use super::{moment, Answer, Host, Outcome, Refused};
-use crate::draft::{self, Against, Resolved};
+use crate::draft::{self, Against, Given, Resolved};
 use crate::ledger::Told;
 use crate::pages;
 use crate::sheet::{self, Look, Statements};
@@ -22,8 +24,8 @@ use crate::store::tables::ProposalColumns;
 
 /// Proposes the draft of the file `file`, else of standard input, made by
 /// the place `place`: it reads the store, resolves the draft with the
-/// clock and fresh ids, writes its events, and answers the proposal that it
-/// makes or joins and its sheet.
+/// clock and fresh ids, writes its events, and answers each proposal that it
+/// makes or joins with its sheet, and what stays as a member made it.
 pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) -> Outcome {
     let text = match file {
         Some(file) => std::fs::read_to_string(file).map_err(|error| {
@@ -107,39 +109,102 @@ pub(super) fn made(
     draft::proposal(text, against).map_err(Refused::InvalidInput)
 }
 
-/// The answer to what `resolved` wrote: the id and the sheet of its first
-/// proposal, drawn from the standing `after` that its events leave.
+/// The answer to what `resolved` wrote: each proposal that it made or joined
+/// with its sheet, drawn from the standing `after` that its events leave, and
+/// each unit that it left as a member made it.
 async fn answered(host: &Host, resolved: &Resolved, after: &Standing, acts: &Acts) -> Outcome {
-    let given = &resolved.proposals[0];
-    let id = &given.columns.proposal;
     let ledger = host.store.ledger().await;
     let told = Told::of(&*ledger);
-    let statements = Statements::of(host, after, id, &*ledger);
-    let look = Look::of(host, after, id, false, None);
-    let answers = acts.answers(id);
-    let sheet = sheet::drawn(
-        after,
-        id,
-        &given.columns,
-        &statements,
-        &answers,
-        &[],
-        "",
-        &look,
-    );
-    let drawn = sheet.map(|sheet| sheet::with_ledger(sheet, &told));
-    let mut made = pages::plain(&if given.is_new {
-        format!("proposal {id} is made")
-    } else {
-        format!("the draft joined proposal {id}")
-    });
-    let Some(mut sheet) = drawn else {
-        return Ok(Answer::new(made, json!({"proposal": id, "sheet": null})));
+    let mut answer = Answer {
+        pages: Vec::new(),
+        json: json!(null),
+        record: None,
     };
-    made.blank();
-    sheet.first(made);
-    sheet.json = json!({"proposal": id, "sheet": sheet.json});
-    Ok(sheet)
+    let mut proposals = Vec::new();
+    for (at, given) in resolved.proposals.iter().enumerate() {
+        let id = &given.columns.proposal;
+        let statements = Statements::of(host, after, id, &*ledger);
+        let look = Look::of(host, after, id, false, None);
+        let answers = acts.answers(id);
+        let columns = &given.columns;
+        let sheet = sheet::drawn(after, id, columns, &statements, &answers, &[], "", &look);
+        let mut said = pages::plain(&said(given));
+        if at == 0 {
+            for left in &resolved.left {
+                pages::add(&mut said, Weight::Plain, 0, &left_words(left));
+            }
+        } else {
+            answer.then(pages::plain("\n"));
+        }
+        said.blank();
+        answer.then(said);
+        let sheet = sheet.map(|mut sheet| {
+            told.put(&mut sheet.json);
+            // What a member is told of the ledger holds for every sheet.
+            answer
+                .pages
+                .extend(sheet::ledger_page(&told).filter(|_| at == 0));
+            answer.pages.append(&mut sheet.pages);
+            sheet.json
+        });
+        proposals.push(json!({
+            "proposal": id,
+            "new": given.is_new,
+            "added": given.added,
+            "changed": given.changed,
+            "taken_out": given.taken_out,
+            "sheet": sheet,
+        }));
+    }
+    let left = resolved.left.iter().map(|left| {
+        json!({
+            "id": left.id,
+            "repository": left.repository,
+            "name": left.name,
+            "drafted": left.drafted,
+            "dropped": left.dropped,
+        })
+    });
+    answer.json = json!({
+        "proposal": proposals[0]["proposal"],
+        "sheet": proposals[0]["sheet"],
+        "left": left.collect::<Vec<_>>(),
+        "proposals": proposals,
+    });
+    Ok(answer)
+}
+
+/// What a draft did with a proposal, in words.
+fn said(given: &Given) -> String {
+    let id = &given.columns.proposal;
+    let (added, changed, out) = (given.added, given.changed, given.taken_out);
+    if given.is_new {
+        format!("proposal {id} is made")
+    } else if added + changed + out == 0 {
+        format!("nothing changed in proposal {id}, which waits")
+    } else {
+        format!(
+            "the draft joined proposal {id}: {added} added, {changed} changed and {out} taken out"
+        )
+    }
+}
+
+/// That `left` stays as a member made it, in words.
+fn left_words(left: &LeftUnit) -> String {
+    let LeftUnit {
+        repository,
+        name,
+        drafted,
+        ..
+    } = left;
+    let how = if left.dropped {
+        ", who dropped it".to_owned()
+    } else if name == drafted {
+        String::new()
+    } else {
+        format!(", under the name {name}")
+    };
+    format!("unit {drafted} of {repository} stays as a member made it{how}")
 }
 
 #[cfg(test)]
@@ -679,6 +744,215 @@ mod tests {
                 (&vec![named], 2)
             );
             assert_eq!(standing.proposed(&waiting, 2).unwrap().bolts.len(), 1);
+        });
+    }
+
+    /// `unit` of a draft with the words `words`.
+    fn reworded(mut unit: Value, words: &str) -> Value {
+        unit["words"] = json!(words);
+        unit
+    }
+
+    /// A draft of `ROLLWAY` with `units` that takes out each of `out`.
+    fn without(units: &[Value], out: &[&str]) -> String {
+        let out = out
+            .iter()
+            .map(|name| json!({"repository": ROLLWAY, "name": name}));
+        let out: Vec<Value> = out.collect();
+        json!({"bolts": [], "units": units, "take_out": out}).to_string()
+    }
+
+    /// Two units more, one with other words and one taken out: the answer
+    /// gives each number in its text and its JSON, and the sheet as the
+    /// changes leave the proposal.
+    #[test]
+    fn a_draft_that_adds_changes_and_takes_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let unit = |name| drafted(ROLLWAY, None, name, &[]);
+            let two = of(None, &[unit("first"), unit("second")]);
+            let made = proposed(&kit, Some(PLACE), &two);
+            let made = made.await.unwrap();
+            let id = made.json["proposal"].as_str().unwrap();
+            assert_eq!(made.json["proposals"][0]["new"], true);
+            assert_eq!(made.json["left"], json!([]));
+
+            let units = [
+                reworded(unit("first"), "Other words."),
+                unit("third"),
+                unit("fourth"),
+            ];
+            let draft = without(&units, &["second"]);
+            let joined = proposed(&kit, Some(PLACE), &draft).await.unwrap();
+            let said =
+                format!("the draft joined proposal {id}: 2 added, 1 changed and 1 taken out Build");
+            assert!(joined.text().starts_with(&said), "{}", joined.text());
+            let sheet = &joined.json["sheet"];
+            let names = sheet["sections"][0]["no_bolt"].as_array().unwrap().iter();
+            let mut names: Vec<(&str, &str)> = names
+                .map(|unit| {
+                    (
+                        unit["name"].as_str().unwrap(),
+                        unit["words"].as_str().unwrap(),
+                    )
+                })
+                .collect();
+            names.sort_unstable();
+            assert_eq!(
+                names,
+                [
+                    ("first", "Other words."),
+                    ("fourth", "The words of fourth."),
+                    ("third", "The words of third."),
+                ]
+            );
+            assert_eq!(
+                joined.json["proposals"],
+                json!([{
+                    "proposal": id,
+                    "new": false,
+                    "added": 2,
+                    "changed": 1,
+                    "taken_out": 1,
+                    "sheet": sheet,
+                }])
+            );
+            assert_eq!(joined.json["proposal"], id);
+        });
+    }
+
+    /// A draft proposed again while its proposal waits: it says that nothing
+    /// changed, gives the sheet, and writes nothing.
+    #[test]
+    fn the_same_draft_twice() {
+        kit::run(Setup::default(), |kit| async move {
+            let made = proposed(&kit, None, &draft()).await.unwrap();
+            let before = support::logged(&kit).await;
+            let again = proposed(&kit, None, &draft()).await;
+            assert_eq!(printed(&again, true).exit, 0);
+            let again = again.unwrap();
+            let id = made.json["proposal"].as_str().unwrap();
+            let said =
+                format!("nothing changed in proposal {id}, which waits Build these 3 units?");
+            assert!(again.text().starts_with(&said), "{}", again.text());
+            assert_eq!(again.json["sheet"], made.json["sheet"]);
+            let given = &again.json["proposals"][0];
+            let counts = ["added", "changed", "taken_out"].map(|count| given[count].clone());
+            assert_eq!(counts, [0, 0, 0]);
+            assert_eq!(support::logged(&kit).await, before);
+        });
+    }
+
+    /// A member sets one unit's points, renames a second and drops a third.
+    /// The same place then gives all three under their first names with other
+    /// words, and a fourth: the fourth joins, the three are as the member left
+    /// them, and the answer names each, in its text and in `left`.
+    #[test]
+    fn what_a_member_changed_stays() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let unit = |name| drafted(ROLLWAY, None, name, &[]);
+            let three = ["first", "second", "third"].map(unit);
+            let made = proposed(&kit, Some(PLACE), &of(None, &three))
+                .await
+                .unwrap();
+            let waiting = made.json["proposal"].as_str().unwrap().to_owned();
+            let (standing, _) = host.store.read().await.unwrap();
+            let ids = ["first", "second", "third"]
+                .map(|name| unit_of(&standing, &waiting, name).unwrap().id);
+            for change in [
+                json!({"act": "points", "unit": ids[0], "points": 8}),
+                json!({"act": "rename-unit", "unit": ids[1], "name": "a-better-name"}),
+                json!({"act": "drop", "unit": ids[2]}),
+            ] {
+                support::a_member_changes(&host, &waiting, change).await;
+            }
+            let units = |standing: &Standing| {
+                let last = standing.proposal(&waiting).unwrap().last_change();
+                standing.proposed(&waiting, last).unwrap().units
+            };
+            let (standing, _) = host.store.read().await.unwrap();
+            let before = units(&standing);
+
+            let mut four = three.map(|unit| reworded(unit, "Other words.")).to_vec();
+            four.push(unit("fourth"));
+            let joined = proposed(&kit, Some(PLACE), &of(None, &four)).await.unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            let mut after = units(&standing);
+            after.retain(|unit| unit.name != "fourth");
+            assert_eq!(after, before);
+            assert!(unit_of(&standing, &waiting, "fourth").is_some());
+            let left = joined.json["left"].as_array().unwrap().iter();
+            let left: Vec<[&Value; 4]> = left
+                .map(|left| ["id", "drafted", "name", "dropped"].map(|field| &left[field]))
+                .collect();
+            assert_eq!(
+                json!(left),
+                json!([
+                    [ids[0], "first", "first", false],
+                    [ids[1], "second", "a-better-name", false],
+                    [ids[2], "third", "third", true],
+                ])
+            );
+            let said = format!(
+                "the draft joined proposal {waiting}: 1 added, 0 changed and 0 taken out \
+                 unit first of {ROLLWAY} stays as a member made it \
+                 unit second of {ROLLWAY} stays as a member made it, under the name a-better-name \
+                 unit third of {ROLLWAY} stays as a member made it, who dropped it Build"
+            );
+            assert!(joined.text().starts_with(&said), "{}", joined.text());
+        });
+    }
+
+    /// A draft that gives no unit and takes one of two out: the proposal adds
+    /// the other alone, and a yes to it puts that one alone in the plan.
+    #[test]
+    fn one_unit_of_two_taken_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let two = ["first", "second"].map(|name| drafted(ROLLWAY, None, name, &[]));
+            proposed(&kit, Some(PLACE), &of(None, &two)).await.unwrap();
+            let out = proposed(&kit, Some(PLACE), &without(&[], &["first"])).await;
+            assert_eq!(out.unwrap().json["proposals"][0]["taken_out"], 1);
+
+            let mut host = support::host(&kit, "");
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys);
+            let yes = Answering::Approve;
+            answer(&mut host, yes, None, None, None, Some(&key), false)
+                .await
+                .unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            let units = standing.plan.units.iter();
+            let units: Vec<&str> = units.map(|unit| unit.name.as_str()).collect();
+            assert_eq!(units, ["second"]);
+        });
+    }
+
+    /// The one unit of a proposal taken out: refused as `invalid_input` in
+    /// words that hold a member's `rollway drop` of the proposal, with no next
+    /// command for an agent, nothing is written, and the proposal waits.
+    #[test]
+    fn the_only_unit_taken_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let only = drafted(ROLLWAY, None, "only", &[]);
+            let made = proposed(&kit, None, &of(None, &[only])).await.unwrap();
+            let id = made.json["proposal"].as_str().unwrap();
+            let before = support::logged(&kit).await;
+            let refused = proposed(&kit, None, &without(&[], &["only"])).await;
+            let printed = printed(&refused, true);
+            assert_eq!(printed.exit, 1);
+            let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
+            let words = value["error"]["message"].as_str().unwrap();
+            assert!(words.contains(&format!("rollway drop {id}")), "{words}");
+            assert_eq!(
+                support::kind(refused),
+                ("invalid_input".to_owned(), json!([]))
+            );
+            assert_eq!(support::logged(&kit).await, before);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.proposal(id).unwrap().waits());
         });
     }
 
