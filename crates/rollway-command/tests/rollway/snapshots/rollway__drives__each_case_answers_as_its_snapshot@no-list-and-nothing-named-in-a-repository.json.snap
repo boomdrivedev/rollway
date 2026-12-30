@@ -1,0 +1,13 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/no-list-and-nothing-named-in-a-repository.json
+---
+failed: no drive was named, and no host.toml of this computer lists one. To list one, write <folder>/host.toml:
+
+format = "weir-host-drives/1"
+default_drive = "local"
+
+[[drives]]
+id = "local"
+repositories = ["example/crew"]

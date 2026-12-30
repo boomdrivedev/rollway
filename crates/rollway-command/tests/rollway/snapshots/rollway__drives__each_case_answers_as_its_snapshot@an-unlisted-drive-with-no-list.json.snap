@@ -1,0 +1,12 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/an-unlisted-drive-with-no-list.json
+---
+not_found: the drive `d1` is listed by no host.toml of this computer. To list it, write <folder>/host.toml:
+
+format = "weir-host-drives/1"
+default_drive = "d1"
+
+[[drives]]
+id = "d1"
