@@ -829,6 +829,12 @@ impl Plan {
         waits.collect()
     }
 
+    /// Whether a queued unit waits for Boom, which can answer at any time.
+    pub(super) fn waits_for_boom(&self) -> bool {
+        let mut units = self.standing.plan.units.iter();
+        units.any(|unit| amendments::is_for_boom(&self.standing, unit))
+    }
+
     /// Takes `records`, the launches and ends of one read of flume's store,
     /// in their order. Each end that is a unit's becomes its run, judged over
     /// what the runs before it leave; a launch becomes none, since its unit's

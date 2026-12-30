@@ -53,7 +53,7 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_terminal::{LiveLine, Page};
 
-use super::amendments::{self, Became};
+use super::amendments::Became;
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
 use super::idle::Idle;
@@ -82,8 +82,9 @@ const LATE: Duration = Duration::from_secs(10);
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
 
-/// How long after a pass the next one is made where an amendment waits: what it
-/// waits for, such as an accept in Boom, is in no store that a look reads.
+/// How long after a pass the next one is made where an amendment waits, or a unit
+/// waits for Boom: what they wait for, such as an accept in Boom or an answer of it,
+/// is in no store that a look reads.
 const AGAIN: Duration = Duration::from_secs(60);
 
 /// That flume is slow while nothing waits for it.
@@ -1534,7 +1535,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         }
         let mut cursor = made.last;
         let mut amendments = made.pass.amendments.iter();
-        let has_waiting = amendments.any(|each| each.answer == Became::Waits);
+        let has_waiting =
+            amendments.any(|each| each.answer == Became::Waits) || made.plan.waits_for_boom();
         let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, host);
@@ -2159,12 +2161,10 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let unrecorded = unrecorded.map(|each| (&each.unit.unit, &each.why));
         let why = refused.chain(unrecorded).find(|(id, _)| **id == unit.id);
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
-        let why = match why {
-            Some((_, why)) => why.clone(),
+        let why = why.map(|(_, why)| why.clone());
+        let why = match why.or_else(|| made.plan.why_waits(host, unit)) {
+            Some(why) => why,
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
-            None if standing.waits_for_planning(unit) => {
-                amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
-            }
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -3033,6 +3033,7 @@ mod tests {
     };
     use super::*;
     use crate::background::{Line, Reader};
+    use crate::commands::amendments;
     use crate::commands::record::{Scroll, Shown};
     use crate::commands::start::Session;
     use crate::commands::support::{
@@ -5385,6 +5386,52 @@ mod tests {
                 assert_eq!(world.launched(), ["chore--tidy"]);
             });
         }
+    }
+
+    /// While another unit's agent works on, a follow starts a unit that waits for
+    /// Boom within two minutes of its first pass, once Boom answers, though nothing
+    /// else changes. Where nothing else runs it ends, and names the unit with why.
+    #[test]
+    fn a_follow_while_a_unit_waits_for_boom() {
+        let with_a_rule = || {
+            let mut unit = no_bolt(&id(0xc2), "ruled");
+            unit["claims"] = json!([support::CLAIM]);
+            unit
+        };
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = host(&kit);
+            let units = [no_bolt(&id(0xc1), "tidy"), with_a_rule()];
+            approved(&host, id(0xa1), &[], &units).await;
+            world.goes("chore--tidy", &[works(1)]);
+            world.goes("chore--ruled", &[works(1)]);
+            world.0.lock().unwrap().is_boom_away = true;
+            let stand_in = world.clone();
+            let (mut screen, told) = screen(async move {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                assert_eq!(stand_in.launched(), ["chore--tidy"]);
+                stand_in.0.lock().unwrap().is_boom_away = false;
+                tokio::time::sleep(Duration::from_secs(100)).await;
+            });
+            follow(&mut host, None, &mut screen).await.unwrap();
+            assert_eq!(world.launched(), ["chore--tidy", "chore--ruled"]);
+            let said = records(&told.lock().unwrap());
+            assert_eq!(said.matches(amendments::WAITS_FOR_BOOM).count(), 1, "{said}");
+            assert_eq!(said.matches("started   ruled").count(), 1, "{said}");
+        });
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[with_a_rule()]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let (_, outcome) = followed(&mut host).await;
+            let words = format!("ruled: {}; ", amendments::WAITS_FOR_BOOM);
+            let Err(refused) = outcome else {
+                panic!("the unit is left");
+            };
+            let printed = crate::commands::printed(&Err(refused), false);
+            assert_eq!(printed.exit, 1);
+            assert!(printed.stderr.contains(&words), "{}", printed.stderr);
+            assert_eq!(world.launched(), Vec::<String>::new());
+        });
     }
 
     /// A read after a launch, a clone and a first read that get no answer
