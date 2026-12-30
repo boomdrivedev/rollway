@@ -1,17 +1,21 @@
 # Verify: drop-a-unit-that-hangs
 
-Verified on `change/drop-a-unit-that-hangs` at `33b6bd19`, 2026-12-30. The gate passes, each requirement and scenario is met by the code, and no demand is left without a task. The change is archived with this report.
+Verified on `change/drop-a-unit-that-hangs` at `2f2b7fe7`, 2026-12-30, over the base `7277052f`. The gate passes, each requirement and scenario is met by the code, and no demand is left without a task. The change is archived with this report.
 
 ## The gate
 
-`sluice exec bolt/approved-work-is-never-lost` ran once, with no command after it, and exited 0: "passed: 9 tasks", "recorded 9 results under their keys for 33b6bd1".
+`sluice exec bolt/approved-work-is-never-lost` ran once, with no command after it, and exited 0: "passed: 9 tasks (2 replayed)", "recorded 7 results under their keys for 2f2b7fe". sluice held no result of its own for `command:format` and `command:lint`, so it ran those two again, and both passed.
 
 The gate runs no test, and this stage ran none. Below, a test is one that was read against its scenario. That it passes rests on the ticked tasks of the apply stage.
 
 ## OpenSpec
 
-- `openspec instructions apply --change drop-a-unit-that-hangs --json`: `state` is `all_done`, 15 of 15 tasks.
+- `openspec instructions apply --change drop-a-unit-that-hangs --json`: `state` is `all_done`, 16 of 16 tasks.
 - `openspec validate drop-a-unit-that-hangs --strict`: "Change 'drop-a-unit-that-hangs' is valid".
+
+## The base
+
+The branch holds the bolt's head, `7277052f`. Each requirement that the change modifies was compared with the spec as that base has it: the deltas differ from it only in the words that this change means to alter, and no added requirement has the name of one that stands. In `passes` of `follow.rs` the base's wait for a flume whose host is not up comes first, and any other refused first read is asked again only where the plan holds a launch that was taken back.
 
 ## Requirements and scenarios
 
@@ -38,7 +42,7 @@ The gate runs no test, and this stage ran none. Below, a test is one that was re
 | A place that flume did not drop is named with its command | A drop that flume refuses | `a_place_that_flume_does_not_drop` | yes |
 | | A drop with no answer that happened | `a_launch_taken_back_and_what_flume_holds` | yes |
 | A follow looks once more for a launch that was taken back | A place that shows at the second look | `a_place_that_shows_at_the_second_look` | yes |
-| | A flume that is away at first | `a_launch_taken_back_with_flume_away_at_first` | yes |
+| | A flume that is away at first | `a_launch_taken_back_with_flume_away_at_first`, for a store that is held and for a host that is not up | yes |
 | | A follow with nothing taken back | `a_bolt_dropped` | yes |
 | An ask that flume drop a place ends at five minutes | The limit of the drop | `the_limit_of_each_call` | yes |
 
