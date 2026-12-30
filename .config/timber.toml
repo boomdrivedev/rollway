@@ -1,12 +1,15 @@
-# The program, one archive for each system. The paths are what the archives and
-# the flake's packages are built from, and the inputs of the tasks that build the
-# archives.
+# The program, one archive for each system, and the rules and the brief as
+# WebAssembly, one archive for each module, the same for every system. The paths
+# are what the archives and the flake's packages are built from. They are the
+# inputs of the program's tasks, and hold each input of the modules' tasks.
 [[component]]
 name = "rollway"
 outputs = [
   "rollway-x86_64-linux.tar.gz",
   "rollway-aarch64-linux.tar.gz",
   "rollway-aarch64-darwin.tar.gz",
+  "rollway-rules-wasm.tar.gz",
+  "rollway-brief-wasm.tar.gz",
 ]
 paths = [
   ".prototools",
@@ -20,7 +23,7 @@ paths = [
   "rust-toolchain.toml",
 ]
 prefix = "v"
-projections = { "rollway-x86_64-linux.tar.gz" = "file", "rollway-aarch64-linux.tar.gz" = "file", "rollway-aarch64-darwin.tar.gz" = "file" }
+projections = { "rollway-x86_64-linux.tar.gz" = "file", "rollway-aarch64-linux.tar.gz" = "file", "rollway-aarch64-darwin.tar.gz" = "file", "rollway-rules-wasm.tar.gz" = "file", "rollway-brief-wasm.tar.gz" = "file" }
 
 # While Rollway's major version is 0, a breaking change bumps the minor version.
 [version]
@@ -36,6 +39,12 @@ task = "rollway:dist-aarch64-linux"
 [build.outputs."rollway-aarch64-darwin.tar.gz"]
 task = "rollway:dist-aarch64-darwin"
 
+[build.outputs."rollway-rules-wasm.tar.gz"]
+task = "rules:dist-wasm"
+
+[build.outputs."rollway-brief-wasm.tar.gz"]
+task = "brief:dist-wasm"
+
 [signers.forge]
 workflow = "https://github.com/boomdrivedev/rollway/.github/workflows/sluice.yml@refs/heads/main"
 kinds = ["verdict"]
@@ -43,6 +52,8 @@ checks = [
   "rollway:dist-x86_64-linux",
   "rollway:dist-aarch64-linux",
   "rollway:dist-aarch64-darwin",
+  "rules:dist-wasm",
+  "brief:dist-wasm",
 ]
 
 [signers.main]
@@ -63,6 +74,12 @@ require = [
   { kind = "verdict", check = "rollway:dist-aarch64-darwin", signers = [
     "forge",
   ] },
+  { kind = "verdict", check = "rules:dist-wasm", signers = [
+    "forge",
+  ] },
+  { kind = "verdict", check = "brief:dist-wasm", signers = [
+    "forge",
+  ] },
 ]
 
 # Each version is a release on Rollway's GitHub page. The credential is the job's
@@ -74,4 +91,6 @@ target.github_release = { credential = "rollway-releases", assets = [
   "rollway-x86_64-linux.tar.gz",
   "rollway-aarch64-linux.tar.gz",
   "rollway-aarch64-darwin.tar.gz",
+  "rollway-rules-wasm.tar.gz",
+  "rollway-brief-wasm.tar.gz",
 ] }

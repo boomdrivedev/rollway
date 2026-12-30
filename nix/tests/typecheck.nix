@@ -1,15 +1,11 @@
 # nix:typecheck: everything the flake gives evaluates, each system's
-# rollway, its plugin, and its rules and the planning brief's composition
-# as the WebAssembly modules rollway-rules-wasm and rollway-brief-wasm, to a
-# derivation
-# (rollway-is-released-as-millpond-is; plugins-come-from-the-tools-flake;
-# rollways-flake-gives-its-rules-as-webassembly-built-for-size); and each
-# git crate the packages fetch is fetched at the revision Cargo.lock names
-# by its tree's hash, by sluice's check
+# rollway and its plugin, to a derivation
+# (rollway-is-released-as-millpond-is; plugins-come-from-the-tools-flake);
+# and each git crate the packages fetch is fetched at the revision
+# Cargo.lock names by its tree's hash, by sluice's check
 # (a-tools-flake-takes-each-git-dependency-from-its-lock). boom's
 # nix/tests/typecheck.nix at boomdrivedev/boom 1cff1b1d, for Rollway's
-# package, its plugin and its WebAssembly rules, and no module of a host's
-# configuration.
+# package and its plugin, and no module of a host's configuration.
 t:
 let
   inherit (t) lib outputs systems;

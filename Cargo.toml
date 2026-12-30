@@ -75,7 +75,7 @@ weir-kinds = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe8
 # (rollway-composes-each-planning-brief-in-one-crate-that-the-host-and-the-cloud-run).
 weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 # The bindings of each of Rollway's WebAssembly modules for a JavaScript
-# host. The wasm-bindgen CLI that devenv.nix pins is this release.
+# host. The wasm-bindgen command that .prototools lists is this release.
 wasm-bindgen = "=0.2.127"
 # The tree id that names the program's build, which the package `rollway`
 # alone takes in its build script. The crate needs no other package.
@@ -149,7 +149,7 @@ debug = false
 
 # The build of each of Rollway's WebAssembly modules, the rules' and the
 # brief's, which crates/rules/build-wasm.sh builds with
-# (rollways-flake-gives-its-rules-as-webassembly-built-for-size),
+# (a-tools-webassembly-module-has-one-recipe-built-for-size),
 # boom's profile wasm at boomdrivedev/boom 82fa703d
 # (booms-webassembly-judge-is-built-for-size): the release profile,
 # optimised for size, with link-time optimisation in one codegen unit and

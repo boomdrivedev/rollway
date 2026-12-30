@@ -511,20 +511,6 @@ The function SHALL take, for each repository of each `v1.RepositoriesPlanned`, t
 - **WHEN** `rules:test` builds the rules' module with the script, naming `rollway-rules`
 - **THEN** the module answers each case of the rules' tables as its snapshot holds
 
-### Requirement: The flake gives the brief's module
-
-The flake SHALL give `rollway-brief-wasm` for `aarch64-darwin`, `aarch64-linux` and `x86_64-linux`: the module and its bindings for a JavaScript host, `rollway_brief_bg.wasm` and `rollway_brief.js`, built by `crates/rules/build-wasm.sh` with the wasm-bindgen and the wasm-opt that `rollway-rules-wasm` builds with. It SHALL give no version, and as its `revision` the one that its system's `rollway` gives.
-
-#### Scenario: Every system's brief module
-
-- **WHEN** `nix:typecheck` evaluates the flake against no store
-- **THEN** each of the three systems gives `rollway-brief-wasm` as a derivation that evaluates
-
-#### Scenario: The brief module's build and revision
-
-- **WHEN** `nix:test` evaluates the flake with a source whose `rev` is a commit
-- **THEN** each system's `rollway-brief-wasm` gives that commit as its `revision`, and builds by running `crates/rules/build-wasm.sh` on `rollway-brief`, with the wasm-bindgen that `Cargo.lock` locks and the binaryen that `devenv.nix` asserts
-
 ### Requirement: A rule waits while a started unit is behind it
 
 A started unit is behind a rule where it rests on another version of it, or on a claim that the rule supersedes. Such a rule SHALL wait in the unit's repository, also where another unit names it, a proposal waits, or the repository was planned to a later entry. A caller SHALL give the rules of a started unit as its amendments that were not refused leave them.
