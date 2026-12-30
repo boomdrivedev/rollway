@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{FinishTry, Outcome, Remove, Retry, StartTry, Work, WorkType};
+use crate::again::is_answered;
 use crate::judge::{
     bolt_open, bolt_words, known_unit, not_queued, start_unit, turn_has_come, unit_state_words,
     unit_words,
@@ -251,6 +252,7 @@ pub(crate) fn start(standing: &mut Standing, start: &StartTry) -> Result<(), Ref
         return Ok(());
     }
     let id = &start.work.id;
+    is_answered(standing, id)?;
     let before = standing.clone();
     start_unit(&mut standing.plan, id)?;
     let unit = known_unit(&before.plan, id)?;
@@ -530,7 +532,7 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 }
 
 /// Drops each of `bolts` that is open and holds nothing to do and nothing
-/// merged, once a yes dropped units of them.
+/// merged, once a yes took units out of them.
 pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
     for bolt in bolts {
         if is_empty(standing, bolt) {

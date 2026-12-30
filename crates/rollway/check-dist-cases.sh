@@ -19,10 +19,14 @@
 #                     where the case leaves it out and cargo's home holds
 #                     none;
 #   version           the line the built rollway answers to --version;
-#   interpreter       whether readelf shows the built rollway's INTERP
-#                     header;
-#   needed            the library that readelf shows the built rollway to
-#                     need, none where the case leaves it out;
+#   tree              the tree that cargo's messages give the build, none
+#                     where the case leaves it out;
+#   interpreter       whether readelf, or objdump on a Mac, shows the built
+#                     rollway's INTERP header;
+#   needed            the library that readelf or objdump shows the built
+#                     rollway to need, none where the case leaves it out;
+#   unread            whether objdump shows no header of the built rollway,
+#                     false where the case leaves it out;
 #   libraries         the libraries otool shows the built rollway to load,
 #                     none where the case leaves it out.
 # The cargo stand-in logs its arguments and the CARGO_ZIGBUILD_ZIG_PATH it
@@ -161,6 +165,12 @@ for arg; do
   [ "\$previous" != --target ] || target=\$arg
   previous=\$arg
 done
+case " \$* " in
+*" --message-format=json-render-diagnostics "*)
+  echo '{"reason":"compiler-artifact","fresh":true}'
+  echo $(quote "{\"reason\":\"build-script-executed\",\"env\":[[\"ROLLWAY_TREE\",\"$(value tree)\"],[\"ROLLWAY_BUILD\",\"dist-cases\"]]}")
+  ;;
+esac
 mkdir -p "\$CARGO_TARGET_DIR/\$target/release"
 cp $(quote "$tree/built/rollway") "\$CARGO_TARGET_DIR/\$target/release/rollway"
 EOF
@@ -183,6 +193,20 @@ EOF
     needed=$(value needed)
     [ -z "$needed" ] || echo "echo ' 0x0000000000000001 (NEEDED)             Shared library: [$needed]'"
   } >"$tree/bin/readelf"
+  {
+    cat <<'EOF'
+#!/bin/sh
+[ "${1:-}" = -p ] || { echo "objdump stand-in: $*" >&2 && exit 1; }
+echo "$2: file format elf64"
+EOF
+    if [ "$(value unread)" != true ]; then
+      echo "echo 'Program Header:'"
+      [ "$(value interpreter)" != true ] ||
+        echo "echo '  INTERP off    0x00000000000002a8 vaddr 0x00000000000002a8'"
+      echo "echo '    LOAD off    0x0000000000000000 vaddr 0x0000000000000000'"
+      [ -z "$needed" ] || echo "echo '  NEEDED       $needed'"
+    fi
+  } >"$tree/bin/objdump"
   {
     cat <<'EOF'
 #!/bin/sh

@@ -39,6 +39,9 @@ weir-bounded.workspace = true
 # The one way to print: each text is a page that weir's screen lays out for the
 # terminal, or plain where there is none.
 weir-terminal.workspace = true
+# The cleaning of the title that a unit's or a bolt's work lands under, which a
+# public history can hold.
+weir-words.workspace = true
 # The runtime of each read and each write, and the tasks that a store's
 # opening runs on and their stop.
 tokio.workspace = true

@@ -1,0 +1,88 @@
+{
+  "given": {
+    "attempt": {
+      "stands": "open",
+      "claims": [
+        "an-export-writes-each-time-in-utc@111111111111",
+        "an-exported-order-has-one-row-for-each-line@555555555555"
+      ],
+      "taken": []
+    },
+    "amendments": [
+      {
+        "host": null,
+        "amendment": {
+          "id": "000000000000000000000000000000a1",
+          "follows": null,
+          "made_by": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "claims": [
+            {
+              "claim": "an-export-writes-each-time-in-utc@222222222222",
+              "replaces": "an-export-writes-each-time-in-utc@111111111111"
+            }
+          ],
+          "words": "Write each time in UTC.",
+          "change": "Write the time of each order in UTC, with a `Z` at its end."
+        }
+      }
+    ],
+    "planning_runs": [
+      {
+        "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "host": null
+      }
+    ],
+    "versions": [
+      {
+        "claim": "an-export-writes-each-time-in-utc@111111111111",
+        "status": "superseded",
+        "base": null,
+        "supersedes": null
+      },
+      {
+        "claim": "an-export-writes-each-time-in-utc@222222222222",
+        "status": "accepted",
+        "base": "an-export-writes-each-time-in-utc@111111111111",
+        "supersedes": null
+      },
+      {
+        "claim": "an-exported-order-has-one-row-for-each-line@555555555555",
+        "status": "superseded",
+        "base": null,
+        "supersedes": null
+      },
+      {
+        "claim": "an-exported-order-has-one-row-for-each-line@666666666666",
+        "status": "accepted",
+        "base": "an-exported-order-has-one-row-for-each-line@555555555555",
+        "supersedes": null
+      }
+    ],
+    "accepts": [
+      {
+        "number": 40,
+        "counted": true,
+        "signed": "{\"format\":\"boom-entry/1\",\"act\":\"accepted\",\"at\":1798583318,\"actor\":{\"person\":\"ada\"},\"versions\":[{\"name\":\"an-export-writes-each-time-in-utc\",\"version\":\"222222222222\"}]}",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAggTl3Dq\nh9F19Wo1Rmw0x+zMuNipG07jeiXfYPW4/Js5QAAAAEc3NoOgAAAARib29tAAAAAAAAAAZz\naGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQHprcGtVe6g8C7\ns2mVZpCv5YN+4DlYBhIZoChHzWXMTV3l+N7ulcEVuvkaFUQggLPYDdZPRKmu6/U35xqfXo\n9QYBAAAAAQ==\n-----END SSH SIGNATURE-----\n"
+      },
+      {
+        "number": 40,
+        "counted": true,
+        "signed": "{\"format\":\"boom-entry/1\",\"act\":\"accepted\",\"at\":1798583318,\"actor\":{\"person\":\"ada\"},\"versions\":[{\"name\":\"an-export-writes-each-time-in-utc\",\"version\":\"222222222222\"}]}",
+        "signature": null
+      }
+    ]
+  },
+  "ledger": {
+    "keys": [
+      {
+        "member": "mbr-ada",
+        "key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAABHNzaDo=",
+        "registered": 2,
+        "revoked": null
+      }
+    ],
+    "heads": [],
+    "incomplete": null
+  }
+}

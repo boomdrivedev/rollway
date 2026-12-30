@@ -480,7 +480,7 @@ fn due(text: &mut String, giving: &Giving<'_>) {
         let is = match due.is {
             Is::New => "new: no unit makes it hold",
             Is::Changed => {
-                "changed: a unit was planned on another version, or is in a part that was sent back, and this session plans nothing for it"
+                "changed: a unit was planned on another version, or is in a part that was sent back, and this session plans nothing for it: a small model answers for each such unit, also for one that has started"
             }
         };
         text.push_str(&format!(
@@ -503,7 +503,16 @@ fn due(text: &mut String, giving: &Giving<'_>) {
                 ));
                 continue;
             }
-            let started = if on.started { ", has started and" } else { "" };
+            let mut held = giving.found.held.iter();
+            let stays = held.any(|held| {
+                let is_rule = held.repository == due.repository && held.rule == due.rule;
+                is_rule && held.unit == on.unit
+            });
+            let started = match (on.started, stays) {
+                (true, false) => ", which has started and of which a packet asks,",
+                (true, true) => ", which came back and stays as it is,",
+                (false, _) => "",
+            };
             text.push_str(&format!(
                 "\nThe unit {} {bolt}{started} names {}. The lines that differ:\n\n```diff\n",
                 on.unit, on.names

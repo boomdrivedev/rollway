@@ -11,8 +11,8 @@ use rollway_rules::act::{Work, WorkType};
 use rollway_rules::records::{ended_unit, End, Fact, Launched, Places, Record, Started, UnitEnd};
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
-    due, judge, launch_id, turns, unit_brief, Act, BoltPlace, BoltStage, BoltState, Due, Rule,
-    Standing, TryEnd, UnitState,
+    due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
+    Due, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -339,27 +339,40 @@ fn a_bolt_whose_units_were_all_dropped() {
 /// `added` to the bolt, where one is given: a whole yes, or, where it is
 /// `by_part`, the yes to its one part.
 fn dropped_by_a_plan(
-    mut standing: Standing,
+    standing: Standing,
     units: &[u8],
     added: Option<u8>,
     by_part: bool,
 ) -> Standing {
-    let touched = |does: &str, n: u8| {
-        json!({
-            "does": does, "id": id(n), "repository": "acme/atlas", "bolt": id(BOLT),
-            "name": format!("unit-{n}"), "kind": "change", "words": "Do it.", "points": 3,
-            "claims": [], "waits": [],
-        })
-    };
-    let dropped = units.iter().map(|n| touched("drop", *n));
-    let units: Vec<Value> = dropped.chain(added.map(|n| touched("add", n))).collect();
+    let dropped = units.iter().map(|n| touched("drop", *n, BOLT));
+    let added = added.map(|n| touched("add", n, BOLT));
+    by_a_plan(
+        standing,
+        &json!([]),
+        dropped.chain(added).collect(),
+        by_part,
+    )
+}
+
+/// The unit `n` in `bolt`, as a proposal that `does` this to it gives it.
+fn touched(does: &str, n: u8, bolt: u8) -> Value {
+    json!({
+        "does": does, "id": id(n), "repository": "acme/atlas", "bolt": id(bolt),
+        "name": format!("unit-{n}"), "kind": "change", "words": "Do it.", "points": 3,
+        "claims": [], "waits": [],
+    })
+}
+
+/// The plan once a yes to a later plan of `bolts` and `units`, whole or by
+/// its one part, is taken.
+fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: bool) -> Standing {
     let proposal = id(0xa1);
     takes(
         &mut standing,
         "v1.ProposalMade",
         json!({
             "proposal": proposal, "repositories": ["acme/atlas"], "place": null, "point": 0,
-            "reasons": [{"why": "asked", "link": null}], "bolts": [], "units": units, "at": AT,
+            "reasons": [{"why": "asked", "link": null}], "bolts": bolts, "units": units, "at": AT,
         }),
     );
     assert!(standing.plan.bolts[0].is_open());
@@ -403,6 +416,44 @@ fn a_bolt_that_a_later_plan_drops_a_part_of() {
         assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT)]);
     }
     assert_eq!(next(&merged), [Due::RequestMerge(id(BOLT))]);
+}
+
+/// The plan once a yes to a later plan moves `units` to a new bolt.
+fn moved_by_a_plan(standing: Standing, units: &[u8], by_part: bool) -> Standing {
+    let bolts = json!([{
+        "bolt": id(OTHER), "repository": "acme/atlas", "name": "other",
+        "goal": "The rest is done.", "new": true,
+    }]);
+    let moved = units.iter().map(|n| touched("move", *n, OTHER)).collect();
+    by_a_plan(standing, &bolts, moved, by_part)
+}
+
+const OTHER: u8 = 0xb2;
+
+/// A bolt whose last unit a yes moves to another bolt closes as dropped at
+/// that yes, and only the other bolt stays in the line.
+#[test]
+fn a_bolt_whose_units_a_later_plan_moved() {
+    for by_part in [false, true] {
+        let standing = moved_by_a_plan(planned(), &[FIRST, SECOND, THIRD], by_part);
+        assert_eq!(states(&standing), [UnitState::Queued; 3]);
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+        assert_eq!(standing.plan.bolts[1].state, BoltState::Open);
+        assert_eq!(standing.plan.lines["acme/atlas"], [id(OTHER)]);
+    }
+}
+
+/// A bolt stays open where a yes moves a unit out of it and another is left
+/// to do or has merged.
+#[test]
+fn a_bolt_that_a_later_plan_moves_a_part_of() {
+    let queued = moved_by_a_plan(planned(), &[THIRD], false);
+    let merged = moved_by_a_plan(ended("landed"), &[SECOND, THIRD], false);
+    for standing in [&queued, &merged] {
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Open);
+        assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT), id(OTHER)]);
+    }
+    assert!(next(&merged).contains(&Due::RequestMerge(id(BOLT))));
 }
 
 /// A bolt dropped takes each unit of it that is queued or came back, and
@@ -633,6 +684,48 @@ fn a_start_names_its_launch_and_its_number() {
     assert_eq!(states(&chore)[0], UnitState::Started);
 }
 
+/// A unit that is tried again after a try that had an amendment waits for planning,
+/// however the try ended: the rules refuse both forms of its start, and it has no
+/// turn, until the plan names no version that the amendment replaced. An amendment
+/// of another unit's try holds it back from nothing.
+#[test]
+fn a_unit_that_waits_for_planning_has_no_start() {
+    const OLDER: &str = "a-greeting-names-its-reader@000000000000";
+    const NEWER: &str = "a-greeting-names-its-reader@111111111111";
+    let amended = |launch: String| {
+        let amendment = json!({
+            "id": id(0x61), "follows": null, "made_by": PLACE,
+            "claims": [{"claim": NEWER, "replaces": OLDER}],
+            "words": "The new words.", "change": "What to change.",
+        });
+        let amendment = serde_json::from_value(amendment).unwrap();
+        AmendedTry { launch, amendment }
+    };
+    let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+    let again = start_of(FIRST, 2, OF_BOLT);
+    let has_turn = |standing: &Standing| turns(standing).iter().any(|unit| unit.id == id(FIRST));
+    for outcome in ["dropped", "refused", "canceled"] {
+        let mut standing = ended(outcome);
+        standing.plan.units[0].claims = vec![OLDER.to_owned()];
+        takes(&mut standing, RETRY, retry(FIRST, 1, None));
+        assert!(has_turn(&standing), "{outcome}, with no amendment");
+
+        let another = launch_id(DRIVE, WorkType::Unit, &id(SECOND), 1);
+        assert!(has_turn(&standing.with_amended(&[amended(another)])));
+
+        let mut waits = standing.with_amended(&[amended(launch.clone())]);
+        assert!(!has_turn(&waits), "{outcome}");
+        let rule = Rule::UnitWaitsForPlanning;
+        assert_eq!(refuses(&waits, STARTED, again.clone()), rule);
+        let by_unit = json!({"unit": id(FIRST)});
+        assert_eq!(refuses(&waits, "v1.UnitStarted", by_unit), rule);
+
+        waits.plan.units[0].claims = vec![NEWER.to_owned()];
+        assert!(has_turn(&waits), "{outcome}, once planning answered");
+        takes(&mut waits, STARTED, again.clone());
+    }
+}
+
 /// The plan holds nothing of a bolt's start, whatever its number.
 #[test]
 fn a_bolts_start_changes_nothing() {
@@ -662,6 +755,28 @@ fn launch_of(place: &str, launch_id: Option<&str>) -> Record {
             priority: None,
             launch_id: launch_id.map(str::to_owned),
         }),
+    }
+}
+
+/// A launch is of a kind at any version, with the source where the kind names
+/// one, and of no other kind.
+#[test]
+fn a_kind_at_any_version() {
+    let mut places = Places::default();
+    places.take(&[launch_of(PLACE, None)]);
+    for (kind, is_its) in [
+        ("change", true),
+        ("change@4", true),
+        ("flume/change", true),
+        ("flume/change@4", true),
+        ("crew/change", false),
+        ("fix", false),
+        ("chang", false),
+        ("flume", false),
+    ] {
+        let live: Vec<&str> = places.live_of(kind).map(|(place, _)| place).collect();
+        let expected: &[&str] = if is_its { &[PLACE] } else { &[] };
+        assert_eq!(live, expected, "{kind}");
     }
 }
 

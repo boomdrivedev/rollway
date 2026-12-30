@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/rests_on/an-amendment-that-takes-the-place-of-a-refused-one.json
+---
+{
+  "claims": [
+    "an-export-writes-each-time-in-utc@333333333333",
+    "an-exported-order-has-one-row-for-each-line@555555555555"
+  ],
+  "last": "000000000000000000000000000000a2"
+}

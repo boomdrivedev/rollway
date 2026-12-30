@@ -124,9 +124,13 @@ pub fn fields() -> Fields {
     static NAMED: LazyLock<Vec<Field>> = LazyLock::new(|| fields_of(NAMES, NAME_FIELDS));
     static WROTE: LazyLock<Vec<Field>> = LazyLock::new(|| {
         let mut fields = fields_of(WRITTEN, WRITTEN_FIELDS);
-        // Two other events have a field `words` with no definition, and flume
-        // writes those, so this one is named by its event.
+        // Other events have a field `words` or `change` with no definition: flume
+        // writes the words of an attempt's end and of a merge's status, and the
+        // change of a proposal is no text. So these are named by their event.
         fields.push((v1::WorkRetryRequested::NAME, "/words"));
+        // A unit's new words and what to change can name a path as its words do.
+        fields.push((v1::WorkAttemptAmended::NAME, "/amendment/words"));
+        fields.push((v1::WorkAttemptAmended::NAME, "/amendment/change"));
         fields
     });
     Fields {
@@ -256,6 +260,8 @@ mod tests {
             ("v1.ElaborationAnswered", "/notes", true),
             ("v1.ElaborationProposed", "/subject", true),
             ("v1.WorkRetryRequested", "/words", true),
+            ("v1.WorkAttemptAmended", "/amendment/words", true),
+            ("v1.WorkAttemptAmended", "/amendment/change", true),
             ("v1.WorkAttemptFinished", "/words", false),
             ("v1.BoltMergeStatusChanged", "/words", false),
         ];

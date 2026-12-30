@@ -27,6 +27,7 @@ pub const NAMES: &[&str] = &[
     "v1.UnitAdded",
     "v1.UnitMerged",
     "v1.UnitStarted",
+    "v1.WorkAttemptAmended",
     "v1.WorkAttemptFinished",
     "v1.WorkAttemptStarted",
     "v1.WorkRemoved",
@@ -81,6 +82,7 @@ pub enum Event {
     UnitAdded(v1::UnitAdded),
     UnitMerged(v1::UnitMerged),
     UnitStarted(v1::UnitStarted),
+    WorkAttemptAmended(v1::WorkAttemptAmended),
     WorkAttemptFinished(v1::WorkAttemptFinished),
     WorkAttemptStarted(v1::WorkAttemptStarted),
     WorkRemoved(v1::WorkRemoved),
@@ -191,6 +193,11 @@ impl ::std::convert::From<v1::UnitStarted> for Event {
         Event::UnitStarted(event)
     }
 }
+impl ::std::convert::From<v1::WorkAttemptAmended> for Event {
+    fn from(event: v1::WorkAttemptAmended) -> Self {
+        Event::WorkAttemptAmended(event)
+    }
+}
 impl ::std::convert::From<v1::WorkAttemptFinished> for Event {
     fn from(event: v1::WorkAttemptFinished) -> Self {
         Event::WorkAttemptFinished(event)
@@ -239,6 +246,7 @@ impl Event {
             Event::UnitAdded(_) => "v1.UnitAdded",
             Event::UnitMerged(_) => "v1.UnitMerged",
             Event::UnitStarted(_) => "v1.UnitStarted",
+            Event::WorkAttemptAmended(_) => "v1.WorkAttemptAmended",
             Event::WorkAttemptFinished(_) => "v1.WorkAttemptFinished",
             Event::WorkAttemptStarted(_) => "v1.WorkAttemptStarted",
             Event::WorkRemoved(_) => "v1.WorkRemoved",
@@ -269,6 +277,7 @@ impl Event {
             Event::UnitAdded(_) => 1,
             Event::UnitMerged(_) => 1,
             Event::UnitStarted(_) => 1,
+            Event::WorkAttemptAmended(_) => 1,
             Event::WorkAttemptFinished(_) => 1,
             Event::WorkAttemptStarted(_) => 1,
             Event::WorkRemoved(_) => 1,
@@ -300,6 +309,7 @@ impl Event {
             Event::UnitAdded(event) => ::serde_json::to_value(event),
             Event::UnitMerged(event) => ::serde_json::to_value(event),
             Event::UnitStarted(event) => ::serde_json::to_value(event),
+            Event::WorkAttemptAmended(event) => ::serde_json::to_value(event),
             Event::WorkAttemptFinished(event) => ::serde_json::to_value(event),
             Event::WorkAttemptStarted(event) => ::serde_json::to_value(event),
             Event::WorkRemoved(event) => ::serde_json::to_value(event),
@@ -481,6 +491,11 @@ impl Event {
                     .map(Event::UnitStarted)
                     .map_err(|_| unread())
             }
+            "v1.WorkAttemptAmended" => {
+                ::serde_json::from_value(args)
+                    .map(Event::WorkAttemptAmended)
+                    .map_err(|_| unread())
+            }
             "v1.WorkAttemptFinished" => {
                 ::serde_json::from_value(args)
                     .map(Event::WorkAttemptFinished)
@@ -596,6 +611,9 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::UnitStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::WorkAttemptAmended(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::WorkAttemptFinished(event) => {

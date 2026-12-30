@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/work-that-ended.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "ended",
+    "words": "the unit's work ended"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "refuse",
+    "reason": "ended",
+    "words": "the unit's work ended"
+  }
+]

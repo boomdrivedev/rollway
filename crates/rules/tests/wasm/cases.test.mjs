@@ -7,6 +7,8 @@
 // insta snapshot holds after its header, or the error that the snapshot
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
+// Each case of crates/rules/tests/amendments is judged by its `amendments`.
+// Each case of crates/rules/tests/rests_on is read by its `rests_on`.
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown,
 // and each of crates/rules/tests/since by its `since_made`.
@@ -15,7 +17,7 @@
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, due.rs, brief.rs and since.rs).
+// readings.rs, amendments.rs, due.rs, brief.rs and since.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -69,6 +71,23 @@ function text(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+/**
+ * `call`, whose refusal has no ` at line N column N` at its end, as the snapshots of
+ * the amendments and of what an attempt rests on have none.
+ */
+function withNoColumn(call) {
+  return () => {
+    try {
+      return call();
+    } catch (error) {
+      if (error instanceof Error) {
+        error.message = error.message.replace(/ at line \d+ column \d+$/, "");
+      }
+      throw error;
+    }
+  };
+}
+
 describe("the module built for size", () => {
   test("holds no custom section: no debug data, no names, no producers and no target features", () => {
     expect(customSections(bytes)).toEqual([]);
@@ -113,9 +132,11 @@ describe("the module reads each case of the readings as the machine's build does
 describe("the module says what is due as the machine's build does", () => {
   for (const file of table("due")) {
     test(file, () => {
-      const { standing, places } = JSON.parse(readFileSync(join(tests, "due", file), "utf8"));
+      const { standing, places, amended } = JSON.parse(
+        readFileSync(join(tests, "due", file), "utf8"),
+      );
       expectHeld(
-        () => rules.due(text(standing), text(places)),
+        () => rules.due(text(standing), text(places), amended && text(amended)),
         snapshot(snapshots, `rules__due__due@${file}`),
         refusal,
       );
@@ -137,6 +158,41 @@ describe("the module gives a unit's brief as the machine's build does", () => {
         // The brief is Markdown, compared as text.
         expect(given()).toBe(held);
       }
+    });
+  }
+});
+
+describe("the module judges the amendments of an attempt as the machine's build does", () => {
+  const reasons = ["landed", "ended", "follows", "claims", "made_by"];
+  for (const file of table("amendments")) {
+    test(file, () => {
+      const { given, ledger } = JSON.parse(readFileSync(join(tests, "amendments", file), "utf8"));
+      const held = snapshot(snapshots, `rules__amendments__amendments@${file}`);
+      expectHeld(
+        withNoColumn(() => rules.amendments(text(given), text(ledger))),
+        held,
+        refusal,
+      );
+      if (held.startsWith(refusal)) {
+        return;
+      }
+      for (const { answer, reason } of JSON.parse(held)) {
+        expect(answer === "refuse" ? reasons : [null]).toContain(reason);
+      }
+    });
+  }
+});
+
+describe("the module says what an attempt rests on as the machine's build does", () => {
+  for (const file of table("rests_on")) {
+    test(file, () => {
+      const { given } = JSON.parse(readFileSync(join(tests, "rests_on", file), "utf8"));
+      const held = snapshot(snapshots, `rules__amendments__rests_on@${file}`);
+      expectHeld(
+        withNoColumn(() => rules.rests_on(text(given))),
+        held,
+        refusal,
+      );
     });
   }
 });

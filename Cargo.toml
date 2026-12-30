@@ -89,6 +89,10 @@ weir-tree = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe85
 # takes it, so an edit of what is printed runs no check of the rules or of the
 # brief.
 weir-terminal = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
+# The one set of patterns that finds a path of the computer and a secret in
+# words, and cleans them out: a landing's title goes through it
+# (a-rule-two-tools-apply-has-one-owner). It has no dependency.
+weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in, at
 # the source and revision that weir's workspace names at the revision that

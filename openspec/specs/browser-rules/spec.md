@@ -353,6 +353,15 @@ The module's `due` SHALL take a standing and a list of what is known of its bolt
 - **WHEN** a JavaScript host gives `due` a place whose `stage` is `landed`
 - **THEN** it throws an `Error` whose words name the stages
 
+### Requirement: The module holds back a unit that waits for planning
+
+A host SHALL be able to give `due` a third text, a list of the amendments of ended tries, each `{ "launch", "amendment" }` with the event's whole `amendment`. A unit that waits for planning by one of them SHALL NOT be due. Where the host leaves the text out, the `amended` of its standing SHALL stand, by which `judge` and `judge_event` refuse the unit's start too.
+
+#### Scenario: A unit that is tried again after an amendment
+
+- **WHEN** a JavaScript host gives `due` a queued unit whose ended try had an amendment that replaced a version which the unit names
+- **THEN** `due` gives no `start_unit` of it, and gives it once the plan names the newer version
+
 ### Requirement: The module gives the brief of a unit's launch
 
 The module's `unit_brief` SHALL take a standing as JSON text, the id of a unit and the id of the launch's drive, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. It SHALL also take, where a host gives it, the JSON text of the intents of the unit's claims as Boom holds them, a list of `{ "intent", "words" }`. Where the plan holds no such unit it SHALL throw an `Error` that names the id.
@@ -370,6 +379,47 @@ Each case of the rules' table of the readings' cases SHALL be read by both readi
 
 - **WHEN** the module that `crates/rules/build-wasm.sh` builds for size reads each case of the readings' table in bun
 - **THEN** the answer of `proposed` and the answer of `part_standings` each equal the answer that the case's snapshot of that reading holds
+
+### Requirement: The module judges the amendments of an attempt
+
+The module's `amendments` SHALL take the text of one attempt's records and the text of the drive's ledger, in the form that `judge_event` takes, and SHALL give the JSON text of a list with one answer for each amendment judged: `amendment_id`, `answer` as `hand_over`, `wait` or `refuse`, `reason` as one reason of the published answer or null, and `words` or null. A text that does not read SHALL be thrown as an `Error` that names it.
+
+#### Scenario: The cases of the machine's build
+
+- **WHEN** bun gives `amendments` each case of the rules' table of amendments
+- **THEN** each answer is the JSON that the machine's build gives, and each refused text throws the machine's words
+
+#### Scenario: A reason that the cloud publishes
+
+- **WHEN** a case refuses an amendment
+- **THEN** its `reason` is one of `landed`, `ended`, `follows`, `claims` and `made_by`
+
+### Requirement: The caller of `amendments` proves the records that it gives
+
+The module's documentation SHALL say what a caller proves of the records that it gives to `amendments`: that they come from the drive's own stores and never from an amendment, that the planning runs are those that the caller itself gave to a host, that Boom's versions are as Boom's own judge gives them, and that an amendment which was answered before is left out, by the caller or by the drive before it joined an account.
+
+#### Scenario: The records of a case
+
+- **WHEN** each case of the table names its planning runs, its versions and its accepts apart from its amendments
+- **THEN** a case whose amendment alone claims what the records do not hold is refused or waits
+
+### Requirement: The caller of `amendments` stops where one is not kept
+
+The module's documentation SHALL say that the caller hands over in the order of the answers and stops at the first that is not kept. It SHALL say that after an answer of `not_kept` the caller asks again for the rest, without that amendment and with those that were kept as taken.
+
+#### Scenario: The first of three left out
+
+- **WHEN** bun gives `amendments` a case that leaves out an amendment which was not kept, with a later one that follows it and a good one that follows none
+- **THEN** the first is refused with `follows` and the second is handed over, as the machine's build answers
+
+### Requirement: The module says what an attempt rests on
+
+The module's `rests_on` SHALL take the JSON text of a unit's `claims`, the attempt's `amendments` and the ids in `refused`, and SHALL give the JSON text of `claims` and `last`, the id of the last amendment that counts or null. A text that does not read SHALL be thrown as an `Error` that names it.
+
+#### Scenario: The cases of the machine's build
+
+- **WHEN** bun gives `rests_on` each case of the rules' table
+- **THEN** each answer is the JSON that the machine's build gives, and each refused text throws the machine's words
 
 ### Requirement: The module gives what came into each proposal since it was made
 

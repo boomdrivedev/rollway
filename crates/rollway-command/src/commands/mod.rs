@@ -26,10 +26,11 @@ use weir_terminal::{Look, Page};
 use crate::not_judged;
 use crate::pages;
 use crate::sign::Keys;
-use crate::store::drive_store::WriteError;
+use crate::store::drive_store::{Cause, WriteError};
 use crate::store::DriveStore;
 use crate::timber::Ask;
 
+pub(crate) mod amendments;
 pub mod answer;
 pub mod approval;
 pub mod ask;
@@ -256,15 +257,14 @@ fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
             format!("It last held all that the cloud holds at {since}{old}")
         },
     );
-    let why = behind.within.map_or_else(
-        || "the cloud can't be reached now".to_owned(),
-        |within| {
-            format!(
-                "this host's copy of the plan did not catch up with the cloud within {} seconds",
-                within.as_secs()
-            )
-        },
-    );
+    let why = match &behind.cause {
+        Cause::NoKey(told) => told.clone(),
+        Cause::Unreached => "the cloud can't be reached now".to_owned(),
+        Cause::Within(within) => format!(
+            "this host's copy of the plan did not catch up with the cloud within {} seconds",
+            within.as_secs()
+        ),
+    };
     let line = format!("As last read: {why}. {last}.");
     let mut refused = match outcome {
         Ok(mut answer) => {
@@ -396,14 +396,15 @@ fn text(refused: &Refused) -> String {
 /// them, and clashing answers have what the run committed.
 fn error(refused: &Refused, drive: Option<&str>) -> Value {
     let (kind, message, next) = match refused {
-        Refused::Rules(refusal) => (
-            "refused",
-            refusal.words.as_str(),
-            helping(refusal.rule)
-                .into_iter()
-                .map(str::to_owned)
-                .collect(),
-        ),
+        Refused::Rules(refusal) => {
+            let helps = || helping(refusal.rule).map(str::to_owned);
+            let next = refusal.next.clone().or_else(helps);
+            (
+                "refused",
+                refusal.words.as_str(),
+                next.into_iter().collect(),
+            )
+        }
         Refused::InvalidInput(words) => ("invalid_input", words.as_str(), Vec::new()),
         Refused::NotFound { words, next } => ("not_found", words.as_str(), next.clone()),
         Refused::Ambiguous { words, next } => ("ambiguous", words.as_str(), next.clone()),
@@ -455,8 +456,14 @@ fn refused_of(error: &Value) -> Refused {
     let words = error["message"].as_str().unwrap_or_default().to_owned();
     let rule = Rule::deserialize(&error["rule"]);
     let offer = Vec::<Change>::deserialize(&error["offer"]);
+    let next = error["next"][0].as_str().map(str::to_owned);
     match (rule, offer) {
-        (Ok(rule), Ok(offer)) => Refused::Rules(Refusal { rule, words, offer }),
+        (Ok(rule), Ok(offer)) => Refused::Rules(Refusal {
+            rule,
+            words,
+            offer,
+            next,
+        }),
         _ => Refused::Words(words),
     }
 }
@@ -467,10 +474,12 @@ fn word(rule: Rule) -> String {
 }
 
 /// `command` on the drive `drive`, which `--drive` named, where it is a
-/// command of Rollway's. Another program's names its drive itself.
+/// command of Rollway's that names none yet, as one that a run's last value gave
+/// does. Another program's names its drive itself.
 fn on_drive(command: String, drive: Option<&str>) -> String {
+    let names_none = command.starts_with("rollway ") && !command.contains(" --drive ");
     match drive.filter(|drive| !drive.is_empty()) {
-        Some(drive) if command.starts_with("rollway ") => format!("{command} --drive {drive}"),
+        Some(drive) if names_none => format!("{command} --drive {drive}"),
         _ => command,
     }
 }
@@ -501,11 +510,13 @@ const PLAN: &str = "rollway plan";
 const STATUS: &str = "rollway status";
 
 /// The command that shows what a refusal under `rule` is about, or none
-/// where the draft alone is wrong or no command shows it. The match has no
+/// where the draft alone is wrong or no command shows it. A refusal that names a
+/// command of its own ([`Refusal::next`]) gives that one instead: a unit that waits
+/// for planning names its ask, where no proposal waits. The match has no
 /// wildcard, so that a new rule says what helps before it builds.
 fn helping(rule: Rule) -> Option<&'static str> {
     match rule {
-        Rule::RepositoryWaits => Some(WAITING),
+        Rule::RepositoryWaits | Rule::UnitWaitsForPlanning => Some(WAITING),
         Rule::ProposalExists
         | Rule::ProposalUnknown
         | Rule::ProposalNotWaiting
@@ -785,6 +796,7 @@ mod tests {
                 unit: "02".into(),
                 bolt: Some("0a".into()),
             }],
+            next: None,
         })
     }
 
@@ -903,7 +915,7 @@ mod tests {
     }
 
     /// Each of the rules, by its word, under the one command that helps
-    /// with it, or under none.
+    /// with it where the refusal names none of its own, or under none.
     #[test]
     fn the_commands_that_help_with_each_rule() {
         let table: [(Option<&str>, &[&str]); 5] = [
@@ -916,7 +928,10 @@ mod tests {
                     "launch-not-last",
                 ],
             ),
-            (Some("rollway proposals"), &["repository-waits"]),
+            (
+                Some("rollway proposals"),
+                &["repository-waits", "unit-waits-for-planning"],
+            ),
             (
                 Some("rollway proposals --all"),
                 &[

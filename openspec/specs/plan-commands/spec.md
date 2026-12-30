@@ -322,7 +322,7 @@ The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, 
 
 ### Requirement: An error names the commands that help on its drive
 
-An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet. Where the command was given `--drive`, each command of Rollway's in `next` SHALL name that drive. Each entry SHALL be a whole command line with no placeholder. The text without `--json` SHALL NOT show `next`.
+An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet, or for the refused start of a unit that waits for planning the one that the unit's line gives. Each entry SHALL be a whole command line with no placeholder, and one of Rollway's SHALL name the drive that `--drive` gave. The text without `--json` SHALL NOT show `next`.
 
 #### Scenario: No such proposal on a named drive
 
@@ -338,6 +338,11 @@ An error that names a proposal, a bolt, a unit or a part that is not there, that
 
 - **WHEN** the rules refuse a proposal under `repository-waits`
 - **THEN** `next` is `rollway proposals` alone, and the text without `--json` is the text that names the rule and its words, with no command after it
+
+#### Scenario: The start of a unit that waits for planning
+
+- **WHEN** the rules refuse the start of a unit under `unit-waits-for-planning`, with `--json` and no `--drive`
+- **THEN** `next` is the whole `rollway ask` of the rules that the unit waits for alone, or `rollway proposals` alone where a proposal waits in the unit's repository
 
 ### Requirement: A command line that does not read prints its usage as text
 
@@ -460,6 +465,33 @@ A started unit's line SHALL say `held`, by whom, since when and until what, wher
 
 - **WHEN** a plan holds a queued unit whose turn has come, one that waits for it, one that waits for both, and one in a bolt that came back
 - **THEN** they say `next`, `after` with the first's title, `after` with the first's title and `and 1 more`, and `after its bolt`
+
+### Requirement: A unit that waits for planning reads so wherever the plan is shown
+
+A queued unit SHALL say `waits for planning: a rule of it changed`, where it waits for planning before it starts again. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
+
+#### Scenario: A unit that waits for planning
+
+- **WHEN** a unit whose ended try had an amendment is tried again, and planning has not answered
+- **THEN** `rollway plan` gives its line as `waits for planning: a rule of it changed`, `rollway status` and `rollway show` say so too, and none says that a run would start it
+
+### Requirement: A unit that waits for planning gives the command that lets it go on
+
+Where a unit waits for planning, each place that says so SHALL give the whole `rollway ask` of the rules that it waits for, or the command that reads the proposal which waits in its repository first. On a drive with the cloud, where a run starts by itself for a rule of an intent in progress, the words SHALL say that the ask is for a rule with none.
+
+#### Scenario: A drive with no cloud
+
+- **WHEN** `rollway plan` gives a unit that waits for planning, and no proposal waits in its repository
+- **THEN** `rollway ask <repository> <rule>` stands under the unit's line, with the name of the rule that changed
+
+### Requirement: The JSON of a unit says whether it waits for planning
+
+The JSON of a unit in `rollway plan`, in `rollway show` and among the queued ones of `rollway status` SHALL give it as `waits_for_planning`, true or false.
+
+#### Scenario: A queued unit that has its turn
+
+- **WHEN** `rollway --json plan` gives a queued unit that no try ended
+- **THEN** the unit has `waits_for_planning` as false
 
 ### Requirement: A unit that failed has the mark of a failure
 
@@ -689,3 +721,40 @@ Where the merge of the bolt is asked for, the drop SHALL first take the ask back
 
 - **WHEN** a member drops a bolt whose place flume still holds
 - **THEN** the answer names the units that went with it and the `flume drop` of its place
+
+### Requirement: rollway status names each amendment that is not taken
+
+On a drive with no cloud, `rollway status` SHALL give, after what is queued, each amendment that no place took, judged as a pass judges it, and SHALL hand none over. Its JSON SHALL hold them as `amendments`, each with its unit's repository and name, its launch, its id, `answer` as `due`, `waits` or `refused`, its `reason` and its words. The `reason` of a refusal SHALL be the published one: `landed`, `ended`, `follows`, `claims` or `made_by`; else null.
+
+#### Scenario: One refused for each reason
+
+- **WHEN** the store holds an amendment that fails each of the five checks and one that Flume holds, and `rollway status --json` is run
+- **THEN** `amendments` holds the five, each `reason` is its word of the published answer, and the one that Flume holds is not named
+
+#### Scenario: One that the next pass hands over
+
+- **WHEN** a good amendment and one whose accept is not read stand for two units, and `rollway status --json` is run
+- **THEN** the first is `due` and the second `waits`, each `reason` is null, and Flume is asked to keep nothing
+
+#### Scenario: A place that Flume removed
+
+- **WHEN** an amendment came to work that had landed, Flume then removed the place, and `rollway status --json` is run
+- **THEN** the amendment is `refused` with `landed`
+
+### Requirement: rollway status asks Flume to keep nothing
+
+`rollway status` SHALL NOT ask Flume to keep an amendment. So it SHALL give one that Flume would not keep as `due`, since Flume says so only when it is asked to keep it.
+
+#### Scenario: One that Flume would not keep
+
+- **WHEN** a pass had the answer `not_kept` for an amendment, and `rollway status --json` is run
+- **THEN** the amendment is `due`, and Flume is asked to keep nothing
+
+### Requirement: rollway status judges no amendment where the cloud does
+
+On a drive with the cloud, whose broker answers each amendment, `rollway status` SHALL give `amendments` as null and SHALL ask Boom and Flume for nothing of one. On a drive whose store holds no amendment it SHALL give an empty list, and SHALL ask Boom and Flume for nothing of one either.
+
+#### Scenario: A drive with the cloud and one with no amendment
+
+- **WHEN** `rollway status --json` runs on an attached drive that holds an amendment, and on a drive with no cloud that holds none
+- **THEN** the first gives `amendments` as null and the second as an empty list, and neither reads Boom's log

@@ -9,15 +9,19 @@
 //! as the launch's parameters. So a drive with no cloud gets work planned
 //! (no-open-source-tool-needs-the-cloud).
 //!
-//! The launch opens no store: the run that it makes reads the plan. Once it
-//! is launched, [`super::taken`] says which of the claims were planned
-//! already. [`wait`]
-//! then follows the run by its status, says each of its stages and what its
-//! agent does as a follow says a unit's, with the last line of a terminal and
-//! the same wait for a slow flume ([`super::follow`]), and reads Rollway's
-//! store once the run ends, for the proposal that it made. Each program runs through weir-resident's child call
+//! The run that it launches reads the plan. The ask reads Rollway's store
+//! before that only for the amendments that were refused, on a drive with no
+//! cloud, since it composes the brief that names them
+//! ([`super::amendments::asked_in`]), and it makes no store. Once the run is
+//! launched, [`super::taken`] says which of the claims were planned already.
+//! [`wait`] then follows the run by its status, says each of its stages and
+//! what its agent does as a follow says a unit's, with the last line of a
+//! terminal and the same wait for a slow flume ([`super::follow`]), and reads
+//! Rollway's store once the run ends, for the proposal that it made. Each
+//! program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
+use std::collections::BTreeSet;
 use std::ffi::OsStr;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -48,14 +52,28 @@ use crate::pages;
 use crate::planning::commit::{self, PLANNED};
 use crate::planning::kinds::Runs;
 use crate::planning::reasons::Planned;
-use crate::planning::walk::unplanned;
+use crate::planning::walk::unplanned_in;
 use crate::programs;
 
 /// The kind that an ask launches, at the version that flume's locks give.
 pub(super) const KIND: &str = "rollway/plan";
 
+/// Gives, of the repository that it is given, the amendments of its started
+/// units that were refused, by their ids, or why they do not read.
+pub type Refusals<'a> = dyn Fn(&str) -> Result<Amendments, String> + 'a;
+
+/// What an ask reads of the amendments of a repository's units.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Amendments {
+    /// The id of each that was refused.
+    pub refused: Vec<String>,
+    /// The rules, by their names, for whose plan a unit waits before it starts
+    /// again ([`crate::planning::walk::awaited`]).
+    pub awaited: BTreeSet<String>,
+}
+
 /// What an ask takes from the host.
-pub struct Asking {
+pub struct Asking<'a> {
     /// The drive that the ask is of, in flume, in the brief and, but for
     /// `local`, in Boom ([`boom::drive_options`]).
     pub drive: DriveId,
@@ -63,6 +81,8 @@ pub struct Asking {
     pub run: Box<dyn Run>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// What gives the amendments of a repository's units.
+    pub refused: Box<Refusals<'a>>,
 }
 
 /// What a member asks for.
@@ -143,9 +163,14 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
         None => cloned(asking, &asked.repository)?,
     };
     let kinds = kinds(asking, asked, &folder)?;
-    let text = composed(asking, asked, &due, &kinds)?;
+    // What does not read refuses nothing: the run takes each amendment to count.
+    let (amended, unread) = match (asking.refused)(&asked.repository) {
+        Ok(amended) => (amended, None),
+        Err(why) => (Amendments::default(), Some(why)),
+    };
+    let text = composed(asking, asked, (&due, &kinds), &amended.refused)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
-    is_planned(asking, &brief)?;
+    is_planned(asking, &brief, &amended.awaited, unread.as_deref())?;
     let claims = claims(&brief);
     let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
@@ -183,6 +208,12 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
             .pages
             .extend(not_given(priority, &words).answer().pages);
         answer.json["priority_refused"] = json!(why);
+    }
+    if let Some(why) = unread {
+        answer.then(pages::plain(&format!(
+            "it is not known which amendments were refused, so the run takes each to count: {why}"
+        )));
+        answer.json["refused_unread"] = json!(why);
     }
     let run = Followed {
         repository: asked.repository.clone(),
@@ -322,10 +353,10 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 
 /// The sheet of the proposal that the ended planning run `run` made or
 /// changed, with the reason of each choice that it left in `folder`, its
-/// place's. Where it made none, a run that is over and found that a rule
-/// needs no work, or that a unit of a part sent back has begun, answers with
-/// that and why, and another is refused with
-/// `why`.
+/// place's. Where it made none, a run that is over answers with what it did
+/// instead and why: it found that a rule needs no work, or that a unit of a part
+/// sent back has begun, or it amended a started unit or left one for another
+/// run. Another is refused with `why`.
 async fn made(
     host: &mut Host,
     run: &Followed,
@@ -365,7 +396,10 @@ async fn made(
         None => {
             let planned = folder.filter(|_| is_over).and_then(planned);
             let says_why = |planned: &Planned| {
-                !planned.nothing_to_build().is_empty() || !planned.begun.is_empty()
+                !planned.nothing_to_build().is_empty()
+                    || !planned.begun.is_empty()
+                    || !planned.amended.is_empty()
+                    || !planned.left.is_empty()
             };
             match planned.filter(says_why) {
                 Some(planned) => Ok(Answer::new(
@@ -454,14 +488,21 @@ fn intents(shown: &Shown, claim: &str) -> Result<Vec<Value>, Refused> {
 }
 
 /// That planning plans one claim of `brief` or more, by the states of their
-/// intents (an-intents-state-steers-what-planning-plans). An ask of none is
-/// refused before anything is launched, naming why of each and the command
-/// that shows each intent.
-fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
-    let claims = brief.repositories.iter().flat_map(|each| &each.claims);
+/// intents (an-intents-state-steers-what-planning-plans), or since a unit waits
+/// for the plan of one that `awaited` names. An ask of none is refused before
+/// anything is launched, naming why of each and the command that shows each
+/// intent, and `unread`, why nobody knows whether a unit waits, where that is so.
+fn is_planned(
+    asking: &Asking,
+    brief: &Brief,
+    awaited: &BTreeSet<String>,
+    unread: Option<&str>,
+) -> Result<(), Refused> {
+    let repositories = brief.repositories.iter();
+    let claims = repositories.flat_map(|each| each.claims.iter().map(move |claim| (each, claim)));
     let mut lines = Vec::new();
-    for claim in claims {
-        let Some(why) = unplanned(claim) else {
+    for (repository, claim) in claims {
+        let Some(why) = unplanned_in(repository, awaited, claim) else {
             return Ok(());
         };
         lines.push(format!("  {}: {why}", claim.claim));
@@ -469,6 +510,11 @@ fn is_planned(asking: &Asking, brief: &Brief) -> Result<(), Refused> {
             let shows = boom::intent_command(&intent.intent, asking.drive.as_str());
             lines.push(format!("    `{shows}` gives {}", intent.intent));
         }
+    }
+    if let Some(why) = unread {
+        lines.push(format!(
+            "  it is not known whether a unit waits for the plan of one: {why}"
+        ));
     }
     Err(Refused::Words(format!(
         "nothing was launched, since planning plans the rules of intents in progress:\n{}",
@@ -497,13 +543,13 @@ fn kinds(asking: &Asking, asked: &Asked, folder: &Path) -> Result<Vec<String>, R
 }
 
 /// The text of the brief of `asked`: its repository, due because a member
-/// asked, with `claims`, `kinds`, no member for its new bolts, and no
-/// intent whose next elaboration is due.
+/// asked, with `claims`, `kinds`, no member for its new bolts, no intent
+/// whose next elaboration is due, and the amendments `refused`.
 fn composed(
     asking: &Asking,
     asked: &Asked,
-    claims: &[Value],
-    kinds: &[String],
+    (claims, kinds): (&[Value], &[String]),
+    refused: &[String],
 ) -> Result<String, Refused> {
     let due = json!({
         "drive": asking.drive.as_str(),
@@ -515,6 +561,7 @@ fn composed(
             "claims": claims,
         }],
         "intents": [],
+        "refused_amendments": refused,
     });
     rollway_brief::compose(&due.to_string()).map_err(Refused::InvalidInput)
 }
@@ -838,7 +885,7 @@ mod tests {
     /// The host of a test, whose programs `run` answers for, with ids of
     /// one minute: their first digits are the same, and a counter is their
     /// last.
-    fn asking(run: impl Run + 'static) -> Asking {
+    fn asking(run: impl Run + 'static) -> Asking<'static> {
         let counter = Cell::new(0xe0u32);
         Asking {
             drive: local(),
@@ -847,6 +894,7 @@ mod tests {
                 counter.set(counter.get() + 1);
                 Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
+            refused: Box::new(|_| Ok(Amendments::default())),
         }
     }
 
@@ -954,7 +1002,7 @@ mod tests {
     fn briefed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         let (claims, _) = claimed(asking, asked)?;
         let kinds = ["change", "chore"].map(str::to_owned);
-        composed(asking, asked, &claims, &kinds)
+        composed(asking, asked, (&claims, &kinds), &[])
     }
 
     mod brief {
@@ -1185,7 +1233,8 @@ mod tests {
             names(&boom, GREETS_ACCEPTED, &[(WELCOME, "done")]);
             let brief = briefed(&asking(boom.clone()), &asked(&[GREETS])).unwrap();
             let brief = rollway_brief::read(&brief).unwrap();
-            let words = refused(is_planned(&asking(boom), &brief));
+            let none = BTreeSet::new();
+            let words = refused(is_planned(&asking(boom.clone()), &brief, &none, None));
             assert!(words.contains("nothing was launched"), "{words}");
             assert!(
                 words.contains("its intents are all done or canceled"),
@@ -1195,6 +1244,13 @@ mod tests {
                 words.contains("`boom intent show each-reader-feels-welcome` gives"),
                 "{words}"
             );
+            let asking = asking(boom);
+            let words = refused(is_planned(&asking, &brief, &none, Some("no store reads")));
+            assert!(words.contains("no store reads"), "{words}");
+
+            let name = GREETS_ACCEPTED.split_once('@').unwrap().0.to_owned();
+            let awaited = BTreeSet::from([name]);
+            is_planned(&asking, &brief, &awaited, None).expect("a unit waits for its plan");
         }
 
         /// `boom` that does not start, that refuses in each form of its
@@ -1302,7 +1358,7 @@ mod tests {
             gives(&json!({"launched": {"place": {
                 "place": PLACE,
                 "store_id": ID,
-                "identity": "rollway/plan@8",
+                "identity": "rollway/plan@9",
                 "kind": "plan",
             }}}))
         }
@@ -1434,6 +1490,41 @@ mod tests {
             );
             assert_eq!(asks[0].parameters, briefed(&asking(boom()), &work).unwrap());
             assert!(!Path::new(file).exists());
+        }
+
+        /// The brief names the refused amendments of the asked repository, and
+        /// has no such field where there is none. Where they do not read, the
+        /// run is launched all the same, and the ask says why.
+        #[test]
+        fn the_refused_amendments_of_an_ask() {
+            let ids = ["6".repeat(32), "7".repeat(32)];
+            for (refused, named, unread) in [
+                (Ok(ids.to_vec()), Some(json!(ids)), None),
+                (Ok(Vec::new()), None, None),
+                (
+                    Err("no store reads".to_owned()),
+                    None,
+                    Some("no store reads"),
+                ),
+            ] {
+                let flume = host(Some(FOLDER), place());
+                let mut asking = asking(flume.clone());
+                asking.refused = Box::new(move |repository| {
+                    assert_eq!(repository, REPOSITORY);
+                    let refused = refused.clone();
+                    refused.map(|refused| Amendments {
+                        refused,
+                        ..Amendments::default()
+                    })
+                });
+                let (answer, _) = ask(&mut asking, &asked(&[GREETS])).unwrap();
+                let parameters = flume.asks.lock().unwrap()[0].parameters.clone();
+                let brief: Value = serde_json::from_str(&parameters).unwrap();
+                assert_eq!(brief.get("refused_amendments"), named.as_ref());
+                let said = answer.json.get("refused_unread");
+                assert_eq!(said, unread.map(|why| json!(why)).as_ref());
+                assert_eq!(answer.text().contains("no store reads"), unread.is_some());
+            }
         }
 
         #[test]
@@ -1622,7 +1713,7 @@ mod tests {
                     " asked for work in {REPOSITORY}, to make hold:\n   \
                      {GREETS_ACCEPTED}\n   \
                      {FALLS_BACK_ACCEPTED}\n \
-                     launched rollway/plan@8 at {PLACE}, place\n \
+                     launched rollway/plan@9 at {PLACE}, place\n \
                      {ID}\n"
                 )
             );
@@ -1633,7 +1724,7 @@ mod tests {
                 json!({
                     "repository": REPOSITORY,
                     "claims": [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED],
-                    "kind": "rollway/plan@8",
+                    "kind": "rollway/plan@9",
                     "place": PLACE,
                     "id": ID,
                     "brief": serde_json::from_str::<Value>(&parameters).unwrap(),
@@ -1691,14 +1782,14 @@ mod tests {
         /// the kind.
         #[test]
         fn a_kind_that_is_not_locked() {
-            let why = "the kind rollway/plan@8 is recorded in no lock: record it by `flume kinds lock rollway/plan@8` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@8` (155; core.34)";
+            let why = "the kind rollway/plan@9 is recorded in no lock: record it by `flume kinds lock rollway/plan@9` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@9` (155; core.34)";
             let answer = json!({"refused": {"refusal": {"reason": why}}});
             let flume = host(
                 Some(FOLDER),
                 kit::Answer::code(1).stdout(answer.to_string()),
             );
             let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
-            let lock = "flume kinds lock --host rollway/plan@8 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
             assert_eq!(
                 support::kind(outcome.clone()),
                 ("not_found".to_owned(), json!([lock]))
@@ -2043,6 +2134,54 @@ mod tests {
                     )
                 );
             });
+        }
+
+        /// The amended units of a run come before the sheet of the proposal that
+        /// it made beside them, and are the whole answer where it made none.
+        #[test]
+        fn an_ask_whose_run_amended_a_unit() {
+            for is_proposed in [true, false] {
+                kit::run(Setup::default(), move |kit| async move {
+                    let mut host = support::host(&kit, "");
+                    let place = kit.state().join("place");
+                    let files = place.join(".rollway-planning");
+                    std::fs::create_dir_all(&files).unwrap();
+                    let amended = |unit: &str, is_kept: bool| {
+                        json!({
+                            "repository": REPOSITORY, "unit": unit, "is_kept": is_kept,
+                            "claims": [{"claim": GREETS_ACCEPTED, "replaces": "the-greeting-names-its-reader@111111111111"}],
+                            "words": format!("The words of {unit}."), "change": "The mails too.",
+                        })
+                    };
+                    let amended = json!([amended("greet", false), amended("greet-twice", true)]);
+                    let planned = json!({"new": null, "held": [], "amended": amended});
+                    std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
+                    let world = World::default();
+                    let over = json!({"place": place, "statechart": {"over": true}});
+                    world.goes(RUN, &[Step::Is(over)]);
+                    host.run = Box::new(world);
+                    if is_proposed {
+                        support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                    }
+                    let (mut screen, _) = screen(pending());
+                    let outcome = wait(&mut host, &mut screen, &run()).await;
+                    assert_eq!(
+                        outcome.as_ref().unwrap().json["planned"]["amended"],
+                        amended
+                    );
+                    let shown = printed(&outcome, false);
+                    assert_eq!(shown.exit, 0, "{shown:?}");
+                    let text = flat(&shown.stdout());
+                    let told = format!(
+                        "Told to work that has begun: greet, for {GREETS_ACCEPTED} its words now: The words of greet. to change: The mails too. greet twice, for {GREETS_ACCEPTED} its work stays as it is: The words of greet-twice."
+                    );
+                    let at = text.find(&flat(&told));
+                    assert!(at.is_some(), "{text}");
+                    let sheet = text.find("Build this unit?");
+                    assert_eq!(sheet.is_some(), is_proposed, "{text}");
+                    assert!(sheet.is_none() || at < sheet, "{text}");
+                });
+            }
         }
 
         /// A person who stops the waiting stops that alone, and is told.

@@ -52,12 +52,16 @@
   "answer": {
     "goes_on": false,
     "start": [],
+    "starts_at": "2026-12-28T09:01:00Z",
     "rules": [
       {
         "rule": "the-greeting-names-its-reader@3a91c0d2e8f4",
         "repository": "trial/greeter",
-        "is": "later",
-        "until": "a-started-unit-has-ended"
+        "is": "waits",
+        "held": {
+          "by": ["a-greeting-falls-back-to-friend@77c1d4e09b2a"],
+          "ends_at": "2026-12-28T09:01:00Z"
+        }
       }
     ]
   }

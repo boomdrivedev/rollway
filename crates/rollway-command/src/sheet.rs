@@ -1266,11 +1266,13 @@ pub(crate) fn title_of(words: &str, name: &str) -> String {
 const LANDS_UNDER: usize = 200;
 
 /// `said`, a title or a goal, as a launch gives it to flume, for its work to
-/// land under: one line, cut after a whole word where it is longer than
-/// flume takes, and `name` in plain words where it says nothing.
+/// land under: one line with no path of the computer, cut after a whole word
+/// where it is longer than flume takes, and `name` in plain words where it
+/// says nothing.
 pub(crate) fn lands_under(said: &str, name: &str) -> String {
     let words = shown(said);
     let line = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let line = without_paths(&line);
     if line.is_empty() {
         return title(name);
     }
@@ -1284,6 +1286,20 @@ pub(crate) fn lands_under(said: &str, name: &str) -> String {
         line[..end].rfind(' ').unwrap_or(end)
     };
     line[..cut].to_owned()
+}
+
+/// `line` with `<path>` for each path of the computer, since the history that a
+/// landing writes can be public, by weir's one reading of what a path is.
+fn without_paths(line: &str) -> String {
+    let clean = |line: &str| weir_words::clean(line, &weir_words::Known::default()).words;
+    let line = clean(line);
+    // weir keeps what follows a home's `~`, which names the person's folders
+    // too. Below a home with a name it is a path whole.
+    if line.contains("<home>/") {
+        clean(&line.replace("<home>/", "/home/~"))
+    } else {
+        line
+    }
 }
 
 /// The title of `unit`.
