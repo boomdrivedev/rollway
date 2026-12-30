@@ -1,6 +1,6 @@
 //! The command line as a program, run as a member or an agent runs it, with `HOME`,
 //! `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch
-//! folder: a draft proposed and read back, a proposal that the rules
+//! folder: a draft proposed and read back, a second that joins it, one that the rules
 //! refuse, an answer refused for a key that is no security key, the errors
 //! of a command line, its usage among them, one planning run in a scratch git worktree, an ask through programs in place
 //! of `boom` and `flume` whose parameters the walk then takes, one pass
@@ -121,15 +121,27 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
     assert_eq!(listed.status.code(), Some(0), "{listed:?}");
     assert_eq!(printed(&listed)["proposals"][0]["proposal"], json!(id));
 
-    let refused = rollway(home, &["--json", "propose"], &draft("another-plan"));
+    let joined = rollway(home, &["--json", "propose"], &draft("another-plan"));
+    assert_eq!(joined.status.code(), Some(0), "{joined:?}");
+    let answer = printed(&joined);
+    assert_eq!(answer["proposal"], json!(id));
+    assert_eq!(answer["proposals"][0]["new"], false);
+    assert_eq!(answer["proposals"][0]["added"], 1);
+
+    let mut across: Value = serde_json::from_str(&draft("a-third-plan")).unwrap();
+    across["units"][0]["waits"] = json!(["another-plan-first"]);
+    let refused = rollway(home, &["--json", "propose"], &across.to_string());
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     let refusal = printed(&refused);
     let error = &refusal["error"];
     assert_eq!(error["kind"], "refused");
-    assert_eq!(error["rule"], "repository-waits");
-    assert_eq!(error["next"], json!(["rollway proposals"]));
+    assert_eq!(error["rule"], "wait-across-bolts");
+    assert_eq!(error["next"], json!(["rollway plan"]));
     assert!(
-        error["message"].as_str().unwrap().contains(&id),
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("a-third-plan-first"),
         "{refusal}"
     );
 
