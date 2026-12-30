@@ -14,7 +14,7 @@ use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
-use super::amendments::waits_for_planning;
+use super::amendments::{Known, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::bolts::{self, OfMerge, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
@@ -77,9 +77,10 @@ pub(super) fn or_unit(
     })
 }
 
-/// The answer of `found`, a unit of `standing`, with the intents of its
+/// The answer of `found`, a unit of the plan `known`, with the intents of its
 /// claims as the host's `boom` gives them.
-pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
+pub(super) fn shown(host: &Host, known: &Known, found: &Found) -> Answer {
+    let standing = &known.standing;
     let plan = &standing.plan;
     let mut units = plan.units.iter();
     let unit = units.find(|unit| unit.id == found.unit);
@@ -107,7 +108,9 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
             stands: stands.as_ref(),
             is_slow: unanswered.is_any(),
             approvals: &found.approvals,
-            waits_for_planning: waits_for_planning(host, standing, unit),
+            why_waits: known.why_waits(host, unit),
+            is_for_planning: standing.waits_for_planning(unit),
+            rules_unread: known.rules_unread(unit),
         },
         &found.merges,
         &found.over,
@@ -148,8 +151,13 @@ struct On<'a> {
     /// Whether flume was slow, so that `stands` can lack what it did not say.
     is_slow: bool,
     approvals: &'a [ApprovalColumns],
-    /// Why it waits for planning before it starts again, and what lets it go on.
-    waits_for_planning: Option<String>,
+    /// Why it waits for planning or for Boom before it starts, and what lets it go
+    /// on.
+    why_waits: Option<String>,
+    /// Whether it waits for planning.
+    is_for_planning: bool,
+    /// Why Boom did not say which version of a rule of it is in force.
+    rules_unread: Option<String>,
 }
 
 impl On<'_> {
@@ -161,9 +169,14 @@ impl On<'_> {
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
         }
-        if let Some(why) = &self.waits_for_planning {
+        if let Some(why) = &self.why_waits {
+            let says = if self.is_for_planning {
+                WAITS_FOR_PLANNING
+            } else {
+                WAITS_FOR_BOOM
+            };
             page.blank();
-            page.push(Item::new(State::Next, "Waits for planning: a rule of it changed").bold());
+            page.push(Item::new(State::Next, says.replacen('w', "W", 1)).bold());
             pages::add(page, Weight::Plain, 2, why);
         }
         if let Some(stands) = self.stands {
@@ -541,7 +554,8 @@ fn drawn(
     shown["repository"] = json!(unit.repository);
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
-    shown["waits_for_planning"] = json!(on.waits_for_planning.is_some());
+    shown["waits_for_planning"] = json!(on.is_for_planning);
+    shown["rules_unread"] = json!(on.rules_unread);
     // What is said of the merge of its bolt is none of the unit's own.
     let own = on.stands.filter(|_| unit.state == UnitState::Started);
     let said = own.into_iter().flat_map(|stands| &stands.said);

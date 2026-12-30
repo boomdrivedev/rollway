@@ -194,6 +194,14 @@ the cloud, one more run answers for the unit, and after that only your ask start
 one. On a drive with no cloud, your next ask does, and names the refused
 amendments to its run.
 
+**A queued unit whose rule was replaced.** Each queued unit waits for planning in
+the same way once another version took the place of one that it names, also where
+it never started and where another rule superseded its own. Its line gives the same
+`rollway ask`, and it starts by itself once an approved plan rests on the rule as
+it stands. Rollway asks Boom on this computer which version is in force before it
+starts a unit. While Boom does not answer, no unit with a rule starts: its line
+says that it `waits for Boom`, with Boom's words, and a later pass asks again.
+
 On a drive with no cloud, each pass of
 `rollway run` judges it, after its launches, and hands a good one to flume,
 which gives it to the agent. The answer lists each as `amendments`, with

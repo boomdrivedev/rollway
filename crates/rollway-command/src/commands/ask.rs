@@ -68,8 +68,11 @@ pub struct Amendments {
     /// The id of each that was refused.
     pub refused: Vec<String>,
     /// The rules, by their names, for whose plan a unit waits before it starts
-    /// again ([`crate::planning::walk::awaited`]).
+    /// ([`crate::planning::walk::awaited`]).
     pub awaited: BTreeSet<String>,
+    /// Why nobody knows of some unit whether it waits, in Boom's words, where Boom
+    /// does not say what is in force of each version that the units name.
+    pub unread: Option<String>,
 }
 
 /// What an ask takes from the host.
@@ -170,7 +173,8 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
     };
     let text = composed(asking, asked, (&due, &kinds), &amended.refused)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
-    is_planned(asking, &brief, &amended.awaited, unread.as_deref())?;
+    let not_known = unread.as_deref().or(amended.unread.as_deref());
+    is_planned(asking, &brief, &amended.awaited, not_known)?;
     let claims = claims(&brief);
     let (name, place) = launched(asking, asked, &claims, &folder, &text)?;
 
@@ -381,6 +385,7 @@ async fn made(
                     kept.contains(says.trim_matches('"'))
                 };
                 planned.untold.retain(|one| !is_kept(&one.says));
+                planned.answered.retain(|one| !is_kept(&one.says()));
                 if let Some(mut words) = planned.page() {
                     words.blank();
                     sheet.first(words);

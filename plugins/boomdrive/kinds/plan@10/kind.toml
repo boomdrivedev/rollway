@@ -1,0 +1,193 @@
+# The kind rollway/plan: a planning run, which plans new work by reasoning
+# and changed work by a small model's packets
+# (a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets).
+# Its first stage, `rollway planning find`, sorts what the brief gives as
+# due, writes it whole with the whole plan, and says by its exit which stage
+# runs next: 0, new work alone, one session on the larger model that says
+# which units are needed and which bolt each goes into; 5, changed
+# work alone, a small model that answers a short question for each unit;
+# 6, both, the small model first, so that the session reads its answers; 7,
+# neither, no model. `rollway planning change` then checks what was written
+# and writes each act into Rollway's store. It exits 4 where it refuses the
+# session's file, and 3 where the small model's answers clash or a change
+# crosses a context's edge, which the larger model settles
+# (code-finds-a-cheap-model-answers-and-a-larger-model-takes-what-clashes;
+# a-planning-runs-code-writes-each-act-and-a-clash-reaches-the-larger-model).
+# Each of the two goes back once: its second time the command exits 1, which
+# no transition reads, so the place waits on its caller. The bound counts
+# both. Each agent sets Claude Code's autoCompactWindow to 600000, the
+# window of a stage that judges. The run lands nothing: its branch holds its
+# files alone.
+#
+# Version 10 is version 9 with titles. The words of each unit and the goal of
+# each new bolt open with a line of 72 characters at most and an empty line, and
+# what is so follows under it. A plan's sheet and main's history name the work by
+# that line. A new bolt's name has five words at most, so that a list and a branch
+# show it whole. It is for the Rollway that reads the first line of a goal as its
+# title. The flume that runs it takes a set of questions, `flume needs --set`.
+# Each answer that a person gives an agent of it ends as a rule that the agent
+# proposes in Boom, or as one line that says why it needs none
+# (each-answer-given-to-a-unit-becomes-a-claim-or-a-line-that-says-why-not).
+#
+# The part "How to ask" of prompts/plan.md is the one text that each kind which
+# asks a person holds word for word: `prompts/how-to-ask.md` of the core plugin,
+# boomdrivedev/plugin-boomdrive, at its commit 7a8ef223ab37. A change to it is made
+# there first. What planning asks, and when, is the kind's own text beside it
+# (an-elaboration-asks-what-its-rules-leave-open-and-a-plan-only-what-nobody-could-know).
+# That text has the session look on the web before it asks, so `plan` alone also
+# names the tools `search` and `fetch`: flume gives a session only what its stage
+# or its repository names.
+#
+# Each of its agents lists what it starts with, as `context`: the goals, the rules
+# of the repository, the intent and the brief, in that order, since each plans
+# what to build or settles a question about it
+# (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+# The four share one list, and one list of skills. The brief is the
+# line of words that the launch gives, and what is due whole is in the files that
+# `find` writes. flume leaves out an entry that nobody gives, and its status names
+# it.
+
+[kinds.plan]
+title = "A planning run"
+version = 10
+lands = false
+
+[kinds.plan.regions.main]
+initial = "walk"
+
+[kinds.plan.regions.main.states.walk]
+machine = "command"
+params = { command = ["rollway", "planning", "find", "{{params}}"] }
+transitions = [
+  { when = { ev = "stage.exit", is = 5 }, to = "answer" },
+  { when = { ev = "stage.exit", is = 6 }, to = "answer-first" },
+  { when = { ev = "stage.exit", is = 7 }, to = "propose" },
+  { when = { final = "passed" }, to = "plan" },
+]
+
+[kinds.plan.regions.main.states.answer]
+machine = "stage"
+params = { agents = [
+  { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/answers.json",
+], prompt = "prompts/answer.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.answer-first]
+machine = "stage"
+params = { agents = [
+  { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/answers.json",
+], prompt = "prompts/answer.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
+transitions = [{ when = { final = "passed" }, to = "plan" }]
+
+[kinds.plan.regions.main.states.plan]
+machine = "stage"
+params = { agents = [
+  { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/plan.json",
+], prompt = "prompts/plan.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+  "search",
+  "fetch",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.propose]
+machine = "command"
+params = { command = [
+  "rollway",
+  "planning",
+  "change",
+  "{{params}}",
+], max_send_backs = 2 }
+transitions = [
+  { when = { ev = "stage.exit", is = 4 }, to = "plan" },
+  { when = { ev = "stage.exit", is = 3 }, to = "settle" },
+  { when = { final = "passed" }, to = "done" },
+]
+
+[kinds.plan.regions.main.states.settle]
+machine = "stage"
+params = { agents = [
+  { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
+], deliverables = [
+  "committed:.rollway-planning/settled.json",
+], prompt = "prompts/settle.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
+transitions = [{ when = { final = "passed" }, to = "propose" }]
+
+[kinds.plan.regions.main.states.done]
+final = true

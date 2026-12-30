@@ -73,6 +73,8 @@ The draft's fields:
   `null` where there is none.
 - `bolts`: the new bolts. Each is
   `{"repository": <owner/name>, "name": <name>, "goal": <words>}`.
+  A `goal` may open with a title as `words` may, below. The sheet, the plan
+  and the history of main name the bolt by that title, else by the whole goal.
 - `units`: the new units, in a bolt or in none. Each is `{"repository",
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
@@ -107,7 +109,9 @@ The draft's fields:
 - `take_out`: a list, which you can leave out, of the units to take out
   of a plan that waits. Each is `{"repository", "name"}`.
 
-Each name is in kebab case, such as `signed-answers`. No two bolts and
+Each name is in kebab case, such as `signed-answers`. The name of a new
+bolt has five words at most, since each list and its branch show it whole:
+Rollway refuses a longer one, and the goal says the rest. No two bolts and
 no two units of one repository in a draft have one name. A new name
 must not be the name of an open bolt, or of a queued or started unit,
 of its repository.
@@ -123,7 +127,7 @@ a unit with no bolt to `boomdrivedev/flume`:
     {
       "repository": "boomdrivedev/rollway",
       "name": "a-drive-plans-in-rollway",
-      "goal": "A drive plans with Rollway's commands."
+      "goal": "Plan a drive in Rollway\n\nA drive plans with Rollway's commands."
     }
   ],
   "units": [
@@ -532,6 +536,16 @@ drive with the cloud one more run answers for the unit by itself, and after that
 a member asks. On a drive with no cloud a member's next ask answers for it: its
 brief names each refused amendment in `refused_amendments`. Where the store does
 not read, the ask names none and says why, in JSON as `refused_unread`.
+
+Each queued unit `waits for planning` in the same way once another version took the
+place of one that it names, also where it never started and where another rule
+superseded its own: `waits_for_planning` is true in the JSON of `rollway plan`,
+`status` and `show`. Nobody tries such a unit again. Its line gives the
+`rollway ask`, which a member gives, and it starts by itself once an approved plan
+rests on the rule as it stands. No unit with a rule starts while Boom on this
+computer does not say which version is in force: its line says that it
+`waits for Boom`, and `rules_unread` beside `waits_for_planning` holds Boom's words, else null.
+See to it that `boom show <rule>` answers. The next pass then starts the unit.
 
 A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and

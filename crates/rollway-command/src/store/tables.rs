@@ -1232,6 +1232,8 @@ pub fn standing<E: Display>(
         bolt_tries,
         // The store proves none of them, so the caller says which there are.
         amended: Vec::new(),
+        // A start that the log holds stays taken, whatever is in force since.
+        newest: None,
     };
     standing.normalize();
     Ok(standing)

@@ -552,7 +552,9 @@ fn helping(rule: Rule) -> Option<&'static str> {
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
-        | Rule::LaunchNotLast => Some(STATUS),
+        | Rule::LaunchNotLast
+        // The status gives Boom's own words.
+        | Rule::RuleNotKnown => Some(STATUS),
         Rule::NamedTwice
         | Rule::LineAfterItself
         | Rule::PointsOffScale
@@ -929,6 +931,7 @@ mod tests {
                     "bolt-not-came-back",
                     "bolt-retry-not-a-members",
                     "launch-not-last",
+                    "rule-not-known",
                 ],
             ),
             (

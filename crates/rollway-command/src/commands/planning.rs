@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
-use rollway_rules::{Change, Unit, UnitState};
+use rollway_rules::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -31,6 +31,7 @@ use crate::events::{v1, Event};
 use crate::flume;
 use crate::pages;
 use crate::planning::acts::{self, Against, Amending, Composed, Failed};
+use crate::planning::answered::{self, Answered, ANSWERED};
 use crate::planning::answers::{self, Checked, Clash, Kind};
 use crate::planning::change::{self as plan_change, PlanFile, Refusals};
 use crate::planning::commit::{
@@ -757,6 +758,9 @@ struct Held {
     amended: Vec<v1::WorkAttemptAmended>,
     /// Each unit's last start, by the unit's id.
     starts: BTreeMap<String, rollway_rules::records::Started>,
+    /// What a person answered each run whose proposal keeps it, in words, by
+    /// the proposal's id.
+    answered: Vec<(String, String)>,
 }
 
 impl Held {
@@ -781,7 +785,14 @@ impl Held {
                 }
             }
             let acts = reading.acts()?;
+            let mut answered = Vec::new();
+            for made in reading.proposals()? {
+                let links = made.reasons.iter().filter_map(|one| one.link.as_deref());
+                let says = links.filter_map(|link| link.strip_prefix(ANSWERED));
+                answered.extend(says.map(|says| (made.proposal.clone(), says.to_owned())));
+            }
             Ok(Held {
+                answered,
                 standing,
                 point: reading.count()?,
                 answers: acts.signed(reading.part_answers()?),
@@ -805,6 +816,22 @@ impl Held {
         let due = brief.repositories.iter();
         due.map(|due| OpenPlan::of(standing, &due.repository, &self.answers))
             .collect()
+    }
+
+    /// What a person answered earlier runs on a due repository of `brief`, each
+    /// once, whatever became of the proposal that keeps it.
+    fn answered(&self, brief: &Brief) -> Vec<String> {
+        let mut all: Vec<String> = Vec::new();
+        for (proposal, says) in &self.answered {
+            let is_due = self.standing.proposal(proposal).is_some_and(|made| {
+                let mut due = brief.repositories.iter();
+                due.any(|due| made.repositories.contains(&due.repository))
+            });
+            if is_due && !all.contains(says) {
+                all.push(says.clone());
+            }
+        }
+        all
     }
 
     /// Each started unit as its attempt leaves it, where the brief names each
@@ -1069,13 +1096,14 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let held = Held::read(&store).await?;
     let started = held.started(&brief);
     let known = held.known(&brief);
-    let again = known.plan.units.iter();
-    let own = |unit: &&Unit| known.waits_for_planning(unit) || unit.state == UnitState::CameBack;
-    let again = again.filter(own);
-    let again = again.map(|unit| unit.id.clone()).collect();
-    let standing = resting(&known, &started);
+    let again = find::asked_of_each(&known);
+    let mut standing = resting(&known, &started);
+    // What the rules superseded says which units wait for them, and the plans then
+    // say it.
     let plans = held.plans_of(&brief, &standing);
     let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
+    standing.newest = Some(find::newest(&brief, &standing, &supersedes));
+    let plans = held.plans_of(&brief, &standing);
     let (due, unplanned) = find::due(&brief, &plans, (&started, &again), &supersedes);
     let sorted = Sorted {
         due: &due,
@@ -1116,6 +1144,7 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
             drive: &drive,
             members: &held.members,
             unread: &unread,
+            answered: &held.answered(&brief),
         })
     };
     let rules = counted(found.due.len(), "due rule", "due rules");
@@ -1247,16 +1276,44 @@ async fn changing(
         (Checked::default(), None)
     };
     let read = |name: &str| commit::read(&planning.folder, name).map_err(Refused::Words);
-    let packets = if walked.questions.len() == numbers.len() {
+    let mut answered = file
+        .as_ref()
+        .map_or_else(Vec::new, |file| file.work.answered.clone());
+    let (answers, settled) = if walked.questions.is_empty() {
+        (None, None)
+    } else {
+        (read(ANSWERS)?, read(SETTLED)?)
+    };
+    let (answers, settled) = (answers.as_deref(), settled.as_deref());
+    let of_packets = answers::answered(answers, settled);
+    let refusals = unfit(planning, brief, &of_packets);
+    answered.extend(of_packets);
+    let packets = if !refusals.is_empty() {
+        let clash = |words| Clash {
+            clash: Kind::Unreadable,
+            questions: Vec::new(),
+            act: None,
+            rule: None,
+            words,
+        };
+        Err(refusals.into_iter().map(clash).collect())
+    } else if walked.questions.len() == numbers.len() {
         Ok(Checked::default())
     } else {
-        let (answers, settled) = (read(ANSWERS)?, read(SETTLED)?);
-        let (answers, settled) = (answers.as_deref(), settled.as_deref());
         let longest = Some(plan_change::LONGEST);
         let standing = &held.standing;
         answers::checked(brief, walked, answers, settled, standing, longest, &numbers)
     };
-    let (composed, cancelled, checked) = match packets.and_then(|packets| new.with(packets)) {
+    let merged = packets.and_then(|packets| new.with(packets));
+    let merged = merged.map(|mut checked| {
+        for work in &mut checked.work {
+            let mine = answered.iter();
+            let mine = mine.filter(|one| one.repository == work.repository);
+            work.answered = mine.map(Answered::link).collect();
+        }
+        checked
+    });
+    let (composed, cancelled, checked) = match merged {
         Err(clashes) => (Err(clashes), Vec::new(), Checked::default()),
         Ok(checked) => (
             composed(planning, brief, walked, &checked, &held, &at)?,
@@ -1289,6 +1346,7 @@ async fn changing(
     let mut planned = planned.with_moves(&checked, &plans);
     planned.amended = amendments.into_iter().map(|one| one.says).collect();
     planned.left = left;
+    planned.answered = answered;
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,
@@ -1299,6 +1357,13 @@ async fn changing(
         .map_err(Refused::Words)?;
     }
     Ok((planned, composed))
+}
+
+/// What is wrong with `answered`, what a person answered a stage of the run.
+fn unfit(planning: &Planning, brief: &Brief, answered: &[Answered]) -> Vec<String> {
+    let due = brief.repositories.iter();
+    let due: Vec<&str> = due.map(|due| due.repository.as_str()).collect();
+    answered::refusals(answered, &due, &*planning.run, &brief.drive)
 }
 
 /// The new work of the session's file, checked and judged alone, with the
@@ -1327,6 +1392,10 @@ fn new_work(
         Ok(checked) => checked,
         Err(refusals) => return Ok(Err(refusals)),
     };
+    let refusals = unfit(planning, brief, &file.work.answered);
+    if !refusals.is_empty() {
+        return Ok(Err(refusals));
+    }
     let composed = composed(planning, brief, walked, &new, held, at)?;
     Ok(match composed {
         Ok(_) => Ok((new, file)),

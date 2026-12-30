@@ -9,7 +9,7 @@ use crate::act::{
     Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration,
     SetPolicy, UnownBolt,
 };
-use crate::again::is_answered;
+use crate::again::{is_answered, is_told};
 use crate::parts;
 use crate::plan::{
     on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, Owner, OwnerSource, Plan,
@@ -63,7 +63,10 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => {
             is_answered(standing, &on.unit)?;
-            start_unit(&mut standing.plan, &on.unit)
+            // Once it is started, the standing no longer says it of the unit.
+            let told = is_told(standing, &on.unit);
+            start_unit(&mut standing.plan, &on.unit)?;
+            told
         }
         Act::StartTry(start) => tries::start(standing, start),
         Act::MergeUnit(on) => tries::merge(standing, &on.unit),

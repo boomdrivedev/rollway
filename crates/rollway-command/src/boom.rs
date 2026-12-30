@@ -4,7 +4,7 @@
 //! version, an intent whole, and the claims that stand for a repository. An ask reads those in
 //! [`crate::commands::ask`].
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::process::Command;
 
 use rollway_rules::amendments::Version;
@@ -26,6 +26,15 @@ pub enum Unsaid {
     Refused(String),
     /// It did not run or did not answer in time, so it answers for no other.
     NoAnswer(String),
+}
+
+impl Unsaid {
+    /// Boom's words, or why it gave none.
+    pub fn words(self) -> String {
+        match self {
+            Unsaid::Refused(words) | Unsaid::NoAnswer(words) => words,
+        }
+    }
 }
 
 /// How Boom's store on this computer says that a claim was judged in a
@@ -277,6 +286,15 @@ impl Intent {
 /// What `boom` answers to `arguments` for Rollway's drive `drive`, as JSON,
 /// or why it gives none, in words that name the call.
 fn asked<T: DeserializeOwned>(run: &dyn Run, arguments: &[&str], drive: &str) -> Result<T, String> {
+    answered(run, arguments, drive).map_err(Unsaid::words)
+}
+
+/// The same, where the caller tells a Boom that answered from one that did not.
+fn answered<T: DeserializeOwned>(
+    run: &dyn Run,
+    arguments: &[&str],
+    drive: &str,
+) -> Result<T, Unsaid> {
     let called = format!("boom {}", arguments.join(" "));
     let mut command = Command::new("boom");
     command
@@ -285,18 +303,20 @@ fn asked<T: DeserializeOwned>(run: &dyn Run, arguments: &[&str], drive: &str) ->
         .arg("--json");
     let ended = run
         .output(Call::new(&called, command, TRY_FOR), &Halt::default())
-        .map_err(|error| format!("boom does not run: {error}"))?;
+        .map_err(|error| Unsaid::NoAnswer(format!("boom does not run: {error}")))?;
     if ended.stopped.is_some() {
-        return Err(format!("`{called}` did not answer in time"));
+        let words = format!("`{called}` did not answer in time");
+        return Err(Unsaid::NoAnswer(words));
     }
     if !ended.status.is_some_and(|status| status.success()) {
         let answer: Value = serde_json::from_slice(&ended.stdout).unwrap_or_default();
         let printed = String::from_utf8_lossy(&ended.stderr);
         let why = programs::reason(&answer).unwrap_or(printed.trim());
-        return Err(format!("`{called}`: {why}"));
+        return Err(Unsaid::Refused(format!("`{called}`: {why}")));
     }
-    serde_json::from_slice(&ended.stdout)
-        .map_err(|error| format!("the answer of `{called}` does not read: {error}"))
+    serde_json::from_slice(&ended.stdout).map_err(|error| {
+        Unsaid::Refused(format!("the answer of `{called}` does not read: {error}"))
+    })
 }
 
 /// The version `claim`, `<name>@<version>`, whole.
@@ -463,6 +483,122 @@ pub fn superseded(run: &dyn Run, rule: &str, drive: &str) -> Result<Vec<String>,
     Ok(found)
 }
 
+/// Which version is in force in the place of each version that somebody asked for,
+/// as Boom says it (only-an-accepted-version-binds-work).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct InForce {
+    /// An entry for each version of which Boom said it.
+    pub newest: Vec<rollway_rules::Newest>,
+    /// Why Boom did not say it of each other version, by that version.
+    pub unread: BTreeMap<String, String>,
+    /// The words of a call that Boom did not answer, after which nobody needs to ask
+    /// again.
+    pub silent: Option<String>,
+}
+
+/// What Boom says of a claim by its name, of what is in force.
+#[derive(Clone, Debug, Deserialize)]
+struct Standing {
+    /// Its accepted version, or null: an answer that lacks the field does not read.
+    #[serde(deserialize_with = "Option::deserialize")]
+    accepted: Option<String>,
+    versions: Vec<HeldVersion>,
+    superseded_by: Vec<Superseding>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct HeldVersion {
+    version: String,
+}
+
+/// A version of another claim that supersedes one of this claim.
+#[derive(Clone, Debug, Deserialize)]
+struct Superseding {
+    claim: String,
+    status: String,
+}
+
+/// What is in force in the place of each version of `cited`, each
+/// `<name>@<version>`, for Rollway's drive `drive`: the accepted version of its
+/// claim, or, where that has none, of the claim that superseded it, on through
+/// each that was superseded in turn. It calls Boom once for each name, and no more
+/// after a call that Boom did not answer.
+pub fn in_force(run: &dyn Run, cited: &BTreeSet<String>, drive: &str) -> InForce {
+    let mut asking = Asking {
+        run,
+        drive,
+        said: BTreeMap::new(),
+        silent: None,
+    };
+    let mut found = InForce::default();
+    for claim in cited {
+        match asking.in_the_place_of(claim) {
+            Ok(in_force) => found.newest.push(rollway_rules::Newest {
+                claim: claim.clone(),
+                in_force,
+            }),
+            Err(why) => {
+                found.unread.insert(claim.clone(), why);
+            }
+        }
+    }
+    found.silent = asking.silent;
+    found
+}
+
+/// Boom, as [`in_force`] asks it, with what it said of each claim by its name.
+struct Asking<'a> {
+    run: &'a dyn Run,
+    drive: &'a str,
+    said: BTreeMap<String, Result<Standing, String>>,
+    /// The words of the first call that Boom did not answer.
+    silent: Option<String>,
+}
+
+impl Asking<'_> {
+    fn standing(&mut self, name: &str) -> Result<Standing, String> {
+        if let Some(said) = self.said.get(name) {
+            return said.clone();
+        }
+        if let Some(why) = &self.silent {
+            return Err(why.clone());
+        }
+        let said = answered(self.run, &["show", name], self.drive).map_err(|unsaid| {
+            if let Unsaid::NoAnswer(why) = &unsaid {
+                self.silent = Some(why.clone());
+            }
+            unsaid.words()
+        });
+        self.said.insert(name.to_owned(), said.clone());
+        said
+    }
+
+    /// The version in force in the place of `claim`, or none where nothing is.
+    fn in_the_place_of(&mut self, claim: &str) -> Result<Option<String>, String> {
+        let (name, version) = claim.split_once('@').unwrap_or((claim, ""));
+        let own = self.standing(name)?;
+        if !own.versions.iter().any(|held| held.version == version) {
+            return Err(format!("`boom show {name}` gives no version {version}"));
+        }
+        let mut met = BTreeSet::from([name.to_owned()]);
+        let mut next = VecDeque::from([(name.to_owned(), own)]);
+        while let Some((name, standing)) = next.pop_front() {
+            if let Some(accepted) = standing.accepted {
+                return Ok(Some(format!("{name}@{accepted}")));
+            }
+            for by in standing.superseded_by {
+                // A version that nobody accepted took the place of nothing.
+                let took_its_place = ["accepted", "superseded"].contains(&by.status.as_str());
+                if took_its_place && met.insert(by.claim.clone()) {
+                    let standing = self.standing(&by.claim)?;
+                    next.push_back((by.claim, standing));
+                }
+            }
+        }
+        Ok(None)
+    }
+}
+
 /// Where a version came from: of what Boom gives, an elaboration,
 /// `<repository>/<name>`, and none for a file.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -497,7 +633,10 @@ pub fn standing(run: &dyn Run, name: &str, drive: &str) -> Result<Vec<Stands>, S
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
     use serde_json::json;
+    use weir_resident::children::{Ended, Stopped};
     use weir_resident::kit::{Answer, Scripted};
 
     use super::*;
@@ -628,6 +767,155 @@ mod tests {
         for rule in ["torn@111111111111", "none@111111111111"] {
             let why = superseded(&boom, rule, LOCAL).unwrap_err();
             assert!(why.contains("the store does not open"), "{why}");
+        }
+    }
+
+    /// The answer to `boom show <name>`: the version in force of the claim, its
+    /// versions, and each version that supersedes one of them, with its status.
+    fn shows(
+        boom: &Scripted,
+        name: &str,
+        accepted: Option<&str>,
+        versions: &[&str],
+        superseded_by: &[(&str, &str)],
+    ) {
+        let versions = versions.iter().map(|version| json!({"version": version}));
+        let by = superseded_by.iter().map(|(claim, status)| {
+            json!({"claim": claim, "version": "999999999999", "status": status,
+                "meant": "111111111111"})
+        });
+        let answer = json!({"format": "boom-show/3", "claim": name, "accepted": accepted,
+            "versions": versions.collect::<Vec<_>>(), "superseded_by": by.collect::<Vec<_>>()});
+        let said = Answer::code(0).stdout(answer.to_string());
+        boom.script("boom", &["show", name, "--json"], said);
+    }
+
+    /// A Boom that counts its calls, and does not run or does not answer in time.
+    struct Silent {
+        is_late: bool,
+        calls: AtomicUsize,
+    }
+
+    impl Run for Silent {
+        fn output(&self, _: Call, _: &Halt) -> std::io::Result<Ended> {
+            self.calls.fetch_add(1, Ordering::Relaxed);
+            if self.is_late {
+                Ok(Ended {
+                    status: None,
+                    stopped: Some(Stopped::AtLimit),
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    stdout_cut: false,
+                    stderr_cut: false,
+                })
+            } else {
+                Err(std::io::ErrorKind::NotFound.into())
+            }
+        }
+    }
+
+    /// Which version is in force in the place of each: one for each way in which a
+    /// claim can stand in Boom, with one call for each name; Boom's words where it
+    /// does not say it; and one call in all to a Boom that gives no answer.
+    #[test]
+    fn the_versions_in_force() {
+        const ONE: &str = "111111111111";
+        const TWO: &str = "222222222222";
+        let boom = Scripted::default();
+        shows(&boom, "stands", Some(TWO), &[TWO, ONE], &[]);
+        let accepted = "accepted";
+        shows(&boom, "older", None, &[ONE], &[("newer", "superseded")]);
+        shows(&boom, "newer", Some(TWO), &[TWO, "999999999999"], &[]);
+        shows(&boom, "first", None, &[ONE], &[("second", accepted)]);
+        shows(
+            &boom,
+            "second",
+            None,
+            &[ONE],
+            &[("first", accepted), ("third", accepted)],
+        );
+        shows(&boom, "third", Some(ONE), &[ONE], &[]);
+        shows(
+            &boom,
+            "only-proposed-against",
+            None,
+            &[ONE],
+            &[("newer", "proposed")],
+        );
+        shows(&boom, "withdrawn", None, &[ONE], &[]);
+        shows(&boom, "of-another-store", Some(ONE), &[ONE], &[]);
+        let refused = json!({"format": "boom-refused/1",
+            "refused": {"reason": "no claim has the name `none`"}});
+        let said = Answer::code(2).stdout(refused.to_string());
+        boom.script("boom", &["show", "none", "--json"], said);
+        let lacks = json!({"format": "boom-show/3", "versions": [{"version": ONE}],
+            "superseded_by": []});
+        let said = Answer::code(0).stdout(lacks.to_string());
+        boom.script("boom", &["show", "lacks", "--json"], said);
+
+        let cited = |claims: &[&str]| -> BTreeSet<String> {
+            claims.iter().map(|&claim| claim.to_owned()).collect()
+        };
+        for (claim, expected) in [
+            ("stands@222222222222", Some("stands@222222222222")),
+            ("stands@111111111111", Some("stands@222222222222")),
+            ("older@111111111111", Some("newer@222222222222")),
+            ("first@111111111111", Some("third@111111111111")),
+            ("only-proposed-against@111111111111", None),
+            ("withdrawn@111111111111", None),
+        ] {
+            let found = in_force(&boom, &cited(&[claim]), LOCAL);
+            let expected = rollway_rules::Newest {
+                claim: claim.to_owned(),
+                in_force: expected.map(str::to_owned),
+            };
+            assert_eq!(found.newest, [expected]);
+            assert_eq!(found.unread, BTreeMap::new(), "{claim}");
+        }
+
+        for (claim, why) in [
+            (
+                "of-another-store@222222222222",
+                "gives no version 222222222222",
+            ),
+            ("none@111111111111", "no claim has the name `none`"),
+            ("lacks@111111111111", "missing field `accepted`"),
+        ] {
+            let found = in_force(&boom, &cited(&[claim, "stands@222222222222"]), LOCAL);
+            assert_eq!(found.newest.len(), 1, "{claim}");
+            assert_eq!(found.newest[0].claim, "stands@222222222222");
+            assert!(found.unread[claim].contains(why), "{:?}", found.unread);
+            assert!(found.silent.is_none(), "Boom answered of {claim}");
+        }
+
+        let before = boom.calls().len();
+        let both = cited(&["stands@111111111111", "stands@222222222222"]);
+        assert_eq!(in_force(&boom, &both, LOCAL).newest.len(), 2);
+        assert_eq!(boom.calls().len(), before + 1, "one call for each name");
+        assert_eq!(in_force(&boom, &cited(&[]), LOCAL), InForce::default());
+        assert_eq!(boom.calls().len(), before + 1, "nothing is cited");
+
+        let named = json!({"accepted": ONE, "versions": [{"version": ONE}], "superseded_by": []});
+        let said = Answer::code(0).stdout(named.to_string());
+        let arguments = ["show", "stands", "--drive", "acme", "--json"];
+        boom.script("boom", &arguments, said);
+        let found = in_force(&boom, &cited(&["stands@111111111111"]), "acme");
+        let in_force_there = found.newest[0].in_force.as_deref();
+        assert_eq!(in_force_there, Some("stands@111111111111"));
+
+        let three = cited(&["a@111111111111", "b@111111111111", "c@111111111111"]);
+        for (is_late, words) in [
+            (false, "boom does not run"),
+            (true, "did not answer in time"),
+        ] {
+            let calls = AtomicUsize::new(0);
+            let silent = Silent { is_late, calls };
+            let found = in_force(&silent, &three, LOCAL);
+            assert_eq!(silent.calls.load(Ordering::Relaxed), 1);
+            assert!(found.silent.is_some());
+            assert_eq!(found.newest, []);
+            assert!(found.unread.keys().eq(&three));
+            assert!(found.unread.values().all(|why| why.contains(words)));
         }
     }
 

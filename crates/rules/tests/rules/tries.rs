@@ -14,7 +14,7 @@ use rollway_rules::records::{
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
-    Due, Rule, Standing, TryEnd, UnitState,
+    Due, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -73,10 +73,15 @@ fn takes(standing: &mut Standing, name: &str, args: Value) {
 
 /// The rule that refuses the event, which then changes nothing.
 fn refuses(standing: &Standing, name: &str, args: Value) -> Rule {
+    refusal(standing, name, args).rule
+}
+
+/// The refusal of the event, which then changes nothing.
+fn refusal(standing: &Standing, name: &str, args: Value) -> Refusal {
     let mut after = standing.clone();
     let refusal = judge(&mut after, &Act::from_event(name, args).unwrap()).unwrap_err();
     assert_eq!(&after, standing);
-    refusal.rule
+    refusal
 }
 
 fn start(standing: &mut Standing, n: u8) {
@@ -725,6 +730,126 @@ fn a_unit_that_waits_for_planning_has_no_start() {
         waits.plan.units[0].claims = vec![NEWER.to_owned()];
         assert!(has_turn(&waits), "{outcome}, once planning answered");
         takes(&mut waits, STARTED, again.clone());
+    }
+}
+
+const GREETING_1: &str = "a-greeting-names-its-reader@000000000000";
+const GREETING_2: &str = "a-greeting-names-its-reader@111111111111";
+const WELCOME_4: &str = "a-welcome-names-its-reader@444444444444";
+
+/// The plan whose `first` names `claims`, with what `newest` gives as in force in
+/// the place of each version.
+fn on_rules(claims: &[&str], newest: &[(&str, Option<&str>)]) -> Standing {
+    let mut standing = planned();
+    standing.plan.units[0].claims = claims.iter().map(|&claim| claim.to_owned()).collect();
+    let newest = newest.iter().map(|&(claim, in_force)| Newest {
+        claim: claim.to_owned(),
+        in_force: in_force.map(str::to_owned),
+    });
+    standing.newest = Some(newest.collect());
+    standing
+}
+
+/// Both forms of the first start of `first`.
+fn starts_of_first() -> [(&'static str, Value); 2] {
+    [
+        ("v1.UnitStarted", json!({"unit": id(FIRST)})),
+        (STARTED, start_of(FIRST, 1, OF_BOLT)),
+    ]
+}
+
+/// A unit that was never tried waits for planning while a version of a rule that it
+/// names was replaced, by the same rule or by one that superseded it. It starts
+/// once the plan names the version in force, and where nothing took the place of
+/// the one that it names.
+#[test]
+fn a_queued_unit_on_a_replaced_rule_has_no_start() {
+    let newer = (GREETING_1, Some(GREETING_2));
+    let of_another_name = (GREETING_1, Some(WELCOME_4));
+    let in_force = (GREETING_2, Some(GREETING_2));
+    let greeting = "rollway ask acme/atlas a-greeting-names-its-reader";
+    let welcome = "rollway ask acme/atlas a-welcome-names-its-reader";
+    for (named, claim, newest, next) in [
+        (
+            "a unit that never started",
+            GREETING_1,
+            newer,
+            Some(greeting),
+        ),
+        ("planning has answered", GREETING_2, in_force, None),
+        (
+            "a rule of another name",
+            GREETING_1,
+            of_another_name,
+            Some(welcome),
+        ),
+        ("no longer in force", GREETING_1, (GREETING_1, None), None),
+    ] {
+        let standing = on_rules(&[claim], &[newest]);
+        let waits = next.is_some();
+        let unit = &standing.plan.units[0];
+        assert_eq!(standing.waits_for_planning(unit), waits, "{named}");
+        let has_turn = turns(&standing).iter().any(|unit| unit.id == id(FIRST));
+        assert_eq!(has_turn, !waits, "{named}");
+        for (event, args) in starts_of_first() {
+            if waits {
+                let refused = refusal(&standing, event, args);
+                assert_eq!(refused.rule, Rule::UnitWaitsForPlanning, "{named}");
+                assert_eq!(refused.next.as_deref(), next, "{named}");
+                assert!(refused.words.contains("a rule of it changed"), "{named}");
+            } else {
+                takes(&mut standing.clone(), event, args);
+            }
+        }
+    }
+}
+
+/// A start whose rule the host's list says nothing of is refused, by a rule of its
+/// own and after each other check, in words that name each such version.
+#[test]
+fn a_start_whose_rule_nothing_told_of() {
+    let refused = |standing: &Standing, named: &str| {
+        starts_of_first().map(|(event, args)| {
+            let refused = refusal(standing, event, args);
+            assert_eq!(refused.rule, Rule::RuleNotKnown, "{named}");
+            assert_eq!(refused.next, None, "{named}");
+            refused.words
+        })
+    };
+    let empty = on_rules(&[GREETING_1], &[]);
+    for words in refused(&empty, "an empty list") {
+        assert!(words.contains(GREETING_1), "{words}");
+    }
+    assert!(turns(&empty).is_empty());
+
+    let told = (GREETING_1, Some(GREETING_1));
+    for words in refused(&on_rules(&[GREETING_1, WELCOME_4], &[told]), "one of two") {
+        assert!(words.contains(WELCOME_4), "{words}");
+        assert!(!words.contains(GREETING_1), "{words}");
+    }
+
+    let mut no_list = on_rules(&[GREETING_1], &[]);
+    no_list.newest = None;
+    for standing in [on_rules(&[], &[]), no_list] {
+        assert_eq!(turns(&standing)[0].id, id(FIRST));
+        for (event, args) in starts_of_first() {
+            takes(&mut standing.clone(), event, args);
+        }
+    }
+
+    // Each other refusal comes first.
+    let mut waits = empty.clone();
+    waits.plan.units[1].claims = vec![GREETING_1.to_owned()];
+    let by_unit = json!({"unit": id(SECOND)});
+    let not_merged = Rule::WaitNotMerged;
+    assert_eq!(refuses(&waits, "v1.UnitStarted", by_unit), not_merged);
+    let of_second = start_of(SECOND, 1, OF_BOLT);
+    assert_eq!(refuses(&waits, STARTED, of_second), not_merged);
+    let elsewhere = start_of(FIRST, 1, "bolt/farewell");
+    assert_eq!(refuses(&empty, STARTED, elsewhere), Rule::WorkChangedSince);
+    let replaced = on_rules(&[GREETING_1, WELCOME_4], &[(GREETING_1, Some(GREETING_2))]);
+    for (event, args) in starts_of_first() {
+        assert_eq!(refuses(&replaced, event, args), Rule::UnitWaitsForPlanning);
     }
 }
 

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-chore-started-on-a-version-that-nothing-tells-of.json
+---
+{
+  "refused": {
+    "rule": "rule-not-known",
+    "words": "unit a0000000000000000000000000000001 (bump-the-toolchain) does not start, since nothing says which version is in force in the place of the-greeting-names-its-reader@9d27b6f1a053",
+    "offer": []
+  }
+}

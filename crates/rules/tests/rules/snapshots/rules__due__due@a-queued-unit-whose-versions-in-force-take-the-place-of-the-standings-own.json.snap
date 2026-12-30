@@ -1,0 +1,10 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-queued-unit-whose-versions-in-force-take-the-place-of-the-standings-own.json
+---
+[
+  {
+    "start_unit": "a0000000000000000000000000000001"
+  }
+]

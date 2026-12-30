@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{FinishTry, Outcome, Remove, Retry, StartTry, Work, WorkType};
-use crate::again::is_answered;
+use crate::again::{is_answered, is_told};
 use crate::judge::{
     bolt_open, bolt_words, known_unit, not_queued, start_unit, turn_has_come, unit_state_words,
     unit_words,
@@ -264,7 +264,7 @@ pub(crate) fn start(standing: &mut Standing, start: &StartTry) -> Result<(), Ref
         None => !start.branch.starts_with("bolt/"),
     };
     if is_from {
-        return Ok(());
+        return is_told(&before, id);
     }
     let from = from.unwrap_or_else(|| "its repository's default branch, as it has no bolt".into());
     Err(Refusal::new(

@@ -32,7 +32,7 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
-use super::amendments;
+use super::amendments::{self, Known};
 use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
@@ -73,22 +73,23 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
-    let idle = Idle::of(host, &standing);
+    let known = amendments::known(host, &standing).await?;
+    let standing = &known.standing;
+    let idle = Idle::of(host, standing);
     let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
     let stands = match idle {
         Some(_) => {
             let mut clones = Clones::default();
-            let mut stands = bolts::merges(host, &standing, &runs, &mut clones, &mut unanswered);
-            let units = units_stand(&*host.run, &standing, &mut clones, &mut unanswered);
+            let mut stands = bolts::merges(host, standing, &runs, &mut clones, &mut unanswered);
+            let units = units_stand(&*host.run, standing, &mut clones, &mut unanswered);
             stands.extend(units);
             stands
         }
         None => BTreeMap::new(),
     };
     let glance = Glance::of(&Given {
-        standing: &standing,
+        standing,
         merged: &merged,
         landed: &landed,
         stands: &stands,
@@ -103,7 +104,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page(&host.look)
     };
-    let mut json = as_json(&standing, &approvals, &merged, &stands, &over, &client);
+    let mut json = as_json(&known, &approvals, &merged, &stands, &over, &client);
     if unanswered.is_any() {
         json["slow"] = json!(SLOW_WORK);
     }
@@ -232,22 +233,24 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
     }
 }
 
-/// The plan of `standing` as JSON, with each bolt's owner and its approvals
+/// The plan of `known` as JSON, with each bolt's owner and its approvals
 /// of `approvals`, each bolt that merged by `merged`, what flume says of an
 /// open bolt's merge and of a unit by `stands`, and the acts of `over` on no
 /// proposal, as read by the copy whose client id is `client`.
 fn as_json(
-    standing: &Standing,
+    known: &Known,
     approvals: &[ApprovalColumns],
     merged: &[MergedBolt],
     stands: &BTreeMap<String, Stands>,
     over: &[PassedOver],
     client: &str,
 ) -> Value {
+    let standing = &known.standing;
     let plan = &standing.plan;
     let unit_json = |unit: &Unit, owner: &Value, said: &[Change]| {
         let mut json = unit_json(plan, unit, owner, said);
         json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
+        json["rules_unread"] = json!(known.rules_unread(unit));
         json
     };
     let mut repositories: BTreeSet<&str> = plan
@@ -611,6 +614,7 @@ mod tests {
                             "claims": [support::CLAIM],
                             "waits": [],
                             "waits_for_planning": false,
+                            "rules_unread": null,
                             "asks": [],
                             "hold": null,
                             "owner": null,

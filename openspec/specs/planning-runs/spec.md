@@ -30,7 +30,7 @@ The walk SHALL plan a claim of a due repository where the brief says that it hel
 
 ### Requirement: An asked run answers for a unit whatever the intents
 
-Where a repository is due because it was `asked`, the walk and the find SHALL plan a claim of it also where no intent of the claim is in progress, while a unit of the repository waits for planning by an amendment that names the claim's rule. In every other run such a claim SHALL stay unplanned.
+Where a repository is due because it was `asked`, the walk and the find SHALL plan a claim of it also where no intent of the claim is in progress, while a unit of the repository waits for planning on that rule, or on one that it superseded. In every other run such a claim SHALL stay unplanned.
 
 #### Scenario: A rule whose intent is done
 
@@ -41,6 +41,11 @@ Where a repository is due because it was `asked`, the walk and the find SHALL pl
 
 - **WHEN** a brief gives the same rule, and its repository is due for another reason than `asked`
 - **THEN** the rule is listed as unplanned
+
+#### Scenario: A rule that superseded the unit's
+
+- **WHEN** a queued unit that was never tried names a rule that another superseded, the one intent of the other is done, and a member asks for the other
+- **THEN** the run asks what becomes of the unit
 
 ### Requirement: A claim that a unit already makes hold gives no question
 
@@ -499,7 +504,7 @@ Where the answers of a run clash, `rollway planning propose` with `--json` SHALL
 
 ### Requirement: The find writes all that is due and the whole plan
 
-`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; each intent that a due rule serves; and each due rule.
+`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; what a person answered earlier runs, where a proposal keeps any of it; each intent that a due rule serves; and each due rule.
 
 #### Scenario: A drive with no constitution
 
@@ -618,12 +623,22 @@ A unit that a waiting proposal touches SHALL count both as the proposal leaves i
 
 ### Requirement: A unit that waits for planning has its own question
 
-A rule SHALL be changed where a queued unit that waits for planning before it starts again names another version of it, whatever else names the due one. `questions.json` SHALL ask of that unit wherever it asks of a queued one.
+A rule SHALL be changed where a queued unit names another version of it, tried before or not, whatever else names the due one. `questions.json` SHALL ask of that unit wherever it asks of a queued one.
 
 #### Scenario: Another unit on the due version
 
 - **WHEN** a unit that waits for planning names an older version of a due rule, another queued unit names the due one, and no proposal waits
 - **THEN** a question asks of the unit that waits, and none of the other
+
+#### Scenario: A unit that was never tried
+
+- **WHEN** a queued unit that no try ended names an older version of a due rule, a started unit names the due one, and no proposal waits
+- **THEN** a question asks of the queued unit
+
+#### Scenario: A unit that a waiting proposal answers for
+
+- **WHEN** a waiting proposal puts a queued unit on the due version, and the plan holds it on the older one
+- **THEN** no question asks of the unit, and `found.json` gives it as one that stays until the proposal has ended
 
 ### Requirement: A question gives what an ended try was told
 
@@ -672,11 +687,11 @@ The check SHALL refuse a new rule that has no answer, or more than one, of these
 
 ### Requirement: A unit says more than its rules
 
-The check SHALL refuse a unit whose outcome is empty, or holds no word besides the statements of the rules that it names; a name that is not in kebab case or that an open unit has; a kind that the brief does not name; and points that are off the scale.
+The check SHALL refuse a unit whose outcome is empty, or holds no word besides its title and the statements of the rules that it names; a name that is not in kebab case or that an open unit has; a kind that the brief does not name; and points that are off the scale.
 
 #### Scenario: A rule said again
 
-- **WHEN** the outcome of a unit is the statement of its one rule in other letters and marks
+- **WHEN** the outcome of a unit is the statement of its one rule in other letters and marks, with a title above it or with none
 - **THEN** `refused.json` says that the outcome is only its rules said again
 
 ### Requirement: A unit's words are short
@@ -692,6 +707,20 @@ The check SHALL refuse a unit whose outcome is empty, or holds no word besides t
 
 - **WHEN** the small model amends a unit with words of 401 characters
 - **THEN** the command exits 3 with the clash `words-too-long` and the count, and with that question settled in fewer it proposes
+
+### Requirement: A new bolt's name is short
+
+`rollway planning change <brief>` SHALL take at most five words as the name of a new bolt, the words that its hyphens part. It SHALL refuse a new bolt of `plan.json` over that, and an answer that makes a new bolt under a longer name SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the name and the count. A bolt that the plan or a waiting proposal holds SHALL keep its name, however long.
+
+#### Scenario: A new bolt over the bound
+
+- **WHEN** a new bolt of `plan.json` has a name of six words
+- **THEN** the command exits 4 and `refused.json` names the bolt and the count, and a name of five words is taken
+
+#### Scenario: A move to a new bolt over the bound
+
+- **WHEN** an answer moves a unit into a new bolt with a name of six words
+- **THEN** the run clashes as `words-too-long` with that question, and writes nothing
 
 ### Requirement: What is missing names the units that need it
 
@@ -720,6 +749,42 @@ Each entry of `missing` in `plan.json` SHALL give one line that says what is mis
 
 - **WHEN** an entry names a started unit, and the run makes a new proposal
 - **THEN** the proposal's reasons as the store keeps them hold the sentence, and the proposal touches the unit in nothing
+
+### Requirement: Each answer of a person ends as a rule or as why it needs none
+
+The check SHALL read `answered` where `plan.json` in its `work`, `answers.json` or `settled.json` gives it: each question of the run that a person answered, with its `repository`, `question` and `answer`, and either `rule`, a claim that Boom holds by its version, or `why`, the line that says why it needs none.
+
+#### Scenario: An answer of each kind
+
+- **WHEN** `plan.json` gives one answer with a `rule` that Boom holds and one with a `why`
+- **THEN** the check takes both
+
+### Requirement: The check refuses an answer that ends as nothing
+
+The check SHALL refuse an entry of `answered` with both `rule` and `why` or neither, one whose rule Boom does not give, a question given twice in one repository, a repository in which nothing is due, and a text that is empty, over more than one line or longer than 300 characters. In `plan.json` that is a refusal of the file. In `answers.json` and `settled.json` it is a clash `unreadable` that names no question.
+
+#### Scenario: An answer that ends as nothing
+
+- **WHEN** an entry of `answered` in `plan.json` has no `rule` and no `why`
+- **THEN** `refused.json` names its question and asks for one of the two, and the store holds nothing new
+
+### Requirement: The settled list of answers stands in place of the first
+
+Where a run has a `settled.json`, its `answered` SHALL take the place of the one in `answers.json`, also where it gives none.
+
+#### Scenario: A list that is mended
+
+- **WHEN** an entry in `answers.json` has neither, and `settled.json` gives the same question with a `why`
+- **THEN** the run first clashes, and then proposes and says the answer with that line
+
+### Requirement: A run says what became of each answer, and later runs are given it
+
+`rollway planning change` SHALL say each entry of `answered` in one line, with its question, its answer, and the rule or why it needs none. `planned.json` SHALL give them in `answered`, and so SHALL a new proposal, as a reason `signal` whose link is `Answered: <that line>`. Work that joins a waiting proposal adds no reason to it. `given.md` SHALL hold each such line that a proposal on a due repository keeps, once, whatever became of the proposal.
+
+#### Scenario: Two answers in a new proposal
+
+- **WHEN** a run gives one answer with a rule and one with a `why`, and makes a new proposal
+- **THEN** its words give both, and `given.md` of the next run on the repository holds both lines
 
 ### Requirement: The session's file says where each unit goes and why
 

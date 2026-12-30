@@ -29,16 +29,17 @@ pub async fn status(host: &mut Host) -> Outcome {
         Ok((read, not_yet))
     });
     let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
-    let idle = Idle::of(host, &standing);
+    let known = amendments::known(host, &standing).await?;
+    let standing = &known.standing;
+    let idle = Idle::of(host, standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
-    let back = back::units(host, &standing).into_iter();
-    let back = back.chain(back::bolts(host, &standing));
+    let back = back::units(host, standing).into_iter();
+    let back = back.chain(back::bolts(host, standing));
     let mut waiting: Vec<_> = back.map(|(_, change)| change).collect();
     if idle.is_some() {
-        waiting.extend(bolts::waiting(host, &standing, &runs));
+        waiting.extend(bolts::waiting(host, standing, &runs));
     }
     let mut pages = Vec::new();
     let mut waits = Vec::new();
@@ -76,8 +77,10 @@ pub async fn status(host: &mut Host) -> Outcome {
             if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
                 waits.insert(0, branch(&bolt.name));
             }
-            let why = amendments::waits_for_planning(host, &standing, unit);
-            let for_planning = why.is_some();
+            let why = known.why_waits(host, unit);
+            let for_planning = standing.waits_for_planning(unit);
+            let for_whom = if for_planning { "planning" } else { "boom" };
+            let for_whom = why.as_ref().map(|_| for_whom.to_owned());
             let of_units = waits_words(&waits);
             // Last, since it ends with a command.
             let words = match why {
@@ -87,10 +90,15 @@ pub async fn status(host: &mut Host) -> Outcome {
             };
             let line = format!("{word:<9} {}  {words}", unit.name);
             pages.push(pages::plain(line.trim_end()));
-            if for_planning {
-                waits.insert(0, "planning".to_owned());
-            }
-            json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits, "waits_for_planning": for_planning})
+            waits.splice(0..0, for_whom);
+            json!({
+                "unit": unit.id,
+                "repository": unit.repository,
+                "name": unit.name,
+                "waits": waits,
+                "waits_for_planning": for_planning,
+                "rules_unread": known.rules_unread(unit),
+            })
         });
         json[key] = Value::Array(listed.collect());
     }

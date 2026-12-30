@@ -1,0 +1,14 @@
+{
+  "count": 0,
+  "place": null,
+  "draft": {
+    "bolts": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "name": "a-person-reads-each-name-whole",
+        "goal": "The goal of the bolt."
+      }
+    ],
+    "units": []
+  }
+}
