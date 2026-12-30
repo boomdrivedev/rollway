@@ -1098,6 +1098,9 @@ mod tests {
         format!("unit-{n}")
     }
 
+    /// What a test does to the stand-in once, while flume launches.
+    type AtLaunch = Box<dyn FnOnce(&mut State) + Send>;
+
     /// The hosts's other programs of a test, flume and Boom, as a state that
     /// their calls change.
     #[derive(Clone, Default)]
@@ -1144,7 +1147,7 @@ mod tests {
         /// What a test does at each call.
         at_each: Option<Box<dyn Fn() + Send>>,
         /// What a test does at the next launch that flume is asked for.
-        at_launch: Option<Box<dyn FnOnce(&mut State) + Send>>,
+        at_launch: Option<AtLaunch>,
     }
 
     impl Programs {
@@ -1877,14 +1880,15 @@ mod tests {
             starts(&host, &programs, 1, 1).await;
             let units = [on(3, &claim(4, 1), "change"), on(4, &claim(5, 1), "add")];
             support::made(&host, &id(0xa2), &[], &units).await;
-            let mut state = programs.state();
-            state.in_force.insert("a-rule-of-2".to_owned(), 2);
-            state.not_shown.push("a-rule-of-5".to_owned());
             let folders = folders(&kit);
-            state.at_each = Some(Box::new(move || {
-                assert_eq!(plan_now(&folders).plan.units.len(), 3);
-            }));
-            drop(state);
+            {
+                let mut state = programs.state();
+                state.in_force.insert("a-rule-of-2".to_owned(), 2);
+                state.not_shown.push("a-rule-of-5".to_owned());
+                state.at_each = Some(Box::new(move || {
+                    assert_eq!(plan_now(&folders).plan.units.len(), 3);
+                }));
+            }
             programs.forgets_calls();
 
             let known = read(&host).await;
@@ -2145,16 +2149,17 @@ mod tests {
             let read = Arc::new(Mutex::new(0));
             let (count, at_each) = (Arc::clone(&read), folders(&kit));
             let at_launch = folders(&kit);
-            let mut state = programs.state();
-            state.at_each = Some(Box::new(move || {
-                assert!(plan_now(&at_each).plan.units.len() >= 2);
-                *count.lock().unwrap() += 1;
-            }));
-            state.at_launch = Some(Box::new(move |state| {
-                state.in_force.insert("a-rule-of-2".to_owned(), 2);
-                says_yes(&at_launch, id(0xa2));
-            }));
-            drop(state);
+            {
+                let mut state = programs.state();
+                state.at_each = Some(Box::new(move || {
+                    assert!(plan_now(&at_each).plan.units.len() >= 2);
+                    *count.lock().unwrap() += 1;
+                }));
+                state.at_launch = Some(Box::new(move |state| {
+                    state.in_force.insert("a-rule-of-2".to_owned(), 2);
+                    says_yes(&at_launch, id(0xa2));
+                }));
+            }
             programs.forgets_calls();
 
             let answer = run(&mut host, None).await.unwrap();
