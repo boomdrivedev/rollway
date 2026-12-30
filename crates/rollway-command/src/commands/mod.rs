@@ -954,7 +954,11 @@ mod tests {
             ),
             (
                 Some("rollway proposals"),
-                &["repository-waits", "unit-waits-for-planning"],
+                &[
+                    "repository-waits",
+                    "unit-waits-for-planning",
+                    "unit-in-proposal",
+                ],
             ),
             (
                 Some("rollway proposals --all"),
@@ -972,6 +976,7 @@ mod tests {
                     "proposal-has-parts",
                     "proposal-signed-by-member",
                     "claim-with-no-reason",
+                    "place-with-no-work",
                 ],
             ),
             (
@@ -996,6 +1001,10 @@ mod tests {
                     "wait-unknown",
                     "wait-across-bolts",
                     "wait-not-merged",
+                    "wait-twice",
+                    "wait-within-bolt",
+                    "wait-not-running",
+                    "waits-set-since",
                 ],
             ),
             (
@@ -1018,6 +1027,17 @@ mod tests {
                     "act-not-counted",
                     "act-not-judged",
                     "unreadable",
+                    "milestone-exists",
+                    "milestone-unknown",
+                    "milestone-reached",
+                    "milestones-changed-since",
+                    "milestone-with-no-target",
+                    "target-exists",
+                    "target-unknown",
+                    "target-ended",
+                    "targets-differ",
+                    "target-not-met",
+                    "no-milestone-open",
                 ],
             ),
         ];
