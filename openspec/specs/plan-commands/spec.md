@@ -750,12 +750,16 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the dropped bolt had started and the place that its launch made still stands, the answer of the drop SHALL give the `flume drop` that gives it up, and SHALL give it with flume's words where flume does not say whether the place stands. It SHALL name no place that another launch made. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the dropped bolt had started and the place that its launch made still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 
 - **WHEN** a member drops a bolt whose place flume still holds
 - **THEN** the answer names the units that went with it and the `flume drop` of its place
+
+### Requirement: A drop names only the place of the bolt's own launch
+
+The answer of `rollway drop --bolt` SHALL name no place that another launch than the bolt's made. Where flume does not say whether the bolt's place stands, the answer SHALL give the `flume drop` with flume's words.
 
 #### Scenario: A place of the bolt's name that is not the bolt's
 

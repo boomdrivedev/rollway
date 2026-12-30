@@ -85,22 +85,26 @@ Where an answer approves the proposal on a drive with no cloud and the command r
 
 ### Requirement: A yes that drops a bolt gives the command that gives its place up
 
-Where a yes takes the last work out of an open bolt that had started, and so drops it, the answer SHALL give the `flume drop` that gives up the place that the bolt's launch made, where that place still stands. Where flume does not say whether it stands, the answer SHALL say so with flume's words and give the command too. It SHALL name no place that another launch made. Its JSON SHALL hold each such command in `give_up`. Rollway SHALL give up no place itself, and the yes SHALL stand whatever flume says.
+Where a yes takes the last work out of an open bolt that had started, and so drops it, the answer SHALL give the `flume drop` that gives up the place that the bolt's launch made, where that place still stands. It SHALL name no place that another launch made. Its JSON SHALL hold each such command in `give_up`. Rollway SHALL give up no place itself.
 
 #### Scenario: A yes that drops a bolt with a place
 
 - **WHEN** a member approves a proposal that drops the one unit of a bolt whose place flume holds, or moves it to another bolt
 - **THEN** the bolt is dropped, and the answer names the bolt and the `flume drop` of its place
 
-#### Scenario: A yes while flume is away
-
-- **WHEN** a member approves such a proposal and flume gives no answer
-- **THEN** the yes is taken, and the answer says that flume does not say whether the place stands, and gives the command
-
 #### Scenario: A place that another launch made
 
 - **WHEN** a member approves such a proposal, and the place of the bolt's name was made by another launch than the bolt's
 - **THEN** the answer names no `flume drop`
+
+### Requirement: A yes that drops a bolt stands whatever flume says
+
+Where a yes drops a bolt that had started and flume does not say whether the bolt's place stands, the yes SHALL stand. The answer SHALL say so with flume's words, and SHALL give the `flume drop` of the place too.
+
+#### Scenario: A yes while flume is away
+
+- **WHEN** a member approves a proposal that drops a bolt that had started, and flume gives no answer
+- **THEN** the yes is taken, and the answer says that flume does not say whether the place stands, and gives the command
 
 ### Requirement: A part's yes names each unit of the part that it makes or changes with its claims
 
