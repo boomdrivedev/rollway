@@ -726,20 +726,13 @@ pub fn drawn(
     })
 }
 
-/// Takes out of `proposed` each bolt that it makes and that a unit which
-/// `since` says was taken out left empty: a yes makes no such bolt.
+/// Takes out of `proposed` each new bolt that `since` says was left empty.
 fn leave_out_emptied(proposed: &mut Proposed, since: &Since) {
-    let units = &proposed.units;
-    let is_emptied = |id: &str| {
-        let was_in = |unit: &ProposedUnit| unit.bolt.as_deref() == Some(id);
-        since.taken_out.iter().any(was_in) && !units.iter().any(was_in)
-    };
-    proposed
-        .bolts
-        .retain(|bolt| !bolt.new || !is_emptied(&bolt.bolt));
+    let emptied = since.emptied_bolts(&proposed.bolts, &proposed.units);
+    proposed.bolts.retain(|bolt| !emptied.contains(&bolt.bolt));
     proposed
         .bolt_changes
-        .retain(|bolt| bolt.is != BoltIs::New || !is_emptied(&bolt.bolt));
+        .retain(|bolt| !emptied.contains(&bolt.bolt));
 }
 
 /// Adds the lines of `text`, words to read, to `page`.

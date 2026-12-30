@@ -6,7 +6,9 @@ use std::collections::BTreeMap;
 use rollway_rules::act::{ChangeProposal, Propose};
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::since::{since_made, Since, SinceMade};
-use rollway_rules::{judge, Act, Change, Does, NewUnit, ProposedUnit, Standing, Unit, UnitState};
+use rollway_rules::{
+    judge, Act, Change, Does, NewUnit, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+};
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 const PROPOSAL: &str = "e0000000000000000000000000000001";
@@ -252,4 +254,30 @@ fn a_unit_taken_out_twice_is_named_once() {
     assert_eq!(since.marks, marks(&[]));
     assert_eq!(gone(&since), ["a2"]);
     assert_eq!(since.taken_out[0].words, "Other words.");
+}
+
+/// Of three new bolts, the one whose one unit was taken out is named, and
+/// neither the one that still holds a unit nor the one that never held any.
+#[test]
+fn a_new_bolt_that_taken_out_units_left_empty() {
+    let bolt = |id: &str| ProposedBolt {
+        bolt: id.to_owned(),
+        repository: ROLLWAY.to_owned(),
+        name: format!("bolt-{id}"),
+        goal: format!("The goal of {id}."),
+        new: true,
+    };
+    let unit_in = |id: &str, bolt: &str| {
+        let unit = NewUnit {
+            bolt: Some(bolt.to_owned()),
+            ..unit(id, &format!("unit-{id}"), &[])
+        };
+        ProposedUnit::of(&unit, Does::Add)
+    };
+    let since = Since {
+        taken_out: vec![unit_in("a1", "b1"), unit_in("a2", "b2")],
+        ..Since::default()
+    };
+    let bolts = ["b1", "b2", "b3"].map(bolt);
+    assert_eq!(since.emptied_bolts(&bolts, &[unit_in("a3", "b2")]), ["b1"]);
 }

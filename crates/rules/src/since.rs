@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use crate::plan::{Plan, Standing};
-use crate::proposal::{Does, ProposedUnit};
+use crate::proposal::{Does, ProposedBolt, ProposedUnit};
 use crate::proposing::{proposed, View};
 
 /// What agents' changes did to a unit since its proposal was made.
@@ -33,6 +33,20 @@ pub struct Since {
     /// hold now, once each, as it was before it last went, in the order in
     /// which they last went.
     pub taken_out: Vec<ProposedUnit>,
+}
+
+impl Since {
+    /// The id of each bolt of `bolts` that the proposal makes and that a unit
+    /// taken out left empty, in their order: a yes makes no such bolt. `bolts`
+    /// and `units` are the proposal's as its changes leave them.
+    pub fn emptied_bolts(&self, bolts: &[ProposedBolt], units: &[ProposedUnit]) -> Vec<String> {
+        let is_emptied = |bolt: &&ProposedBolt| {
+            let was_in = |unit: &ProposedUnit| unit.bolt.as_ref() == Some(&bolt.bolt);
+            bolt.new && self.taken_out.iter().any(was_in) && !units.iter().any(was_in)
+        };
+        let emptied = bolts.iter().filter(is_emptied);
+        emptied.map(|bolt| bolt.bolt.clone()).collect()
+    }
 }
 
 /// One unit through the changes of a proposal, whatever id it has.
