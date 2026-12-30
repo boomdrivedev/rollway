@@ -132,7 +132,7 @@ An end by the intents SHALL hold `outcome`: `done`, `canceled` or `rejected`, ho
 
 ### Requirement: A member leaves signals of an elaboration alone
 
-`v1.ElaborationSignalsRead` SHALL keep its signals with the elaboration, as those of a yes, so that their words are new no more. A signal that the elaboration holds already SHALL change nothing. The rules SHALL refuse one that names a signal twice, and one of an elaboration that was sent back or dropped, or that Rollway does not hold.
+`v1.ElaborationSignalsRead` SHALL keep its signals with the elaboration, as those of a yes, so that their words are new no more, and SHALL be the newest event about it. A signal that the elaboration holds already SHALL change nothing. The rules SHALL refuse one that names a signal twice, and one of an elaboration that was sent back or dropped, or that Rollway does not hold.
 
 #### Scenario: A yes signed before a signal was left
 
@@ -150,7 +150,7 @@ An intent that joins SHALL stand last in the elaboration's list, and the rules S
 
 ### Requirement: An answer names the elaboration as its member read it
 
-Each answer to an elaboration, a no too, SHALL name it by `elaboration_hash`: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON of `format`, `rollway-elaboration/1`, `elaboration`, its newest `subject`, `intents` in its event's order with those that joined last, `kind` with no version, `based_on`, and `last_event`, the store's number of the newest event about it. The rules SHALL refuse an answer that names another hash.
+Each answer to an elaboration, a no too, SHALL name it by `elaboration_hash`: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON of `format`, `rollway-elaboration/1`, `elaboration`, its newest `subject`, `intents` in its event's order with those that joined last, `kind` with no version, `based_on`, and `last_event`, the store's number of the newest event about it that the rules took. The rules SHALL refuse an answer that names another hash.
 
 #### Scenario: The published hash
 

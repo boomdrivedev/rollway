@@ -188,8 +188,9 @@ pub enum MilestoneChange {
 /// What a proposal offers the drive's milestones: the store's `milestones`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Offered {
-    /// The milestones that the yes makes, each last in the drive's order. The
-    /// targets of each are its places.
+    /// The milestones that the yes makes, each last in the drive's order, so
+    /// the order of this list is the order that they get. The targets of each
+    /// are its places.
     pub new: Vec<OfferedMilestone>,
     pub places: Vec<MilestonePlace>,
 }
@@ -317,12 +318,12 @@ impl Offered {
         own
     }
 
-    /// It as a hash holds it: the new milestones in the order of their ids,
-    /// and the places in that of their claims and then of the bytes of each
-    /// one's own RFC 8785 JSON.
+    /// It as a hash holds it: the new milestones in the order of the event's
+    /// own list, which nobody sorts, since a yes gives them that order and so
+    /// decides which work goes first; and the places in the order of their
+    /// claims and then of the bytes of each one's own RFC 8785 JSON.
     pub(crate) fn in_order(&self) -> Offered {
         let mut offered = self.clone();
-        offered.new.sort_by(|a, b| a.milestone.cmp(&b.milestone));
         offered
             .places
             .sort_by_cached_key(|place| (place.claim().to_owned(), canonical(&json!(place))));

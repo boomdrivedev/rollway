@@ -462,6 +462,37 @@ fn the_places_in_the_hash_of_a_proposal() {
     assert_ne!(hash(&[one]), both);
 }
 
+/// A yes gives the new milestones the order of the proposal's own list, so that
+/// order is in both hashes: two of them the other way round are another
+/// proposal and another part, and a yes over the first order is refused.
+#[test]
+fn the_new_milestones_in_the_hash_of_a_proposal() {
+    const LAST: u8 = 0xd4;
+    let made = |new: &[u8]| {
+        let places = [
+            place(SAYS, "beta", NEW, MORE),
+            place(LOADS, "beta", LAST, MORE),
+        ];
+        let units = [adds(1, SAYS), adds(2, LOADS)];
+        let mut standing = offered(&units, offers(new, &places));
+        let parts = parts_set(&standing, PLAN, &[(ADA, &[1, 2])]);
+        takes(&mut standing, "v1.ProposalPartsSet", parts);
+        standing
+    };
+    let one = made(&[NEW, LAST]);
+    let mut other = made(&[LAST, NEW]);
+    let (first, second) = (hashes(&one, PLAN, &[ADA]), hashes(&other, PLAN, &[ADA]));
+    assert_ne!(first[0], second[0]);
+    assert_ne!(first[1], second[1]);
+
+    let yes = part_answered(&one, PLAN, Some(ADA), "approved");
+    let refused = refuses(&other, "v1.ProposalPartAnswered", yes);
+    assert_eq!(refused.rule, Rule::ProposalChangedSince);
+    let yes = part_answered(&other, PLAN, Some(ADA), "approved");
+    takes(&mut other, "v1.ProposalPartAnswered", yes);
+    assert_eq!(order(&other), [id(FIRST), id(NEXT), id(LAST), id(NEW)]);
+}
+
 /// A bolt that a member moved is marked as placed by them until a member gives
 /// it back to the order; an agent's move leaves the mark.
 #[test]

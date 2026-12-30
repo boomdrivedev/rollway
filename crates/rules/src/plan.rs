@@ -114,8 +114,9 @@ pub struct Elaboration {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub based_on: Vec<String>,
     pub state: ElaborationState,
-    /// The number, in the store's order, of the newest event about it, which
-    /// [`crate::judge_at`] gives.
+    /// The number, in the store's order, of the newest event about it that the
+    /// rules took, signals left alone among them, which [`crate::judge_at`]
+    /// gives. A refused event leaves it.
     #[serde(default, skip_serializing_if = "is_no_event")]
     pub last_event: u64,
     /// Its newest yes, by the hash of the signed act, until a start or an end

@@ -243,12 +243,17 @@ A drop of the last unit of a proposal that names a claim SHALL take the claim's 
 
 ### Requirement: A changed place asks the parts of its claim again
 
-The hash of a proposal SHALL hold the whole of its `milestones`. The hash of a part SHALL hold the places of the claims that its units name, and the new milestones that those are in.
+The hash of a proposal SHALL hold the whole of its `milestones`. The hash of a part SHALL hold the places of the claims that its units name, and the new milestones that those are in. Both SHALL hold the new ones in the order of the event's own list, which nobody sorts, since the yes gives them that order.
 
 #### Scenario: A place changed after a yes of each part
 
 - **WHEN** two parts hold units of one claim each, and a change moves the place of one claim
 - **THEN** the part of that claim waits for its yes again, and the hash of the other part is as it was
+
+#### Scenario: Two new milestones in the other order
+
+- **WHEN** a member makes a yes over a proposal of two new milestones, and the store holds that proposal with the two in the other order
+- **THEN** its hash is another, and the rules refuse the yes
 
 ### Requirement: The yes sets the places
 
