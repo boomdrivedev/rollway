@@ -885,12 +885,16 @@ The launch that Rollway asks of flume for a unit SHALL name each claim of the un
 
 ### Requirement: A launch gives the title that its work lands under
 
-Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and each launch of a bolt's place the bolt's goal with no full stop at its end, so that the history of main names the work by it (`flume-lands-a-place-under-its-title-and-its-kinds-type@5da0e64a820a`). The title SHALL be one line of at most 200 characters, cut after a whole word where it is longer, or within its first word where that alone is, and the name in plain words where a unit's words open with no title or a bolt's goal says nothing. The `flume launch` that an answer gives for a bolt whose place was dropped SHALL give the same title. Rollway SHALL add no type to a title.
+Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and each launch of a bolt's place the bolt's goal with no full stop at its end, so that the history of main names the work by it (`flume-lands-a-place-under-its-title-and-its-kinds-type@5da0e64a820a`). Rollway SHALL add no type to a title. The `flume launch` that an answer gives for a bolt whose place was dropped SHALL give the same title.
 
 #### Scenario: A bolt and its unit
 
 - **WHEN** a pass launches a bolt whose goal is `Friends are greeted.` and its unit titled `Greet a friend`
 - **THEN** the bolt's launch gives the title `Friends are greeted`, and the unit's `Greet a friend`
+
+### Requirement: A launch's title is one line of at most 200 characters
+
+The title that a launch gives SHALL be one line of at most 200 characters, cut after a whole word where it is longer, or within its first word where that alone is longer. It SHALL be the name in plain words where a unit's words open with no title or a bolt's goal says nothing.
 
 #### Scenario: A unit with no title
 
