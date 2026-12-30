@@ -16,10 +16,9 @@ tasks:
     inputs: ['/crates/rules/Cargo.toml', '/crates/rules/{src,tests}/**/*.rs', '/crates/rules/tests/wasm/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # /flake.lock locks the binaryen whose wasm-opt builds the module.
   test:
     script: 'cargo test -p rollway-rules && sh crates/rules/test-wasm.sh'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # The tests named after `--`, as `moon run rules:test-files -- --test rules cases::`.
