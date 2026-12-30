@@ -956,9 +956,9 @@ fn from_boom(
     Ok(drive)
 }
 
-/// What each rule of `brief` superseded that no unit in work of `plans` names by
-/// its own name. The run stops where Boom does not say it: the rule would pass
-/// for a new one beside the unit that made the older claim hold.
+/// What each rule of `brief` superseded that a unit in work of `plans` does not
+/// name by its own name. The run stops where Boom does not say it: the rule would
+/// pass for a new or a planned one beside the unit that made the older claim hold.
 fn supersedes(run: &dyn Run, brief: &Brief, plans: &[OpenPlan]) -> Result<Supersedes, String> {
     let rules = find::may_supersede(brief, plans).into_iter();
     rules

@@ -52,7 +52,7 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         let in_work = [UnitIs::Queued, UnitIs::Started, UnitIs::CameBack];
         unit.state.is_some_and(|state| in_work.contains(&state))
     });
-    let rests_on: Vec<String> = rests_on.flat_map(|unit| unit.rules.clone()).collect();
+    let rests_on: Vec<Vec<String>> = rests_on.map(|unit| unit.rules.clone()).collect();
     let runs = runs(host, run, claims).unwrap_or_else(|why| {
         unread.push(why);
         Vec::new()
@@ -75,10 +75,10 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         });
         let of_brief = briefed.iter().find(|one| one.claim == *claim);
         let mut accepted = accepted(claim, &run.repository, of_brief.copied(), accepted_in);
-        // Asked where the find asks it too: a unit in work can be on the older
-        // claim only where none names this one.
-        let is_named = rests_on.iter().any(|cited| same_rule(cited, claim));
-        if !rests_on.is_empty() && !is_named {
+        // Asked where the find asks it too: a unit in work that does not name this
+        // claim can be on the older one, whatever another unit names.
+        let mut in_work = rests_on.iter();
+        if in_work.any(|rules| !rules.iter().any(|cited| same_rule(cited, claim))) {
             match boom::superseded(&*host.run, claim, host.store.drive().as_str()) {
                 Ok(older) => {
                     let names = older.iter().map(|older| record_name(older).to_owned());
@@ -468,16 +468,24 @@ mod tests {
 
     /// The ask says nothing of a claim that a started unit is behind, by the
     /// claim that it supersedes, though a run planned to the entry that accepted
-    /// it. Where Boom does not say what it supersedes, that is said.
+    /// it, and also where a queued unit names it. Where Boom does not say what it
+    /// supersedes, that is said.
     #[test]
     fn a_claim_that_supersedes_the_one_of_a_started_unit() {
         const OLDER: &str = "an-older-rule@111111111111";
-        for boom_says in [true, false] {
+        for (boom_says, is_named) in [(true, false), (true, true), (false, false), (false, true)] {
             kit::run(Setup::default(), move |kit| async move {
                 let mut host = support::host(&kit, "");
                 let mut unit = no_bolt(&id(0xc1), "tidy");
                 unit["claims"] = json!([OLDER]);
-                support::approved(&host, id(0xa1), &[], &[unit]).await;
+                let mut beside = no_bolt(&id(0xc2), "tidy-again");
+                beside["claims"] = json!([CLAIM]);
+                let units = if is_named {
+                    vec![unit, beside]
+                } else {
+                    vec![unit]
+                };
+                support::approved(&host, id(0xa1), &[], &units).await;
                 let started = json!({
                     "unit": id(0xc1), "place": support::PLACE, "branch": "main",
                     "at": support::AT, "seq": 1,

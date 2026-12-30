@@ -180,8 +180,9 @@ pub type Read = BTreeMap<String, Whole>;
 pub type Supersedes = BTreeMap<String, Vec<String>>;
 
 /// Each rule of `brief` of which Boom is asked what it superseded, over `plans`
-/// as [`due`] takes them: a planned one of a repository with units in work,
-/// none of which names it by its own name.
+/// as [`due`] takes them: a planned one of a repository where a unit in work
+/// does not name it by its own name, whatever another unit names. That unit can
+/// rest on the older claim.
 pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a str> {
     let mut rules = BTreeSet::new();
     for (repository, plan) in brief.repositories.iter().zip(plans) {
@@ -189,13 +190,10 @@ pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a s
             let units = plan.units.iter().chain(&plan.until_then);
             units.filter(|held| matches!(held.stands, UnitStands::Queued | UnitStands::Started))
         };
-        if in_work().next().is_none() {
-            continue;
-        }
         let planned = repository.claims.iter();
         let planned = planned.filter(|claim| walk::unplanned(claim).is_none());
         rules.extend(planned.map(|claim| claim.claim.as_str()).filter(|rule| {
-            !in_work().any(|held| held.unit.claims.iter().any(|cited| same_rule(cited, rule)))
+            in_work().any(|held| !held.unit.claims.iter().any(|cited| same_rule(cited, rule)))
         }));
     }
     rules
@@ -874,7 +872,8 @@ mod tests {
     }
 
     /// What a find sorts and asks over `standing`, whose attempts have
-    /// `amended`, where [`NEWER`] supersedes the claims `older`.
+    /// `amended`, where [`NEWER`] supersedes the claims `older`. Boom is asked of
+    /// that only where [`may_supersede`] says so.
     fn found(
         standing: &Standing,
         amended: &[WorkAttemptAmended],
@@ -885,7 +884,8 @@ mod tests {
         let standing = resting(standing, &started);
         let plans = [OpenPlan::of(&standing, ROLLWAY, &[])];
         let older: Vec<String> = older.iter().map(|&older| older.to_owned()).collect();
-        let supersedes = Supersedes::from([(NEWER.to_owned(), older)]);
+        let asked = may_supersede(&brief, &plans).into_iter();
+        let supersedes: Supersedes = asked.map(|rule| (rule.to_owned(), older.clone())).collect();
         let (due, unplanned) = due(&brief, &plans, &started, &supersedes);
         assert_eq!(unplanned, []);
         let sorted = Sorted {
@@ -958,6 +958,16 @@ mod tests {
                 Some(Is::Changed),
                 vec![("greet", BEFORE), ("greet-again", BEFORE)],
                 vec!["greet", "greet-again"],
+                vec![],
+            ),
+            (
+                "on a claim that the rule supersedes, beside one on the due version",
+                vec![one(BEFORE, Started), beside(NEWER)],
+                false,
+                vec![],
+                Some(Is::Changed),
+                vec![("greet", BEFORE)],
+                vec!["greet"],
                 vec![],
             ),
             (

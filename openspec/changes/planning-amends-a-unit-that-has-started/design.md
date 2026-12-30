@@ -55,7 +55,7 @@ The ask reads Rollway's store before its launch for this, and makes none where t
 
 It is asked also while a proposal waits in the repository, since an amendment changes no plan. A unit that came back stays in `held`. The walk of versions 1 and 2 stays as it is: the find adds these questions itself.
 
-A due rule can supersede a claim of another name. Boom's versions of the due rule give what each supersedes. The find reads them only for a due rule that no unit in work names by its own name, and only where the repository has units in work. A unit on the superseded claim then counts as on another version, whether it is queued or started, and `names` is the superseded version.
+A due rule can supersede a claim of another name. Boom's versions of the due rule give what each supersedes. The find reads them for each due rule of a repository where a unit in work does not name it by its own name, whatever another unit names, and the ask does the same. A unit on the superseded claim then counts as on another version, whether it is queued or started, and `names` is the superseded version.
 
 ### 4. A keep is an amendment too
 
