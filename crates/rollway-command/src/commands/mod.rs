@@ -928,6 +928,7 @@ mod tests {
                     "bolt-not-came-back",
                     "bolt-retry-not-a-members",
                     "launch-not-last",
+                    "rule-not-known",
                 ],
             ),
             (
