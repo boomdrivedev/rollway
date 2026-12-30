@@ -623,14 +623,14 @@ fn a_pass_with_a_stand_in_flume() {
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
     // The bolt's launch gives the id that its merge is asked for by.
     let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
-    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --priority 5 --id {id}");
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --title=A drive runs its plan --recipient boomdrive/planner --priority 5 --id {id}");
     assert_eq!(
             asked.lines().collect::<Vec<_>>(),
             [
                 "launches --json --drive local --after 0",
                 "clone --json boomdrivedev/rollway",
                 &of_the_bolt,
-                "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
+                "launch --json --drive local --repository /clones/rollway --kind change --name first --title=first --base bolt/the-bolt --brief=The first unit.",
                 "launches --json --drive local --after 20",
             ]
         );

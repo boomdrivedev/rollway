@@ -94,6 +94,9 @@ pub struct Launch {
     /// The kind, whose version flume picks where it names none.
     pub kind: String,
     pub name: String,
+    /// The line that the work lands under, after the type that flume gives
+    /// it, or none for flume's own.
+    pub title: Option<String>,
     /// The branch to start from, or none for the repository's default
     /// branch.
     pub base: Option<String>,
@@ -1107,6 +1110,10 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         .arg("--repository")
         .arg::<&Path>(&launch.repository)
         .args(["--kind", &launch.kind, "--name", &launch.name]);
+    // In one argument, as the brief is.
+    if let Some(title) = &launch.title {
+        command.arg(format!("--title={title}"));
+    }
     if let Some(base) = &launch.base {
         command.args(["--base", base]);
     }
@@ -1243,6 +1250,7 @@ mod tests {
             repository: "/clones/rollway".into(),
             kind: "change".into(),
             name: "the-unit".into(),
+            title: Some("--The title".into()),
             base: Some("bolt/the-bolt".into()),
             rules: vec!["b-rule@0123456789ab".into(), "a-rule@ba9876543210".into()],
             brief: "--The words.".into(),
@@ -1347,8 +1355,8 @@ mod tests {
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base, no rule, no recipient
-    /// and no priority.
+    /// launch with every field, and one with no title, no base, no rule, no
+    /// recipient and no priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -1357,6 +1365,7 @@ mod tests {
         clone(&script, "boomdrivedev/rollway").unwrap_err();
         launch(&script, &a_launch()).unwrap_err();
         let plain = Launch {
+            title: None,
             base: None,
             rules: Vec::new(),
             recipient: None,
@@ -1385,6 +1394,7 @@ mod tests {
             "the-unit",
         ];
         let whole = [
+            "--title=--The title",
             "--base",
             "bolt/the-bolt",
             "--rule",
