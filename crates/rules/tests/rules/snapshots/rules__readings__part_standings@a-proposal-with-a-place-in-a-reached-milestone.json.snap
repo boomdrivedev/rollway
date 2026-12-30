@@ -1,0 +1,63 @@
+---
+source: crates/rules/tests/rules/readings.rs
+expression: "answer(rollway_rules::part_standings_json(&standing))"
+input_file: crates/rules/tests/readings/a-proposal-with-a-place-in-a-reached-milestone.json
+---
+[
+  {
+    "proposal": "000000000000000000000000000000a1",
+    "changes": 0,
+    "parts": [
+      {
+        "part": {
+          "owner": null,
+          "intents": [],
+          "bolts": [],
+          "units": [
+            {
+              "does": "add",
+              "id": "000000000000000000000000000000c1",
+              "repository": "acme/atlas",
+              "bolt": null,
+              "name": "name-it",
+              "kind": "change",
+              "words": "Do name-it.",
+              "points": 3,
+              "claims": [
+                "each-page-says-what-it-is@0a1b2c3d4e5f"
+              ],
+              "waits": []
+            }
+          ],
+          "no_work": [],
+          "milestones": {
+            "new": [],
+            "places": [
+              {
+                "type": "channel",
+                "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+                "milestone": "000000000000000000000000000000d1",
+                "target": "000000000000000000000000000000e3",
+                "repository": "acme/atlas",
+                "component": "site",
+                "channel": "beta"
+              },
+              {
+                "type": "channel",
+                "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+                "milestone": "000000000000000000000000000000d2",
+                "target": "000000000000000000000000000000e3",
+                "repository": "acme/atlas",
+                "component": "site",
+                "channel": "beta"
+              }
+            ]
+          }
+        },
+        "state": "waiting",
+        "answer": null,
+        "stands": false
+      }
+    ]
+  }
+]

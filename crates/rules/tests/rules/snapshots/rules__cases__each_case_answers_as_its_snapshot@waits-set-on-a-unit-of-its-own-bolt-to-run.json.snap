@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/waits-set-on-a-unit-of-its-own-bolt-to-run.json
+---
+{
+  "refused": {
+    "rule": "waits-circle",
+    "words": "unit 000000000000000000000000000000c3 (log-it) would wait for itself through the units that it waits for",
+    "offer": []
+  }
+}

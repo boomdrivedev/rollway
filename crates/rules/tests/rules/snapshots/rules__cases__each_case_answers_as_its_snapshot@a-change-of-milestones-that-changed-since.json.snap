@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-change-of-milestones-that-changed-since.json
+---
+{
+  "refused": {
+    "rule": "milestones-changed-since",
+    "words": "the drive's milestones are not as the maker of this act read them: the act names them by the hash 15ba5b0a7b6e9aa000da030ee7ae4e5b1cedf429caf2159f81f47735c0ae7fed, and their hash is d7786958bfeaa214044b6fca3897afd5cb2133cfd50756d0a4afd7b7f7a8e8bf; read them again",
+    "offer": []
+  }
+}

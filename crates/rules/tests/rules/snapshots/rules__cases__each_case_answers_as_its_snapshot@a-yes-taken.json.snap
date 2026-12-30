@@ -56,7 +56,10 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
             "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
           ],
           "waits": [
-            "a0000000000000000000000000000001"
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
           ],
           "state": "queued"
         },
@@ -87,7 +90,10 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
             "a-units-points-are-a-fibonacci-number-from-1-to-89@0123456789ab"
           ],
           "waits": [
-            "a0000000000000000000000000000009"
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000009"
+            }
           ],
           "state": "queued"
         },
@@ -158,7 +164,10 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
               "a-units-points-are-a-fibonacci-number-from-1-to-89@0123456789ab"
             ],
             "waits": [
-              "a0000000000000000000000000000009"
+              {
+                "type": "merged",
+                "unit": "a0000000000000000000000000000009"
+              }
             ]
           },
           {
@@ -222,7 +231,10 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
                 "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
               ],
               "waits": [
-                "a0000000000000000000000000000001"
+                {
+                  "type": "merged",
+                  "unit": "a0000000000000000000000000000001"
+                }
               ],
               "state": "queued"
             },

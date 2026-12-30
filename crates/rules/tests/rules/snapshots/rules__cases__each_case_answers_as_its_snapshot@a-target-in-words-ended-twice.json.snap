@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-target-in-words-ended-twice.json
+---
+{
+  "refused": {
+    "rule": "target-ended",
+    "words": "target 000000000000000000000000000000e2 of milestone 000000000000000000000000000000d1 (pages-named) has ended",
+    "offer": []
+  }
+}

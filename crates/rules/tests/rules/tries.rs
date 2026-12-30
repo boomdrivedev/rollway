@@ -360,7 +360,7 @@ fn dropped_by_a_plan(
         "v1.ProposalMade",
         json!({
             "proposal": proposal, "repositories": ["acme/atlas"], "place": null, "point": 0,
-            "reasons": [{"why": "asked", "link": null}], "no_work": [], "bolts": [], "units": units, "at": AT,
+            "reasons": [{"why": "asked", "link": null}], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": units, "at": AT,
         }),
     );
     assert!(standing.plan.bolts[0].is_open());

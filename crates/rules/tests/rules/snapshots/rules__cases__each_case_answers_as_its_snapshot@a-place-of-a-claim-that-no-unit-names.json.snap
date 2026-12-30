@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-place-of-a-claim-that-no-unit-names.json
+---
+{
+  "refused": {
+    "rule": "place-with-no-work",
+    "words": "the proposal gives each-page-loads-in-a-second@5e6f7a8b9c0d a place, and none of its units names it",
+    "offer": []
+  }
+}

@@ -1,0 +1,40 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-of-another-name-beside-one-that-waits.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "state": "waiting",
+        "last_event": 12
+      },
+      {
+        "elaboration": "000000000000000000000000000000e2",
+        "subject": "When a refund is checked",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6"
+        ],
+        "kind": "research",
+        "based_on": [
+          "000000000000000000000000000000e1"
+        ],
+        "state": "waiting"
+      }
+    ]
+  }
+}

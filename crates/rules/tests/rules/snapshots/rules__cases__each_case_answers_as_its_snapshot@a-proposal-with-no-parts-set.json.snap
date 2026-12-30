@@ -71,7 +71,10 @@ input_file: crates/rules/tests/cases/a-proposal-with-no-parts-set.json
             "a-units-points-are-a-fibonacci-number-from-1-to-89@0123456789ab"
           ],
           "waits": [
-            "a0000000000000000000000000000009"
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000009"
+            }
           ],
           "state": "queued"
         },
@@ -142,7 +145,10 @@ input_file: crates/rules/tests/cases/a-proposal-with-no-parts-set.json
               "a-units-points-are-a-fibonacci-number-from-1-to-89@0123456789ab"
             ],
             "waits": [
-              "a0000000000000000000000000000009"
+              {
+                "type": "merged",
+                "unit": "a0000000000000000000000000000009"
+              }
             ]
           },
           {
@@ -167,9 +173,10 @@ input_file: crates/rules/tests/cases/a-proposal-with-no-parts-set.json
             "owner": null,
             "answer": "approved",
             "changes": 0,
-            "part_hash": "d02f25e1dd80cd5ca25353b0d2103e3794537b5386b0214267cf63fc0c8e2019"
+            "part_hash": "2defc423a716c857292c1dd7dd22dc735cac80eed5327c6bb3301fc4ef794b77"
           }
         ],
+        "member_signed": true,
         "found": {
           "bolts": [
             {

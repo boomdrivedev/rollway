@@ -82,7 +82,7 @@ fn the_published_hashes() {
                 "claims": [],
                 "waits": [],
             }],
-            "no_work": [],
+            "no_work": [], "milestones": {"new": [], "places": []},
         }},
         {"name": "v1.ProposalPartAnswered", "args": sent_back},
     ]);

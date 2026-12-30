@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-withdrawal-with-no-reason-for-a-claim.json
+---
+{
+  "refused": {
+    "rule": "claim-with-no-reason",
+    "words": "the withdrawal of proposal 000000000000000000000000000000a1 gives no reason why no work is needed for each-page-loads-in-a-second@5e6f7a8b9c0d in acme/atlas, and no open unit of the plan names that claim there",
+    "offer": []
+  }
+}

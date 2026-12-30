@@ -63,7 +63,10 @@ input_file: crates/rules/tests/cases/new-work-after-a-members-change.json
             "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
           ],
           "waits": [
-            "a0000000000000000000000000000001"
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
           ],
           "state": "queued"
         },
@@ -162,13 +165,17 @@ input_file: crates/rules/tests/cases/new-work-after-a-members-change.json
                   "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
                 ],
                 "waits": [
-                  "a0000000000000000000000000000003"
+                  {
+                    "type": "merged",
+                    "unit": "a0000000000000000000000000000003"
+                  }
                 ]
               }
             }
           }
         ],
-        "state": "waiting"
+        "state": "waiting",
+        "member_signed": true
       }
     ]
   }

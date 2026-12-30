@@ -26,7 +26,8 @@ input_file: crates/rules/tests/cases/a-bolt-moved-after-another.json
           "repository": "boomdrivedev/rollway",
           "name": "c-third",
           "goal": "The c third lands.",
-          "state": "open"
+          "state": "open",
+          "placed_by_member": true
         },
         {
           "bolt": "b0000000000000000000000000000004",

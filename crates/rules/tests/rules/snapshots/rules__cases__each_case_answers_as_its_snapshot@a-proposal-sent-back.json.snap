@@ -49,7 +49,10 @@ input_file: crates/rules/tests/cases/a-proposal-sent-back.json
             "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
           ],
           "waits": [
-            "a0000000000000000000000000000001"
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
           ],
           "state": "queued"
         },

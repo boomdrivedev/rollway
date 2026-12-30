@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-reached-by-another-place.json
+---
+{
+  "refused": {
+    "rule": "targets-differ",
+    "words": "target 000000000000000000000000000000e1 of milestone 000000000000000000000000000000d2 (pages-fast) asks another thing than the act says",
+    "offer": []
+  }
+}
