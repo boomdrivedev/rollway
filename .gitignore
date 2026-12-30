@@ -9,4 +9,6 @@ devenv.local.nix
 .DS_Store
 
 /target
+/crates/brief/dist/
 /crates/rollway/dist/
+/crates/rules/dist/

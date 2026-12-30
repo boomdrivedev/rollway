@@ -6,9 +6,9 @@
 # crates from ROLLWAY_GIT_CRATES_CHECK. Each case is a list of what fails,
 # empty where it holds, so one failing case never stops the rest. The
 # test's cases read timber's policy for Rollway, .config/timber.toml, too
-# (a-version-belongs-to-a-declared-component), the workflows, the scripts
-# and the root's tasks, which make no version and no tag, the folder of
-# workflows, which holds sluice's pool and timber's one workflow, and the
+# (a-version-belongs-to-a-declared-component), sluice's gate,
+# .config/sluice.toml, the workflows, the scripts and the root's tasks, which
+# make no version and no tag, the folder of workflows, which holds sluice's pool and timber's one workflow, and the
 # workflow timber, which publishes each landing through timber's action
 # (every-merge-and-each-deploy-runs-one-timber-workflow). A check's result
 # is one line for each failure, `nix: <case>: <what>`.

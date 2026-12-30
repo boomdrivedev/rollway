@@ -6,8 +6,8 @@ layer: 'library'
 
 tasks:
   format:
-    script: 'cargo fmt --check -p rollway-rules && biome format crates/rules/tests'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    script: 'cargo fmt --check -p rollway-rules && biome format crates/rules/tests crates/rules/wasm-opt/package.json'
+    inputs: ['/crates/rules/**/*', '!/crates/rules/dist/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Clippy runs the compiler's type check, then its lints (one-task-per-check).
@@ -16,12 +16,22 @@ tasks:
     inputs: ['/crates/rules/Cargo.toml', '/crates/rules/{src,tests}/**/*.rs', '/crates/rules/tests/wasm/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # /flake.lock locks the binaryen whose wasm-opt builds the module.
   test:
     script: 'cargo test -p rollway-rules && sh crates/rules/test-wasm.sh'
-    inputs: ['/crates/rules/**/*', '/Cargo.toml', '/Cargo.lock', '/flake.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rules/**/*', '!/crates/rules/dist/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
+  # No layer: every branch's gate requires it by name and sends it to the pool, on
+  # one system, since a module is the same for every system. It holds the module to
+  # its cases before it packs it. Each input lies under a path of rollway's
+  # component in .config/timber.toml. The two modules' tasks build in one target
+  # folder, so one runs at a time.
+  dist-wasm:
+    command: 'sh crates/rules/dist-wasm.sh rollway-rules'
+    inputs: ['/crates/rules/**/*', '!/crates/rules/dist/**/*', '/crates/rules/{build,dist}-wasm.sh', '/crates/rules/wasm-opt/*', '/crates/rules/tests/wasm/held.mjs', '/Cargo.toml', '/Cargo.lock', '/crates/*/Cargo.toml', '/plugins/*/Cargo.toml', '/rust-toolchain.toml', '/.prototools']
+    outputs: ['dist/rollway-rules-wasm.tar.gz']
+    env: {CARGO_TARGET_DIR: 'target/dist-wasm'}
+    options: {runFromWorkspaceRoot: true, mutex: 'dist-wasm'}
   # The tests named after `--`, as `moon run rules:test-files -- --test rules cases::`.
   test-files:
     command: 'cargo test -p rollway-rules'
