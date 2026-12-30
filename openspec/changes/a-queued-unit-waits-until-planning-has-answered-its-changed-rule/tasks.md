@@ -67,3 +67,4 @@ What binds every task:
 - [x] 8.2 The brief's crate, which compiles `rules/src/waiting.rs`, lints clean. Check: `sluice exec main -- moon run brief:lint`.
 - [x] 8.3 The command's library lints clean. Check: `sluice exec main -- moon run command:lint`.
 - [x] 8.4 The command's library stands as its formatters lay it out. treefmt laid out the seven files that `verify.md` names, and nothing but their layout changed. Check: `sluice exec main -- moon run command:format`.
+- [x] 8.5 `proposal.md` names under "Left out" the planned unit that holds each part (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Check: `openspec validate a-queued-unit-waits-until-planning-has-answered-its-changed-rule --strict`.
