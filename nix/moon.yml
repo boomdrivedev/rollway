@@ -17,10 +17,10 @@ tasks:
     inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.toml', '/Cargo.lock', '/.prototools', '/plugins/claude-code/**/*']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
-  # The cases under nix/tests read timber's policy, the workflows, the scripts and
+  # The cases under nix/tests read timber's policy, sluice's gate, the workflows, the scripts and
   # the root's moon.yml too.
   test:
     script: 'sh nix/check.sh test'
-    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.lock', '/.prototools', '/.config/timber.toml', '/.github/workflows/**/*', '/**/*.sh', '!/**/.devenv/**', '!/**/.moon/cache/**', '!/target/**', '/moon.yml']
+    inputs: ['/flake.nix', '/flake.lock', '/nix/**/*', '/devenv.nix', '/devenv.lock', '/Cargo.lock', '/.prototools', '/.config/timber.toml', '/.config/sluice.toml', '/.github/workflows/**/*', '/**/*.sh', '!/**/.devenv/**', '!/**/.moon/cache/**', '!/target/**', '/moon.yml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}

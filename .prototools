@@ -5,3 +5,8 @@ rust = "1.99.1"
 # headwater's, timber's and weir's are built with.
 zig = "0.17.1"
 "cargo:cargo-zigbuild" = "0.24.1"
+# They build Rollway's WebAssembly modules (crates/rules/build-wasm.sh) and hold
+# them to their cases. The command is the release of the crate wasm-bindgen that
+# Cargo.lock locks.
+bun = "1.4.2"
+"cargo:wasm-bindgen-cli" = "0.2.127"

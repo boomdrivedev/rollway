@@ -1,5 +1,5 @@
 // Rollway's rules as WebAssembly, built for size with no custom section
-// (rollways-flake-gives-its-rules-as-webassembly-built-for-size), held to
+// (a-tools-webassembly-module-has-one-recipe-built-for-size), held to
 // the two tables of cases in bun: each case of crates/rules/tests/cases
 // judged by the module's `judge`, and each case of
 // crates/rules/tests/readings, the readings' table, read by its `proposed`

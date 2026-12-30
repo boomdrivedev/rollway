@@ -8,7 +8,8 @@ set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
 cd "$root"
 
-target=$(cargo metadata --format-version 1 --no-deps | jq -r .target_directory)
+target=$(cargo metadata --format-version 1 --no-deps |
+  sed -n 's/.*"target_directory":"\([^"]*\)".*/\1/p')
 module="$target/wasm/rollway-rules"
 sh crates/rules/build-wasm.sh rollway-rules "$module"
 ROLLWAY_RULES_WASM="$module" bun test crates/rules/tests/wasm "$@"
