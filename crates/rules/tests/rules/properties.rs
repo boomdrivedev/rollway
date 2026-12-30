@@ -21,7 +21,7 @@ use rollway_rules::act::{
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, AmendedTry, BoltState, Change, ElaborationState, OwnerSource, Part,
+    judge, turns, Act, AmendedTry, BoltState, Change, ElaborationState, Newest, OwnerSource, Part,
     PartState, Policy, Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit,
     UnitState,
 };
@@ -346,14 +346,45 @@ fn each_try_amended(standing: &Standing) -> Standing {
     standing.with_amended(&amended.collect::<Vec<_>>())
 }
 
+const REPLACED: &str = "a-rule-that-was-replaced@000000000001";
+const NOT_TOLD: &str = "a-rule-that-nothing-tells-of@000000000001";
+
+/// `standing` with the versions in force, where of each three units of its plan one
+/// names a replaced version, one a version of which the list says nothing, and one
+/// what it named, which is in force.
+fn told_in_part(standing: &Standing) -> Standing {
+    let in_force = |claim: &str, in_force: &str| Newest {
+        claim: claim.to_owned(),
+        in_force: Some(in_force.to_owned()),
+    };
+    let units = standing.plan.units.iter().flat_map(|unit| &unit.claims);
+    let kept = units.map(|claim| in_force(claim, claim));
+    let replaced = in_force(REPLACED, "a-rule-that-was-replaced@000000000002");
+    let newest = kept.chain([replaced]).collect();
+    let mut told = Standing {
+        newest: Some(newest),
+        ..standing.clone()
+    };
+    for (n, unit) in told.plan.units.iter_mut().enumerate() {
+        match n % 3 {
+            0 => unit.claims = vec![REPLACED.to_owned()],
+            1 => unit.claims = vec![NOT_TOLD.to_owned()],
+            _ => {}
+        }
+    }
+    told
+}
+
 proptest! {
     /// After each act, the units whose turn has come are those whose start
     /// the rules take and whose bolt is neither held nor back, each once and in
     /// order, also where each ended try had an amendment that planning has not
-    /// answered for: then no unit with such a try has its turn.
+    /// answered for: then no unit with such a try has its turn. Nor has one on a
+    /// replaced version, or on one that the versions in force say nothing of, and no
+    /// act changes that list.
     #[test]
     fn turns_are_the_starts_the_rules_take_outside_held_bolts(events in generate::sequences()) {
-        drive(&events, |_, act, _, after| {
+        drive(&events, |before, act, _, after| {
             if let Some(why) = turns_out_of_shape(after) {
                 panic!("after {act:?}, {why}");
             }
@@ -363,6 +394,19 @@ proptest! {
             }
             let mut given = turns(&amended).into_iter();
             assert!(given.all(|unit| unit.claims.is_empty() || after.tries(&unit.id).is_empty()));
+
+            let mut told = told_in_part(before);
+            let newest = told.newest.clone();
+            // Whether the act is taken or refused, what follows holds.
+            let _ = judge(&mut told, act);
+            assert_eq!(told.newest, newest, "after {act:?}");
+            if let Some(why) = turns_out_of_shape(&told) {
+                panic!("after {act:?}, with the versions in force, {why}");
+            }
+            for unit in turns(&told) {
+                let held = unit.claims.iter().any(|claim| claim == REPLACED || claim == NOT_TOLD);
+                assert!(!held, "after {act:?}, {unit:?} has its turn");
+            }
         });
     }
 
