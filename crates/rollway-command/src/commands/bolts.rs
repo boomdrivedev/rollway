@@ -865,15 +865,35 @@ pub(super) fn approval_awaited(host: &Host, bolt: &Bolt, head: Option<&str>) -> 
     }
 }
 
-/// The command that gives up the place of the dropped `bolt`, which had started
-/// by `runs`, or none where flume names none that stands.
-pub(super) fn dropped(host: &Host, bolt: &Bolt, runs: &Runs) -> Option<String> {
-    let unit = followed(bolt, &*host.run, &mut Clones::default()).ok()?;
-    let place = flume::status(&*host.run, &unit.folder, &unit.place).ok()?;
+/// What a member reads of the place of the dropped `bolt`, which had started
+/// by `runs`: the words, and the command that they name, which gives the place
+/// up. None where the bolt had not started, or where flume holds no place that
+/// the launch of its start made. Where flume does not say, the words say why.
+pub(super) fn gives_up(host: &Host, bolt: &Bolt, runs: &Runs) -> Option<(String, String)> {
     let of = OfMerge::of(runs, &bolt.bolt);
-    place
-        .filter(|place| of.is_of(place))
-        .map(|_| unit.flume("drop", ""))
+    // A place of the bolt's name is another launch's where the bolt has none
+    // (a-launch-belongs-to-the-unit-whose-start-names-its-id).
+    of.launch?;
+    let name = &bolt.name;
+    let not_said = |why: &str, place: &str| {
+        format!("flume does not say whether the place of bolt {name} still stands: {why}; {place}, give it up: ")
+    };
+    let unit = match followed(bolt, &*host.run, &mut Clones::default()) {
+        Ok(unit) => unit,
+        Err(why) => {
+            let place = format!("where it does, in a clone of {}", bolt.repository);
+            let command = format!("flume drop {}", flume::place_name(KIND, name));
+            return Some((not_said(&why, &place), command));
+        }
+    };
+    let command = unit.flume("drop", "");
+    match flume::status(&*host.run, &unit.folder, &unit.place) {
+        Ok(place) => place.filter(|place| of.is_of(place)).map(|_| {
+            let words = format!("The place of bolt {name} still stands; give it up: ");
+            (words, command)
+        }),
+        Err(why) => Some((not_said(&why, "where it does"), command)),
+    }
 }
 
 /// Each open bolt of `standing` whose merge failed or whose agent asks, by what

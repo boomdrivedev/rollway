@@ -350,11 +350,8 @@ pub async fn drop(
     };
     if let Some(bolt) = bolt.as_ref().filter(is_over) {
         // Its place is flume's, and holds what no plan asks for any more.
-        if let Some(command) = bolts::dropped(host, bolt, &runs) {
-            page.push(pages::command(
-                "Its place still stands; give it up: ",
-                &command,
-            ));
+        if let Some((words, command)) = bolts::gives_up(host, bolt, &runs) {
+            page.push(pages::command(&words, &command));
             args["give_up"] = json!(command);
         }
     }
@@ -1393,6 +1390,22 @@ mod tests {
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, "");
             assert!(outcome.unwrap().starts_with("done: "));
+        });
+    }
+
+    /// A bolt that has not started has no place, so a drop of it names none,
+    /// also where flume holds one of its name.
+    #[test]
+    fn a_bolt_dropped_before_it_started() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, key) = three_units(&kit).await;
+            let folder = std::path::Path::new("/clones/rollway");
+            let held = flume::status(&world, folder, "bolt--the-bolt").unwrap();
+            assert!(held.is_some());
+            let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned();
+            assert!(!answer.text().contains("flume drop"), "{}", answer.text());
+            assert_eq!(answer.json["give_up"], Value::Null);
         });
     }
 }
