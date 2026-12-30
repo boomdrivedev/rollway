@@ -20,5 +20,5 @@ inputs:
   # The published schemas. The marks.json of stores/rollway/ marks each version
   # of Rollway's store.
   schemas:
-    url: github:boomdrivedev/schemas/71788b416dbaaf8f914010c6dc53aec1f5ee1799
+    url: github:boomdrivedev/schemas/8636a05e1e55a86ab3f4e09db46838313daa95da
     flake: false

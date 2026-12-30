@@ -59,7 +59,7 @@ The store SHALL sync only where the `host.toml` that names its drive lists `roll
 
 ### Requirement: The store's events are the published schema that Rollway pins
 
-The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them.
+The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them. Each copy of a published example that the rules' tests hold SHALL be the one that the pinned copy gives.
 
 #### Scenario: The pinned copy and its Rust
 
@@ -70,6 +70,11 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 
 - **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
 - **THEN** `moon run command:test` fails, naming the generated file that differs
+
+#### Scenario: A published example changed and the rules' copy not
+
+- **WHEN** the pin moves to a commit that gives another form of an example that `crates/rules/tests/signed/` or `crates/rules/tests/starts/` holds
+- **THEN** `moon run command:test` fails, naming the event or the case that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 
