@@ -26,7 +26,7 @@ What binds every task:
 
 ## 3. Boom says what is in force
 
-- [ ] 3.1 `boom::in_force` in `src/boom.rs` follows decision 5. Write the test `the_versions_in_force` there, over a version in force, a replaced one, one that a rule of another name superseded which was itself amended, a chain of two such rules, a superseding version that is only proposed, a rule with nothing in force, a version that Boom does not hold, a name that Boom refuses, an answer without `accepted`, a named drive, and nothing cited. A Boom that does not run and one that does not answer in time each get one call for three names. Check: `sluice exec main -- moon run command:test-files -- --lib the_versions_in_force`.
+- [x] 3.1 `boom::in_force` in `src/boom.rs` follows decision 5. Write the test `the_versions_in_force` there, over a version in force, a replaced one, one that a rule of another name superseded which was itself amended, a chain of two such rules, a superseding version that is only proposed, a rule with nothing in force, a version that Boom does not hold, a name that Boom refuses, an answer without `accepted`, a named drive, and nothing cited. A Boom that does not run and one that does not answer in time each get one call for three names. Check: `sluice exec main -- moon run command:test-files -- --lib the_versions_in_force`.
 - [ ] 3.2 `src/commands/support.rs` has the helper of decision 9, and the stand-ins of `run.rs`, `follow.rs`, `watch.rs`, `start.rs`, `bolts.rs` and `amendments.rs` can answer by it. In `amendments.rs` each rule's version in force is what its test sets. Until 4.2 nothing calls it, so the tests that stand still pass. Check: `sluice exec main -- moon run command:lint`.
 
 ## 4. The plan says what a unit waits for
