@@ -1001,3 +1001,63 @@ fn a_place_is_a_bolts_by_its_launchs_id() {
         of_landed(),
     );
 }
+
+/// A launch that made a place says so by the number and the time of its own
+/// record, never by those of its end.
+#[test]
+fn a_launch_says_when_it_made_its_place() {
+    let own = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 1);
+    let held = Record {
+        number: 6,
+        ..launch_of(PLACE, Some(&own))
+    };
+    let ended = |outcome: &str| Record {
+        number: 7,
+        place: PLACE.to_owned(),
+        fact: Fact::End(End {
+            outcome: outcome.to_owned(),
+            commit: Some(HEAD.to_owned()),
+            ended_at: "2026-12-30T11:00:00Z".to_owned(),
+            reason: None,
+            head: None,
+        }),
+    };
+    let unread = |is_launch: bool| Record {
+        number: 6,
+        place: PLACE.to_owned(),
+        fact: Fact::Unread {
+            launch_id: Some(own.clone()),
+            is_launch,
+            why: "it has no name".to_owned(),
+        },
+    };
+    let says = |records: &[Record], expected: Result<Option<(i64, &str)>, &str>| {
+        let mut places = Places::default();
+        places.take(&[launch_of("by-hand", None)]);
+        // A read that gives a record again changes nothing.
+        for _ in 0..2 {
+            places.take(records);
+            let made = places.made(&own);
+            assert_eq!(
+                made.as_ref().map_err(String::as_str),
+                expected.as_ref().map_err(|why| *why),
+                "{records:?}"
+            );
+        }
+    };
+
+    says(&[], Ok(None));
+    says(std::slice::from_ref(&held), Ok(Some((6, AT))));
+    for outcome in ["landed", "dropped"] {
+        says(&[held.clone(), ended(outcome)], Ok(Some((6, AT))));
+    }
+    says(&[held, ended("refused")], Ok(None));
+    let why = "flume's record of its launch does not read: it has no name";
+    says(&[unread(true)], Err(why));
+    says(&[unread(true), ended("landed")], Err(why));
+    says(&[unread(true), ended("refused")], Ok(None));
+    says(
+        &[unread(false)],
+        Err("flume's store gives no record of its launch, only of its end"),
+    );
+}

@@ -226,6 +226,9 @@ pub struct Places {
     /// The place of each launch that has an id, by that id, also where its
     /// record does not read.
     launches: BTreeMap<String, String>,
+    /// The number and the time of the own record of each launch that has an
+    /// id, by that id, or why that record does not read.
+    made: BTreeMap<String, Result<(i64, String), String>>,
     /// Each record that is no launch, in flume's order: a started unit's
     /// end that no run holds is taken again in each pass.
     ends: Vec<Record>,
@@ -252,6 +255,14 @@ impl Places {
             };
             if let Some(launch) = launch_id {
                 self.launches.insert(launch.clone(), record.place.clone());
+                let made = match &record.fact {
+                    Fact::Launch(launch) => Some(Ok((record.number, launch.launched_at.clone()))),
+                    Fact::Unread { why, .. } if is_launch => Some(Err(why.clone())),
+                    _ => None,
+                };
+                if let Some(made) = made {
+                    self.made.insert(launch.clone(), made);
+                }
             }
             let is_held = self.ends.iter().any(|held| held.number == record.number);
             if !is_launch && !is_held {
@@ -288,6 +299,26 @@ impl Places {
     /// none where flume's store holds no such launch.
     pub fn made_by(&self, launch: &str) -> Option<&str> {
         self.launches.get(launch).map(String::as_str)
+    }
+
+    /// The number and the time of the record of the launch `launch`, which made a
+    /// place; none where flume's store holds no such launch or refused it, or why
+    /// the record does not say.
+    pub fn made(&self, launch: &str) -> Result<Option<(i64, &str)>, String> {
+        let of_launch = self.of_launch(launch);
+        if let OfLaunch::NotHeld
+        | OfLaunch::CameBack {
+            outcome: TryEnd::Refused,
+            ..
+        } = of_launch
+        {
+            return Ok(None);
+        }
+        match self.made.get(launch) {
+            Some(Ok((number, at))) => Ok(Some((*number, at))),
+            Some(Err(why)) => Err(format!("flume's record of its launch does not read: {why}")),
+            None => Err("flume's store gives no record of its launch, only of its end".to_owned()),
+        }
     }
 
     /// Where the launch `launch` of a bolt's start stands, by its id alone: a
