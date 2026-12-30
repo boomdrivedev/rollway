@@ -22,7 +22,8 @@ input_file: crates/rules/tests/cases/an-elaboration-closed-by-the-end-of-its-int
         "launch": "lch-11111111111111111111111111111111",
         "ended": {
           "closed_by": {
-            "by": "intents"
+            "by": "intents",
+            "outcome": "done"
           },
           "boom_entry": 0
         }

@@ -32,7 +32,7 @@ input_file: crates/rules/tests/cases/an-elaboration-approved.json
         ],
         "kind": "elaboration",
         "state": "approved",
-        "yes": "d52abc6fe748fab87731f9c8a705a1e122375924207f5a467cf0613b3c667b15"
+        "yes": "ded3d56f0d232dc5c2360a0591f2a1a729174d7f150cc3e08cbd7608a16b5027"
       }
     ]
   }

@@ -22,7 +22,7 @@ input_file: crates/rules/tests/cases/a-closed-elaboration-opened-by-a-yes.json
         "kind": "ruling",
         "state": "approved",
         "last_event": 12,
-        "yes": "1245deb81e41d8886bc4c9e89ea76a51be8fb2d3ead8405f4913ed27643e36a7",
+        "yes": "17cac6ab8af3f2f9edefdf7aac618ef9d5a3af9e346cd4d2485cdea4e8e6be26",
         "launch": "lch-11111111111111111111111111111111"
       }
     ]

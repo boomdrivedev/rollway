@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-signal-left-alone-twice-in-one-act.json
+---
+{
+  "refused": {
+    "rule": "named-twice",
+    "words": "the act on elaboration c0000000000000000000000000000001 of members-sign-every-act@5e6f7a8b9c0d names signal a-note#3 twice",
+    "offer": []
+  }
+}
