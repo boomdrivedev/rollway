@@ -179,15 +179,10 @@ let
       ) noHost
     )
     # Each archive is built by its own task.
-    ++
-      t.expect
-        (
-          (policy.build.outputs or { })
-          == lib.listToAttrs (map (a: lib.nameValuePair a.file { inherit (a) task; }) archives)
-        )
-        "[build.outputs] is ${
-          json (policy.build.outputs or null)
-        }, not each archive by its own task"
+    ++ t.expect (
+      (policy.build.outputs or { })
+      == lib.listToAttrs (map (a: lib.nameValuePair a.file { inherit (a) task; }) archives)
+    ) "[build.outputs] is ${json (policy.build.outputs or null)}, not each archive by its own task"
     # The version's GitHub release holds the archives.
     ++ (
       let
