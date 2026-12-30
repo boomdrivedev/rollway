@@ -404,10 +404,13 @@ On a drive with no cloud, `rollway run` runs the plan's units through
 flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
-   pass, and records the end of each unit's launch.
+   pass, and records the end of each unit's launch, and of each bolt's that
+   ended with nothing merged.
 2. It closes in the plan each bolt that has merged.
-3. It asks flume for the place of each new bolt, which makes the bolt's
-   branch.
+3. It starts each new bolt: it writes the start into the plan, with the id
+   of the launch, and then asks flume for the bolt's place by that id. The
+   place makes the bolt's branch. Where a bolt has started and flume does
+   not hold its launch, the pass asks again by the same id.
 4. It asks flume again for the launch of each started unit that flume
    does not hold, by the same id.
 5. It starts each unit whose turn has come: it writes the start into the
@@ -422,7 +425,10 @@ flume. One call is one pass:
 So a unit can read as started while flume has no launch of it yet, but
 only where flume did not run or gave no answer. The answer names it as
 not started, with why, and each later pass asks for the same launch
-again. A unit whose launch flume refuses comes back. A place that
+again. The same holds of a bolt. A unit or a bolt whose launch flume
+refuses comes back. A place that a person launched by hand under a bolt's
+name is not the bolt's: flume then refuses the bolt's own launch, and the
+bolt comes back with flume's words, which name that place. A place that
 somebody launched by hand under a unit's name is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
@@ -500,8 +506,10 @@ The answer names each unit started, merged and back. It names each
 unit that did not start for another reason, with why, and the next pass
 asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
-until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. A
+until flume has made the bolt's place. A bolt whose kind no lock records
+comes back: a person first runs
+`flume kinds lock --host rollway/plan@9 rollway/bolt@1`, and a member's
+`rollway retry --bolt <bolt>` then starts it. No pass starts it before that. A
 unit whose own kind no lock records comes back, with the command that locks
 the kind in its words. No pass starts it by itself after that: once a person
 has locked the kind, `rollway retry <unit>` starts it again.
