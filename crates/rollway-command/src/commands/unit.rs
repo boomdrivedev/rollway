@@ -10,14 +10,12 @@
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //! A person can name it by its title, as the plan does.
 
-use std::collections::BTreeMap;
-
 use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
 use super::amendments::waits_for_planning;
-use super::bolts::{self, Stands, Unanswered};
+use super::bolts::{self, OfMerge, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
 use super::plan::{approved, asks_and_hold, name_in, owner_words, policy_words, state_words};
@@ -30,7 +28,7 @@ use crate::ledger::Told;
 use crate::pages;
 use crate::passed;
 use crate::sheet;
-use crate::store::drive_store::{MergeAsk, MergedUnit, NotYet, Reading};
+use crate::store::drive_store::{MergedUnit, NotYet, Reading, Runs};
 use crate::store::tables::{ApprovalColumns, PassedOver};
 
 /// A unit that a word names, with what the store holds about it.
@@ -38,7 +36,7 @@ pub(super) struct Found {
     unit: String,
     merges: Vec<MergedUnit>,
     approvals: Vec<ApprovalColumns>,
-    asks: BTreeMap<String, MergeAsk>,
+    runs: Runs,
     over: Vec<PassedOver>,
     client: String,
     /// What an act on it or on its bolt that counts, and not for good yet,
@@ -67,7 +65,7 @@ pub(super) fn or_unit(
             unit: unit.id.clone(),
             merges: reading.merged_units()?,
             approvals: reading.approvals()?,
-            asks: reading.merge_asks()?,
+            runs: reading.runs()?,
             over: reading.passed_over()?,
             client: reading.client().to_owned(),
         }),
@@ -96,7 +94,7 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
     };
     let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
     let mut unanswered = Unanswered::of(host);
-    let stands = stands(host, plan, unit, bolt, &found.asks, &mut unanswered);
+    let stands = stands(host, plan, unit, bolt, &found.runs, &mut unanswered);
     let told = Told {
         not_for_good: host.store.told_not_for_good(found.not_yet),
         ..Told::default()
@@ -127,7 +125,7 @@ fn stands(
     plan: &Plan,
     unit: &Unit,
     bolt: Option<&Bolt>,
-    asks: &BTreeMap<String, MergeAsk>,
+    runs: &Runs,
     unanswered: &mut Unanswered,
 ) -> Option<Stands> {
     if host.store.syncing().is_some() {
@@ -138,8 +136,8 @@ fn stands(
         return bolts::unit_stands(&*host.run, unit, &mut clones, unanswered);
     }
     let bolt = bolt.filter(|bolt| bolt.is_open() && plan.has_ended_units(&bolt.bolt))?;
-    let ask = asks.get(&bolt.bolt);
-    bolts::merge_stands(host, bolt, ask, &mut clones, unanswered)
+    let of = OfMerge::of(runs, &bolt.bolt);
+    bolts::merge_stands(host, bolt, of, &mut clones, unanswered)
 }
 
 /// What the store and flume hold on a unit and its bolt, beside the plan.

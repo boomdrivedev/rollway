@@ -55,7 +55,7 @@ use weir_terminal::{LiveLine, Page};
 
 use super::amendments::{self, Became};
 use super::back;
-use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
+use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts, OfMerge};
 use super::idle::Idle;
 use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
@@ -71,7 +71,7 @@ use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
 use crate::sheet::title_of;
-use crate::store::drive_store::{MergeAsk, Reading};
+use crate::store::drive_store::Reading;
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -635,7 +635,7 @@ impl Followed {
 }
 
 /// `path` as a shell reads it back in one word.
-pub(super) fn quoted(path: &Path) -> String {
+fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+@%".contains(c);
     if path.chars().all(plain) {
@@ -1878,7 +1878,7 @@ fn turned(made: &Made, bolts: &Bolts) -> bool {
     };
     let standing = &made.plan.standing;
     let mut closes = bolts
-        .closes(standing, &made.plan.runs.entered)
+        .closes(standing, &made.plan.runs)
         .into_iter()
         .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt));
     closes.next().is_some()
@@ -1960,7 +1960,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, host: &Host) -> Vec<
         );
         let bolt = standing.plan.bolt(&place.bolt).filter(|_| asked);
         let Some(bolt) = bolt else { continue };
-        if let Some(at) = bolts.places.live(standing, &made.plan.runs.entered, bolt) {
+        if let Some(at) = bolts.live(&made.plan.runs, &bolt.bolt) {
             let name = flume::place_name("bolt", &bolt.name);
             running.push(of(
                 &bolt.bolt,
@@ -2025,12 +2025,12 @@ async fn look(
         };
         let told_of = told.entry(id.clone()).or_default();
         let is_watched = told_of.is_watched;
-        let ask = made.plan.runs.merge_asks.get(id);
-        let read_of = read(host, id, unit, ask, told_of, reads, &mut looked).await;
+        let of = OfMerge::of(&made.plan.runs, id);
+        let read_of = read(host, id, unit, of, told_of, reads, &mut looked).await;
         if let Some((place, is_unasked)) = read_of {
             looked.is_unsubmitted |= is_unasked;
             looked.is_freed |=
-                due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
+                due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, of.ask);
             if let (Some(bolts), None) = (&mut bolts.looked, &unit.given) {
                 bolts.insert(id.clone(), place);
             }
@@ -2047,7 +2047,16 @@ async fn look(
                 is_watched,
                 ..Told::default()
             });
-            read(host, &fix.place, &of_fix, None, told, reads, &mut looked).await;
+            read(
+                host,
+                &fix.place,
+                &of_fix,
+                OfMerge::default(),
+                told,
+                reads,
+                &mut looked,
+            )
+            .await;
             if !fixes.iter().any(|each| each.unit == of_fix) {
                 fixes.push(LiveFix {
                     unit: of_fix,
@@ -2063,13 +2072,13 @@ async fn look(
 
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
 /// changed. It gives the place, with whether nobody asked for its merge, or
-/// none where flume gives no place of it, or none yet. `ask` is the newest
-/// ask for the merge of a bolt.
+/// none where flume gives no place of it, or none yet. `of` is what the store
+/// holds of the merge of a bolt.
 async fn read(
     host: &Host,
     name: &str,
     unit: &Followed,
-    ask: Option<&MergeAsk>,
+    of: OfMerge<'_>,
     told: &mut Told,
     reads: &mut Reads,
     looked: &mut Looked,
@@ -2104,7 +2113,7 @@ async fn read(
     };
     // Until flume says which requests it holds, the place can read as one
     // that waits for the person, so nothing of it is said.
-    let is_unasked = match is_unasked(&*host.run, host.store.drive().as_str(), &place, ask) {
+    let is_unasked = match is_unasked(&*host.run, host.store.drive().as_str(), &place, of) {
         Ok(is_unasked) => is_unasked,
         Err(why) if flume::is_slow(&why) => {
             (looked.is_slow, looked.is_whole) = (true, false);

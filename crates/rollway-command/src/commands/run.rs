@@ -49,7 +49,9 @@ use weir_resident::children::Run;
 
 use super::amendments::{self, Judged};
 use super::back;
-use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
+use super::bolts::{
+    approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts, Numbered, OfMerge,
+};
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
@@ -244,7 +246,7 @@ pub(super) async fn pass(
     plan.refused = refused.map_err(Refused::Words)?;
     plan.amended();
 
-    let closes = bolts.closes(&plan.standing, &plan.runs.entered);
+    let closes = bolts.closes(&plan.standing, &plan.runs);
     let closes: Vec<_> = closes
         .into_iter()
         .map(|(bolt, close)| (bolt.clone(), close))
@@ -280,7 +282,7 @@ pub(super) async fn pass(
         }
     }
 
-    let mut places = bolts.known(host, &plan.standing, &plan.runs, recipient, clones);
+    let mut places = bolts.known(host, &plan.standing, &plan.runs, clones);
     let mut any = false;
     for next in plan.due(&places) {
         let Due::StartBolt(id) = next else { continue };
@@ -305,16 +307,45 @@ pub(super) async fn pass(
             pass.of_bolt(&id, change_of(&bolt, What::NotStarted).with_words(why));
             continue;
         };
-        let started = bolts.start(&*host.run, bolt, &drive, recipient, host.priority, clones);
-        if let Some(change) = started {
-            pass.of_bolt(&id, change);
-            places.push(BoltPlace {
-                bolt: id,
-                stage: BoltStage::BranchCreated,
-                head_commit: None,
-            });
+        let given = clones.folder(&*host.run, &bolt.repository);
+        let given = given.and_then(|folder| {
+            let started = match plan.runs.bolts.get(&id) {
+                Some(started) => started.clone(),
+                None => Started {
+                    launch: Some(launch_id(
+                        &drive,
+                        WorkType::Bolt,
+                        &id,
+                        plan.standing.bolt_tries(&id).len() + 1,
+                    )),
+                    place: None,
+                    branch: flume::default_branch(&*host.run, &folder)?,
+                },
+            };
+            Ok((folder, started))
+        });
+        let asked = given.and_then(|(folder, started)| {
+            any = true;
+            let asked = bolts.start(host, (bolt, &started), folder, recipient);
+            asked.map_err(|why| why.words)
+        });
+        match asked {
+            Ok(change) => {
+                pass.of_bolt(&id, change);
+                places.push(BoltPlace {
+                    bolt: id,
+                    stage: BoltStage::BranchCreated,
+                    head_commit: None,
+                });
+            }
+            Err(why) => {
+                let change = Change {
+                    command: flume::unlocked(&why),
+                    ..change_of(bolt, What::NotStarted).with_words(why)
+                };
+                bolts.refused.insert(id, change);
+            }
         }
-        any |= clones.folder(&*host.run, &bolt.repository).is_ok();
     }
     for next in plan.due(&places) {
         let Due::CancelMerge(id) = next else { continue };
@@ -367,7 +398,9 @@ pub(super) async fn pass(
                 continue;
             }
         }
-        let numbered = match bolts.numbered(&*host.run, (&drive, bolt)) {
+        let of = OfMerge::of(&plan.runs, &id);
+        let Some(launch) = of.launch else { continue };
+        let numbered = match Numbered::of(&*host.run, &drive, launch) {
             Ok(numbered) => numbered,
             Err(why) => {
                 bolts.not_known(bolt, &why);
@@ -375,10 +408,9 @@ pub(super) async fn pass(
             }
         };
         let numbered = numbered.as_ref();
-        let ask = plan.runs.merge_asks.get(&id);
         let at = moment((host.clock)());
         let head = head.ok_or_else(|| "flume's records give no head of it".to_owned());
-        let ask = head.and_then(|head| next_ask((&drive, bolt), ask, numbered, head, &at));
+        let ask = head.and_then(|head| next_ask((bolt, launch), of.ask, numbered, head, &at));
         if let Err(why) = put(host, &id, ask, &mut plan.runs, &mut pass).await {
             bolts.not_recorded(bolt, &why);
             continue;
@@ -487,7 +519,9 @@ async fn take_back(
         return;
     };
     let drive = host.store.drive().as_str();
-    let numbered = match bolts.numbered(&*host.run, (drive, bolt)) {
+    let of = OfMerge::of(&plan.runs, id);
+    let Some(launch) = of.launch else { return };
+    let numbered = match Numbered::of(&*host.run, drive, launch) {
         Ok(numbered) => numbered,
         Err(why) => return bolts.not_known(bolt, &why),
     };
@@ -496,9 +530,8 @@ async fn take_back(
     if !has_request && !bolts.is_submitted(bolt) {
         return;
     }
-    let ask = plan.runs.merge_asks.get(id);
     let at = moment((host.clock)());
-    let cancel = cancel_of((drive, bolt), ask, numbered, &at);
+    let cancel = cancel_of((bolt, launch), of.ask, numbered, &at);
     match put(host, id, cancel, &mut plan.runs, pass).await {
         Ok(true) => pass.of_bolt(id, taken_back(bolt)),
         Ok(false) => {}
@@ -1268,19 +1301,10 @@ impl Pass {
         self.bolts.push((self.moved.len(), bolt.to_owned(), change));
     }
 
-    /// Ends the pass: names the branch that each bolt that it started was
-    /// made from, and each bolt that waits for the person or that flume
+    /// Ends the pass: names each bolt that waits for the person or that flume
     /// refused.
     fn end(&mut self, host: &Host, bolts: &Bolts, plan: &Plan, places: &[BoltPlace]) {
         let standing = &plan.standing;
-        for (_, id, change) in &mut self.bolts {
-            if change.change == What::Started {
-                let bolt = standing.plan.bolt(id);
-                change.branch = bolt
-                    .and_then(|bolt| bolts.places.base(bolt))
-                    .map(str::to_owned);
-            }
-        }
         for (id, change) in &bolts.refused {
             self.of_bolt(id, change.clone());
         }

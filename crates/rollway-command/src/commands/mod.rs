@@ -502,6 +502,9 @@ const PROPOSALS: &str = "rollway proposals --all";
 /// The command that runs what is left of the plan, and shows it.
 const FOLLOW: &str = "rollway run --follow";
 
+/// The command that makes one pass over the plan.
+const RUN: &str = "rollway run";
+
 /// The command that shows the plan.
 pub(crate) const PLAN: &str = "rollway plan";
 
