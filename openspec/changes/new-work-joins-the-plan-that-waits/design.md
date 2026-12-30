@@ -106,7 +106,7 @@ Not taken: marks in the entries of `proposed`, which would need who signed from 
 - **What it waits for:** a version of Rollway whose module has `since_made`.
 - **Until it is done:** a person who answers on the page sees the units that joined, with no mark.
 
-The plan that this repository's work stands in covers Rollway alone, so the unit goes into the plan that covers boomdrive-cloud. No task here can put it there, and this text does not say that it stands there.
+The unit is planned: it stands under that name in the plan that covers boomdrive-cloud, which on 29 December 2026 is the list `boomdrive-next/later.txt` of the family's planner. This repository's own plan covers Rollway alone, so `rollway plan` here does not show it.
 
 ## Rules that bind the work
 

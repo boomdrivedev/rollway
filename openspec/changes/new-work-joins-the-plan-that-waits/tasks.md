@@ -40,4 +40,4 @@ Read design.md first: each task names its decisions there. A check that runs no 
 
 ## Workflow follow-up
 
-- Before the change lands, the unit `the-page-marks-what-joined-a-waiting-plan` stands in the plan that covers boomdrive-cloud, or a person's word leaves the part out (design.md, "The part that this change leaves out"). The apply stage does nothing for it.
+- The rows of the cloud's copy and the page's drawing are the planned unit `the-page-marks-what-joined-a-waiting-plan` of boomdrive-cloud (design.md, "The part that this change leaves out"). The apply stage does nothing for it.
