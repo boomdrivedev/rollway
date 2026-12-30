@@ -633,14 +633,14 @@ mod tests {
         queued, screen, under_test, withdrawn, works, Step, World,
     };
     use crate::commands::run;
-    use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
+    use crate::commands::run::scripts::{launch_of_bolt, starts, starts_bolt};
     use crate::commands::status::status;
     use crate::commands::support::{self, approved, flat, id, logged, made_bolt, unit, PLACE};
     use crate::commands::Outcome;
     use crate::drive::local;
     use crate::ledger::given::{member_of, Given};
     use crate::sign::soft::{Made, SoftKeys};
-    use crate::sign::PublicKey;
+    use crate::sign::{Key, Keys, PublicKey, SignError, Signer};
     use crate::store::drive_store::WriteError;
     use crate::store::open::tests::{build, folders};
     use crate::store::open::Folders;
@@ -1509,6 +1509,84 @@ mod tests {
             let back = answer.json["came_back"].as_array().unwrap().iter();
             let back: Vec<_> = back.map(|each| each["unit"].clone()).collect();
             assert_eq!(back, ["second"]);
+        });
+    }
+
+    /// A member drops a unit whose launch flume never confirmed, and two queued
+    /// units wait for it: the key's holder reads, before the key signs, that the
+    /// launch is taken back and which units go with it, and the answer says so too.
+    #[test]
+    fn a_drop_that_takes_a_launch_back_and_what_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, _) = three_units(&kit).await;
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys.clone());
+            // No answer is scripted, so flume does not run.
+            host.run = Box::new(Scripted::default());
+            starts(&host, 1, "bolt/the-bolt").await;
+            let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned();
+            for said in [flat(&keys.told()), flat(&answer.text())] {
+                for part in [
+                    "these wait for it and go with it: second, third",
+                    "Flume never confirmed its launch, so the launch is taken back.",
+                ] {
+                    assert!(said.contains(part), "{part}: {said}");
+                }
+            }
+            assert_eq!(answer.json["dependents"], json!([id(0xc2), id(0xc3)]));
+            let (standing, _) = host.store.read().await.unwrap();
+            let states = standing.plan.units.iter().map(|unit| unit.state);
+            assert_eq!(states.collect::<Vec<_>>(), [UnitState::Dropped; 3]);
+        });
+    }
+
+    /// A key that a member's hand does not touch in time.
+    struct Untouched(PublicKey);
+
+    impl Keys for Untouched {
+        fn signer(&self, _: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
+            Ok(Box::new(Untouched(self.0.clone())))
+        }
+    }
+
+    impl Signer for Untouched {
+        fn public_key(&self) -> &PublicKey {
+            &self.0
+        }
+
+        fn sign(&self, _: &str, _: &[u8]) -> Result<String, SignError> {
+            Err(SignError::NotSigned {
+                program: "ssh-keygen".into(),
+                why: "no hand touched it".to_owned(),
+            })
+        }
+
+        fn tell(&self, _: &str) {}
+    }
+
+    /// Where the member's key does not sign, the launch is not taken back
+    /// either: the log is as it was, and the unit is still started.
+    #[test]
+    fn a_drop_whose_key_does_not_sign() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, key) = three_units(&kit).await;
+            let public = SoftKeys::default().make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(Untouched(public));
+            host.run = Box::new(Scripted::default());
+            starts(&host, 1, "bolt/the-bolt").await;
+            let before = support::events(&kit).await;
+            let refused = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
+            let Err(Refused::Words(why)) = refused else {
+                panic!("{refused:?}")
+            };
+            assert!(why.contains("no hand touched it"), "{why}");
+            assert_eq!(support::events(&kit).await, before);
+            let (standing, _) = host.store.read().await.unwrap();
+            let first = standing.plan.unit(&id(0xc1)).unwrap();
+            assert_eq!(first.state, UnitState::Started);
         });
     }
 
