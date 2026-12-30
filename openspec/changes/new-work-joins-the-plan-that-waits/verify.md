@@ -1,71 +1,61 @@
 # Verify
 
-Read at `671125f9`. Outcome: found work, two items. The change is not archived.
+Read at `4e24d7cf`, which holds the bolt at `e0db6be7`, its newest head. Outcome: found work, one demand that no task carried. The change is not archived.
 
 ## Found work
 
-### 1. The bolt moved, and the work conflicts with it
+### A demand that no task carried: the marks on the drive's page
 
-`bolt/rollway-plans-itself-without-help` stands at `e0db6be7`, with three landings that this branch does not hold. A trial merge (`git merge-tree`) conflicts in:
+`a-repository-is-in-at-most-one-waiting-proposal@f536db58d647` asks that work that joins a waiting proposal be marked as added. The change builds the marks for the command line's sheet alone. Its design leaves the page out, under Non-Goals: "The drive page's drawing of the marks is boomdrive-cloud's. What decides them is in `crates/rules`, which the page's build can take."
 
-- `crates/rollway-command/src/commands/propose.rs`
-- `crates/rollway-command/src/commands/start.rs`
-- `plugins/claude-code/skills/using-rollway/SKILL.md`
+- `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: a planned piece of work holds each part that a change leaves out, before the change lands. A list of parts out of scope with no work for one of them breaks it. No unit of the plan that this place reads (`rollway plan --done`, five units) holds this part, and the design names no unit and no person's word that leaves it out. A plan of another drive was not readable from here.
+- The page's build can't take it as the change stands. `crates/rules/src/wasm.rs` gives the page and the cloud each reading by an export, such as `proposed` and `part_standings`. None gives `since::since_made`, so the part that is left out is in this repository too.
+- `a-stores-materializers-write-what-a-view-reads@1ae076e20c17` binds Rollway, and the design does not name it: the cloud's materializer works the marks out once for each event, and the page does not work them out as it reads.
 
-Take the bolt in with a merge. What the merge must keep, beside the text:
+Until then a person who answers on the page gets no mark from the rules for what a draft brought in, and with this change drafts join.
 
-- The bolt's `lands::check` (`commands/lands.rs`) refuses a unit whose kind lands nothing, before the write, and gives `kinds_not_read` in the JSON. It takes the one `Made` proposal that this change replaces by `Resolved`. It must read the units that join a waiting proposal too, reworded ones among them, and those of the new proposal, in `rollway propose` and in an agent's start. The bolt's requirement "A proposal whose unit names a kind that lands nothing is refused" is of every unit of the draft. A test must hold it for a unit that joins.
-- This change's delta `specs/unit-starts/spec.md` says "Flume is asked nothing" in two scenarios. The bolt's spec now says "Flume is asked to launch nothing", since a start asks flume which kinds land. The delta replaces the whole requirement, so an archive would undo the bolt's words. The delta, and the test `an_agents_start_joins_the_plan_that_waits`, which holds that flume had no call, need the bolt's words.
+What mends it: a task that gives the marks and the units taken out through the rules' WebAssembly module, held to its cases as the other exports are, and a named unit for the cloud's rows and the page's drawing. Or the design names the planned unit that holds all of it, or the person's word that leaves it out.
 
-### 2. The sheet names one unit twice as taken out
+### Beside it, in the same texts
 
-`crates/rules/src/since.rs`, `read_run`: each run that takes a unit out pushes it to `taken_out`, and only units that the proposal holds now are removed at the end. A draft takes a unit out, a member changes another unit, the draft gives the first unit again, which comes back under its id, a member changes something again, and a draft takes the unit out again. The sheet then has the line `Taken out of this plan later: <title>.` twice, and `taken_out` in the JSON holds the unit twice.
+Design decision 14 and task 2.7 cite `a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged` with no version. `a-plan-and-a-brief-name-each-rule-that-their-work-must-keep@0276964a54f4` asks for it. The accepted version is `f3cef3380786`.
 
-A trial test, not kept, gave the changes drop `a2`, signed points of `a1`, add `a2`, signed points of `a1`, drop `a2`:
+## The two items of the report before
 
-    assertion `left == right` failed
-      left: ["a2", "a2"]
-     right: ["a2"]
-
-The requirement "The sheet marks what came in since the proposal was made" names each unit that agents' changes took out, and `taken_out` holds each such unit: once each. A test in `crates/rules/tests/rules/since.rs` should hold it.
+- The bolt is merged in. `lands::check` reads each unit that joins or is reworded, in `rollway propose` and in an agent's start, and `a_unit_that_joins_the_plan_that_waits` holds it. The delta of `unit-starts` has the bolt's words.
+- A unit taken out twice is named once, and `a_unit_taken_out_twice_is_named_once` holds it.
 
 ## The checks
 
-`sluice exec bolt/rollway-plans-itself-without-help`, run once at `671125f9`: exit 0, 9 tasks passed, recorded. It runs static checks and the specs' check, and no tests. The branch did not hold the bolt's newest head.
+`sluice exec bolt/rollway-plans-itself-without-help`, run once at `4e24d7cf`: exit 0, 9 tasks passed, 9 results recorded. It runs static checks and the specs' check, and no tests.
 
-The tests that the tasks name, run by name, all pass:
+The tests that the tasks name, run by name through sluice, all pass:
 
 | Tests | Passed |
 |---|---|
-| rules `joining::` | 6 |
-| rules `since::` | 5 |
-| command `drafts::`, the table of cases | 1 |
-| command `answers::` | 1 |
-| command `commands::propose` | 16 |
-| command `commands::show` | 34 |
-| command `a_draft_joins_while_the_key_waits` | 1 |
-| command `the_columns_give_who_made_each_change` | 1 |
-| command `commands::start::tests::a…`, the three of task 2.5 among them | 15 |
-| end to end, `a_proposal_read_back_refused_and_answered_with_no_security_key` | 1 |
+| rules `joining::` and `since::` | 12 |
+| the command library: `commands::propose`, `commands::show`, `commands::lands`, `commands::start::tests::a…`, `a_draft_joins_while_the_key_waits`, `the_columns_give_who_made_each_change` | 72 |
+| the command's test programs: `drafts::`, `answers::` and `a_proposal_read_back_refused_and_answered_with_no_security_key` | 3 |
 
 The two `grep` checks of tasks 4.1 and 4.2 give what they ask.
 
 ## OpenSpec
 
-- `openspec instructions apply --change new-work-joins-the-plan-that-waits --json`: 15 of 15 tasks done.
+- `openspec instructions apply --change new-work-joins-the-plan-that-waits --json`: 17 of 17 tasks done.
 - `openspec validate new-work-joins-the-plan-that-waits --strict`: valid.
 - `openspec archive`: not run.
+- Each modified requirement was held against the spec as it stands: the deltas drop no scenario, and change only what the change is about.
 
 ## Requirements and scenarios
 
-Each scenario of the four deltas has a test or a case of the drafts' table that holds it, and the code does what each requirement says, but for item 2. The two scenarios of `unit-starts` hold at this head and need the words of item 1.
+Read against the code and the tests, each requirement of the four deltas is met, and each scenario has a test or a case of the drafts' table.
 
 ## The rules and the brief
 
-- No demand was found that no task carried. Item 1 comes from work that landed in the bolt after this change was written.
-- Each claim that the change cites is accepted at the version that it cites.
-- `a-repository-is-in-at-most-one-waiting-proposal@f536db58d647` speaks, in its consequences, of a mark for what came since the member opened the sheet. The work marks what came since the plan was made, and design decision 10 says why.
-- `an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name@1cbd6c359d74` lists the draft and then the plan as where a name is found. The work looks in the waiting plan between the two, which joining it needs.
+- Each claim that the design, the proposal and the tasks cite by version is accepted at that version.
+- The decision speaks of a mark for what came since the member opened the sheet. The work marks what came since the plan was made, and design decision 10 says why.
+- `an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name@1cbd6c359d74` lists the draft and then the plan as where a name is found. The work looks in the waiting plan between the two, which joining needs.
+- A person's `rollway start` is refused while a plan of its repository waits. The decision says that a member's own act waits for no proposal. The refusal stood before this change, `unit-starts` states it, and the design leaves it as it is. It is noted, and is no part of the found work.
 
 ## Artifacts
 
@@ -73,5 +63,6 @@ The brief names one, the written plan on `change/a-draft-joins-the-plan-that-wai
 
 - The joining and the marks are decided in `crates/rules`, by `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f`.
 - An agent's `rollway start` joins too, by `a-repository-is-in-at-most-one-waiting-proposal@f536db58d647`.
-- The mark comes from the difference that a run of agents' changes leaves, and not from the newest change.
-- The JSON field is `since_made`, and not `since`.
+- The mark comes from the difference that a run of agents' changes leaves, and not from the newest change. No rule asks for either way.
+- The marks are lines of their own under a unit's title, and not words beside it. No rule asks for either way.
+- The JSON field is `since_made`, and not `since`. No rule asks for either name.
