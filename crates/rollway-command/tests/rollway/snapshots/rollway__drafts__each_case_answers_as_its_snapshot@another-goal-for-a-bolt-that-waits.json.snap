@@ -1,6 +1,5 @@
 ---
 source: crates/rollway-command/tests/rollway/drafts.rs
-assertion_line: 129
 expression: answer(&case)
 input_file: crates/rollway-command/tests/drafts/another-goal-for-a-bolt-that-waits.json
 ---

@@ -1,7 +1,6 @@
 ---
 source: crates/rollway-command/tests/rollway/drafts.rs
-assertion_line: 129
 expression: answer(&case)
-input_file: crates/rollway-command/tests/drafts/a-unit-of-another-proposer.json
+input_file: crates/rollway-command/tests/drafts/a-unit-of-a-place-given-with-none.json
 ---
 refused: unit the-first of boomdrivedev/rollway was put into the plan that waits by another proposer, who alone changes it or takes it out
