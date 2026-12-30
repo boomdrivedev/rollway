@@ -526,8 +526,10 @@ pub(crate) fn waits_known(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
 }
 
 /// That `unit`, as `plan` would hold it, does not reach a circle through what
-/// it waits for.
+/// it waits for. A wait for where a unit of its own bolt runs is one too, and
+/// has a refusal of its own, which says the ways on.
 pub(crate) fn no_circle(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    runs_beyond_its_bolt(plan, unit)?;
     if circles(plan, unit) {
         return Err(Refusal::new(
             Rule::WaitsCircle,
@@ -540,30 +542,44 @@ pub(crate) fn no_circle(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// That no wait of `unit` is for where a unit of its own bolt runs, which it
+/// cannot before the whole bolt has landed.
+fn runs_beyond_its_bolt(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    if unit.bolt.is_none() {
+        return Ok(());
+    }
+    for wait in unit.waits.iter().filter(|wait| wait.unit() != unit.id) {
+        let waited = plan.unit(wait.unit()).filter(|on| on.bolt == unit.bolt);
+        if let (Some(waited), Some(place)) = (waited, wait.place_words()) {
+            return Err(Refusal::new(
+                Rule::WaitWithinBolt,
+                format!(
+                    "{} waits for {} of its own bolt to run {place}, which it cannot before the whole bolt has landed: wait for its merge, or put one of them into another bolt",
+                    unit_words(unit),
+                    unit_words(waited)
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// That each wait of `unit` can end: one for a merge names a unit of `plan`
 /// in the unit's own bolt, or one whose work has landed, and one for where
 /// work runs names a unit that is in another bolt or in none, and that was not
 /// dropped.
 pub(crate) fn waits_in_reach(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    runs_beyond_its_bolt(plan, unit)?;
     for wait in &unit.waits {
         let Some(waited) = plan.unit(wait.unit()) else {
             continue;
         };
-        match wait.place_words() {
-            None if plan.may_wait(unit, waited) => {}
-            None => return Err(across(plan, unit, waited)),
-            Some(place) if unit.bolt.is_some() && unit.bolt == waited.bolt => {
-                return Err(Refusal::new(
-                    Rule::WaitWithinBolt,
-                    format!(
-                        "{} waits for {} of its own bolt to run {place}, which it cannot before the whole bolt has landed: wait for its merge, or put one of them into another bolt",
-                        unit_words(unit),
-                        unit_words(waited)
-                    ),
-                ));
-            }
-            Some(_) if never_lands(plan, waited) => return Err(across(plan, unit, waited)),
-            Some(_) => {}
+        let can_end = match wait.place_words() {
+            None => plan.may_wait(unit, waited),
+            Some(_) => !never_lands(plan, waited),
+        };
+        if !can_end {
+            return Err(across(plan, unit, waited));
         }
     }
     Ok(())

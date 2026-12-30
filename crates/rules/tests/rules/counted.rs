@@ -913,8 +913,9 @@ fn made_by(store: &Store, key: &SoftKey, act: &str, own: &Value) -> Value {
 
 /// A member's unit added, bolt moved, answer to an elaboration and approval
 /// each count in the form `rollway-act/1`, each naming the one before it. A
-/// copy of each is passed over, as its member has acted since, and so is one
-/// with no signature, one whose words changed and one of no form.
+/// copy of each is passed over, as its member has acted since, or as the
+/// elaboration changed by the first, and so is one with no signature, one
+/// whose words changed and one of no form.
 #[test]
 fn each_act_of_the_one_form() {
     let [_, key, _] = keys();
@@ -954,7 +955,11 @@ fn each_act_of_the_one_form() {
         let of_member = made_by(&store, &key, act, &own);
         assert_eq!(store.takes(&name, &of_member), Ok(()), "{act}");
         assert_eq!(store.last_acts[ADA], act_hash(&of_member), "{act}");
-        store.passes_over(&name, &of_member, "its signer's act before it");
+        let why = match act {
+            "ElaborationAnswered" => "is not as the maker of this answer read it",
+            _ => "its signer's act before it",
+        };
+        store.passes_over(&name, &of_member, why);
     }
     assert!(store.standing.plan.unit(&id(0xd1)).is_some());
     assert!(!store.standing.elaborations[0].waits());
