@@ -4495,6 +4495,11 @@ mod of_bolts {
     fn a_bolt_from_before_its_start_was_written() {
         let place = "bolt--the-bolt";
         let first = || Some(launch_of_bolt(1, 1));
+        // The launch of each record that the bolt's branch was made.
+        async fn made(kit: &Kit) -> Vec<Value> {
+            let (_, made) = branches(kit).await;
+            made.iter().map(|each| each["launch"].clone()).collect()
+        }
         // Its place is live, and a unit of it is queued.
         kit::run(Setup::default(), move |kit| async move {
             let (mut host, world) = of_an_older(&kit, first()).await;
@@ -4502,6 +4507,7 @@ mod of_bolts {
             assert_eq!(world.launched(), [place, "change--first"]);
             assert_eq!(given(&world, "--id"), [first()]);
             assert_eq!(count_of(&kit).await, (1, 0));
+            assert_eq!(made(&kit).await, [json!(first())]);
         });
         // Each unit has merged, and its merge is asked for.
         kit::run(Setup::default(), move |kit| async move {
@@ -4521,6 +4527,7 @@ mod of_bolts {
             assert_eq!(world.calls("merge").len(), 1);
             assert_eq!(count_of(&kit).await, (1, 0));
             assert!(held(&host).await.is_open());
+            assert_eq!(made(&kit).await, [json!(first())]);
         });
         // Its place ended: the next pass closes the bolt, or brings it back.
         for outcome in ["landed", "dropped"] {
@@ -4531,11 +4538,14 @@ mod of_bolts {
                 world.0.lock().unwrap().end(place, outcome, commit);
                 run(&mut host, None).await.unwrap();
                 assert!(held(&host).await.started);
+                // In the pass that writes the start.
+                assert_eq!(made(&kit).await, [json!(first())]);
                 run(&mut host, None).await.unwrap();
                 assert_eq!(given(&world, "--id"), [first()]);
                 let bolt = held(&host).await;
                 assert_eq!(bolt.state == BoltState::Closed, outcome == "landed");
                 assert_eq!(bolt.came_back, outcome == "dropped");
+                assert_eq!(made(&kit).await, [json!(first())]);
             });
         }
         // Its place is live by the id of the second try: one retry finds it.
@@ -4544,10 +4554,12 @@ mod of_bolts {
             let (mut host, world) = of_an_older(&kit, second.clone()).await;
             run(&mut host, None).await.unwrap();
             assert!(held(&host).await.came_back);
+            assert_eq!(made(&kit).await, Vec::<Value>::new());
             retried(&host, 1).await;
             run(&mut host, None).await.unwrap();
             assert_eq!(world.launched(), [place, "change--first"]);
-            assert_eq!(given(&world, "--id"), [second, first()]);
+            assert_eq!(given(&world, "--id"), [second.clone(), first()]);
+            assert_eq!(made(&kit).await, [json!(second)]);
             assert_eq!(starts_of(&kit).await, two_starts());
         });
         // A person launched its place by hand.
@@ -4559,6 +4571,7 @@ mod of_bolts {
             let words = last.words.as_deref().unwrap();
             assert!(words.contains("bolt--the-bolt stands already"), "{words}");
             assert_eq!(world.launched(), [place]);
+            assert_eq!(made(&kit).await, Vec::<Value>::new());
         });
     }
 
