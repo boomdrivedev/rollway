@@ -12,9 +12,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use rollway_command::commands::Refused;
-use rollway_command::drive::{take, Taken};
+use rollway_command::drive::{take, to_write, Taken};
 use serde::Deserialize;
 use tempfile::TempDir;
+use weir_attach::{read_host_drives, DriveAsk};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -75,4 +76,39 @@ fn each_case_answers_as_its_snapshot() {
         let answer = answer.replace(folder.path().to_str().unwrap(), "<folder>");
         insta::assert_snapshot!(answer);
     });
+}
+
+/// Each refusal that gives lines gives them whole with their file, and once
+/// they are written there as it says, the same command takes a drive.
+#[test]
+fn the_lines_to_write_give_a_drive() {
+    let mut run = 0;
+    insta::glob!("../drives", "*.json", |path| {
+        let case = Case::read(path);
+        let folder = case.written();
+        let drives = read_host_drives(folder.path()).unwrap();
+        let taken = drives.take_drive(&DriveAsk {
+            named: case.named.as_deref(),
+            variable: case.variable.as_deref(),
+            repository: case.repository.as_deref(),
+        });
+        let refusal = case.takes(folder.path());
+        let Some(lines) = to_write(&drives, &taken) else {
+            // Its words give no lines either.
+            assert!(!answer(refusal).contains("host.toml:\n\n"));
+            return;
+        };
+        run += 1;
+        let refusal = answer(refusal);
+        assert!(refusal.ends_with(lines.lines().trim_end()), "{refusal}");
+        assert!(refusal.contains(lines.file.to_str().unwrap()), "{refusal}");
+
+        assert_eq!(lines.is_there, lines.file.exists());
+        let own = std::fs::read_to_string(&lines.file).unwrap_or_default();
+        let own = format!("{}{own}\n{}", lines.top, lines.end);
+        std::fs::write(&lines.file, &own).unwrap();
+        let again = case.takes(folder.path());
+        assert!(again.is_ok(), "{}: {again:?}\n{own}", path.display());
+    });
+    assert!(run > 1, "{run} cases ran");
 }
