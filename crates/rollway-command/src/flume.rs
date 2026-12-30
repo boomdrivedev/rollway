@@ -206,6 +206,23 @@ pub fn plainly(words: &str) -> String {
     })
 }
 
+/// The most characters of flume's words that the plan keeps of an end.
+const RECORDED: usize = 4_000;
+
+/// flume's `words` for the end of a launch as Rollway's store takes them: with
+/// a stand-in for each path of the computer and each secret, as weir finds
+/// them (a-rule-two-tools-apply-has-one-owner), and cut to [`RECORDED`]
+/// characters, the last of which is then `…`. The cut comes last, since no
+/// beginning of cleaned words holds a path or a secret.
+pub fn recorded(words: &str) -> String {
+    let cleaned = weir_words::clean(words, &weir_words::Known::default()).words;
+    if cleaned.chars().count() <= RECORDED {
+        return cleaned;
+    }
+    let kept = cleaned.chars().take(RECORDED - 1);
+    kept.chain(['…']).collect()
+}
+
 /// The kinds of Rollway's own plugin that it launches.
 const KINDS: [&str; 2] = ["rollway/plan@8", "rollway/bolt@1"];
 

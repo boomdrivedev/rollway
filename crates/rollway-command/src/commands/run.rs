@@ -811,6 +811,8 @@ impl Plan {
     /// branch, by the end `end` of flume's record `number`, or by a refusal
     /// that flume holds no record of
     /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+    /// flume's words are cleaned here, so that the store takes each end and the
+    /// plan in memory says the same. A reason of no characters is no words.
     fn finished(
         &self,
         unit: &Unit,
@@ -824,6 +826,7 @@ impl Plan {
             let attempt = self.standing.tries(&unit.id).len() + 1;
             launch_id(&self.drive, WorkType::Unit, &unit.id, attempt)
         });
+        let words = end.reason.as_deref().map(flume::recorded);
         UnitRun {
             name: v1::WorkAttemptFinished::NAME,
             args: json!({
@@ -832,7 +835,7 @@ impl Plan {
                 "outcome": outcome.into(),
                 "branch": null,
                 "revision": null,
-                "words": end.reason,
+                "words": words.filter(|words| !words.is_empty()),
                 "head": end.head,
                 "seq": number.into(),
                 "at": end.ended_at,
@@ -1650,9 +1653,13 @@ mod launches {
 /// The runs that flume's records give, over a plan in memory.
 #[cfg(test)]
 mod records {
+    use proptest::prelude::*;
+    use weir_resident::check::check;
+
     use super::tests::{a_launch, an_end, bolt, place, plan, unit, LATER};
     use super::*;
     use crate::commands::support::{id, AT};
+    use crate::store;
 
     const BASE: &str = "bolt/the-bolt";
 
@@ -1880,6 +1887,44 @@ mod records {
                 "its place landed, and the end names no commit"
             )]
         );
+    }
+
+    /// A part of flume's words: any characters, a path of the computer, a token
+    /// built from its parts, or a run that alone is about as long as the cut.
+    fn a_part() -> impl Strategy<Value = String> {
+        prop_oneof![
+            4 => any::<String>(),
+            2 => "[ -~\n\t]{0,40}",
+            2 => "(/Users/|/home/|/private/tmp/|~/|C:\\\\Users\\\\|file:///)[a-z]{1,8}(/[a-zA-Z0-9 ._-]{1,12}){0,4}",
+            2 => "[a-zA-Z0-9]{36}".prop_map(|rest| format!("ghp_{rest}")),
+            1 => "[a-zA-Z0-9_-]{32,64}",
+            1 => ("[a-z/ é]{1,9}", 400usize..900).prop_map(|(each, count)| each.repeat(count)),
+        ]
+    }
+
+    proptest! {
+        /// Whatever words flume ends a launch with, the store's check takes
+        /// the end that Rollway makes of them, of 4,000 characters at the most.
+        #[test]
+        fn any_words_of_flumes_are_taken(
+            parts in prop::collection::vec(a_part(), 0..8),
+            between in prop::sample::select(vec!["", " ", ": ", "\n", "'"]),
+        ) {
+            let plan = first_started();
+            let end = End {
+                outcome: "refused".into(),
+                commit: None,
+                ended_at: LATER.into(),
+                reason: Some(parts.join(between)),
+                head: None,
+            };
+            let run = plan.finished(&plan.standing.plan.units[0], "refused", None, &end);
+            let (spoken, fields) = (store::spoken(), store::fields());
+            let taken = check(&spoken, &fields, None, "a", None, run.name, &run.args);
+            prop_assert!(taken.is_ok(), "{taken:?}: {:?}", end.reason);
+            let words = run.args["words"].as_str().unwrap_or_default();
+            prop_assert!(words.chars().count() <= 4_000);
+        }
     }
 
     /// A launch by hand of a unit that waits for another changes nothing.
