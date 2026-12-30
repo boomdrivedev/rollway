@@ -1650,6 +1650,7 @@ mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
     use crate::commands::support::{self, id, CLAIM, PLACE};
+    use rollway_rules::Newest;
     use weir_resident::kit::{self, Setup};
 
     /// Has the unit 1 of `plan` be tried again after a try that had an amendment.
@@ -1669,6 +1670,28 @@ mod launches {
             },
         });
         plan.runs.amended = vec![serde_json::from_value(amended).unwrap()];
+        plan.amended();
+    }
+
+    /// Has the pass of `plan` know that another version took the place of the unit 1's.
+    fn replaced_since(plan: &mut Plan) {
+        let newest = Newest {
+            claim: CLAIM.to_owned(),
+            in_force: Some("rollway-keeps-the-plan@222222222222".to_owned()),
+        };
+        plan.in_force = Some(InForce {
+            newest: vec![newest],
+            ..InForce::default()
+        });
+        plan.amended();
+    }
+
+    /// Has Boom not give the pass of `plan` what is in force of the unit 1's rule.
+    fn not_given(plan: &mut Plan) {
+        plan.in_force = Some(InForce {
+            unread: BTreeMap::from([(CLAIM.to_owned(), "boom does not run".to_owned())]),
+            ..InForce::default()
+        });
         plan.amended();
     }
 
@@ -1764,7 +1787,7 @@ mod launches {
     #[test]
     fn a_unit_that_is_due_no_more() {
         type Change = fn(&mut Plan);
-        let cases: [(Change, Option<&str>); 7] = [
+        let cases: [(Change, Option<&str>); 9] = [
             (|_| {}, None),
             (
                 |plan| plan.standing.plan.units[0].state = UnitState::Dropped,
@@ -1787,6 +1810,8 @@ mod launches {
                 Some("the plan holds it as started"),
             ),
             (amended_before, Some(amendments::WAITS_FOR_PLANNING)),
+            (replaced_since, Some(amendments::WAITS_FOR_PLANNING)),
+            (not_given, Some(amendments::WAITS_FOR_BOOM)),
         ];
         kit::run(Setup::default(), |kit| async move {
             let host = support::host(&kit, "");
