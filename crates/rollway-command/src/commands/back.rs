@@ -1132,7 +1132,12 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let world = World::default();
-            world.0.lock().unwrap().merges = true;
+            {
+                let mut state = world.0.lock().unwrap();
+                state.merges = true;
+                // Where the merge of `first` left the bolt's branch.
+                state.head = Some(A);
+            }
             host.run = Box::new(world.clone());
             let first = unit(&id(0xc1), Some(&id(0xb1)), "first", &[]);
             approved(
