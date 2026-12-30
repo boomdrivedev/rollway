@@ -1,10 +1,11 @@
 //! `rollway status`: first what waits for a person, each unit and each bolt that
-//! came back with how its launch ended, and each bolt whose place was dropped or whose
-//! merge failed, with the commands that answer it
+//! came back with how its launch ended, and each bolt whose merge failed, with
+//! the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
 //! what is still to start; then each amendment that no place took
-//! ([`super::amendments`]). Rollway's store holds each end of a unit, and
-//! flume says where a bolt's place stands, on a drive with no cloud.
+//! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
+//! and of a bolt's, and flume says where a bolt's merge stands, on a drive with
+//! no cloud.
 
 use rollway_rules::records::branch;
 use rollway_rules::UnitState;
@@ -34,11 +35,9 @@ pub async fn status(host: &mut Host) -> Outcome {
     if let Some(idle) = &idle {
         idle.tell(host);
     }
-    let mut waiting: Vec<_> = back::units(host, standing)
-        .into_iter()
-        .map(|(_, change)| change)
-        .collect();
-    waiting.extend(back::bolts(host, standing));
+    let back = back::units(host, standing).into_iter();
+    let back = back.chain(back::bolts(host, standing));
+    let mut waiting: Vec<_> = back.map(|(_, change)| change).collect();
     if idle.is_some() {
         waiting.extend(bolts::waiting(host, standing, &runs));
     }

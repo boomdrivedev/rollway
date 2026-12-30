@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::records::{ended_unit, End, Fact, Launched, Places, Record, Started, UnitEnd};
+use rollway_rules::records::{
+    ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
+};
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
@@ -851,17 +853,84 @@ fn a_start_whose_rule_nothing_told_of() {
     }
 }
 
-/// The plan holds nothing of a bolt's start, whatever its number.
+/// The start of the try number `attempt` of the bolt, from `branch`.
+fn bolt_start(attempt: usize, branch: &str) -> Value {
+    let mut start = start_of(BOLT, attempt, branch);
+    start["work"] = json!(bolt());
+    start["launch"] = json!(launch_id(DRIVE, WorkType::Bolt, &id(BOLT), attempt));
+    start
+}
+
+/// A bolt's start is of its next try, by a launch that no try had, from no
+/// bolt's branch, once for each try, and only while the bolt is open and waits
+/// for no answer. It changes nothing but that the bolt has started.
 #[test]
-fn a_bolts_start_changes_nothing() {
+fn a_bolts_start_names_its_launch_and_its_number() {
     let mut standing = planned();
-    let before = standing.clone();
-    for attempt in [1, 7] {
-        let mut started = start_of(BOLT, attempt, "main");
-        started["work"] = json!(bolt());
-        takes(&mut standing, STARTED, started);
-        assert_eq!(standing, before);
+    let refused = |standing: &Standing, start| refuses(standing, STARTED, start);
+    let text = serde_json::to_string(&standing).unwrap();
+    assert!(!text.contains("started"), "{text}");
+    assert_eq!(serde_json::from_str::<Standing>(&text).unwrap(), standing);
+
+    assert_eq!(
+        refused(&standing, bolt_start(2, "main")),
+        Rule::LaunchNotLast
+    );
+    assert_eq!(
+        refused(&standing, bolt_start(1, "bolt/another")),
+        Rule::WorkChangedSince
+    );
+    let mut expected = standing.clone();
+    expected.plan.bolts[0].started = true;
+    let hash = standing.bolt_hash(&id(BOLT));
+    takes(&mut standing, STARTED, bolt_start(1, "main"));
+    assert_eq!(standing, expected);
+    assert_eq!(standing.bolt_hash(&id(BOLT)), hash);
+    for attempt in [1, 2] {
+        assert_eq!(
+            refused(&standing, bolt_start(attempt, "main")),
+            Rule::LaunchNotLast
+        );
     }
+
+    // A landed end leaves it started, until its close.
+    let mut landed = standing.clone();
+    takes(&mut landed, ENDED, bolt_end(1, "landed"));
+    assert_eq!(landed, standing);
+    takes(&mut landed, "v1.BoltClosed", json!({"bolt": id(BOLT)}));
+    assert!(!landed.plan.bolts[0].started);
+    assert_eq!(refused(&landed, bolt_start(1, "main")), Rule::BoltNotOpen);
+
+    let mut dropped = standing.clone();
+    let whole = removal(&dropped, &bolt(), None);
+    takes(&mut dropped, "v1.WorkRemoved", whole);
+    assert!(!dropped.plan.bolts[0].started);
+    assert_eq!(refused(&dropped, bolt_start(1, "main")), Rule::BoltNotOpen);
+
+    // A bolt that came back waits for its answer first.
+    takes(&mut standing, ENDED, bolt_end(1, "dropped"));
+    assert!(!standing.plan.bolts[0].started);
+    for attempt in [1, 2] {
+        assert_eq!(
+            refused(&standing, bolt_start(attempt, "main")),
+            Rule::LaunchNotLast
+        );
+    }
+    assert!(standing.bolt_came_back(&id(BOLT)).is_some());
+    takes(&mut standing, RETRY, bolt_retry(1));
+    assert_eq!(
+        refused(&standing, bolt_start(1, "main")),
+        Rule::LaunchNotLast
+    );
+    let mut ended = bolt_start(2, "main");
+    ended["launch"] = bolt_start(1, "main")["launch"].clone();
+    assert_eq!(refused(&standing, ended), Rule::LaunchNotLast);
+    takes(&mut standing, STARTED, bolt_start(2, "main"));
+    assert!(standing.plan.bolts[0].started);
+
+    let mut unknown = bolt_start(1, "main");
+    unknown["work"]["id"] = json!(id(0xb2));
+    assert_eq!(refused(&standing, unknown), Rule::BoltNotOpen);
 }
 
 /// The record of a launch of `first` from the bolt's branch in the place
@@ -945,4 +1014,175 @@ fn a_record_is_a_units_by_its_launchs_id() {
         let unit = ended.map(|(unit, _)| unit.name.as_str());
         assert_eq!(unit, is_its.then_some("first"), "{held:?} {outcome}");
     }
+}
+
+/// Where a bolt's launch stands is said by its id alone, whatever became of a
+/// place of the bolt's own repository, kind and name that another launch made.
+#[test]
+fn a_place_is_a_bolts_by_its_launchs_id() {
+    let own = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 1);
+    let launch = |number, place: &str, launch_id: Option<&str>| {
+        let mut record = launch_of(place, launch_id);
+        record.number = number;
+        if let Fact::Launch(launch) = &mut record.fact {
+            launch.name = "greeting".to_owned();
+            launch.kind = "rollway/bolt@1".to_owned();
+            launch.base = "main".to_owned();
+        }
+        record
+    };
+    let end = |outcome: &str, commit: Option<&str>| End {
+        outcome: outcome.to_owned(),
+        commit: commit.map(str::to_owned),
+        ended_at: AT.to_owned(),
+        reason: None,
+        head: None,
+    };
+    let ended = |number, place: &str, end: &End| Record {
+        number,
+        place: place.to_owned(),
+        fact: Fact::End(end.clone()),
+    };
+    let unread = |number, is_launch: bool| Record {
+        number,
+        place: PLACE.to_owned(),
+        fact: Fact::Unread {
+            launch_id: is_launch.then(|| own.clone()),
+            is_launch,
+            why: "it has no name".to_owned(),
+        },
+    };
+    let landed = end("landed", Some(HEAD));
+    let others = [
+        launch(1, "by-hand", None),
+        launch(2, "of-another", Some("lch-another")),
+        launch(3, "live-by-hand", None),
+        ended(4, "by-hand", &landed),
+        ended(5, "of-another", &end("dropped", None)),
+    ];
+    let held = launch(6, PLACE, Some(&own));
+    let stands = |records: &[Record], expected: OfLaunch| {
+        // The other places stand before the launch's own, and after it.
+        for places_of in [[&others, records], [records, &others]] {
+            let mut places = Places::default();
+            places_of.iter().for_each(|records| places.take(records));
+            assert_eq!(places.of_launch(&own), expected);
+        }
+    };
+    let other = |why: &str| OfLaunch::Other {
+        number: 7,
+        why: why.to_owned(),
+    };
+
+    stands(&[], OfLaunch::NotHeld);
+    stands(std::slice::from_ref(&held), OfLaunch::Live(PLACE));
+    let of_landed = || OfLaunch::Landed {
+        commit: HEAD,
+        end: &landed,
+    };
+    stands(&[held.clone(), ended(7, PLACE, &landed)], of_landed());
+    let no_commit = end("landed", None);
+    stands(
+        &[held.clone(), ended(7, PLACE, &no_commit)],
+        other("its place landed, and the end names no commit"),
+    );
+    for (outcome, as_try) in [
+        ("dropped", TryEnd::Dropped),
+        ("refused", TryEnd::Refused),
+        ("canceled", TryEnd::Canceled),
+    ] {
+        let end = end(outcome, None);
+        let came_back = OfLaunch::CameBack {
+            outcome: as_try,
+            number: 7,
+            end: &end,
+        };
+        // The first end counts.
+        let records = [
+            held.clone(),
+            ended(7, PLACE, &end),
+            ended(8, PLACE, &landed),
+        ];
+        stands(&records, came_back);
+    }
+    for outcome in ["done", "vanished"] {
+        stands(
+            &[held.clone(), ended(7, PLACE, &end(outcome, None))],
+            other(&format!(
+                "its place ended {outcome}, which is no bolt's end"
+            )),
+        );
+    }
+
+    // A launch whose own record does not read has its place all the same.
+    stands(&[unread(6, true)], OfLaunch::Live(PLACE));
+    stands(&[unread(6, true), ended(7, PLACE, &landed)], of_landed());
+    stands(
+        &[held.clone(), unread(7, false)],
+        other("flume's record of it does not read: it has no name"),
+    );
+    stands(
+        &[held, unread(7, false), ended(8, PLACE, &landed)],
+        of_landed(),
+    );
+}
+
+/// A launch that made a place says so by the number and the time of its own
+/// record, never by those of its end.
+#[test]
+fn a_launch_says_when_it_made_its_place() {
+    let own = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 1);
+    let held = Record {
+        number: 6,
+        ..launch_of(PLACE, Some(&own))
+    };
+    let ended = |outcome: &str| Record {
+        number: 7,
+        place: PLACE.to_owned(),
+        fact: Fact::End(End {
+            outcome: outcome.to_owned(),
+            commit: Some(HEAD.to_owned()),
+            ended_at: "2026-12-30T11:00:00Z".to_owned(),
+            reason: None,
+            head: None,
+        }),
+    };
+    let unread = |is_launch: bool| Record {
+        number: 6,
+        place: PLACE.to_owned(),
+        fact: Fact::Unread {
+            launch_id: Some(own.clone()),
+            is_launch,
+            why: "it has no name".to_owned(),
+        },
+    };
+    let says = |records: &[Record], expected: Result<Option<(i64, &str)>, &str>| {
+        let mut places = Places::default();
+        places.take(&[launch_of("by-hand", None)]);
+        // A read that gives a record again changes nothing.
+        for _ in 0..2 {
+            places.take(records);
+            let made = places.made(&own);
+            assert_eq!(
+                made.as_ref().map_err(String::as_str),
+                expected.as_ref().map_err(|why| *why),
+                "{records:?}"
+            );
+        }
+    };
+
+    says(&[], Ok(None));
+    says(std::slice::from_ref(&held), Ok(Some((6, AT))));
+    for outcome in ["landed", "dropped"] {
+        says(&[held.clone(), ended(outcome)], Ok(Some((6, AT))));
+    }
+    says(&[held, ended("refused")], Ok(None));
+    let why = "flume's record of its launch does not read: it has no name";
+    says(&[unread(true)], Err(why));
+    says(&[unread(true), ended("landed")], Err(why));
+    says(&[unread(true), ended("refused")], Ok(None));
+    says(
+        &[unread(false)],
+        Err("flume's store gives no record of its launch, only of its end"),
+    );
 }

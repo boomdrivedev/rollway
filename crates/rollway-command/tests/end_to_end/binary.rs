@@ -678,9 +678,10 @@ fn runtime() -> tokio::runtime::Runtime {
 
 /// The built `rollway run` over a store whose approved plan has one unit,
 /// with a stand-in `flume` first on its `PATH`: it exits 0, having asked for
-/// the records, the folder, the launch and the records again, each through
-/// weir-resident's child call, whose folder of records is empty again; and
-/// `rollway plan` gives the unit started.
+/// the records, the folder, the default branch, the two launches and the records
+/// again, each through weir-resident's child call, whose folder of records is
+/// empty again. The log holds the bolt's start, whose branch and launch flume was
+/// asked by, and `rollway plan` gives the unit started.
 #[test]
 fn a_pass_with_a_stand_in_flume() {
     let home = scratch();
@@ -718,19 +719,27 @@ fn a_pass_with_a_stand_in_flume() {
     assert_eq!(answer["started"][0]["number"], 20);
 
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
-    // The bolt's launch gives the id that its merge is asked for by.
     let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
-    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --title=A drive runs its plan --recipient boomdrive/planner --priority 5 --id {id}");
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --title=A drive runs its plan --base main --recipient boomdrive/planner --priority 5 --id {id}");
     assert_eq!(
             asked.lines().collect::<Vec<_>>(),
             [
                 "launches --json --drive local --after 0",
                 "clone --json boomdrivedev/rollway",
+                "status --binding --json --repository /clones/rollway",
                 &of_the_bolt,
                 "launch --json --drive local --repository /clones/rollway --kind change --name first --title=first --base bolt/the-bolt --brief=The first unit.",
                 "launches --json --drive local --after 20",
             ]
         );
+    let start = |reading: &Reading<'_>| reading.event("v1.WorkAttemptStarted", "launch", &id);
+    let start = runtime().block_on(store(home).reading(start)).unwrap();
+    let start = start.expect("the bolt's start");
+    let bolt = json!({"type": "bolt", "id": "b1".repeat(16)});
+    assert_eq!(
+        (&start["work"], &start["attempt"], &start["branch"]),
+        (&bolt, &json!(1), &json!("main"))
+    );
     let children = std::fs::read_dir(home.join("state/rollway/children")).unwrap();
     assert_eq!(children.count(), 0);
 

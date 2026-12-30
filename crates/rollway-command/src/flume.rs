@@ -158,14 +158,6 @@ pub fn finds_no_recipient(words: &str) -> bool {
     words.contains("finds no one to answer it") || words.contains("names no recipient")
 }
 
-/// Whether flume refused a launch in `words` because it takes no id of its
-/// caller's: it knows no such option, or it gives the launches of the drive
-/// their ids itself. It then made nothing.
-pub fn takes_no_id(words: &str) -> bool {
-    words.contains("unexpected argument '--id'")
-        || words.contains("whose launches with an id come as its offers")
-}
-
 /// Whether flume says in `words` that it knows no such option as one that it
 /// was given.
 fn knows_no_option(words: &str) -> bool {
@@ -1532,7 +1524,6 @@ mod tests {
             }
             let run = Refusing(Mutex::default(), refused);
             let why = launch(&run, &named).unwrap_err();
-            assert!(takes_no_id(&why.words), "{why:?}");
             assert!(why.is_refusal, "{why:?}");
             assert_eq!(*run.0.lock().unwrap(), [true]);
         }

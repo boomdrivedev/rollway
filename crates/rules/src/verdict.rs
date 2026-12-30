@@ -102,8 +102,9 @@ pub enum Rule {
     /// question is a member's alone.
     BoltRetryNotAMembers,
     /// An end that the plan holds already, a start with another number than
-    /// the unit's next or with the launch of a try that ended, or an answer that names another
-    /// launch than the work's last that ended.
+    /// the work's next or with the launch of a try that ended, a start of a
+    /// bolt that has started or that waits for its answer, or an answer that
+    /// names another launch than the work's last that ended.
     LaunchNotLast,
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).

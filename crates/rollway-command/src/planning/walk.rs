@@ -839,6 +839,7 @@ mod tests {
                     policy: None,
                     approvals: Vec::new(),
                     came_back: false,
+                    started: false,
                 }],
                 units,
                 lines: [(ROLLWAY.to_owned(), vec![id(0xb1)])].into(),

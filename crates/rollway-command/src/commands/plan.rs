@@ -58,14 +58,14 @@ const MERGED: usize = 5;
 /// units; its queued and started units with no bolt; and then each act on no
 /// proposal that the store passed over, in the store's order.
 pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
-    let (standing, approvals, (merged, landed), merge_asks, over, starts, client) = host
+    let (standing, approvals, (merged, landed), runs, over, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
                 (reading.merged()?, reading.merged_units()?),
-                reading.merge_asks()?,
+                reading.runs()?,
                 reading.passed_over()?,
                 reading.starts()?,
                 reading.client().to_owned(),
@@ -81,8 +81,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let stands = match idle {
         Some(_) => {
             let mut clones = Clones::default();
-            let mut stands =
-                bolts::merges(host, standing, &merge_asks, &mut clones, &mut unanswered);
+            let mut stands = bolts::merges(host, standing, &runs, &mut clones, &mut unanswered);
             let units = units_stand(&*host.run, standing, &mut clones, &mut unanswered);
             stands.extend(units);
             stands

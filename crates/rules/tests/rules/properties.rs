@@ -38,7 +38,8 @@ fn read(event: &Event) -> Act {
 /// waits for a unit that is not in its bolt and has not landed, but for a
 /// chore that waits for a chore of its repository, an open bolt
 /// that is not once in its repository's line or a closed bolt in one, a bolt
-/// that came back and is closed or has no try that merged nothing, or a
+/// that came back and is closed or has no try that merged nothing, one that
+/// has started and came back or is not open, or a
 /// repository in two waiting proposals.
 fn out_of_shape(standing: &Standing) -> Option<String> {
     let plan = &standing.plan;
@@ -80,6 +81,9 @@ fn out_of_shape(standing: &Standing) -> Option<String> {
     for bolt in &plan.bolts {
         if bolt.came_back && standing.bolt_came_back(&bolt.bolt).is_none() {
             return Some(format!("bolt {} is back from no try", bolt.bolt));
+        }
+        if bolt.started && (bolt.came_back || !bolt.is_open()) {
+            return Some(format!("bolt {} has started and has ended", bolt.bolt));
         }
         let places = plan
             .lines

@@ -577,6 +577,17 @@ pub(crate) async fn approval_of(host: &Host, own: Value, key: &SoftKey) -> Value
     signed_by(key, yes)
 }
 
+/// The removal of `work`, whose launch is `launch` or null, as the member of
+/// [`a_key`] signs it where the host's store stands.
+pub(crate) async fn removal(host: &Host, work: Value, launch: Value) -> Event {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let own = json!({"work": work, "launch": launch, "at": AT});
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let args = signed::made(&standing, "WorkRemoved", own, &maker).unwrap();
+    Event::read("v1.WorkRemoved", signed_by(&a_key(), args)).unwrap()
+}
+
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
 /// part of [`ADA`], who approves that part with her key; then the unit starts
 /// and merges, and the bolt closes.
