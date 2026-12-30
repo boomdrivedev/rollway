@@ -1626,7 +1626,7 @@ mod tests {
     #[test]
     fn a_bolt_dropped() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, _, key) = three_units(&kit).await;
+            let (mut host, world, key) = three_units(&kit).await;
             let _ = followed(&mut host).await;
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
             let answer = dropped.unwrap().returned();
@@ -1635,9 +1635,12 @@ mod tests {
             }
             let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
             assert_eq!(answer.json["launch"], launch);
+            let reads = world.calls("launches").len();
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, "");
             assert!(outcome.unwrap().starts_with("done: "));
+            // No launch was taken back, so nothing is looked for once more.
+            assert_eq!(world.calls("launches").len(), reads + 1);
         });
     }
 
