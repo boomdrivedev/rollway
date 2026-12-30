@@ -2747,6 +2747,75 @@ mod pass {
         });
     }
 
+    /// flume refuses two launches of one pass, in words that hold a path and in
+    /// words that hold a token: each unit comes back with its own words, and
+    /// neither the log nor the answer holds the path or the token.
+    #[test]
+    fn two_refusals_one_with_a_path() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            let bolt = id(0xb1);
+            let units = [
+                unit(&id(0xc1), Some(&bolt), "first", &[]),
+                unit(&id(0xc2), Some(&bolt), "second", &[]),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.clones(Some(super::scripts::CLONE));
+            let token = format!("ghp_{}", "a1B2".repeat(9));
+            let of_second = format!("the remote does not take {token}");
+            for (n, name, why) in [
+                (
+                    1,
+                    "first",
+                    "the clone at /Users/ada/code/atlas has no branch bolt/the-bolt",
+                ),
+                (2, "second", &of_second),
+            ] {
+                flume.launch(
+                    (name, "change", "bolt/the-bolt"),
+                    &[CLAIM],
+                    &brief_of(n, name, "the-bolt"),
+                    &launch_of_unit(n, 1),
+                    refused(why),
+                );
+            }
+            flume.holds(5, 5, &[]);
+
+            let answer = run(&mut host, None).await.unwrap();
+            let log = events(&kit).await;
+            let ends = log
+                .iter()
+                .filter(|(name, _)| name == "v1.WorkAttemptFinished");
+            let ends: Vec<_> = ends
+                .map(|(_, args)| (args["work"]["id"].clone(), args["words"].clone()))
+                .collect();
+            let words = [
+                "the clone at <path> has no branch bolt/the-bolt",
+                "the remote does not take <secret>",
+            ];
+            assert_eq!(
+                ends,
+                [
+                    (json!(id(0xc1)), json!(words[0])),
+                    (json!(id(0xc2)), json!(words[1])),
+                ]
+            );
+            for (at, words) in words.iter().enumerate() {
+                let back = &answer.json["came_back"][at];
+                assert_eq!(back["words"], format!("its launch was refused: {words}"));
+            }
+            assert_eq!(answer.json["unrecorded"], json!([]));
+            for unit in [id(0xc1), id(0xc2)] {
+                assert_eq!(state(&host, &unit).await, UnitState::CameBack);
+            }
+            for said in [format!("{log:?}"), answer.json.to_string(), answer.text()] {
+                assert!(!said.contains("/Users/ada"), "{said}");
+                assert!(!said.contains(&token), "{said}");
+            }
+        });
+    }
+
     /// One pass that merges a unit, starts a second and has flume refuse a
     /// third, as its one JSON object.
     #[test]
