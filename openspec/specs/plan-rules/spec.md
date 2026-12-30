@@ -44,7 +44,25 @@ Each queued unit SHALL wait to merge only for units in its own bolt, for units w
 
 ### Requirement: A wait has one of three shapes
 
-A unit's wait SHALL name one unit, and that it merged, that a channel holds its work, or that an installation runs it, with the seconds that the installation must have run it where the wait gives them. A wait on a channel or an installation SHALL name the repository whose policy declares it and the component, and SHALL take a unit of any bolt but the unit's own (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`). The rules SHALL refuse two equal waits of one unit, a wait on a channel or an installation for a unit of the same bolt or for work that was dropped, and each act that would close a circle of waits. Each hash that holds a unit SHALL hold its waits whole, in the order of the bytes of each one's own RFC 8785 JSON.
+A unit's wait SHALL name one unit, and that it merged, that a channel holds its work, or that an installation runs it, with the seconds that the installation must have run it where the wait gives them. A wait on a channel or an installation SHALL name the repository whose policy declares it and the component (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`).
+
+#### Scenario: A wait for a channel
+
+- **WHEN** a member sets a unit to wait for a channel to hold the work of a unit of another bolt
+- **THEN** the unit's wait names that unit, the channel, its component and the repository that declares it
+
+### Requirement: A hash holds each wait whole
+
+Each hash that holds a unit SHALL hold its waits whole, in the order of the bytes of each one's own RFC 8785 JSON.
+
+#### Scenario: Two waits in another order
+
+- **WHEN** two units differ only in the order of their waits
+- **THEN** their hashes are the same
+
+### Requirement: The rules refuse a wait that can never end
+
+The rules SHALL refuse two equal waits of one unit, a wait on a channel or an installation for a unit of the same bolt or for work that was dropped, and each act that would close a circle of waits.
 
 #### Scenario: A wait for a unit of the same bolt to run
 
@@ -142,17 +160,12 @@ A unit that came back SHALL stay so when its bolt closes. The rules SHALL refuse
 
 ### Requirement: A unit starts once each unit it waits for has merged
 
-The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged in its own bolt or has landed. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged or that merged into another bolt that has not landed. The rules hold no reading of where work runs, so a unit that waits for a channel or an installation SHALL stay queued, and the refusal of its start SHALL say what it waits for.
+The rules SHALL start a queued unit whose bolt is open, or which has no bolt, once each unit that it waits for has merged in its own bolt or has landed. The rules SHALL refuse the start of a unit that is not queued, of a unit whose bolt is not open, and of a unit that waits for a unit that has not merged or that merged into another bolt that has not landed.
 
 #### Scenario: A unit whose wait has not merged
 
 - **WHEN** the start of a queued unit is judged, and a unit that it waits for is started
 - **THEN** the rules refuse it under the rule that a wait has not merged
-
-#### Scenario: A unit that waits for where work runs
-
-- **WHEN** the start of a queued unit is judged, and the unit waits for a channel to hold another unit's work
-- **THEN** the rules refuse it under the rule that a wait is not running, and name the channel, its component and its repository
 
 #### Scenario: A wait that an older build took
 
@@ -163,6 +176,15 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 
 - **WHEN** a queued unit with no bolt waits for a unit of its repository with no bolt, which is started and then merges
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the other has merged
+
+### Requirement: A unit that waits for where work runs stays queued
+
+The rules hold no reading of where work runs, so a unit that waits for a channel or an installation SHALL stay queued, and the refusal of its start SHALL say what it waits for.
+
+#### Scenario: A unit that waits for where work runs
+
+- **WHEN** the start of a queued unit is judged, and the unit waits for a channel to hold another unit's work
+- **THEN** the rules refuse it under the rule that a wait is not running, and name the channel, its component and its repository
 
 ### Requirement: A unit that has started goes on
 
@@ -198,22 +220,26 @@ The rules SHALL merge a unit that has run, whether it runs, came back or is queu
 
 ### Requirement: Work that came back is tried again or dropped
 
-A retry SHALL queue a unit that came back, and SHALL name the unit's last launch that ended. A removal SHALL drop a unit that is queued or came back, with each queued unit that waits for it, directly or through others. A removal of a bolt SHALL drop each of its units that is queued or came back, with each queued unit of any other bolt that waits for one of its units, directly or through others. The rules SHALL refuse a removal that does not name just those units, or whose work changed since its maker read it.
+A retry SHALL queue a unit that came back, and SHALL name the unit's last launch that ended. A removal SHALL drop a unit that is queued or came back, with each queued unit that waits for it, directly or through others. The rules SHALL refuse a removal that does not name just those units, or whose work changed since its maker read it.
 
 #### Scenario: A drop with what waits for it
 
 - **WHEN** a bolt has one merged unit, one that came back and one that waits for that one, and a member's removal of the second names the third
 - **THEN** both are dropped, and the bolt's merge is due
 
-#### Scenario: A bolt dropped that a unit of another bolt waits for
-
-- **WHEN** a member drops a bolt, and a queued unit of another bolt waits for the work of one of its units to run
-- **THEN** the unit goes with the bolt, and the rules refuse a removal that does not name it
-
 #### Scenario: A removal that leaves a unit out
 
 - **WHEN** a removal of a unit names no unit, and a queued unit waits for it
 - **THEN** the rules refuse it under the rule that the dependents differ
+
+### Requirement: A removed bolt takes what waits for its units along
+
+A removal of a bolt SHALL drop each of its units that is queued or came back, with each queued unit of any other bolt that waits for one of its units, directly or through others.
+
+#### Scenario: A bolt dropped that a unit of another bolt waits for
+
+- **WHEN** a member drops a bolt, and a queued unit of another bolt waits for the work of one of its units to run
+- **THEN** the unit goes with the bolt, and the rules refuse a removal that does not name it
 
 ### Requirement: A bolt that came back is tried again or dropped by a member
 
