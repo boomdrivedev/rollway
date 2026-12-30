@@ -25,7 +25,7 @@ use weir_terminal::{Page, Weight, Words};
 
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
-use super::run::{place_command, target_of, works_on, Clones};
+use super::run::{launched_unit, place_command, target_of, works_on, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
@@ -368,12 +368,7 @@ fn already_asked(host: &Host, standing: &Standing, runs: &Runs, goes: &[String])
         let Fact::Launch(launch) = &record.fact else {
             continue;
         };
-        let is_its = |unit: &&Unit| {
-            let started = runs.started.get(&unit.id);
-            launch.launch_id.is_some()
-                && started.is_some_and(|started| started.launch == launch.launch_id)
-        };
-        let unit = standing.plan.units.iter().find(is_its);
+        let unit = launched_unit(standing, &runs.entered, launch);
         let Some(unit) = unit.filter(|unit| goes.contains(&unit.id)) else {
             continue;
         };

@@ -150,7 +150,7 @@ pub fn finds_no_recipient(words: &str) -> bool {
 /// Whether flume refused a launch in `words` because it takes no id of its
 /// caller's: it knows no such option, or it gives the launches of the drive
 /// their ids itself. It then made nothing.
-fn takes_no_id(words: &str) -> bool {
+pub fn takes_no_id(words: &str) -> bool {
     words.contains("unexpected argument '--id'")
         || words.contains("whose launches with an id come as its offers")
 }
@@ -1037,8 +1037,10 @@ pub fn merge(
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
-/// Where flume takes no id of the launch, or refuses its priority, it is asked
-/// again with none, and the answer says why there is no priority.
+/// Where flume refuses the launch's priority, it is asked again with none, and
+/// the answer says why there is none. It never leaves out an id that the
+/// launch has, since nothing else tells a unit's place from another
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id).
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
@@ -1056,10 +1058,6 @@ pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         };
         if launch.recipient.is_none() && finds_no_recipient(&why.words) {
             launch.recipient = Some(RECIPIENT.to_owned());
-            continue;
-        }
-        if launch.id.is_some() && takes_no_id(&why.words) {
-            launch.id = None;
             continue;
         }
         let refused = launch.priority.and_then(|_| refuses_priority(&why.words));
@@ -1282,8 +1280,9 @@ mod tests {
         }
     }
 
-    /// A launch names the id that it is given. A flume that takes none is
-    /// asked again without it, and one that made the place already names it.
+    /// A launch names the id that it is given. A flume that takes none, since
+    /// it gives the ids itself or knows no such option, is asked once, and one
+    /// that made the place already names it.
     #[test]
     fn the_id_of_a_launch() {
         let named = Launch {
@@ -1294,9 +1293,9 @@ mod tests {
             let answer = json!({"refused": {"refusal": {"reason": reason}}});
             Answer::code(1).stdout(answer.to_string())
         };
-        for why in [
-            "unexpected argument '--id' found",
-            "the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive",
+        for (refused, is_refusal) in [
+            (Answer::code(2).stderr("error: unexpected argument '--id' found"), false),
+            (refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"), true),
         ] {
             struct Refusing(Mutex<Vec<bool>>, Answer);
             impl Run for Refusing {
@@ -1305,9 +1304,11 @@ mod tests {
                     answering(self.1.clone()).output(call, halt)
                 }
             }
-            let run = Refusing(Mutex::default(), refusal(why));
-            launch(&run, &named).unwrap_err();
-            assert_eq!(*run.0.lock().unwrap(), [true, false]);
+            let run = Refusing(Mutex::default(), refused);
+            let why = launch(&run, &named).unwrap_err();
+            assert!(takes_no_id(&why.words), "{why:?}");
+            assert_eq!(why.is_refusal, is_refusal);
+            assert_eq!(*run.0.lock().unwrap(), [true]);
         }
         let answer =
             json!({"already_launched": {"launch_id": "lch-1", "place": PLACE, "end": null}});

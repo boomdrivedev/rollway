@@ -31,13 +31,15 @@ use std::path::{Path, PathBuf};
 use livestore_schema::Event as _;
 use rollway_rules::act::WorkType;
 use rollway_rules::records::{
-    base, ended_unit, unread_unit, End, Fact, Places, Record, Started, UnitEnd,
+    base, ended_unit, unread_unit, End, Fact, Launched, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Serves,
     Standing, Unit, UnitState,
 };
 use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 use weir_resident::children::Run;
 
 use super::back;
@@ -682,19 +684,26 @@ impl Plan {
     }
 
     /// Takes `records`, the launches and ends of one read of flume's store,
-    /// in their order. Each end that is a unit's becomes its run, judged over
-    /// what the runs before it leave. A launch gives nothing, since the plan
-    /// holds a unit's start before its launch. `places` holds the launches of
-    /// the read too.
+    /// in their order. Each that is a unit's becomes its run, judged over what
+    /// the runs before it leave. `places` holds the launches of the read too.
     fn take(&mut self, places: &Places, records: &[Record]) -> Taken {
+        let refused = records
+            .iter()
+            .filter(|record| matches!(&record.fact, Fact::End(end) if end.outcome == "refused"));
+        let refused: Vec<&str> = refused.map(|record| record.place.as_str()).collect();
         let mut taken = Taken::default();
         for record in records {
             let given = match &record.fact {
-                Fact::Launch(_)
-                | Fact::Unread {
+                Fact::Launch(_) if refused.contains(&record.place.as_str()) => None,
+                Fact::Launch(launch) => self
+                    .launched(launch)
+                    .map(|unit| (Named::of(unit), Ok(started(unit, launch, record)))),
+                Fact::Unread {
                     is_launch: true, ..
                 } => None,
-                Fact::End(end) => self.ended(places, record, end),
+                Fact::End(end) => self
+                    .ended(places, record, end)
+                    .or_else(|| self.never_ran(records, record, end)),
                 Fact::Unread { why, .. } => self.unread(places, record, why),
             };
             let Some((unit, run)) = given else { continue };
@@ -744,6 +753,31 @@ impl Plan {
             }
         };
         Some((Named::of(unit), run))
+    }
+
+    /// The unit whose launch flume holds in `records` and refused by the end
+    /// `end` of `record`, so that it never ran, with its run; none where the
+    /// launch is of no unit whose turn has come.
+    fn never_ran(
+        &self,
+        records: &[Record],
+        record: &Record,
+        end: &End,
+    ) -> Option<(Named, Result<UnitRun, String>)> {
+        let launch = records.iter().find_map(|each| match &each.fact {
+            Fact::Launch(launch) if each.place == record.place => Some(launch),
+            _ => None,
+        })?;
+        let unit = self.launched(launch).filter(|_| end.outcome == "refused")?;
+        let run = self.finished(unit, "refused", record.number, end);
+        let act = Act::from_event(run.name, run.args.clone()).ok()?;
+        judge(&mut self.standing.clone(), &act).ok()?;
+        Some((Named::of(unit), Ok(run)))
+    }
+
+    /// The queued unit whose launch `launch` is.
+    fn launched(&self, launch: &Launched) -> Option<&Unit> {
+        launched_unit(&self.standing, &self.runs.entered, launch)
     }
 
     /// The end of the launch of `unit` that merged nothing on its bolt's
@@ -1048,6 +1082,49 @@ struct UnitRun {
     args: Value,
 }
 
+/// The queued unit whose launch `launch` is, by its repository, its name, its
+/// kind at any version and its branch, where it is not from before the unit
+/// entered the plan as `entered` says. It stands only until the pass writes
+/// each start before it asks for the launch.
+pub(super) fn launched_unit<'a>(
+    standing: &'a Standing,
+    entered: &BTreeMap<String, String>,
+    launch: &Launched,
+) -> Option<&'a Unit> {
+    let read = |moment: &str| OffsetDateTime::parse(moment, &Rfc3339).ok();
+    let unversioned = |kind: &str| kind.split('@').next().unwrap_or_default().to_owned();
+    let is_kind = |named: &str| {
+        let (named, launched) = (unversioned(named), unversioned(&launch.kind));
+        named == launched || launched.rsplit('/').next() == Some(&named)
+    };
+    let is_before = |entered: &String| {
+        let moments = read(&launch.launched_at).zip(read(entered));
+        moments.is_some_and(|(launched, entered)| launched < entered)
+    };
+    standing.plan.units.iter().find(|unit| {
+        unit.state == UnitState::Queued
+            && launch.repository.as_ref() == Some(&unit.repository)
+            && unit.name == launch.name
+            && is_kind(&unit.kind)
+            && base(standing, unit).is_none_or(|base| base == launch.base)
+            && !entered.get(&unit.id).is_some_and(is_before)
+    })
+}
+
+/// The start of `unit` that `record`, its launch `launch`, gives.
+fn started(unit: &Unit, launch: &Launched, record: &Record) -> UnitRun {
+    UnitRun {
+        name: v1::UnitStarted::NAME,
+        args: json!({
+            "unit": unit.id,
+            "place": record.place,
+            "branch": launch.base,
+            "at": launch.launched_at,
+            "seq": record.number,
+        }),
+    }
+}
+
 /// What Rollway asks of flume to run `unit`, which `serves` its intents where
 /// Boom gave them, on `drive`, in its repository's
 /// clone at `folder`, whose place's ends go to `recipient`.
@@ -1297,7 +1374,6 @@ fn record_words(number: Option<i64>) -> String {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use rollway_rules::records::Launched;
     use rollway_rules::{Bolt, BoltState};
 
     use super::*;

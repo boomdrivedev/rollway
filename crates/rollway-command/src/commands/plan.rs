@@ -1069,8 +1069,8 @@ mod tests {
     }
 
     /// Each unit gives the priority that it was launched with: one with a
-    /// number, one with none, and one that no launch started. flume is read
-    /// from the first of the launches on. Where flume does not answer, the
+    /// number, one with none, and one that no launch started. flume's
+    /// store is read from its start. Where flume does not answer, the
     /// launched unit says why.
     #[test]
     fn the_priority_of_each_launch() {
@@ -1099,9 +1099,8 @@ mod tests {
             assert_eq!(units[1]["priority"], Value::Null);
             assert_eq!(repository["no_bolt"][0]["name"], "tidy");
             assert_eq!(repository["no_bolt"][0]["priority"], Value::Null);
-            // The bolt's place is flume's first launch, and `first` its second.
             let read = world.calls("launches").pop().unwrap();
-            assert_eq!(read[read.len() - 2..], ["--after", "1"]);
+            assert_eq!(read[read.len() - 2..], ["--after", "0"]);
 
             let reads = world.calls("launches").len();
             world.0.lock().unwrap().slow = Some(reads + 1);
