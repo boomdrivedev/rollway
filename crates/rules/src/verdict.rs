@@ -28,6 +28,10 @@ pub struct Refusal {
     /// along, each its own change, in the order to make them; empty where
     /// it offers none.
     pub offer: Vec<Change>,
+    /// The command of Rollway's that lets the refused work go on, whole, where
+    /// it names what the refusal is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 impl Refusal {
@@ -37,6 +41,7 @@ impl Refusal {
             rule,
             words: words.into(),
             offer: Vec::new(),
+            next: None,
         }
     }
 }
@@ -96,14 +101,16 @@ pub enum Rule {
     /// A retry of a bolt that came back, from an agent's place: a bolt's own
     /// question is a member's alone.
     BoltRetryNotAMembers,
-    /// An end that the plan holds already, or an answer that names another
+    /// An end that the plan holds already, a start with another number than
+    /// the unit's next or with the launch of a try that ended, or an answer that names another
     /// launch than the work's last that ended.
     LaunchNotLast,
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
     DependentsDiffer,
     /// A removal of work, a move of a bolt or a unit added to one, where the
-    /// work or the bolt changed after the act's maker read it.
+    /// work or the bolt changed after the act's maker read it, or a start from
+    /// another branch than the unit's.
     WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
@@ -123,6 +130,9 @@ pub enum Rule {
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
+    /// A start of a unit that waits for planning, since an ended try of it had an
+    /// amendment that planning has not answered for in the plan.
+    UnitWaitsForPlanning,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
     /// A next elaboration that covers an intent, by its name, whose next
@@ -164,7 +174,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 47] = [
+    pub const ALL: [Rule; 48] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -198,6 +208,7 @@ impl Rule {
         Rule::WaitsCircle,
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
+        Rule::UnitWaitsForPlanning,
         Rule::ElaborationExists,
         Rule::IntentWaits,
         Rule::ElaborationUnknown,

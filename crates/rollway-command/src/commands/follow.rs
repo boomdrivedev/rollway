@@ -10,8 +10,8 @@
 //! new commits of its branch, the moment of the look and what was said of it
 //! before, on plain values, so that a page can take the same records. The
 //! loop beside it makes the calls: it reads flume's launches past the last
-//! one that it read, which give each start and each end, and what the places
-//! of the plan that run do, those alone, after 2 seconds, and up to 10 where
+//! one that it read, which give the place of each launch and each end, and
+//! what the places of the plan that run do, those alone, after 2 seconds, and up to 10 where
 //! nothing changes. Each place is read in a task of its own, in flume's
 //! short form where that says enough ([`super::places`]), so a slow place
 //! holds back no other and no launch. It reads from the host's clone the
@@ -54,7 +54,7 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 use weir_terminal::{LiveLine, Page};
 
-use super::amendments::Became;
+use super::amendments::{self, Became};
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
 use super::idle::Idle;
@@ -372,7 +372,7 @@ pub enum What {
     Held,
     /// flume did not start it.
     NotStarted,
-    /// Its start or its end is in flume's store and not in the plan.
+    /// Its end is in flume's store and not in the plan.
     NotRecorded,
     /// flume, or a store, refused to say how it stands. Nothing of it is
     /// lost.
@@ -670,6 +670,9 @@ pub struct Told {
     back: Option<String>,
     /// What was last said of each of its amendments, by the amendment's id.
     amendments: BTreeMap<String, Change>,
+    /// The launch by which it was last said that the unit started: flume can
+    /// take one launch from two passes.
+    started: Option<String>,
 }
 
 /// One start of a stage, as it was said.
@@ -1784,6 +1787,14 @@ pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>
         }
         has_moved
     });
+    let is_said = moved.iter().map(|each| {
+        let launch = each.launch.as_ref()?;
+        let told = told.entry(each.unit.unit.clone()).or_default();
+        told.started
+            .replace(launch.clone())
+            .filter(|said| said == launch)
+    });
+    let is_said: Vec<bool> = is_said.map(|said| said.is_some()).collect();
     let mut bolts = made.pass.bolts.iter().peekable();
     let mut of_bolts = |moved: usize, said: &mut Vec<Change>| {
         while let Some((_, id, change)) = bolts.next_if(|(at, _, _)| *at <= moved) {
@@ -1804,6 +1815,7 @@ pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>
                 said.extend(back.remove(&moved.unit.unit));
                 continue;
             }
+            _ if is_said[at] => continue,
             _ => What::Started,
         };
         said.push(Change {
@@ -1889,14 +1901,15 @@ struct Running {
     unit: Result<Followed, Change>,
 }
 
-/// The places of the plan that run: each started unit's that has not ended, and that of each
-/// bolt whose merge was asked for.
+/// The places of the plan that run: each started unit's whose launch flume
+/// holds or took and that has not ended, and that of each bolt whose merge was
+/// asked for.
 fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Vec<Running> {
     let mut of = |id: &str,
                   repository: &str,
                   (name, title): (String, String),
                   place: String,
-                  at: &str,
+                  at: Option<&str>,
                   given: Option<Given>,
                   drop_command: Option<String>| {
         let unit = match clones.folder(run, repository) {
@@ -1906,7 +1919,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 title,
                 heading: None,
                 place,
-                id: Some(at.to_owned()),
+                id: at.map(str::to_owned),
                 folder,
                 given,
                 drop_command,
@@ -1928,7 +1941,11 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
         if is_over(id) {
             continue;
         }
-        if let Some(unit) = standing.plan.unit(id) {
+        // flume can have a launch that it took from this pass and that no read
+        // gave yet. Without either there is no place to look at.
+        let at = bolts.places.place_of(started);
+        let stands = at.is_some() || made.pass.launched.contains(id);
+        if let Some(unit) = standing.plan.unit(id).filter(|_| stands) {
             let place = flume::place_name(&unit.kind, &unit.name);
             let title = title_of(&unit.words, &unit.name);
             let name = (unit.name.clone(), title);
@@ -1936,15 +1953,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 plans: false,
                 claims: unit.claims.clone(),
             };
-            running.push(of(
-                id,
-                &unit.repository,
-                name,
-                place,
-                &started.place,
-                Some(given),
-                None,
-            ));
+            running.push(of(id, &unit.repository, name, place, at, Some(given), None));
         }
     }
     for place in &made.places {
@@ -1961,7 +1970,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 &bolt.repository,
                 (branch(&bolt.name), goal_of(bolt)),
                 name,
-                at,
+                Some(at),
                 None,
                 Some(drops(bolt, &made.plan.drive)),
             ));
@@ -2138,8 +2147,15 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         .collect();
     let back = back::units(host, standing).into_iter();
     left.splice(0..0, back.map(|(_, change)| left_of(&change)));
-    let queued = |unit: &&Unit| unit.state == UnitState::Queued;
-    for unit in standing.plan.units.iter().filter(queued) {
+    // A started unit whose launch flume does not have waits as a queued one
+    // does, since only its launch makes a place.
+    let is_unlaunched = |unit: &Unit| {
+        let started = made.plan.runs.started.get(&unit.id);
+        started.is_some_and(|started| bolts.places.place_of(started).is_none())
+            && !made.pass.launched.contains(&unit.id)
+    };
+    let waits = |unit: &&Unit| unit.state == UnitState::Queued || is_unlaunched(unit);
+    for unit in standing.plan.units.iter().filter(waits) {
         let refused = made.pass.not_started.iter();
         let refused = refused.map(|(each, why)| (&each.unit, why));
         let unrecorded = made.pass.unrecorded.iter();
@@ -2147,7 +2163,14 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let why = refused.chain(unrecorded).find(|(id, _)| **id == unit.id);
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
         let why = match why {
-            Some((_, why)) => why.clone(),
+            Some((_, why)) => match flume::unlocked(why) {
+                Some(command) => format!("{why}: {command}"),
+                None => why.clone(),
+            },
+            None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
+            None if standing.waits_for_planning(unit) => {
+                amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
+            }
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -2301,6 +2324,8 @@ pub(super) mod world {
         pub(in crate::commands) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
         pub(in crate::commands) unlocked: bool,
+        /// A unit's kind that no lock records.
+        pub(in crate::commands) unlocked_kind: Option<&'static str>,
         /// A kind that flume does not know.
         pub(in crate::commands) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
@@ -2309,8 +2334,8 @@ pub(super) mod world {
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
         pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
-        /// Whether flume knows `flume merge`, and so keeps the id of each
-        /// launch and the requests to merge the bolt `the-bolt`.
+        /// Whether flume knows `flume merge`, and so says the id of each
+        /// place's launch and keeps the requests to merge the bolt `the-bolt`.
         pub(in crate::commands) merges: bool,
         /// The id of the launch of each bolt's place, by the place's name.
         ids: BTreeMap<String, String>,
@@ -2418,6 +2443,13 @@ pub(super) mod world {
                 0 | 1 => id_of(place),
                 n => format!("{n:x}{}", &id_of(place)[1..]),
             }
+        }
+
+        /// The launch `id` with its place's id, where flume holds it.
+        fn held(&self, id: &str) -> Option<(String, Value)> {
+            let mut records = self.records.iter();
+            let held = records.find(|each| each["launch"]["launch_id"] == id)?;
+            Some((id.to_owned(), held["place"].clone()))
         }
 
         /// Whether this call of `act`, which is not kept yet, is stopped.
@@ -2557,11 +2589,19 @@ pub(super) mod world {
                     }}))
                 }
                 "launch" => {
+                    let given = after("--id");
+                    if let Some((id, place)) = given.as_ref().and_then(|id| self.held(id)) {
+                        return Ok(json!({"already_launched": {
+                            "launch_id": id, "place": place, "end": null,
+                        }}));
+                    }
                     let kind = after("--kind").unwrap();
                     if self.unknown == Some(&*kind) {
                         return Err(format!("flume knows no kind {kind}"));
                     }
-                    if self.unlocked && kind.starts_with("rollway/") {
+                    if self.unlocked && kind.starts_with("rollway/")
+                        || self.unlocked_kind == Some(&*kind)
+                    {
                         return Err(format!(
                             "the kind {kind}@1 is recorded in no lock: record it"
                         ));
@@ -2578,7 +2618,7 @@ pub(super) mod world {
                         );
                     }
                     let priority = priority.map(|each| each.parse::<i64>().unwrap());
-                    let launch = json!({
+                    let mut launch = json!({
                         "name": after("--name").unwrap(),
                         "kind": match after("--kind").unwrap() {
                             kind if kind.contains('/') => format!("{kind}@1"),
@@ -2590,6 +2630,10 @@ pub(super) mod world {
                         "launched_at": "2026-12-12T10:00:00Z",
                         "priority": priority,
                     });
+                    // As flume does, a launch with no id gives none.
+                    if let Some(id) = &given {
+                        launch["launch_id"] = json!(id);
+                    }
                     let place = place_of(&launch);
                     let launch_kind = launch["kind"].clone();
                     let number = self.records.len() + 1;
@@ -2597,13 +2641,21 @@ pub(super) mod world {
                     self.records.push(record);
                     let id = self.id_now(&place);
                     self.records[number - 1]["place"] = json!(id);
-                    if let Some(given) = after("--id").filter(|_| self.merges) {
+                    if let Some(given) = given.filter(|_| self.merges) {
                         self.ids.insert(place.clone(), given);
                     }
                     Ok(
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
                 }
+                "binding" => Ok(json!({"status": {"repositories": [{
+                    "binding": {"read": {"branch": "main"}},
+                    "kinds": [
+                        {"kind": "flume/chore@5", "lands": true},
+                        {"kind": "flume/fix@5", "lands": true},
+                        {"kind": "flume/research@1", "lands": false},
+                    ],
+                }]}})),
                 "status" if arguments[2] == "--line" => {
                     let place = &arguments[1];
                     self.lined.remove(place);
@@ -2751,6 +2803,10 @@ pub(super) mod world {
                 .get_args()
                 .map(|each| each.to_str().unwrap().to_owned());
             let mut arguments: Vec<String> = arguments.collect();
+            // How flume holds the repository is no read of a place.
+            if arguments.get(1).is_some_and(|line| line == "--binding") {
+                "binding".clone_into(&mut arguments[0]);
+            }
             let mut state = self.0.lock().unwrap();
             let refused = |why| {
                 (
@@ -3111,6 +3167,28 @@ mod tests {
                     of("the-bolt", &[]),
                 ]
             );
+        });
+    }
+
+    /// The launch of a bolt gives its goal as the title, and each unit's
+    /// the title of its words.
+    #[test]
+    fn the_title_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let mut first = unit(&id(0xc1), Some(&bolt), "first", &[]);
+            first["words"] = json!("Greet a friend\n\nSay hello.");
+            let mut held = made_bolt(&bolt, "the-bolt");
+            held["goal"] = json!("Friends are greeted.");
+            approved(&host, id(0xa1), &[held], &[first]).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let calls = world.calls("launch");
+            let titles = calls.iter().flatten();
+            let titles: Vec<_> = titles
+                .filter_map(|each| each.strip_prefix("--title="))
+                .collect();
+            assert_eq!(titles, ["Friends are greeted", "Greet a friend"]);
         });
     }
 
@@ -3551,6 +3629,28 @@ mod tests {
         });
     }
 
+    /// The tests' flume makes one place for one id, as flume does: asked again
+    /// it names that place, and its records give the id.
+    #[test]
+    fn a_launch_asked_twice_by_one_id_makes_one_place() {
+        let world = World::default();
+        let launch = |id: &str| Launch {
+            kind: "change".into(),
+            name: "first".into(),
+            id: Some(id.into()),
+            ..Launch::default()
+        };
+        let made = flume::launch(&world, &launch("lch-1")).unwrap();
+        let again = flume::launch(&world, &launch("lch-1")).unwrap();
+        assert_eq!(again.store_id, made.store_id);
+        assert_eq!(world.launched(), ["change--first"]);
+        let mut places = rollway_rules::records::Places::default();
+        places.take(&flume::launches(&world, "local", 0).unwrap().records);
+        assert!(places.holds("lch-1") && !places.holds("lch-2"));
+        flume::launch(&world, &launch("lch-2")).unwrap();
+        assert_eq!(world.launched().len(), 2);
+    }
+
     /// A bolt that Sluice sends back is said with its words, by the follow
     /// and by the plan's JSON, with the command that flume waits for; the
     /// plan's text says that it came back.
@@ -3726,7 +3826,7 @@ mod tests {
             let Err(Refused::Words(words)) = outcome else {
                 panic!("{outcome:?}");
             };
-            let lock = "flume kinds lock --host rollway/plan@8 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
             assert!(words.contains(lock), "{words}");
             assert_eq!(world.launched(), Vec::<String>::new());
         });
@@ -3819,7 +3919,7 @@ mod tests {
                 let answer = super::super::run::run(&mut host, given).await.unwrap();
                 let command = format!(
                     "flume launch --kind rollway/bolt --name the-bolt \
-                     --repository /clones/rollway --drive local --recipient {named}"
+                     --title='The goal of the-bolt' --repository /clones/rollway --drive local --recipient {named}"
                 );
                 assert_eq!(answer.json["bolts"][0]["command"], command);
             });
@@ -5205,8 +5305,9 @@ mod tests {
         });
     }
 
-    /// A start that flume made and Rollway did not read, as it was stopped
-    /// in between, is in the plan with the next pass, by one launch.
+    /// A start whose launch flume took and Rollway did not read, as it was
+    /// stopped in between: nothing of it reads as not recorded, and the next
+    /// pass launches it no second time.
     #[test]
     fn a_start_that_no_pass_read() {
         kit::run(Setup::default(), |kit| async move {
@@ -5214,31 +5315,70 @@ mod tests {
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.0.lock().unwrap().stops = vec![("launches", 2..3)];
             let first = run::run(&mut host, None).await.unwrap();
-            assert_eq!(first.json["unrecorded"][0]["name"], "tidy");
-            let next = "Flume is slow to answer; the next pass reads it again and records it";
-            assert!(first.text().contains(next), "{}", first.text());
+            assert_eq!(first.json["started"][0]["name"], "tidy");
+            assert_eq!(first.json["started"][0]["number"], Value::Null);
+            assert_eq!(first.json["unrecorded"], json!([]));
+            assert!(first.text().contains(SLOW_WORK), "{}", first.text());
             let second = run::run(&mut host, None).await.unwrap();
-            assert_eq!(second.json["started"][0]["name"], "tidy");
+            assert_eq!(second.json["not_started"], json!([]));
             assert_eq!(second.json["unrecorded"], json!([]));
             assert_eq!(world.launched(), ["chore--tidy"]);
         });
     }
 
+    /// A started unit whose launch flume does not take, as it does not answer
+    /// it or as no lock records the kind, has no place to look at: the follow
+    /// ends and names it with why, and with the command that locks the kind.
+    /// The next one launches it, and says once that it started.
+    #[test]
+    fn a_follow_names_a_start_that_flume_does_not_take() {
+        for lock in [None, Some("flume kinds lock --host chore@1")] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                match lock {
+                    None => world.0.lock().unwrap().stops = vec![("launch", 1..2)],
+                    Some(_) => world.0.lock().unwrap().unlocked_kind = Some("chore"),
+                }
+                let (said, outcome) = followed(&mut host).await;
+                assert!(!said.contains("started   tidy"), "{said}");
+                let words = left(outcome);
+                assert!(words.contains("tidy: "), "{words}");
+                let why = lock.unwrap_or("flume launch");
+                assert!(words.contains(why), "{words}");
+                assert_eq!(world.calls("status").len(), 0);
+
+                world.0.lock().unwrap().unlocked_kind = None;
+                world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+                let (said, outcome) = followed(&mut host).await;
+                assert_eq!(said.matches("started   tidy").count(), 1, "{said}");
+                done(outcome);
+                assert_eq!(world.launched(), ["chore--tidy"]);
+            });
+        }
+    }
+
     /// A read after a launch, a clone and a first read that get no answer
-    /// in time: each is said once, and a later pass starts the unit or
-    /// records its start, by one launch in the end.
+    /// in time: each is said once, and so is the unit's start, which comes
+    /// first where flume took the launch, by one launch in the end.
     #[test]
     fn a_slow_flume_at_a_pass() {
         for stops in [("launches", 2..3), ("clone", 1..2), ("launches", 1..2)] {
             kit::run(Setup::default(), move |kit| async move {
                 let steps = [works(1), Step::Lands(A)];
                 let (said, outcome, world) = slowly(&kit, &steps, vec![stops.clone()]).await;
+                let started = "started   tidy  from main\n";
+                let begins = if stops == ("launches", 2..3) {
+                    [started, SLOWLY]
+                } else {
+                    [SLOWLY, started]
+                };
                 assert_eq!(
                     said,
                     format!(
-                        "{SLOWLY}started   tidy  from main\n\
-                         code      tidy  a Claude writes, with your words\n\
-                         landed    tidy  on main, aaaaaaa\n"
+                        "{}code      tidy  a Claude writes, with your words\n\
+                         landed    tidy  on main, aaaaaaa\n",
+                        begins.concat()
                     ),
                     "{stops:?}"
                 );

@@ -70,9 +70,13 @@ The draft's fields:
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
   - `bolt` is the name of a bolt of the draft in the same repository,
-    else the name of an open bolt of the plan there. `null` puts the
-    unit in no bolt. Give `bolt` always.
-  - `kind` is the unit's kind, such as `change` or `chore`.
+    else of one that the plan that waits for it makes, else of an open
+    bolt of the plan there. `null` puts the unit in no bolt. Give `bolt`
+    always.
+  - `kind` is the unit's kind, such as `change` or `chore`. Rollway
+    refuses a kind that flume says lands nothing in the repository. Where
+    flume does not say, the unit is proposed, and `kinds_not_read` in the
+    JSON names the kind and why.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
     the unit's name, and the first two lines of the words after it. Of a
@@ -86,12 +90,15 @@ The draft's fields:
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
   - `waits` is a list of the names of the units that this unit waits
-    for: a unit of the draft in the same repository, else a queued or
-    started unit of the plan there. The draft's name comes first. Each is
+    for: a unit of the draft in the same repository, else one that the
+    plan that waits for it adds, else a queued or started unit of the plan
+    there. The draft's name comes first. Each is
     in this unit's own bolt: outside it, a unit waits only for work that
     has landed. So put this unit into that open bolt, or propose it once
     that bolt has landed. A chore, a unit with no bolt, can also wait for
     a chore of its repository that has not merged.
+- `take_out`: a list, which you can leave out, of the units to take out
+  of a plan that waits. Each is `{"repository", "name"}`.
 
 Each name is in kebab case, such as `signed-answers`. No two bolts and
 no two units of one repository in a draft have one name. A new name
@@ -152,15 +159,33 @@ rollway propose --place <place id> draft.json
 ```
 
 `--place` names the place that proposes, by its id of 32 lowercase
-hexadecimal digits. Rollway answers the new proposal's id and its
-sheet.
+hexadecimal digits. Rollway answers each proposal that it made or joined,
+with its id and its sheet.
 
-A repository is in at most one proposal that needs approval. Rollway
-refuses a draft that names a repository of a waiting proposal, under
-the rule `repository-waits`. A planning run joins new work for that
-repository to the waiting proposal, marked as added, and the member's
-changes to it stay. Wait for the member's answer, or leave the work to
-the next planning run.
+A repository is in at most one plan that needs approval. A draft for a
+repository of a plan that waits joins that plan: the sheet marks
+its units as added, and the member's yes is for all of it. A draft can
+name repositories of several plans, and what no plan covers makes a new one.
+A name finds a unit or a bolt of the plan that waits by its name now, else by
+the name that you gave it.
+
+- To give a unit that you put in other words, claims, points or waits, give
+  it again whole, under its name. It keeps its id, and the units that wait
+  for it still do. A unit given as it stands changes nothing, so you can
+  propose the same draft again.
+- To take out a unit that you put in, name it in `take_out`. Such a draft
+  still gives `bolts` and `units`, as empty lists where it adds nothing.
+- You are the same proposer where `--place` gives the same place, or none
+  both times. So give the same one each time. A unit of another proposer
+  refuses the draft.
+- What a member changed, renamed, moved or dropped stays as they left it. The
+  rest of the draft is taken, and `left` names each such unit with `--json`,
+  as the text does without it. Never propose it again under another name.
+- A plan that waits keeps its own reasons and its bolts' goals. A draft's
+  `reasons` count only for a new plan.
+- A draft can't take out the last unit of a plan that waits. Give that unit
+  other words, or tell the member that they can turn the plan down with the
+  `rollway drop` that the refusal names. Never run it yourself.
 
 Claims:
 `an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name`,
@@ -342,7 +367,8 @@ from that key.
 `rollway start <kind> <owner/name> "<words>"` starts one unit
 from words, in the open bolt that `--bolt` names or in no bolt. A start is
 a person's act: their key signs it once, and the unit starts at once. In an agent's session, one with a place, the same command
-only proposes the unit. It asks no key and starts nothing, and it answers
+only proposes the unit, and as a draft does it joins the plan that waits for
+the repository, where one waits. It asks no key and starts nothing, and it answers
 the proposal's id, its sheet and, in `next`, the `rollway approve` that a
 person runs. You can run it there to propose one unit, with
 `--place <place id>` where you know your place's id. Never take the place
@@ -371,16 +397,26 @@ On a drive with no cloud, `rollway run` runs the plan's units through
 flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
-   pass, and records each unit's start and each end.
+   pass, and records the end of each unit's launch.
 2. It closes in the plan each bolt that has merged.
 3. It asks flume for the place of each new bolt, which makes the bolt's
-   branch, for each unit whose turn has come, and for the merge of each
-   bolt whose units have ended. A unit's turn comes once each unit that it
-   waits for has merged into its own bolt or has landed, while its bolt
-   has a branch.
+   branch.
+4. It asks flume again for the launch of each started unit that flume
+   does not hold, by the same id.
+5. It starts each unit whose turn has come: it writes the start into the
+   plan, with the id of the launch, and then asks flume for that launch by
+   the id. A unit's turn comes once each unit that it waits for has merged
+   into its own bolt or has landed, while its bolt has a branch.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
-4. It reads flume's store again, and records each start.
+6. It asks for the merge of each bolt whose units have ended, and reads
+   flume's store again.
+
+So a unit can read as started while flume has no launch of it yet, as
+where flume did not run or no lock records the unit's kind. The answer
+names it as not started, with why, and each later pass asks for the same
+launch again. A place that somebody launched by hand under a unit's name
+is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
@@ -445,30 +481,50 @@ and what waits for it wait until someone answers. `rollway status` gives
 each first, with its words and two commands. `rollway retry <unit>`, with
 `--words "<what to do otherwise>"`, tries it again, and you may run it with
 your place. `rollway drop --unit <unit>` is the member's alone, as their
-key signs it. Where flume was asked for a dropped unit already, its agent
-works on outside the plan: the answer's `launched` names it, where its work
-still merges, and as `give_up` the command that stops it. A bolt whose own launch was refused, or whose place was
+key signs it. It takes no started unit out of the plan, also while flume
+takes the unit's launch: `flume drop <place>` ends the place, and the unit
+then comes back. A bolt whose own launch was refused, or whose place was
 dropped, came back too: its units wait on with it, and its two answers,
 `rollway retry --bolt <bolt>` and `rollway drop --bolt <bolt>`, are the
 member's alone. A bolt whose merge failed stands there in the same way, and
 its answer is the member's.
 
 The answer names each unit started, merged and back. It names each
-unit that nothing started for another reason, with why, and the next pass
-asks for it again where it is still due. It names each record that Rollway could not record, with
+unit that did not start for another reason, with why, and the next pass
+asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. For
+a unit's kind the answer gives the command as the unit's `command`.
 
 Where a claim changes while a unit's agent works, planning writes an
-amendment for that attempt. A pass judges each after its launches and hands a
+amendment for that attempt, and no member's yes is asked for it. It gives the
+unit's words and what to change, or says that the work stays as it is. The
+answer of `rollway ask` names each such unit in `planned.amended`, and in
+`planned.left` each that changed while the run went on, whose rules wait for
+another run. Planning never splits, cancels or moves a unit that has started:
+where one needs that, the planning run asks the member, who ends the unit's
+place in Flume first. Where an amendment is refused for `follows`, `claims` or
+`made_by`, the claim waits again. Where it is refused for `landed` or `ended`, the
+claim does not wait for it. A unit that came back after a try with an amendment
+and is tried again then `waits for planning`, whether or not its place took the
+amendment: it starts by itself once an approved plan rests on the rule as it
+stands. Do not try it again. Its line in `rollway plan` gives the `rollway ask` that has
+planning answer, also where no intent of the rule is in progress. On a
+drive with the cloud one more run answers for the unit by itself, and after that
+a member asks. On a drive with no cloud a member's next ask answers for it: its
+brief names each refused amendment in `refused_amendments`. Where the store does
+not read, the ask names none and says why, in JSON as `refused_unread`.
+
+A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and
 of `rollway status` lists each that the place had not taken as `amendments`,
 with its `amendment_id`, `launch`, `answer`, `reason` and `words`:
 
 - `handed_over`: flume keeps it. The words say where the work is in the merge
   queue already, and can land without it.
-- `waits`: the words name what it waits for: the unit's place, the accept of a
+- `waits`: the words name what it waits for: the unit's place, which is not
+  there before flume took the launch that the unit's start names, the accept of a
   claim, an earlier amendment, or what did not read. The next pass judges it
   again, and `rollway run --follow` makes one within about a minute.
 - `refused`: it never goes to the agent, for one reason of five. `landed` and
@@ -494,13 +550,15 @@ cloud's broker runs the units. A planning run never runs it.
 Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 `each-drive-has-one-broker-that-hands-its-work-to-its-machines`,
 `a-changed-claim-reaches-work-in-flight-as-an-amendment`,
+`a-unit-starts-in-the-plan-before-its-launch-is-asked-for`,
+`a-launch-belongs-to-the-unit-whose-start-names-its-id`,
 `flume-never-names-a-bolt`, `a-reader-keeps-its-own-position`,
 `a-planning-launch-reads-the-drive-only-through-its-brief`.
 
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@8`, as `walk` and
+are the command stages of the flume kind `rollway/plan@9`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.

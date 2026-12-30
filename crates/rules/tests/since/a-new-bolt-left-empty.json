@@ -1,0 +1,73 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [
+          {
+            "bolt": "b0000000000000000000000000000001",
+            "repository": "boomdrivedev/rollway",
+            "name": "the-sheet",
+            "goal": "The page shows the sheet.",
+            "new": true
+          },
+          {
+            "bolt": "b0000000000000000000000000000002",
+            "repository": "boomdrivedev/rollway",
+            "name": "the-list",
+            "goal": "The page shows the list.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000001",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000001",
+            "name": "draw-the-sheet",
+            "kind": "flume/chore",
+            "words": "Make draw the sheet hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000002",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000002",
+            "name": "draw-the-list",
+            "kind": "flume/chore",
+            "words": "Make draw the list hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          }
+        ],
+        "changes": [
+          {
+            "number": 1,
+            "change": {
+              "act": "drop",
+              "unit": "a0000000000000000000000000000001"
+            }
+          }
+        ],
+        "state": "waiting"
+      }
+    ]
+  },
+  "signed": [
+    {
+      "proposal": "e0000000000000000000000000000001",
+      "signed": []
+    }
+  ]
+}

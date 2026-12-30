@@ -1,0 +1,28 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/a-started-unit-that-an-answer-ends-or-moves.json
+---
+clashes: [
+  {
+    "clash": "unit-started",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 cancels the unit cancel-this of boomdrivedev/rollway, whose agent works now: keep it or amend it, or a member ends its place in Flume first"
+  },
+  {
+    "clash": "unit-started",
+    "questions": [
+      2
+    ],
+    "words": "the answer to question 2 moves the unit move-this of boomdrivedev/rollway, whose agent works now: keep it or amend it, or a member ends its place in Flume first"
+  },
+  {
+    "clash": "unit-started",
+    "questions": [
+      3
+    ],
+    "words": "the answer to question 3 splits the unit split-this of boomdrivedev/rollway, whose agent works now: keep it or amend it, or a member ends its place in Flume first"
+  }
+]

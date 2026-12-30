@@ -40,6 +40,7 @@ use rollway_rules::{
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::idle::Idle;
 use super::planned;
 use super::proposals::own;
@@ -345,7 +346,8 @@ pub async fn answer(
         .map_err(Refused::Words)?;
     let (head, id, columns, has_place, ledger) = read?;
     let told = Told::of(&*ledger);
-    let standing = &head.standing;
+    let known = amendments::known(host, &head.standing).await?;
+    let standing = &known;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -584,12 +586,14 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::propose::propose;
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::{Outcome, Vars};
     use crate::ledger::own::{plain, Log};
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
-    use crate::sign::Key;
+    use crate::sign::{Key, Keys, SignError, Signer};
+    use crate::store::DriveStore;
     use crate::timber::script::Script;
 
     /// The answer of a command that returns.
@@ -768,8 +772,10 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             waiting(&host).await;
-            let mut cases = support::refused_words().to_vec();
-            cases.push(("a ".repeat(4001), "/notes"));
+            let cases = [
+                (support::with_a_secret(), "secret"),
+                ("a ".repeat(4001), "/notes"),
+            ];
             for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
                 for (notes, why) in &cases {
                     let key = Some(&*path);
@@ -782,6 +788,23 @@ mod tests {
                 }
             }
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+        });
+    }
+
+    /// Notes that name a file and a folder of a computer are signed and kept
+    /// as they were written.
+    #[test]
+    fn notes_that_name_a_path() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let notes = Some(support::WITH_PATHS);
+            let given = Answering::SendBack;
+            answer(&mut host, given, None, None, notes, Some(&path), false)
+                .await
+                .unwrap();
+            let args = answered(&host, &proposal).await.unwrap();
+            assert_eq!(args["notes"], support::WITH_PATHS);
         });
     }
 
@@ -1600,6 +1623,105 @@ mod tests {
             );
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(standing.plan.unit(&id(0xc2)).unwrap().points, 8);
+        });
+    }
+
+    /// Keys whose first signature waits until an agent has proposed a draft of
+    /// one unit more to the drive's store.
+    struct Meanwhile {
+        keys: SoftKeys,
+        store: RefCell<Option<DriveStore>>,
+    }
+
+    struct Waits<'a>(Box<dyn Signer + 'a>, &'a Meanwhile);
+
+    impl Keys for Meanwhile {
+        fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
+            Ok(Box::new(Waits(self.keys.signer(key)?, self)))
+        }
+    }
+
+    impl Signer for Waits<'_> {
+        fn public_key(&self) -> &PublicKey {
+            self.0.public_key()
+        }
+
+        fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+            if let Some(store) = self.1.store.take() {
+                let joined = std::thread::spawn(move || {
+                    let draft = json!({"bolts": [], "units": [{
+                        "repository": support::ROLLWAY,
+                        "bolt": null,
+                        "name": "third",
+                        "kind": "chore",
+                        "words": "The words of third.",
+                        "points": 1,
+                    }]});
+                    let mut host = support::host_of(store, &draft.to_string());
+                    let runtime = tokio::runtime::Builder::new_current_thread()
+                        .enable_all()
+                        .build()
+                        .unwrap();
+                    let joined = propose(&mut host, Some(PLACE), None);
+                    runtime.block_on(joined).unwrap().json["proposals"][0]["added"].clone()
+                });
+                assert_eq!(joined.join().unwrap(), 1);
+            }
+            self.0.sign(namespace, act)
+        }
+
+        fn tell(&self, words: &str) {
+            self.0.tell(words);
+        }
+    }
+
+    /// A draft joins the proposal while the key of a yes waits for its touch:
+    /// the yes is refused under `proposal-changed-since` in words that say to
+    /// read it again, no answer is written and the plan is as it was. A second
+    /// approve names the added unit too, and is taken.
+    #[test]
+    fn a_draft_joins_while_the_key_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            host.keys = Box::new(Meanwhile {
+                keys,
+                store: RefCell::new(Some(support::store(&kit))),
+            });
+            let (before, _) = host.store.read().await.unwrap();
+            let yes = Answering::Approve;
+            let refused = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let Err(Refused::Rules(refusal)) = &refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(refusal.rule, Rule::ProposalChangedSince);
+            assert!(refusal.words.contains("read it again"), "{}", refusal.words);
+            let joined = [
+                "v1.ProposalMade",
+                "v1.ProposalChanged",
+                "v1.ProposalPartsSet",
+            ];
+            assert_eq!(support::logged(&kit).await, joined);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan, before.plan);
+            assert!(standing.proposal(&proposal).unwrap().waits());
+
+            let sheet = crate::commands::show::show(&mut host, None, false).await;
+            let sheet = sheet.unwrap().text();
+            assert!(sheet.contains("Added to this plan later."), "{sheet}");
+            let taken = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            taken.unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            let mut units: Vec<&str> = standing
+                .plan
+                .units
+                .iter()
+                .map(|unit| unit.name.as_str())
+                .collect();
+            units.sort_unstable();
+            assert_eq!(units, ["first", "second", "third"]);
+            let args = answered(&host, &proposal).await.unwrap();
+            assert_eq!(args["changes"], 1);
         });
     }
 

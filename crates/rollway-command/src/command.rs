@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::background;
+use crate::commands::amendments;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Named;
@@ -189,9 +190,9 @@ enum Command {
     /// Act on a bolt
     #[command(subcommand)]
     Bolt(OnBolt),
-    /// One pass over a drive with no cloud: record each launch and end of
-    /// the plan's units from flume's store, ask flume to run each unit whose
-    /// turn has come, and record each start
+    /// One pass over a drive with no cloud: record the end of each unit's
+    /// launch from flume's store, put the start of each unit whose turn has
+    /// come into the plan, and ask flume to run it
     Run {
         /// The recipient of each place's ends, a terminal's session or a
         /// role's address, else the one that flume finds, else rollway
@@ -476,8 +477,12 @@ fn run(
                 priority,
             };
             let runtime = runtime()?;
-            let (mut answer, planning) = ask(drive.clone(), &asked)?;
-            let mut host = host(build, ledger, offset, terminal, drive, json);
+            let mut host = host(build, ledger, offset, terminal, drive.clone(), json);
+            let refused = |repository: &str| {
+                let amended = amendments::asked_in(&host.store, &*host.run, repository);
+                runtime.block_on(amended)
+            };
+            let (mut answer, planning) = ask(drive, &asked, refused)?;
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
@@ -714,15 +719,20 @@ fn host(
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
-/// the `flume` on `PATH`, each through the child call of [`Programs`]. It
-/// opens no store.
-fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
+/// the `flume` on `PATH`, each through the child call of [`Programs`], where
+/// `refused` gives the amendments of a repository's units.
+fn ask(
+    drive: DriveId,
+    asked: &Asked,
+    refused: impl Fn(&str) -> Result<commands::ask::Amendments, String>,
+) -> Result<(Answer, Followed), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
         drive,
         run: Box::new(Programs::new(state)),
         ids: Box::new(commands::new_id),
+        refused: Box::new(refused),
     };
     commands::ask::ask(&mut asking, asked)
 }

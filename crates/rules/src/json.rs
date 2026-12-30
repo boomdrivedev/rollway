@@ -7,12 +7,14 @@
 //! builds call them: the machine's through the tables of cases, and the
 //! WebAssembly module's through its exports.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
+use crate::again::AmendedTry;
 use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
@@ -20,8 +22,9 @@ use crate::due::{due, BoltPlace};
 use crate::judge::verdict;
 use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
-use crate::proposal::{PartStanding, ProposalState, Proposed};
+use crate::proposal::{PartStanding, Proposal, ProposalState, Proposed, ProposedUnit};
 use crate::signed::{self, Log, Maker};
+use crate::since::{since_made, SinceMade};
 use crate::starts::{Accepted, Started};
 use crate::verdict::{Refusal, Rule, Verdict};
 use crate::written::Written;
@@ -237,6 +240,74 @@ pub fn part_standings_json(standing: &str) -> Result<String, String> {
     Ok(written(&entries))
 }
 
+/// The changes of a proposal that carry a member's signature, which the
+/// standing does not hold.
+#[derive(Deserialize)]
+struct SignedChanges {
+    proposal: String,
+    signed: Vec<u64>,
+}
+
+/// What came into a proposal since it was made, an entry of
+/// `since_made_json`.
+#[derive(Serialize)]
+struct SinceEntry<'a> {
+    proposal: &'a str,
+    changes: u64,
+    marks: BTreeMap<String, SinceMade>,
+    taken_out: Vec<ProposedUnit>,
+    emptied_bolts: Vec<String>,
+}
+
+/// Reads what agents' changes brought into each proposal of the standing
+/// whose text is `standing` since it was made. `signed` is the text of a list
+/// of `{ "proposal", "signed" }`, the numbers of the proposal's changes that
+/// carry a member's signature. It gives the text of a list of one entry for
+/// each proposal, in the standing's order, `{ "proposal", "changes", "marks",
+/// "taken_out", "emptied_bolts" }`: `added` or `changed` by the unit's id,
+/// each unit taken out as it was before it went, and the id of each new bolt
+/// that they left empty, all three empty for a proposal that has its answer.
+/// Or it gives the words that say why a text cannot be read, or which
+/// waiting proposal has changes that `signed` does not name: read as if
+/// nobody had signed, a member's change would get a mark.
+pub fn since_made_json(standing: &str, signed: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let signed: Vec<SignedChanges> = serde_json::from_str(signed)
+        .map_err(|error| unread("the list of signed changes", &error))?;
+    let entry = |proposal| since_entry(&standing, proposal, &signed);
+    let entries: Result<Vec<SinceEntry>, String> = standing.proposals.iter().map(entry).collect();
+    Ok(written(&entries?))
+}
+
+/// The entry of `since_made_json` for `proposal` of `standing`.
+fn since_entry<'a>(
+    standing: &Standing,
+    proposal: &'a Proposal,
+    signed: &[SignedChanges],
+) -> Result<SinceEntry<'a>, String> {
+    let id = &proposal.proposal;
+    let changes = proposal.last_change();
+    let named = signed.iter().find(|named| named.proposal == *id);
+    if named.is_none() && proposal.waits() && changes > 0 {
+        return Err(format!(
+            "the signed changes do not name the proposal {id}, which waits and has changes"
+        ));
+    }
+    let numbers = named.map_or(&[][..], |named| &named.signed);
+    let since = since_made(standing, id, numbers);
+    let proposed = standing
+        .proposed_with(id, changes, &[])
+        .expect("each proposal of a standing is read from it");
+    let emptied_bolts = since.emptied_bolts(&proposed.bolts, &proposed.units);
+    Ok(SinceEntry {
+        proposal: id,
+        changes,
+        marks: since.marks,
+        taken_out: since.taken_out,
+        emptied_bolts,
+    })
+}
+
 /// Whom a proposal counts for, an entry of `owners_json`.
 #[derive(Serialize)]
 struct OwnersEntry<'a> {
@@ -295,10 +366,18 @@ pub fn owners_json(
 /// `{ "bolt", "stage", "head_commit" }`. It gives the text of a list, each
 /// `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge":
 /// <id> }` or `{ "cancel_merge": <id> }`, or the words that say why a text cannot be read.
-pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+/// The text `amended` is a list of the amendments of ended tries, each
+/// `{ "launch", "amendment" }`, which takes the place of the standing's own; with
+/// none given, the standing's own `amended` stands.
+pub fn due_json(standing: &str, places: &str, amended: Option<&str>) -> Result<String, String> {
+    let mut standing = read_standing(standing)?;
     let places: Vec<BoltPlace> =
         serde_json::from_str(places).map_err(|error| unread("the bolts' places", &error))?;
+    if let Some(amended) = amended {
+        let amended: Vec<AmendedTry> = serde_json::from_str(amended)
+            .map_err(|error| unread("the amendments of ended tries", &error))?;
+        standing.amended = amended;
+    }
     Ok(written(&due(&standing, &places)))
 }
 

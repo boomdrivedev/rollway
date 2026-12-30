@@ -3,4 +3,4 @@ source: crates/rules/tests/rules/amendments.rs
 expression: given
 input_file: crates/rules/tests/amendments/records-that-are-not-json.json
 ---
-error: the attempt's records is not JSON: EOF while parsing an object at line 1 column 1
+error: the attempt's records is not JSON: EOF while parsing an object

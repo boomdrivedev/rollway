@@ -19,6 +19,7 @@
 //! a-reader-names-each-event-by-its-stores-generated-definition).
 
 pub mod act;
+mod again;
 pub mod amendments;
 mod brief;
 mod changes;
@@ -33,6 +34,7 @@ mod due;
 pub mod events;
 #[cfg(feature = "generate")]
 pub mod generate;
+pub mod joining;
 mod json;
 mod judge;
 mod missing;
@@ -43,6 +45,7 @@ pub mod proposal;
 mod proposing;
 pub mod records;
 pub mod signed;
+pub mod since;
 pub mod starts;
 pub mod tries;
 mod turns;
@@ -53,7 +56,8 @@ mod wasm;
 mod written;
 
 pub use act::{Act, Unreadable};
-pub use amendments::amendments_json;
+pub use again::AmendedTry;
+pub use amendments::{amendments_json, rests_on, rests_on_json, RestsOn};
 pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{
     BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
@@ -61,10 +65,11 @@ pub use changes::{
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
     check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
-    part_standings_json, proposed_json, starts_json, unit_brief_json,
+    part_standings_json, proposed_json, since_made_json, starts_json, unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};
+pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
     Policy, Standing, Unit, UnitState,

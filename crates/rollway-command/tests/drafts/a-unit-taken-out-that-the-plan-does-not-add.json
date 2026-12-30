@@ -1,0 +1,76 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "the-first",
+            "kind": "chore",
+            "words": "The words of the-first.",
+            "points": 3,
+            "claims": [],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "the-second",
+            "kind": "chore",
+            "words": "The words of the-second.",
+            "points": 3,
+            "claims": [],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "waiting",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": null,
+                "intents": [],
+                "bolts": [],
+                "units": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "waiting": [
+    {
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "changes": []
+    }
+  ],
+  "count": 4,
+  "place": "d2cc1b95c40d350c9809f8713c480b18",
+  "draft": {
+    "bolts": [],
+    "units": [],
+    "take_out": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "name": "the-third"
+      }
+    ]
+  }
+}

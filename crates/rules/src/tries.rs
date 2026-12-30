@@ -19,12 +19,15 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use crate::act::{FinishTry, Outcome, Remove, Retry, Work, WorkType};
+use crate::act::{FinishTry, Outcome, Remove, Retry, StartTry, Work, WorkType};
+use crate::again::is_answered;
 use crate::judge::{
-    bolt_open, bolt_words, known_unit, not_queued, turn_has_come, unit_state_words, unit_words,
+    bolt_open, bolt_words, known_unit, not_queued, start_unit, turn_has_come, unit_state_words,
+    unit_words,
 };
 use crate::plan::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposing::View;
+use crate::records::base;
 use crate::signed::{canonical, sha256};
 use crate::verdict::{Refusal, Rule};
 
@@ -225,6 +228,49 @@ fn whole(unit: &Unit) -> Value {
     })
 }
 
+/// The start of a unit's try, which names its launch, its number and its
+/// branch before the launch is asked for: a unit that was moved since its
+/// maker read the plan starts from another branch. A bolt's changes nothing
+/// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for).
+pub(crate) fn start(standing: &mut Standing, start: &StartTry) -> Result<(), Refusal> {
+    if start.work.kind == WorkType::Bolt {
+        return Ok(());
+    }
+    let id = &start.work.id;
+    is_answered(standing, id)?;
+    let before = standing.clone();
+    start_unit(&mut standing.plan, id)?;
+    let unit = known_unit(&before.plan, id)?;
+    let (named, tries) = (unit_words(unit), before.tries(id));
+    let next = tries.len() as u64 + 1;
+    if start.attempt != next {
+        return Err(Refusal::new(
+            Rule::LaunchNotLast,
+            format!(
+                "this starts the try {} of {named}, and its next is {next}",
+                start.attempt
+            ),
+        ));
+    }
+    not_held(tries, &start.launch, &named)?;
+    let from = base(&before, unit);
+    let is_from = match &from {
+        Some(from) => *from == start.branch,
+        None => !start.branch.starts_with("bolt/"),
+    };
+    if is_from {
+        return Ok(());
+    }
+    let from = from.unwrap_or_else(|| "its repository's default branch, as it has no bolt".into());
+    Err(Refusal::new(
+        Rule::WorkChangedSince,
+        format!(
+            "this starts {named} from {}, and it starts from {from}; read it again",
+            start.branch
+        ),
+    ))
+}
+
 /// The end of a launch. A unit whose place landed, or had nothing left to
 /// do, has merged. Any other end brings it back, and so does the refusal of
 /// a launch that never started it.
@@ -242,7 +288,7 @@ pub(crate) fn finish(standing: &mut Standing, end: &FinishTry) -> Result<(), Ref
         UnitState::Queued => turn_has_come(&standing.plan, unit)?,
         _ => return Err(not_started(unit)),
     }
-    not_held(standing.tries(id), end, &unit_words(unit))?;
+    not_held(standing.tries(id), &end.launch, &unit_words(unit))?;
     let tries = standing.tries.entry(id.clone()).or_default();
     tries.push(ended(end, outcome));
     set(&mut standing.plan, id, UnitState::CameBack);
@@ -260,7 +306,7 @@ fn finish_bolt(standing: &mut Standing, end: &FinishTry) -> Result<(), Refusal> 
     }
     let outcome = nothing_merged(end.outcome);
     if let Some(outcome) = outcome {
-        not_held(standing.bolt_tries(id), end, &bolt_words(bolt))?;
+        not_held(standing.bolt_tries(id), &end.launch, &bolt_words(bolt))?;
         let tries = standing.bolt_tries.entry(id.clone()).or_default();
         tries.push(ended(end, outcome));
     }
@@ -290,17 +336,14 @@ fn ended(end: &FinishTry, outcome: TryEnd) -> Try {
     }
 }
 
-/// That `tries`, those of the work `named`, do not hold the launch of `end`.
-fn not_held(tries: &[Try], end: &FinishTry, named: &str) -> Result<(), Refusal> {
-    if !tries.iter().any(|each| each.launch == end.launch) {
+/// That `tries`, those of the work `named`, do not hold the end of `launch`.
+fn not_held(tries: &[Try], launch: &str, named: &str) -> Result<(), Refusal> {
+    if !tries.iter().any(|each| each.launch == launch) {
         return Ok(());
     }
     Err(Refusal::new(
         Rule::LaunchNotLast,
-        format!(
-            "the plan holds the end of the launch {} of {named} already",
-            end.launch
-        ),
+        format!("the plan holds the end of the launch {launch} of {named} already"),
     ))
 }
 

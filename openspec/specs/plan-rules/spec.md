@@ -131,6 +131,15 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 - **WHEN** a queued unit with no bolt waits for a unit of its repository with no bolt, which is started and then merges
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the other has merged
 
+### Requirement: No unit that waits for planning starts
+
+A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. The refusal SHALL give as `next` the whole `rollway ask` of the rules that the unit waits for, and none where a proposal waits in its repository. No act SHALL put an amendment into the standing.
+
+#### Scenario: The start of a unit that waits for planning
+
+- **WHEN** the start of a unit that is tried again is judged, and `amended` holds an amendment of its ended try that replaced a version which the unit names
+- **THEN** the rules refuse it under `unit-waits-for-planning`, with `rollway ask <repository> <rule>` as `next`, and take it once the plan names no such version
+
 ### Requirement: A unit that has started goes on
 
 A unit that has started SHALL go on, whatever it waited for (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`).
@@ -351,3 +360,36 @@ The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only wher
 
 - **WHEN** an open bolt of one repository is left with no owner by an event that names another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: The start of a unit's try names its launch and its number
+
+The rules SHALL take a `v1.WorkAttemptStarted` of a unit where they would start the unit, its `attempt` is one past the unit's tries that ended, and none of those names its `launch`. Its `branch` SHALL be the branch of the unit's bolt, and no bolt's branch for a unit with none. The unit is then started. They SHALL refuse any other, and the plan stays as it stood.
+
+#### Scenario: A first and a second start
+
+- **WHEN** the start of a queued unit's first try is judged, and then the same start again
+- **THEN** the rules take the first, and refuse the second under the rule that a unit is not queued
+
+#### Scenario: A start with the number of another try
+
+- **WHEN** a unit came back once and is queued again, and a start with the attempt 1 is judged, and then one with the attempt 2 and a new launch
+- **THEN** the rules refuse the first under the rule that a launch is not the last, and take the second
+
+#### Scenario: A start from the branch of another bolt
+
+- **WHEN** a unit was moved to another bolt, and a start that names the branch of its old bolt is judged
+- **THEN** the rules refuse it under the rule that the work changed since
+
+#### Scenario: A drop after the start
+
+- **WHEN** a unit's start is taken, and then a member's removal of the unit is judged
+- **THEN** the rules refuse the removal under the rule that a unit is not queued
+
+### Requirement: The start of a bolt's try changes nothing of the plan
+
+The rules SHALL take a `v1.WorkAttemptStarted` of a bolt, whatever its number, and SHALL leave the plan and its proposals as they stood.
+
+#### Scenario: A bolt's start
+
+- **WHEN** a `v1.WorkAttemptStarted` of an open bolt with a queued unit is judged
+- **THEN** the rules take it, and the plan is equal to the plan before it

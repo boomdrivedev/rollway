@@ -17,8 +17,11 @@
 //! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
 //! ([`line`]) first, which costs flume a tenth of its whole status. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
-//! answer names. The pass reads flume's store again after its launches, so it
-//! finds that place there.
+//! answer names. A unit's start is in the plan before its launch is asked for
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for), and flume's
+//! store gives the launch by the id that the start names
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id), so the pass finds
+//! that place there, or asks for the same launch again.
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
@@ -74,13 +77,16 @@ fn each_record<'de, D: Deserializer<'de>>(given: D) -> Result<Vec<Record>, D::Er
             value["number"].as_i64()?,
             value["place"].as_str()?.to_owned(),
         );
-        let name = value["launch"]["name"].as_str().map(str::to_owned);
+        let is_launch = value["launch"].is_object();
+        let of = if is_launch { "launch" } else { "end" };
+        let launch_id = value[of]["launch_id"].as_str().map(str::to_owned);
         let read = serde_json::from_value(value);
         Some(read.unwrap_or_else(|error| Record {
             number,
             place,
             fact: Fact::Unread {
-                name,
+                launch_id,
+                is_launch,
                 why: error.to_string(),
             },
         }))
@@ -97,6 +103,9 @@ pub struct Launch {
     /// The kind, whose version flume picks where it names none.
     pub kind: String,
     pub name: String,
+    /// The line that the work lands under, after the type that flume gives
+    /// it, or none for flume's own.
+    pub title: Option<String>,
     /// The branch to start from, or none for the repository's default
     /// branch.
     pub base: Option<String>,
@@ -150,7 +159,7 @@ pub fn finds_no_recipient(words: &str) -> bool {
 /// Whether flume refused a launch in `words` because it takes no id of its
 /// caller's: it knows no such option, or it gives the launches of the drive
 /// their ids itself. It then made nothing.
-fn takes_no_id(words: &str) -> bool {
+pub fn takes_no_id(words: &str) -> bool {
     words.contains("unexpected argument '--id'")
         || words.contains("whose launches with an id come as its offers")
 }
@@ -202,7 +211,7 @@ pub fn plainly(words: &str) -> String {
 }
 
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@8", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@9", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with
@@ -837,9 +846,45 @@ pub struct Kind {
     pub refused: Option<String>,
 }
 
-/// The kinds that flume holds for the repository in `folder`, each at its
-/// newest version, in the order that flume gives them.
-pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
+/// How flume holds the repository in `folder`: its binding and its kinds.
+fn binding(run: &dyn Run, folder: &Path) -> Result<Value, String> {
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", "--binding", "--json", "--repository"])
+        .arg(folder);
+    asked(run, Call::new(STATUS, command, TRY_FOR))
+}
+
+/// The default branch of the repository in `folder`, whose name flume owns
+/// (a-rule-two-tools-apply-has-one-owner), or why it gives none.
+pub fn default_branch(run: &dyn Run, folder: &Path) -> Result<String, String> {
+    let answer = binding(run, folder)?;
+    let held = &answer["status"]["repositories"][0]["binding"];
+    let branch = held["read"]["branch"].as_str();
+    branch
+        .filter(|branch| !branch.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            let folder = folder.display();
+            format!("flume gives no default branch of the repository in {folder}: {held}")
+        })
+}
+
+/// A kind at one version, as flume holds it for a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldKind {
+    /// Its source and its name, `<source>/<name>`.
+    pub name: String,
+    pub version: u32,
+    /// Whether its work lands there, or none where flume did not read it.
+    pub lands: Option<bool>,
+    /// Why flume would not run it there, in flume's words.
+    pub refused: Option<String>,
+}
+
+/// Each version of each kind that flume holds for the repository in
+/// `folder`, in the order that flume gives them.
+pub fn held_kinds(run: &dyn Run, folder: &Path) -> Result<Vec<HeldKind>, String> {
     #[derive(Deserialize)]
     struct Answer {
         status: Status,
@@ -860,37 +905,51 @@ pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
         #[serde(default)]
         refused: Option<String>,
     }
-    let mut command = Command::new(FLUME);
-    command
-        .args(["status", "--binding", "--json", "--repository"])
-        .arg(folder);
-    let answer = asked(run, Call::new(STATUS, command, TRY_FOR))?;
-    let answer = read::<Answer>(STATUS, answer)?;
+    let answer = read::<Answer>(STATUS, binding(run, folder)?)?;
+    let kinds = answer.status.repositories.into_iter();
+    let kinds = kinds.flat_map(|one| one.kinds).filter_map(|kind| {
+        let (name, version) = kind.kind.split_once('@')?;
+        Some(HeldKind {
+            name: name.to_owned(),
+            version: version.parse().ok()?,
+            lands: kind.lands,
+            refused: kind.refused,
+        })
+    });
+    Ok(kinds.collect())
+}
+
+/// The one of `held` that flume runs for the kind `name`, which names no
+/// version: the newest. flume reads a name with no source as the
+/// repository's kind, else its own.
+pub fn kind_named<'a>(held: &'a [HeldKind], name: &str) -> Option<&'a HeldKind> {
+    let of = |name: &str| {
+        let all = held.iter().filter(|one| one.name == name);
+        all.max_by_key(|one| one.version)
+    };
+    if name.contains('/') {
+        return of(name);
+    }
+    of(&format!("repo/{name}")).or_else(|| of(&format!("flume/{name}")))
+}
+
+/// The kinds that flume holds for the repository in `folder`, each at its
+/// newest version, in the order that flume gives them.
+pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
     let mut newest: Vec<Kind> = Vec::new();
-    for held in answer
-        .status
-        .repositories
-        .into_iter()
-        .flat_map(|one| one.kinds)
-    {
-        let Some((name, version)) = held.kind.split_once('@') else {
-            continue;
-        };
-        let Ok(version) = version.parse::<u32>() else {
-            continue;
-        };
+    for held in held_kinds(run, folder)? {
         let refused = held.refused.or_else(|| match held.lands {
             Some(true) => None,
             Some(false) => Some("it does not land".to_owned()),
             None => Some("flume did not read whether it lands".to_owned()),
         });
         let kind = Kind {
-            name: name.to_owned(),
-            version,
+            name: held.name,
+            version: held.version,
             refused,
         };
         match newest.iter_mut().find(|one| one.name == kind.name) {
-            Some(one) if one.version < version => *one = kind,
+            Some(one) if one.version < kind.version => *one = kind,
             Some(_) => {}
             None => newest.push(kind),
         }
@@ -1169,8 +1228,10 @@ pub fn merge(
 
 /// Asks flume for `launch`, and gives the place that it launched. Where the
 /// launch names no recipient and flume finds none, it names [`RECIPIENT`].
-/// Where flume takes no id of the launch, or refuses its priority, it is asked
-/// again with none, and the answer says why there is no priority.
+/// Where flume refuses the launch's priority, it is asked again with none, and
+/// the answer says why there is none. It never leaves out an id that the
+/// launch has, since nothing else tells a unit's place from another
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id).
 /// Where flume took the launch and its answer does not read, the words say
 /// so, since the place then stands.
 pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
@@ -1190,10 +1251,6 @@ pub fn launch(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
             launch.recipient = Some(RECIPIENT.to_owned());
             continue;
         }
-        if launch.id.is_some() && takes_no_id(&why.words) {
-            launch.id = None;
-            continue;
-        }
         let refused = launch.priority.and_then(|_| refuses_priority(&why.words));
         if refused.is_none() {
             return Err(why);
@@ -1211,6 +1268,10 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         .arg("--repository")
         .arg::<&Path>(&launch.repository)
         .args(["--kind", &launch.kind, "--name", &launch.name]);
+    // In one argument, as the brief is.
+    if let Some(title) = &launch.title {
+        command.arg(format!("--title={title}"));
+    }
     if let Some(base) = &launch.base {
         command.args(["--base", base]);
     }
@@ -1347,6 +1408,7 @@ mod tests {
             repository: "/clones/rollway".into(),
             kind: "change".into(),
             name: "the-unit".into(),
+            title: Some("--The title".into()),
             base: Some("bolt/the-bolt".into()),
             rules: vec!["b-rule@0123456789ab".into(), "a-rule@ba9876543210".into()],
             brief: "--The words.".into(),
@@ -1414,8 +1476,9 @@ mod tests {
         }
     }
 
-    /// A launch names the id that it is given. A flume that takes none is
-    /// asked again without it, and one that made the place already names it.
+    /// A launch names the id that it is given. A flume that takes none, since
+    /// it gives the ids itself or knows no such option, is asked once, and one
+    /// that made the place already names it.
     #[test]
     fn the_id_of_a_launch() {
         let named = Launch {
@@ -1426,9 +1489,9 @@ mod tests {
             let answer = json!({"refused": {"refusal": {"reason": reason}}});
             Answer::code(1).stdout(answer.to_string())
         };
-        for why in [
-            "unexpected argument '--id' found",
-            "the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive",
+        for (refused, is_refusal) in [
+            (Answer::code(2).stderr("error: unexpected argument '--id' found"), false),
+            (refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"), true),
         ] {
             struct Refusing(Mutex<Vec<bool>>, Answer);
             impl Run for Refusing {
@@ -1437,9 +1500,11 @@ mod tests {
                     answering(self.1.clone()).output(call, halt)
                 }
             }
-            let run = Refusing(Mutex::default(), refusal(why));
-            launch(&run, &named).unwrap_err();
-            assert_eq!(*run.0.lock().unwrap(), [true, false]);
+            let run = Refusing(Mutex::default(), refused);
+            let why = launch(&run, &named).unwrap_err();
+            assert!(takes_no_id(&why.words), "{why:?}");
+            assert_eq!(why.is_refusal, is_refusal);
+            assert_eq!(*run.0.lock().unwrap(), [true]);
         }
         let answer =
             json!({"already_launched": {"launch_id": "lch-1", "place": PLACE, "end": null}});
@@ -1580,8 +1645,8 @@ mod tests {
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base, no rule, no recipient
-    /// and no priority.
+    /// launch with every field, and one with no title, no base, no rule, no
+    /// recipient and no priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -1590,6 +1655,7 @@ mod tests {
         clone(&script, "boomdrivedev/rollway").unwrap_err();
         launch(&script, &a_launch()).unwrap_err();
         let plain = Launch {
+            title: None,
             base: None,
             rules: Vec::new(),
             recipient: None,
@@ -1626,6 +1692,7 @@ mod tests {
             "the-unit",
         ];
         let whole = [
+            "--title=--The title",
             "--base",
             "bolt/the-bolt",
             "--rule",
@@ -1696,6 +1763,7 @@ mod tests {
                             base: "bolt/the-bolt".into(),
                             launched_at: "2026-12-12T10:00:00Z".into(),
                             priority: Some(5),
+                            launch_id: None,
                         }),
                     },
                     Record {
@@ -1739,6 +1807,40 @@ mod tests {
             clone(&answer(Value::Null), "boomdrivedev/rollway"),
             Ok(None)
         );
+    }
+
+    /// The default branch by its name. Where flume does not read the
+    /// repository's binding, its answer is why there is none, and where it
+    /// refuses, its words are.
+    #[test]
+    fn the_default_branch_of_a_repository() {
+        let folder = Path::new("/clones/rollway");
+        let answered = |answer: Answer| {
+            let script = Scripted::default();
+            let asked = [
+                "status",
+                "--binding",
+                "--json",
+                "--repository",
+                "/clones/rollway",
+            ];
+            script.script(FLUME, &asked, answer);
+            default_branch(&script, folder)
+        };
+        let gives = |binding: Value| {
+            let bound = json!({"repository": "/clones/rollway", "binding": binding, "kinds": []});
+            let answer = json!({"status": {"repositories": [bound]}});
+            answered(Answer::code(0).stdout(answer.to_string()))
+        };
+        let read = json!({"read": {"branch": "trunk", "revision": "a".repeat(40)}});
+        assert_eq!(gives(read), Ok("trunk".to_owned()));
+        let why = gives(json!({"unread": {"why": "its origin does not answer"}})).unwrap_err();
+        assert!(why.starts_with("flume gives no default branch"), "{why}");
+        assert!(why.contains("its origin does not answer"), "{why}");
+        let reason = "no repository of the host is in /clones/rollway";
+        let refused = json!({"refused": {"refusal": {"reason": reason}}}).to_string();
+        let refused = answered(Answer::code(1).stdout(refused));
+        assert_eq!(refused, Err(reason.to_owned()));
     }
 
     /// A launch taken gives its place's id; one whose answer names no place
@@ -2059,11 +2161,11 @@ mod tests {
         {
             let words = weir_bounded::stopped(read, "the host", limit);
             assert!(is_slow(&words), "{words}");
-            let within = format!("flume launched it, and its start is not recorded: {words}");
+            let within = format!("its end is not recorded: {words}");
             assert!(is_slow(&within), "{within}");
             assert_eq!(
                 plainly(&within),
-                "flume launched it, and its start is not recorded: Flume is slow to answer"
+                "its end is not recorded: Flume is slow to answer"
             );
         }
         for words in [

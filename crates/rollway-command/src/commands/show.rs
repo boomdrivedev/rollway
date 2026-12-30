@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use rollway_rules::Standing;
 use serde_json::json;
 
+use super::amendments;
 use super::proposals::own;
 use super::{names, next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
 use crate::ledger::Told;
@@ -53,7 +54,11 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         .map_err(Refused::Words)?;
     let (standing, id, columns, acts, read) = match read {
         Ok(proposal) => proposal,
-        Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
+        Err((standing, found)) => {
+            let found = found?;
+            let standing = amendments::known(host, &standing).await?;
+            return Ok(unit::shown(host, &standing, &found));
+        }
     };
     let (over, client, ledger, not_yet) = read;
     let told = Told {
@@ -114,10 +119,11 @@ fn on_proposal(over: Vec<PassedOver>, id: &str) -> Vec<PassedOver> {
 mod tests {
     use rollway_rules::act::Answer as Given;
     use serde_json::{json, Value};
-    use weir_resident::kit::{self, Scripted, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
     use crate::commands::answer::{answer, Answering};
+    use crate::commands::propose::propose;
     use crate::commands::support::{
         self, flat, id, made_bolt, no_bolt, plain, tagged, unit, AT, OTHER, PLACE, ROLLWAY,
     };
@@ -621,6 +627,7 @@ mod tests {
                  The goal of bolt-b\n\
                  new bolt bolt-b, {b}\n\
                  1  the moved unit   moved here from The goal of bolt-a\n\
+                 \x20  Changed in this plan later.\n\
                  \x20  unit: the-moved-unit, {moved}, change, 3 points\n\
                  \x20  The words of the-moved-unit.\n\
                  \x20  rule: {}\n\
@@ -1608,6 +1615,228 @@ mod tests {
             );
             assert_eq!(sheet.json["parts"][0]["state"], "waiting");
             assert_eq!(sheet.json["parts"][0]["answer"]["stands"], false);
+        });
+    }
+
+    /// Proposes `units` of a draft, each a bolt or none, a name, words and
+    /// what it waits for, as the place `PLACE`, with the new bolt `the-bolt` where
+    /// a unit is in it, taking out `out`; and gives the proposal's id.
+    async fn drafted(
+        kit: &Kit,
+        units: &[(Option<&str>, &str, &str, &[&str])],
+        out: &[&str],
+    ) -> String {
+        let bolts = units.iter().find_map(|unit| unit.0);
+        let bolts = bolts
+            .iter()
+            .map(|name| json!({"repository": ROLLWAY, "name": name, "goal": "The bolt lands."}));
+        let units = units.iter().map(|(bolt, name, words, waits)| {
+            json!({
+                "repository": ROLLWAY,
+                "bolt": bolt,
+                "name": name,
+                "kind": "change",
+                "words": words,
+                "points": 3,
+                "waits": waits,
+            })
+        });
+        let out = out
+            .iter()
+            .map(|name| json!({"repository": ROLLWAY, "name": name}));
+        let draft = json!({
+            "bolts": bolts.collect::<Vec<_>>(),
+            "units": units.collect::<Vec<_>>(),
+            "take_out": out.collect::<Vec<_>>(),
+        });
+        let mut host = support::host(kit, &draft.to_string());
+        host.ids = Box::new(crate::commands::new_id);
+        let answer = propose(&mut host, Some(PLACE), None).await.unwrap();
+        answer.json["proposal"].as_str().unwrap().to_owned()
+    }
+
+    /// The name and the mark of each unit with no bolt of the first section of
+    /// `sheet`, in the order of their names.
+    fn marks(sheet: &Value) -> Vec<(&str, &Value)> {
+        let units = sheet["sections"][0]["no_bolt"].as_array().unwrap();
+        let mut marks: Vec<(&str, &Value)> = units
+            .iter()
+            .map(|unit| (unit["name"].as_str().unwrap(), &unit["since_made"]))
+            .collect();
+        marks.sort_unstable_by_key(|(name, _)| *name);
+        marks
+    }
+
+    /// Four units, the fourth waiting for the second. A member sets the points
+    /// of the first, and a draft rewords the second, takes out the third and
+    /// adds a fifth: the second is marked as changed and the fifth as added, the
+    /// third is named as taken out, and the first and the fourth have no mark.
+    /// The answered proposal has none.
+    #[test]
+    fn what_came_in_since_the_plan_was_made() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units: [(Option<&str>, &str, &str, &[&str]); 4] = [
+                (None, "a-first", "One.", &[]),
+                (None, "b-second", "Two.", &[]),
+                (None, "c-third", "Three.", &[]),
+                (None, "d-fourth", "Four.", &["b-second"]),
+            ];
+            let made = drafted(&kit, &units, &[]).await;
+            let sheet = show(&mut host, None, false).await.unwrap();
+            assert!(
+                !sheet.text().contains("this plan later"),
+                "{}",
+                sheet.text()
+            );
+            assert_eq!(sheet.json["taken_out"], json!([]));
+            let units = sheet.json["sections"][0]["no_bolt"].as_array().unwrap();
+            let of = |name: &str| units.iter().find(|unit| unit["name"] == name).unwrap();
+            let (first, third) = (of("a-first")["id"].clone(), of("c-third")["id"].clone());
+            let points = json!({"act": "points", "unit": first, "points": 5});
+            support::a_member_changes(&host, &made, points).await;
+            let units: [(Option<&str>, &str, &str, &[&str]); 2] = [
+                (None, "b-second", "Other words.", &[]),
+                (None, "e-fifth", "Five.", &[]),
+            ];
+            assert_eq!(drafted(&kit, &units, &["c-third"]).await, made);
+
+            let sheet = show(&mut host, None, false).await.unwrap();
+            assert_eq!(
+                marks(&sheet.json),
+                [
+                    ("a-first", &json!(null)),
+                    ("b-second", &json!("changed")),
+                    ("d-fourth", &json!(null)),
+                    ("e-fifth", &json!("added")),
+                ]
+            );
+            let out = json!([
+                {"id": third, "repository": ROLLWAY, "bolt": null, "name": "c-third"},
+            ]);
+            assert_eq!(sheet.json["taken_out"], out);
+            let full = show(&mut host, None, true).await.unwrap();
+            for text in [sheet.text(), full.text()] {
+                assert_eq!(text.matches("this plan later").count(), 3, "{text}");
+            }
+            let text = sheet.text();
+            for said in [
+                "b second change, 3 points Changed in this plan later. Other words.",
+                "e fifth change, 3 points Added to this plan later. Five.",
+                "Taken out of this plan later: c third.",
+            ] {
+                assert!(text.contains(said), "{said}: {text}");
+            }
+
+            let key = with_a_key(&kit, &mut host);
+            let yes = Answering::Approve;
+            answer(&mut host, yes, None, None, None, Some(&key), false)
+                .await
+                .unwrap();
+            let sheet = show(&mut host, Some(&made), false).await.unwrap();
+            assert!(
+                !sheet.text().contains("this plan later"),
+                "{}",
+                sheet.text()
+            );
+            assert_eq!(sheet.json["taken_out"], json!([]));
+            let mut marks = marks(&sheet.json).into_iter();
+            assert!(marks.all(|(_, mark)| mark.is_null()));
+        });
+    }
+
+    /// Gives `host` a security key made in software, by the path that it names.
+    fn with_a_key(kit: &Kit, host: &mut Host) -> std::path::PathBuf {
+        let keys = SoftKeys::default();
+        let key = kit.state().join("id_ed25519_sk");
+        keys.make(&key, Made::Ed25519Sk);
+        host.keys = Box::new(keys);
+        key
+    }
+
+    /// What a planning run writes to a waiting proposal: a unit that it adds
+    /// is marked as added, and one that it drops and adds again under its
+    /// name and a new id, with one more claim, is marked as changed and not named as
+    /// taken out.
+    #[test]
+    fn work_that_a_planning_run_joined() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let made = id(0xa1);
+            support::made(&host, &made, &[], &[no_bolt(&id(0xc1), "first")]).await;
+            let add = |id: &str, name: &str, claims: &[&str]| {
+                let mut unit = no_bolt(id, name);
+                unit.as_object_mut().unwrap().remove("does");
+                unit["claims"] = json!(claims);
+                json!({"act": "add", "unit": unit})
+            };
+            let changes = [
+                add(&id(0xc2), "second", &[]),
+                json!({"act": "drop", "unit": id(0xc1)}),
+                add(&id(0xc3), "first", &[support::CLAIM]),
+            ];
+            for (number, change) in (1..).zip(changes) {
+                let change = json!({
+                    "proposal": made,
+                    "number": number,
+                    "change": change,
+                    "place": PLACE,
+                    "signature": null,
+                    "at": AT,
+                });
+                support::write(&host, "v1.ProposalChanged", change).await;
+            }
+            let sheet = show(&mut host, None, false).await.unwrap();
+            assert_eq!(
+                marks(&sheet.json),
+                [("first", &json!("changed")), ("second", &json!("added"))]
+            );
+            assert_eq!(sheet.json["taken_out"], json!([]));
+        });
+    }
+
+    /// The one unit of a new bolt taken out, beside a unit with no bolt: the
+    /// sheet names the unit and does not draw the bolt, and once the proposal
+    /// is approved the plan holds no such bolt.
+    #[test]
+    fn a_new_bolt_whose_one_unit_was_taken_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units: [(Option<&str>, &str, &str, &[&str]); 2] = [
+                (Some("the-bolt"), "in-it", "One.", &[]),
+                (None, "alone", "Two.", &[]),
+            ];
+            drafted(&kit, &units, &[]).await;
+            let sheet = show(&mut host, None, false).await.unwrap();
+            assert!(
+                sheet.text().contains("new bolt the-bolt"),
+                "{}",
+                sheet.text()
+            );
+
+            drafted(&kit, &[], &["in-it"]).await;
+            let sheet = show(&mut host, None, false).await.unwrap();
+            let text = sheet.text();
+            assert!(
+                text.contains("Taken out of this plan later: in it."),
+                "{text}"
+            );
+            assert!(
+                !text.contains("the-bolt") && !text.contains("The bolt"),
+                "{text}"
+            );
+            assert_eq!(sheet.json["sections"][0]["bolts"], json!([]));
+
+            let key = with_a_key(&kit, &mut host);
+            let yes = Answering::Approve;
+            answer(&mut host, yes, None, None, None, Some(&key), false)
+                .await
+                .unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.bolts, []);
+            let units = standing.plan.units.iter();
+            let units: Vec<&str> = units.map(|unit| unit.name.as_str()).collect();
+            assert_eq!(units, ["alone"]);
         });
     }
 
