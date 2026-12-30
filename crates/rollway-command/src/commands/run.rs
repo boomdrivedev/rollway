@@ -3045,6 +3045,41 @@ mod again {
         });
     }
 
+    /// A flume too old for the id of a launch is asked once, with the id, and
+    /// has refused the launch: the try has one end, and the unit comes back.
+    #[test]
+    fn a_flume_that_knows_no_id() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let why = "error: unexpected argument '--id' found";
+            answers(&flume, 1, "first", Said::code(2).stderr(why));
+            flume.holds(5, 5, &[]);
+            let answer = run(&mut host, None).await.unwrap();
+            let asked = ["launches 0", "clone", "launch first", "launches 5"];
+            assert_eq!(flume.asked(), asked);
+            let calls = flume.0.calls();
+            let launch = calls.iter().find(|call| call.arguments[0] == "launch");
+            assert!(launch.unwrap().arguments.contains(&launch_of_unit(1, 1)));
+
+            let written = events(&kit).await.split_off(2);
+            let [(start, _), (end, args)] = &written[..] else {
+                panic!("{written:?}")
+            };
+            assert_eq!(
+                [&**start, end],
+                ["v1.WorkAttemptStarted", "v1.WorkAttemptFinished"]
+            );
+            assert_eq!(args["launch"], launch_of_unit(1, 1));
+            assert_eq!(
+                (&args["outcome"], &args["words"], &args["seq"]),
+                (&json!("refused"), &json!(why), &Value::Null)
+            );
+            let back = &answer.json["came_back"][0];
+            assert_eq!(back["words"], format!("its launch was refused: {why}"));
+            assert_eq!(state(&host, 1).await, UnitState::CameBack);
+        });
+    }
+
     /// flume does not run at the launch: no end is written, the unit stays
     /// started and is named with why, and the next pass asks by the same id.
     #[test]
