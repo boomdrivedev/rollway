@@ -752,12 +752,25 @@ Each entry of `missing` in `plan.json` SHALL give one line that says what is mis
 
 ### Requirement: Each answer of a person ends as a rule or as why it needs none
 
-`plan.json` in its `work`, `answers.json` and `settled.json` MAY each give `answered`: each question of the run that a person answered, with its `repository`, `question` and `answer`, and either `rule`, a claim that Boom holds by its version, or `why`, the line that says why it needs none. The check SHALL refuse an entry with both or neither, one whose rule Boom does not give, a question given twice in one repository, a repository in which nothing is due, and a text that is empty, over more than one line or longer than 300 characters. In `plan.json` that is a refusal of the file. In the other two it is a clash `unreadable` that names no question, and the list of `settled.json` SHALL take the place of the one in `answers.json`.
+The check SHALL read `answered` where `plan.json` in its `work`, `answers.json` or `settled.json` gives it: each question of the run that a person answered, with its `repository`, `question` and `answer`, and either `rule`, a claim that Boom holds by its version, or `why`, the line that says why it needs none.
+
+#### Scenario: An answer of each kind
+
+- **WHEN** `plan.json` gives one answer with a `rule` that Boom holds and one with a `why`
+- **THEN** the check takes both
+
+### Requirement: The check refuses an answer that ends as nothing
+
+The check SHALL refuse an entry of `answered` with both `rule` and `why` or neither, one whose rule Boom does not give, a question given twice in one repository, a repository in which nothing is due, and a text that is empty, over more than one line or longer than 300 characters. In `plan.json` that is a refusal of the file. In `answers.json` and `settled.json` it is a clash `unreadable` that names no question.
 
 #### Scenario: An answer that ends as nothing
 
 - **WHEN** an entry of `answered` in `plan.json` has no `rule` and no `why`
 - **THEN** `refused.json` names its question and asks for one of the two, and the store holds nothing new
+
+### Requirement: The settled list of answers stands in place of the first
+
+Where a run has a `settled.json`, its `answered` SHALL take the place of the one in `answers.json`, also where it gives none.
 
 #### Scenario: A list that is mended
 

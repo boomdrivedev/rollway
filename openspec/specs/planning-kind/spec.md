@@ -336,12 +336,21 @@ In version 10, the title of a unit SHALL stand after its lines `Missing: ` and c
 
 ### Requirement: In version 10 each answer ends as a proposed rule or as why it needs none
 
-In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent end each answer that a person gave it in one of two ways: a rule that it proposes in Boom, where an agent that does other work in the repository would make a mistake without it, or else one line that says why it needs none. The agent SHALL give each in `answered` of its file and SHALL go on without waiting for a yes in Boom. The prompt of `plan` SHALL have its agent ask nothing that `given.md` gives as answered before.
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent end each answer that a person gave it in one of two ways: a rule that it proposes in Boom, where an agent that does other work in the repository would make a mistake without it, or else one line that says why it needs none. The agent SHALL give each in `answered` of its file.
 
 #### Scenario: What the prompts show
 
 - **WHEN** the example plan and the example answers of version 10's prompts are read
 - **THEN** each holds one answer with a `rule` and one with a `why`, and none with both
+
+### Requirement: In version 10 an answer holds up no run and is asked for once
+
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent go on without waiting for a yes in Boom to a rule that it proposed from an answer. The prompt of `plan` SHALL have its agent ask nothing that `given.md` gives as answered before.
+
+#### Scenario: A question that an earlier run asked
+
+- **WHEN** `given.md` gives a question as answered before
+- **THEN** the prompt of `plan` has the agent take that answer and not ask again
 
 ### Requirement: In version 10 a new bolt's name has five words at most
 
