@@ -26,7 +26,9 @@
 //! it leaves work in the plan of a drive with no cloud, it starts the
 //! drive's run in the background ([`crate::background`]), once its event is
 //! written, and in a terminal the command goes on with the run's lines
-//! ([`super::watch`]).
+//! ([`super::watch`]). Where the yes drops a bolt whose place still stands,
+//! the answer gives the command that gives the place up, as `rollway drop
+//! --bolt` does ([`bolts::gives_up`]).
 
 use std::path::Path;
 
@@ -35,12 +37,14 @@ use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit, Read};
 use rollway_rules::records::Places;
 use rollway_rules::signed::{made, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
+    judge, turns, Act, Bolt, BoltState, PartState, Proposal, ProposalPart, ProposalState, Standing,
+    Unit,
 };
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
 use super::amendments;
+use super::bolts;
 use super::idle::Idle;
 use super::lands;
 use super::planned;
@@ -58,7 +62,7 @@ use crate::ledger::Told;
 use crate::pages;
 use crate::sheet::{self, Look, Statements};
 use crate::sign::{self, Signer};
-use crate::store::drive_store::{Head, Reached};
+use crate::store::drive_store::{Head, Reached, Runs};
 
 /// A member's answer, as its command names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -215,6 +219,16 @@ pub(super) fn units(count: usize) -> String {
     }
 }
 
+/// The open bolts of `before` that the answer, which leaves `after`, drops.
+fn dropped<'a>(before: &'a Standing, after: &Standing) -> Vec<&'a Bolt> {
+    let open = before.plan.bolts.iter().filter(|bolt| bolt.is_open());
+    let is_dropped = |bolt: &&Bolt| {
+        let held = after.plan.bolt(&bolt.bolt);
+        held.is_some_and(|held| held.state == BoltState::Dropped)
+    };
+    open.filter(is_dropped).collect()
+}
+
 /// Whether the plan of `standing` holds work that a run takes further.
 fn has_work(standing: &Standing) -> bool {
     let plan = &standing.plan;
@@ -349,7 +363,7 @@ pub async fn answer(
     let (head, id, columns, has_place, ledger) = read?;
     let told = Told::of(&*ledger);
     let known = amendments::known(host, &head.standing).await?;
-    let standing = &known;
+    let standing = &known.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -439,6 +453,15 @@ pub async fn answer(
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
     let event = judged.signed(host, &head, &[], signer.as_ref(), given, &tells)?;
+    let dropped = dropped(standing, after);
+    let runs = if dropped.is_empty() {
+        Ok(Runs::default())
+    } else {
+        // A bolt can have started while the key waited, and the drop takes its
+        // start out of the plan.
+        host.store.reading(|reading| reading.runs()).await
+    };
+    let runs = runs.map_err(Refused::Words)?;
     let reached = host.store.write(&event).await?;
     let mut args = event.args();
     unread.put(&mut args);
@@ -543,6 +566,17 @@ pub async fn answer(
             pages::add(&mut below, Weight::Plain, 0, &words);
         }
     }
+    let left = dropped
+        .into_iter()
+        .filter_map(|bolt| bolts::gives_up(host, bolt, &runs));
+    let left: Vec<(String, String)> = left.collect();
+    if !left.is_empty() {
+        let commands: Vec<&str> = left.iter().map(|(_, command)| command.as_str()).collect();
+        written.answer.json["give_up"] = json!(commands);
+    }
+    for (words, command) in &left {
+        below.push(pages::command(words, command));
+    }
     if state == Some(ProposalState::Waiting) {
         let command = next_command(host, "rollway show");
         below.push(pages::command("See what still waits: ", &command));
@@ -582,16 +616,17 @@ mod tests {
     use std::time::Duration;
 
     use rollway_rules::signed::act_hash;
-    use rollway_rules::{BoltState, Rule, UnitState};
+    use rollway_rules::{Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
     use weir_resident::store::DriveId;
 
     use super::*;
     use crate::commands::propose::propose;
+    use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, SIGNATURE};
     use crate::commands::{Outcome, Vars};
@@ -943,6 +978,53 @@ mod tests {
                 answer.unwrap().text(),flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"));
             assert_eq!(begun.take(), [5]);
         });
+    }
+
+    /// A yes to two units, of which one names a version that another took the place
+    /// of: the yes starts the other alone, and the words before the key signs name
+    /// that one. With Boom away it starts neither, and is signed all the same.
+    #[test]
+    fn a_yes_starts_no_unit_on_a_replaced_rule() {
+        const OLDER: &str = "a-rule@111111111111";
+        for (is_away, names, words) in [
+            (false, Some("tidy"), "1 unit starts now."),
+            (true, None, "No unit starts yet."),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let run = Scripted::default();
+                if !is_away {
+                    let held = [support::CLAIM, "a-rule@222222222222", OLDER];
+                    support::holds_in_boom(&run, &held);
+                }
+                host.run = Box::new(run);
+                let _begun = begins(&mut host, false);
+                let on = |n: u8, name: &str, rule: &str| {
+                    let mut unit = support::no_bolt(&id(0xc0 + n), name);
+                    unit["claims"] = json!([rule]);
+                    unit
+                };
+                let given = [on(1, "sweep-up", OLDER), on(2, "tidy", support::CLAIM)];
+                support::made(&host, &id(0xa1), &[], &given).await;
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), true).await;
+                let answer = answer.unwrap();
+                let told = flat(&keys.told());
+                let starts = "The units that can then start: ";
+                match names {
+                    Some(names) => {
+                        assert!(told.contains(&format!("{starts}{names}. ")), "{told}");
+                    }
+                    None => assert!(!told.contains(starts), "{told}"),
+                }
+                assert!(answer.text().contains(words), "{}", answer.text());
+                assert_eq!(answer.json["starts"], u64::from(names.is_some()));
+                assert_eq!(answer.json["from_before"], json!([]));
+                let read = host.store.reading(|reading| reading.standing()).await;
+                let state = read.unwrap().plan.units;
+                assert!(state.iter().all(|unit| unit.state == UnitState::Queued));
+            });
+        }
     }
 
     /// A part sent back, one of two parts approved and a part dropped start
@@ -1698,6 +1780,105 @@ mod tests {
                 let json = given.unwrap().json;
                 let named = json["kinds_not_read"][0].as_str().unwrap_or_default();
                 assert_eq!(named.contains("polsh"), unread, "{json}");
+            });
+        }
+    }
+
+    /// How flume gives the place of a dropped bolt's name.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Holds {
+        /// By the launch of the bolt's start.
+        ItsPlace,
+        /// By a launch of somebody else.
+        Another,
+        Nothing,
+        /// It gives the clone and does not say what it holds.
+        Slow,
+        /// It gives nothing at all.
+        Away,
+    }
+
+    /// A yes that takes the last unit out of a bolt drops the bolt. Where the
+    /// bolt had started and its place still stands, or flume does not say, the
+    /// answer gives the command that gives the place up, and it names no place
+    /// that another launch made.
+    #[test]
+    fn a_yes_that_drops_a_bolt_with_a_place() {
+        const DROP: &str = "flume drop bolt--the-bolt";
+        const WHOLE: &str = "flume drop bolt--the-bolt --repository /clones/rollway";
+        const STANDS: &str = "The place of bolt the-bolt still stands; give it up: ";
+        const NOT_SAID: &str = "flume does not say whether the place of bolt the-bolt still stands";
+        let first = id(0xc1);
+        let drops = json!({"act": "drop", "unit": first});
+        let moves = json!({"act": "move", "unit": first, "bolt": id(0xb2)});
+        for (change, starts, holds, says) in [
+            (&drops, true, Holds::ItsPlace, Some((STANDS, WHOLE))),
+            (&moves, true, Holds::ItsPlace, Some((STANDS, WHOLE))),
+            (&drops, true, Holds::Another, None),
+            (&drops, true, Holds::Nothing, None),
+            (&drops, true, Holds::Slow, Some((NOT_SAID, WHOLE))),
+            (&drops, true, Holds::Away, Some((NOT_SAID, DROP))),
+            (&drops, false, Holds::Another, None),
+        ] {
+            let change = change.clone();
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path) = host_with_key(&kit);
+                let (bolt, other) = (id(0xb1), id(0xb2));
+                let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+                let bolts = [made_bolt(&bolt, "the-bolt")];
+                support::approved(&host, id(0xa1), &bolts, &units).await;
+                if starts {
+                    starts_bolt(&host, 1, 1).await;
+                }
+                let units = [unit(&id(0xc2), Some(&other), "second", &[])];
+                let bolts = [made_bolt(&other, "other-bolt")];
+                support::made(&host, &id(0xa2), &bolts, &units).await;
+                support::a_member_changes(&host, &id(0xa2), change).await;
+
+                let flume = Scripted::default();
+                if holds != Holds::Away {
+                    let clone = json!({"clone": {"folder": "/clones/rollway"}});
+                    let asked = ["clone", "--json", support::ROLLWAY];
+                    flume.script("flume", &asked, Said::code(0).stdout(clone.to_string()));
+                }
+                let place = |launch: &str| json!([{"launch_id": launch}]);
+                let places = match holds {
+                    Holds::ItsPlace => Some(place(&launch_of_bolt(1, 1))),
+                    Holds::Another => Some(place("lch-by-hand")),
+                    Holds::Nothing => Some(json!([])),
+                    Holds::Slow | Holds::Away => None,
+                };
+                if let Some(places) = places {
+                    let status = json!({"status": {"places": places}});
+                    let repository = ["--json", "--repository", "/clones/rollway"];
+                    let asked = [&["status", "bolt--the-bolt"][..], &repository].concat();
+                    flume.script("flume", &asked, Said::code(0).stdout(status.to_string()));
+                }
+                host.run = Box::new(flume.clone());
+
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+                let answer = answer.unwrap();
+                let (standing, _) = host.store.read().await.unwrap();
+                let state = standing.plan.bolt(&bolt).unwrap().state;
+                assert_eq!(state, BoltState::Dropped);
+                let text = answer.text();
+                match says {
+                    Some((words, command)) => {
+                        assert!(text.contains(&flat(words)), "{holds:?} {text}");
+                        assert!(text.contains(command), "{holds:?} {text}");
+                        assert_eq!(answer.json["give_up"], json!([command]));
+                    }
+                    None => {
+                        assert!(!text.contains("give it up"), "{holds:?} {text}");
+                        assert_eq!(answer.json["give_up"], Value::Null);
+                    }
+                }
+                // Rollway gives no work up itself.
+                let calls = flume.calls().into_iter();
+                assert!(calls
+                    .map(|call| call.arguments)
+                    .all(|given| given[0] != "drop"));
             });
         }
     }

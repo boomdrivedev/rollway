@@ -27,13 +27,14 @@ use rollway_rules::joining::{
     self, ChangeMaker, Drafted, DraftedBolt, DraftedUnit, LeftUnit, Makers, TakenOut,
 };
 use rollway_rules::signed::{made as act_made, Maker};
-use rollway_rules::{judge, parts_to_set, Act, Plan, Proposal, Refusal, Standing};
+use rollway_rules::{judge, parts_to_set, Act, Change, Plan, Proposal, Refusal, Standing};
 use serde::{Deserialize, Deserializer};
 use serde_json::error::Category;
 use serde_json::{json, Value};
 
 use crate::commands::command_on;
 use crate::events::{v1, Event};
+use crate::sheet::{words_over, BOLT_WORDS};
 use crate::store::open::DriveId;
 use crate::store::tables::{ProposalColumns, Reason as Due};
 
@@ -376,6 +377,14 @@ impl<'a> Taking<'a> {
         let joining = joining::joined(self.against.standing, id, makers, &drafted)?;
         let (place, at, maker) = (self.against.place, self.against.at, self.against.maker);
         let is_joined = !joining.changes.is_empty();
+        for change in &joining.changes {
+            if let Change::NewBolt {
+                repository, name, ..
+            } = change
+            {
+                short(repository, name)?;
+            }
+        }
         for (number, change) in (waiting.last_change() + 1..).zip(joining.changes) {
             let own = json!({
                 "proposal": id,
@@ -475,6 +484,7 @@ fn made(draft: &Draft, repositories: &[&str], against: &mut Against<'_>) -> Resu
     let mut bolts = Vec::new();
     let mut new_bolts: BTreeMap<(&str, &str), String> = BTreeMap::new();
     for bolt in draft.bolts.iter().filter(|bolt| is_here(&bolt.repository)) {
+        short(&bolt.repository, &bolt.name)?;
         let id = ids()?;
         new_bolts.insert((&bolt.repository, &bolt.name), id.clone());
         bolts.push(json!({
@@ -582,6 +592,17 @@ fn once<'a>(
         }
     }
     Ok(())
+}
+
+/// That `name`, a new bolt's of `repository`, has [`BOLT_WORDS`] words at most.
+/// A bolt that the plan or a waiting proposal holds keeps the name that it has.
+fn short(repository: &str, name: &str) -> Result<(), String> {
+    match words_over(name) {
+        None => Ok(()),
+        Some(count) => Err(format!(
+            "the name of the new bolt {name} of {repository} has {count} words: it is at most {BOLT_WORDS}, and its goal says the rest"
+        )),
+    }
 }
 
 /// The open bolt of `repository` named `name`.

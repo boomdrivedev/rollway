@@ -1,0 +1,14 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/a-unit-moved-to-a-new-bolt-with-a-name-of-six-words.json
+---
+clashes: [
+  {
+    "clash": "words-too-long",
+    "questions": [
+      1
+    ],
+    "words": "the answer to question 1 gives the new bolt a-person-reads-each-name-whole of boomdrivedev/rollway a name of 6 words: it is at most 5"
+  }
+]

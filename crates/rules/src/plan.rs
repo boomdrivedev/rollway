@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::again::AmendedTry;
+use crate::again::{AmendedTry, Newest};
 use crate::proposal::Proposal;
 use crate::tries::Try;
 
@@ -47,6 +47,14 @@ pub struct Standing {
     /// of a standing that has none, as `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub amended: Vec<AmendedTry>,
+    /// Which version is in force in the place of each that a queued unit names, as
+    /// the host knows it, or none where it gives no such list. The rules then start
+    /// no unit on a replaced version ([`Standing::replaced`]). No act puts an entry
+    /// here or changes one, and the fold of a store's log has no list, since a start
+    /// that was written stays taken. It is left out of the text of a standing that
+    /// has none, as `elaborations` is, and an empty list is not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub newest: Option<Vec<Newest>>,
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent
@@ -143,6 +151,12 @@ pub struct Bolt {
     /// text where it did not, as `policy` is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub came_back: bool,
+    /// Whether its try has started, from the start that names the try's launch
+    /// until that launch ends with nothing merged
+    /// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). Left out of
+    /// the text where it has not, as `came_back` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started: bool,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks

@@ -702,15 +702,26 @@ fn next(walked: &Questions) -> u32 {
 }
 
 /// The rules, each by its name, for whose plan a unit of `repository` in
-/// `standing` waits before it starts again: those of each amendment of its ended
-/// tries that planning has not answered for.
+/// `standing` waits before it starts: those of each amendment of its ended tries
+/// that planning has not answered for, and those of each version that it names
+/// and that another took the place of, both the one replaced and the one in force.
 pub fn awaited(standing: &Standing, repository: &str) -> BTreeSet<String> {
     let units = standing.plan.units.iter();
     let units = units.filter(|unit| unit.repository == repository);
     let units = units.filter(|unit| standing.waits_for_planning(unit));
-    let amended = units.flat_map(|unit| standing.unanswered(unit));
-    let pairs = amended.flat_map(|one| &one.amendment.claims);
-    let names = pairs.flat_map(|pair| [&pair.claim, &pair.replaces]);
+    let mut names = BTreeSet::new();
+    for unit in units {
+        let amended = standing.unanswered(unit).into_iter();
+        let pairs = amended.flat_map(|one| &one.amendment.claims);
+        names.extend(pairs.flat_map(|pair| [&pair.claim, &pair.replaces]));
+        let replaced = standing.replaced(unit).into_iter();
+        names.extend(
+            replaced
+                .flat_map(|one| [Some(&one.claim), one.in_force.as_ref()])
+                .flatten(),
+        );
+    }
+    let names = names.into_iter();
     names.map(|cited| record_name(cited).to_owned()).collect()
 }
 
@@ -723,8 +734,7 @@ pub fn unplanned_in(
     awaited: &BTreeSet<String>,
     claim: &Claim,
 ) -> Option<&'static str> {
-    let is_asked = repository.reasons.iter().any(|reason| reason.why == ASKED);
-    if is_asked && awaited.contains(record_name(&claim.claim)) {
+    if is_asked(repository) && awaited.contains(record_name(&claim.claim)) {
         return None;
     }
     unplanned(claim)
@@ -732,6 +742,11 @@ pub fn unplanned_in(
 
 /// The reason of a repository that is due because a member asked.
 const ASKED: &str = "asked";
+
+/// Whether `repository`, one of a brief, is due because a member asked.
+pub fn is_asked(repository: &Repository) -> bool {
+    repository.reasons.iter().any(|reason| reason.why == ASKED)
+}
 
 /// Why `claim` is not planned by the states of its intents, or none where it is:
 /// it is planned where it held before, names no intent, or has an intent in
@@ -824,6 +839,7 @@ mod tests {
                     policy: None,
                     approvals: Vec::new(),
                     came_back: false,
+                    started: false,
                 }],
                 units,
                 lines: [(ROLLWAY.to_owned(), vec![id(0xb1)])].into(),

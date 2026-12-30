@@ -9,13 +9,14 @@ use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 use weir_terminal::{Page, Weight};
 
+use super::answered::Answered;
 use super::answers::{Checked, Placement};
 use super::change::{Becomes, PlanFile};
 use super::find::{Due, Held};
 use super::open::{OpenPlan, UnitStands};
 use super::walk::record_name;
 use crate::pages;
-use crate::sheet::{title, title_of};
+use crate::sheet::{title, title_of, titled_goal};
 
 /// What `planned.json` holds.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -57,6 +58,10 @@ pub struct Planned {
     /// nothing of it. Its rules wait for another run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
+    /// Each question of the run that a person answered, with the rule proposed
+    /// from the answer or why it needs none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answered: Vec<Answered>,
 }
 
 /// A started unit that the run kept or amended, by its name.
@@ -367,13 +372,13 @@ impl Planned {
             || made.any(|one| one.repository == repository && one.rule == rule)
     }
 
-    /// The bolt `name` of `repository` by its goal, as the sheet names it.
+    /// The bolt `name` of `repository` by its goal's title, as the sheet names it.
     fn bolt(&self, repository: &str, name: &str) -> String {
         let new = self.new.iter().flat_map(|new| &new.plan.new_bolts);
         let mut new = new.filter(|bolt| bolt.repository == repository && bolt.bolt == name);
         let goal = new.next().map(|bolt| bolt.goal.trim());
         goal.or_else(|| said(&self.goals, repository, name))
-            .map_or_else(|| title(name), str::to_owned)
+            .map_or_else(|| title(name), |goal| titled_goal(goal).0.to_owned())
     }
 
     /// The unit `name` of `repository` by its title, as the sheet names it.
@@ -519,7 +524,9 @@ impl Planned {
                 add(Weight::Plain, 2, &intents);
             }
         }
+        let answered = self.answered.iter().map(|one| (2, one.says()));
         for (heading, lines) in [
+            ("What became of your answers:", answered.collect()),
             ("Why the plan is so:", why),
             ("Told to work that has begun:", self.of_amended()),
             ("Left for another run:", left.collect()),

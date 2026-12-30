@@ -2,3 +2,10 @@
 place = "git-worktree"
 change = "openspec"
 merge_queue = "sluice"
+
+# Where the rules of this repository come from, which a stage asks by an entry
+# of its `context` with `from = "boom"`. Boom's plugin goes to such a stage, and
+# to no other.
+[context.boom]
+run = ["boom", "rules"]
+plugin = "boom"

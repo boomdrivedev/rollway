@@ -11,8 +11,12 @@ use crate::commands::follow::{Followed, Given};
 use crate::commands::support::flat;
 use crate::commands::taken;
 
+/// What a person answered a run, and what became of it.
+mod answered;
 /// The parts that a member sent back.
 mod back;
+/// A queued unit on a version that another took the place of.
+mod queued;
 /// A unit whose agent works while a rule of it changes.
 mod started;
 /// What a rule leaves open.
@@ -347,8 +351,8 @@ fn four_rules_four_ways() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         for says in [
-            "\n   A buyer sees what they pay.\n     new: No open bolt is of prices.\n     show the tax: It belongs there.\n",
-            "\n   The goal of mails.\n     send again: It belongs there.\n",
+            "\n   A buyer sees what they pay\n     new: No open bolt is of prices.\n     show the tax: It belongs there.\n",
+            "\n   The goal of mails\n     send again: It belongs there.\n",
             "\n     a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
             "whose agent is not told:\n   send a mail: Where a mail's address stands.\n",
         ] {
@@ -433,7 +437,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 26] = [
+    let refusals: [(&str, Breaks); 28] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -448,6 +452,10 @@ fn each_refusal() {
         }),
         ("the outcome of show-the-tax is only its rules said again", |plan| {
             let words = format!("the words of {};", PRICES.to_uppercase());
+            plan["work"]["units"][2]["outcome"] = json!(words);
+        }),
+        ("the outcome of show-the-tax is only its rules said again", |plan| {
+            let words = format!("Show the tax\n\nThe words of {}.", PRICES);
             plan["work"]["units"][2]["outcome"] = json!(words);
         }),
         ("the outcome of show-the-tax has 401 characters", |plan| {
@@ -476,6 +484,10 @@ fn each_refusal() {
         }),
         ("which is no open bolt of boomdrivedev/rollway and no new bolt", |plan| {
             plan["plan"]["places"][2]["bolt"] = json!("taxes");
+        }),
+        ("the name of the new bolt what-a-buyer-pays-in-all has 6 words", |plan| {
+            plan["plan"]["new_bolts"][0]["bolt"] = json!("what-a-buyer-pays-in-all");
+            plan["plan"]["places"][2]["bolt"] = json!("what-a-buyer-pays-in-all");
         }),
         ("the new bolt prices has no goal", |plan| {
             plan["plan"]["new_bolts"][0]["goal"] = json!("");

@@ -18,13 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rollway_rules::act::WorkType;
+use rollway_rules::act::{Act, OnUnit, WorkType};
 use rollway_rules::amendments::{
     amendments, Answer, Attempt as Of, Given, Is, PlanningRun, Reason, Stands, Version, Written,
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{launch_id, AmendedTry, Standing, Unit, UnitState};
+use rollway_rules::{judge, launch_id, AmendedTry, Does, Rule, Standing, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -388,19 +388,112 @@ pub(super) async fn refused_before(
     Ok(refused.map(|each| each.id).collect())
 }
 
-/// `standing`, the plan of the host's store, with the amendments of ended tries
-/// for which planning has not answered, of a command that knows nothing of the
-/// drive's places yet. The rules then start no unit that waits for planning.
-pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Standing, Refused> {
+/// Why Boom did not say which version is in force in the place of each version, by
+/// that version.
+pub(super) type Unread = BTreeMap<String, String>;
+
+/// A plan with what else says which of its units wait before they start.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Known {
+    /// The plan with the amendments of ended tries for which planning has not
+    /// answered, and with the versions in force.
+    pub(super) standing: Standing,
+    pub(super) unread: Unread,
+}
+
+impl Known {
+    /// `standing`, another plan of the same store, with what this one knows.
+    pub(super) fn given_to(&self, standing: &Standing) -> Standing {
+        Standing {
+            newest: self.standing.newest.clone(),
+            ..standing.with_amended(&self.standing.amended)
+        }
+    }
+
+    /// Why `unit` waits for planning or for Boom before it starts, or none where it
+    /// waits for neither.
+    pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
+        let for_planning = waits_for_planning(host, &self.standing, unit);
+        for_planning.or_else(|| waits_for_boom(&self.standing, &self.unread, unit))
+    }
+
+    /// Why Boom did not say which version is in force of a rule of the queued
+    /// `unit`, or none.
+    pub(super) fn rules_unread(&self, unit: &Unit) -> Option<String> {
+        rules_unread(&self.standing, &self.unread, unit)
+    }
+}
+
+/// Each version that a queued unit of `standing` names.
+pub(super) fn named_by_queued(standing: &Standing) -> BTreeSet<String> {
+    named_by(standing.plan.units.iter())
+}
+
+/// Each version that a queued one of `units` names.
+fn named_by<'a>(units: impl Iterator<Item = &'a Unit>) -> BTreeSet<String> {
+    let queued = units.filter(|unit| unit.state == UnitState::Queued);
+    queued
+        .flat_map(|unit| unit.claims.iter().cloned())
+        .collect()
+}
+
+/// The same as [`named_by_queued`], and each version of a unit that a waiting proposal adds or changes,
+/// which its yes would queue.
+fn named_to_start(standing: &Standing) -> BTreeSet<String> {
+    let mut named = named_by_queued(standing);
+    let waiting = standing.proposals.iter().filter(|each| each.waits());
+    let waiting = waiting.filter_map(|each| standing.proposed(&each.proposal, each.last_change()));
+    let to_come = waiting.flat_map(|proposed| proposed.units);
+    let to_come = to_come.filter(|unit| matches!(unit.does, Does::Add | Does::Change));
+    named.extend(to_come.flat_map(|unit| unit.claims));
+    named
+}
+
+/// `standing` with what is in force in the place of each version that a queued unit
+/// of `repository` names, for the drive `drive`, and why Boom does not say it of
+/// one, in its words.
+pub(super) fn with_newest_in(
+    run: &dyn Run,
+    standing: Standing,
+    repository: &str,
+    drive: &str,
+) -> (Standing, Option<String>) {
+    let of_it = standing.plan.units.iter();
+    let of_it = of_it.filter(|unit| unit.repository == repository);
+    let in_force = boom::in_force(run, &named_by(of_it), drive);
+    // One silence of Boom is why of each version that is left.
+    let why: BTreeSet<String> = in_force.unread.into_values().collect();
+    let why: Vec<String> = why.into_iter().collect();
+    let standing = Standing {
+        newest: Some(in_force.newest),
+        ..standing
+    };
+    (standing, (!why.is_empty()).then(|| why.join("; ")))
+}
+
+/// `standing`, the plan of the host's store, as a command knows it that knows
+/// nothing of the drive's places yet. The rules then start no unit that waits for
+/// planning, and none on a version of which Boom does not say whether it is in
+/// force. flume and Boom are asked with the store shut.
+pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Refused> {
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
     let refused = refused_before((&host.store, &*host.run), &mut clones, &mut bolts);
     let refused = refused.await.map_err(Refused::Words)?;
     let read = host.store.reading(|reading| reading.amendments()).await;
     let written = read.map_err(Refused::Words)?;
-    Ok(standing.with_amended(&standing.amended_tries(&written, &refused)))
+    let drive = host.store.drive();
+    let in_force = boom::in_force(&*host.run, &named_to_start(standing), drive.as_str());
+    let standing = Standing {
+        newest: Some(in_force.newest),
+        ..standing.with_amended(&standing.amended_tries(&written, &refused))
+    };
+    Ok(Known {
+        standing,
+        unread: in_force.unread,
+    })
 }
 
-/// What the line of a unit says that waits for planning before it starts again.
+/// What the line of a unit says that waits for planning before it starts.
 pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it changed";
 
 /// What lets `unit` of `standing`, which waits for planning, go on, in words, and
@@ -433,6 +526,49 @@ pub(super) fn waits_for_planning(host: &Host, standing: &Standing, unit: &Unit) 
         "{WAITS_FOR_PLANNING}; it starts by itself once its plan rests on the rule as it \
          stands; {words}: {command}"
     ))
+}
+
+/// What the line of a unit says that would start, but that Boom does not say which
+/// version of a rule of it is in force.
+pub(super) const WAITS_FOR_BOOM: &str =
+    "waits for Boom: it does not say whether a rule of it changed";
+
+/// Whether `unit` of `standing` waits for Boom: whether nothing refuses its start but
+/// that a version in force is not known. One that waits for another unit, or whose
+/// bolt came back, waits for that first.
+pub(super) fn is_for_boom(standing: &Standing, unit: &Unit) -> bool {
+    let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
+    if bolt.is_some_and(|bolt| bolt.came_back) || standing.not_known(unit).is_empty() {
+        return false;
+    }
+    let start = Act::StartUnit(OnUnit {
+        unit: unit.id.clone(),
+    });
+    judge(&mut standing.clone(), &start).is_err_and(|refusal| refusal.rule == Rule::RuleNotKnown)
+}
+
+/// Why Boom did not say which version is in force in the place of one that the
+/// queued `unit` of `standing` names, by `unread`; none where it said it of each.
+pub(super) fn rules_unread(standing: &Standing, unread: &Unread, unit: &Unit) -> Option<String> {
+    let missing = standing.not_known(unit).into_iter();
+    let mut said: Vec<&str> = Vec::new();
+    for why in missing.filter_map(|claim| unread.get(claim)) {
+        if !said.contains(&why.as_str()) {
+            said.push(why);
+        }
+    }
+    (!said.is_empty()).then(|| said.join("; "))
+}
+
+/// Why `unit` of `standing` waits for Boom, with Boom's words by `unread`, or none
+/// where it does not.
+pub(super) fn waits_for_boom(standing: &Standing, unread: &Unread, unit: &Unit) -> Option<String> {
+    if !is_for_boom(standing, unit) {
+        return None;
+    }
+    let why = rules_unread(standing, unread, unit);
+    let why = why.map_or_else(String::new, |why| format!("; {why}"));
+    Some(format!("{WAITS_FOR_BOOM}{why}"))
 }
 
 /// The id of each amendment that was refused, of the present attempts of the
@@ -494,9 +630,10 @@ pub(crate) async fn refused_in(
     Ok(refused)
 }
 
-/// What an ask in `repository` reads of the amendments of its units: those that were
-/// refused, for its brief, and the rules for whose plan a unit waits before it
-/// starts again. A drive with no store has neither, and none is made.
+/// What an ask in `repository` reads of its units: the amendments that were refused,
+/// for its brief, and the rules for whose plan a unit waits before it starts, with
+/// why Boom does not say it of each. A drive with no store has none of them, and
+/// none is made.
 pub(crate) async fn asked_in(
     store: &DriveStore,
     run: &dyn Run,
@@ -509,8 +646,13 @@ pub(crate) async fn asked_in(
     let read = store.reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
     let (standing, written) = read.await?;
     let known = standing.amended_tries(&written, &refused.iter().cloned().collect());
-    let awaited = awaited(&standing.with_amended(&known), repository);
-    Ok(Amendments { refused, awaited })
+    let standing = standing.with_amended(&known);
+    let (standing, unread) = with_newest_in(run, standing, repository, store.drive().as_str());
+    Ok(Amendments {
+        refused,
+        awaited: awaited(&standing, repository),
+        unread,
+    })
 }
 
 /// The unit `id`, which the plan does not have.
@@ -908,7 +1050,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use rollway_rules::{judge, Act, Rule};
+    use rollway_rules::Newest;
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -919,8 +1061,9 @@ mod tests {
     use crate::commands::follow::{follow, passed, Told, What};
     use crate::commands::idle::Idle;
     use crate::commands::plan::plan;
-    use crate::commands::run::{pass, run, scripts::plan_now};
+    use crate::commands::run::{pass, run, scripts::plan_now, scripts::says_yes};
     use crate::commands::show::show;
+    use crate::commands::start::Session;
     use crate::commands::status::status;
     use crate::commands::support::{
         self, a_key, approved, by_ledger, commit, flat, id, logged, unit, with_a_silent_cloud,
@@ -956,6 +1099,9 @@ mod tests {
         format!("unit-{n}")
     }
 
+    /// What a test does to the stand-in once, while flume launches.
+    type AtLaunch = Box<dyn FnOnce(&mut State) + Send>;
+
     /// The hosts's other programs of a test, flume and Boom, as a state that
     /// their calls change.
     #[derive(Clone, Default)]
@@ -977,6 +1123,12 @@ mod tests {
         /// The status of the newest version of a claim in Boom, by the claim's
         /// name, where that is not `accepted`.
         stands: BTreeMap<String, &'static str>,
+        /// The number of the version of a claim that is in force in Boom, by the
+        /// claim's name, where that is not the first.
+        in_force: BTreeMap<String, u8>,
+        /// The claim that superseded another, by the other's name: that one has no
+        /// version in force.
+        superseded_by: BTreeMap<String, String>,
         /// The claims whose accept Boom's log does not hold.
         not_accepted: Vec<String>,
         /// The version of another claim that a version supersedes.
@@ -995,6 +1147,8 @@ mod tests {
         calls: Vec<String>,
         /// What a test does at each call.
         at_each: Option<Box<dyn Fn() + Send>>,
+        /// What a test does at the next launch that flume is asked for.
+        at_launch: Option<AtLaunch>,
     }
 
     impl Programs {
@@ -1124,6 +1278,9 @@ mod tests {
         fn launch(&mut self, arguments: &[&str]) -> (i32, Value) {
             let given = arguments.iter().map(|&each| each.to_owned());
             self.launched.push(given.collect());
+            if let Some(at_launch) = self.at_launch.take() {
+                at_launch(self);
+            }
             if let Some(why) = self.refuses_launch {
                 return (1, json!({"refused": {"refusal": {"reason": why}}}));
             }
@@ -1171,10 +1328,23 @@ mod tests {
                 }
                 ["show", name, "--json"] => {
                     let status = self.stands.get(name).unwrap_or(&"accepted");
-                    json!({"format": "boom-show/3", "claim": name, "versions": [
-                        {"version": "2".repeat(12), "status": status, "base": "1".repeat(12)},
-                        {"version": "1".repeat(12), "status": "superseded", "base": null},
-                    ]})
+                    if support::CLAIM.starts_with(name) {
+                        return support::boom_shows(&[support::CLAIM], name).1;
+                    }
+                    let held = [2, 1].map(|at: u8| format!("{name}@{}", at.to_string().repeat(12)));
+                    let held = [held[0].as_str(), held[1].as_str()];
+                    let (_, mut shown) = support::boom_shows(&held, name);
+                    let in_force = self.in_force.get(name).unwrap_or(&1);
+                    shown["accepted"] = json!(in_force.to_string().repeat(12));
+                    shown["versions"][0]["status"] = json!(status);
+                    if let Some(by) = self.superseded_by.get(name) {
+                        shown["accepted"] = Value::Null;
+                        shown["superseded_by"] = json!([{
+                            "claim": by, "version": "1".repeat(12), "status": "superseded",
+                            "meant": null,
+                        }]);
+                    }
+                    shown
                 }
                 _ => panic!("boom {arguments:?} was asked"),
             }
@@ -1239,7 +1409,10 @@ mod tests {
             unit["claims"] = json!([claim(1, 1), claim(2, 1), claim(3, 1)]);
             unit
         });
-        approved(&host, id(0xa1), &[], &units.collect::<Vec<_>>()).await;
+        let units: Vec<Value> = units.collect();
+        if !units.is_empty() {
+            approved(&host, id(0xa1), &[], &units).await;
+        }
         programs.launches(RUN, "rollway/plan@9", "ask-1");
         programs.ends(RUN, "done");
         for n in 1..=started {
@@ -1287,6 +1460,7 @@ mod tests {
         programs.state().is_launch_down = true;
         starts_in_the_plan(&host, 1, 1).await;
         amends(kit, 1, 1, &amendment(1, None, 1)).await;
+        accepts(&programs, 1);
         (host, programs)
     }
 
@@ -1599,6 +1773,7 @@ mod tests {
             amends(kit, 1, 1, &amendment(1, None, 1)).await;
         }
         retried(&host, 1, 1).await;
+        accepts(&programs, 1);
         (host, programs)
     }
 
@@ -1676,10 +1851,439 @@ mod tests {
         });
     }
 
+    /// The unit `0xc0 + n` with no bolt, on the claim `rule`, which a proposal
+    /// `does`.
+    fn on(n: u8, rule: &str, does: &str) -> Value {
+        let mut unit = unit(&id(0xc0 + n), None, &name(n), &[]);
+        unit["does"] = json!(does);
+        unit["claims"] = json!([rule]);
+        unit
+    }
+
+    /// A command that shows the plan asks Boom for the rules of each queued unit
+    /// and of each that a waiting proposal adds or changes, once for each name, and
+    /// for none of a started unit, with the store shut. One of a plan with no rule
+    /// asks nothing.
+    #[test]
+    fn what_a_command_knows_of_the_versions_in_force() {
+        async fn read(host: &Host) -> Known {
+            let read = host.store.reading(|reading| reading.standing()).await;
+            known(host, &read.unwrap()).await.unwrap()
+        }
+        let newest = |of: &str, in_force: &str| Newest {
+            claim: of.to_owned(),
+            in_force: Some(in_force.to_owned()),
+        };
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 0, 0).await;
+            let units = [1, 2, 3].map(|n| on(n, &claim(n, 1), "add"));
+            approved(&host, id(0xa1), &[], &units).await;
+            starts(&host, &programs, 1, 1).await;
+            let units = [on(3, &claim(4, 1), "change"), on(4, &claim(5, 1), "add")];
+            support::made(&host, &id(0xa2), &[], &units).await;
+            let folders = folders(&kit);
+            {
+                let mut state = programs.state();
+                state.in_force.insert("a-rule-of-2".to_owned(), 2);
+                state.not_shown.push("a-rule-of-5".to_owned());
+                state.at_each = Some(Box::new(move || {
+                    assert_eq!(plan_now(&folders).plan.units.len(), 3);
+                }));
+            }
+            programs.forgets_calls();
+
+            let known = read(&host).await;
+            let in_force = [
+                newest(&claim(2, 1), &claim(2, 2)),
+                newest(&claim(3, 1), &claim(3, 1)),
+                newest(&claim(4, 1), &claim(4, 1)),
+            ];
+            assert_eq!(known.standing.newest.as_deref(), Some(&in_force[..]));
+            let unread: Vec<&String> = known.unread.keys().collect();
+            assert_eq!(unread, [&claim(5, 1)]);
+            let calls = [2, 3, 4, 5].map(|n| format!("boom show a-rule-of-{n}"));
+            assert_eq!(programs.calls(""), calls);
+            assert!(known
+                .standing
+                .waits_for_planning(&known.standing.plan.units[1]));
+            assert!(!known
+                .standing
+                .waits_for_planning(&known.standing.plan.units[2]));
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 0, 0).await;
+            let unit = support::no_bolt(&id(0xc1), &name(1));
+            approved(&host, id(0xa1), &[], &[unit]).await;
+            programs.forgets_calls();
+            let known = read(&host).await;
+            assert_eq!(known.standing.newest, Some(Vec::new()));
+            assert!(known.unread.is_empty());
+            assert_eq!(programs.calls(""), Vec::<String>::new());
+        });
+    }
+
+    /// A unit that never started and whose rule was replaced waits for planning
+    /// wherever the plan is shown, with the command that lets it go on. Where Boom
+    /// does not say which version is in force, one that would start waits for Boom,
+    /// with Boom's words, and one that waits for another unit says that. None of
+    /// them counts among what waits for a run.
+    #[test]
+    fn how_the_plan_shows_a_unit_on_a_replaced_rule() {
+        /// What each command says of the units: the text of `plan`, `status` and
+        /// `show` of the first, the JSON of the first unit by each, and that of the
+        /// second by `plan`.
+        async fn shown(host: &mut Host) -> ([String; 3], [Value; 3], Value) {
+            let by_plan = plan(host, false).await.unwrap();
+            let by_status = status(host).await.unwrap();
+            let by_show = show(host, Some("unit-1"), false).await.unwrap();
+            let texts = [&by_plan, &by_status, &by_show].map(|each| flat(&each.text()));
+            let units = &by_plan.json["repositories"][0]["no_bolt"];
+            let first = [
+                units[0].clone(),
+                by_status.json["queued"][0].clone(),
+                by_show.json["unit"].clone(),
+            ];
+            (texts, first, units[1].clone())
+        }
+        /// Unit 1 on the claim 1, and unit 2 on the claim 2, which waits for it.
+        async fn two(kit: &Kit) -> (Host, Programs) {
+            let (host, programs) = planned(kit, 0, 0).await;
+            let mut second = on(2, &claim(2, 1), "add");
+            second["waits"] = json!([id(0xc1)]);
+            let units = [on(1, &claim(1, 1), "add"), second];
+            approved(&host, id(0xa1), &[], &units).await;
+            (host, programs)
+        }
+        async fn waits_for_a_run(host: &Host) -> bool {
+            let idle = Idle::read(host).await.unwrap().unwrap();
+            idle.words(host).is_some()
+        }
+        let replaced = |programs: &Programs| {
+            let in_force = ("a-rule-of-1".to_owned(), 2);
+            programs.state().in_force.extend([in_force]);
+        };
+        let ask = || format!("rollway ask {ROLLWAY} a-rule-of-1");
+
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = two(&kit).await;
+            let (texts, first, _) = shown(&mut host).await;
+            for text in texts {
+                assert!(!text.contains("waits for planning"), "{text}");
+                assert!(!text.contains("waits for Boom"), "{text}");
+            }
+            for unit in first {
+                assert_eq!(unit["waits_for_planning"], json!(false));
+                assert_eq!(unit["rules_unread"], json!(null));
+            }
+            assert!(waits_for_a_run(&host).await, "an unchanged rule");
+
+            replaced(&programs);
+            let (texts, first, second) = shown(&mut host).await;
+            for text in texts {
+                assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+                assert!(text.contains(&ask()), "{text}");
+            }
+            for unit in first {
+                assert_eq!(unit["waits_for_planning"], json!(true));
+                assert_eq!(unit["rules_unread"], json!(null));
+            }
+            assert_eq!(second["waits_for_planning"], json!(false));
+            assert!(!waits_for_a_run(&host).await, "a replaced rule");
+
+            let more = on(3, &claim(3, 1), "add");
+            support::made(&host, &id(0xa2), &[], &[more]).await;
+            let (texts, _, _) = shown(&mut host).await;
+            for text in texts {
+                assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+                assert!(text.contains(WAITING) && !text.contains(&ask()), "{text}");
+            }
+        });
+
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = two(&kit).await;
+            programs.state().is_boom_down = true;
+            let (texts, first, second) = shown(&mut host).await;
+            let words = first[0]["rules_unread"].as_str().unwrap();
+            for unit in &first {
+                assert_eq!(unit["waits_for_planning"], json!(false));
+                assert_eq!(unit["rules_unread"], json!(words));
+            }
+            assert_eq!(second["waits_for_planning"], json!(false));
+            assert_eq!(second["rules_unread"], json!(words));
+            assert_eq!(first[1]["waits"], json!(["boom"]));
+            for text in &texts {
+                assert!(text.contains(WAITS_FOR_BOOM), "{text}");
+                assert!(!text.contains("rollway ask"), "{text}");
+            }
+            assert!(!texts[0].contains(words), "{}", texts[0]);
+            assert!(texts[1].contains(&flat(words)), "{}", texts[1]);
+            assert!(texts[2].contains(&flat(words)), "{}", texts[2]);
+            // The second unit says which unit it comes after.
+            assert_eq!(texts[0].matches(WAITS_FOR_BOOM).count(), 1, "{}", texts[0]);
+            assert!(texts[0].contains("after "), "{}", texts[0]);
+            let by_show = show(&mut host, Some("unit-2"), false).await.unwrap();
+            assert!(!flat(&by_show.text()).contains(WAITS_FOR_BOOM));
+            assert!(!waits_for_a_run(&host).await, "Boom away");
+        });
+
+        for is_boom_down in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, programs) = two(&kit).await;
+                starts(&host, &programs, 1, 1).await;
+                ends(&host, &programs, 1, 1, "dropped").await;
+                replaced(&programs);
+                programs.state().is_boom_down = is_boom_down;
+                let session = Session::Place(Some(RUN.to_owned()));
+                let named = back::Named::Unit("unit-1");
+                let tried = back::retry(&mut host, &session, named, None, None).await;
+                let text = flat(&tried.unwrap().answer.text());
+                if is_boom_down {
+                    assert!(
+                        text.contains(&format!("Now it {WAITS_FOR_BOOM}; ")),
+                        "{text}"
+                    );
+                } else {
+                    assert!(
+                        text.contains(&format!("Now it {WAITS_FOR_PLANNING}")),
+                        "{text}"
+                    );
+                    assert!(text.contains(&ask()), "{text}");
+                }
+            });
+        }
+    }
+
+    /// The host of a plan with no unit yet, whose Boom has the first version of each
+    /// claim in force.
+    async fn with_no_unit(kit: &Kit) -> (Host, Programs) {
+        planned(kit, 0, 0).await
+    }
+
+    /// The second version of the claim `n` is in force in Boom from now on.
+    fn accepts(programs: &Programs, n: u8) {
+        let name = format!("a-rule-of-{n}");
+        programs.state().in_force.insert(name, 2);
+    }
+
+    /// The names that the pass whose answer is `json` gives as started.
+    fn started_by(json: &Value) -> Vec<&str> {
+        let started = json["started"].as_array().unwrap().iter();
+        started.map(|unit| unit["name"].as_str().unwrap()).collect()
+    }
+
+    /// The names of the units that it did not start, each with why.
+    fn not_started_by(json: &Value) -> Vec<(&str, &str)> {
+        let left = json["not_started"].as_array().unwrap().iter();
+        left.map(|unit| {
+            (
+                unit["name"].as_str().unwrap(),
+                unit["why"].as_str().unwrap(),
+            )
+        })
+        .collect()
+    }
+
+    /// A unit that never started and whose rule was replaced since it was queued is
+    /// not started, whether the newer version came before or after the yes, or is of
+    /// another claim. It names the ask that lets it go on, and starts once planning
+    /// put it on the version in force.
+    #[test]
+    fn a_queued_unit_whose_rule_was_replaced_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            accepts(&programs, 1);
+            let answer = run(&mut host, None).await.unwrap();
+            is_held_back(&answer.json, &programs);
+
+            let kept = on(1, &claim(1, 2), "change");
+            approved(&host, id(0xa2), &[], &[kept]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1)]);
+            assert_eq!(not_started_by(&answer.json), []);
+            let [asked] = &programs.state().launched[..] else {
+                panic!("flume is asked for one launch");
+            };
+            let brief = asked.iter().find(|each| each.starts_with("--brief="));
+            let brief = brief.unwrap();
+            assert!(brief.contains("The words of unit-1."), "{brief}");
+            assert!(brief.contains(&claim(1, 2)), "{brief}");
+            assert!(!brief.contains(&claim(1, 1)), "{brief}");
+        });
+        // The rule is replaced while the proposal waits for its yes.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            accepts(&programs, 1);
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            is_held_back(&answer.json, &programs);
+        });
+        // The claim 2 superseded the claim 1, and its second version is in force.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            let by = ("a-rule-of-1".to_owned(), "a-rule-of-2".to_owned());
+            programs.state().superseded_by.extend([by]);
+            accepts(&programs, 2);
+            let answer = run(&mut host, None).await.unwrap();
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(1));
+            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
+            let ask = format!("rollway ask {ROLLWAY} a-rule-of-2");
+            assert!(why.ends_with(&ask), "{why}");
+            assert!(programs.state().launched.is_empty());
+        });
+    }
+
+    /// The names of the claims that Boom was asked for by their names since the last
+    /// look, which only the versions in force need, in order.
+    fn asked_in_force(programs: &Programs) -> Vec<String> {
+        let calls = programs.calls("boom show ").into_iter();
+        let of_a_name = calls.filter(|call| !call.contains('@'));
+        of_a_name
+            .map(|call| call.trim_start_matches("boom show ").to_owned())
+            .collect()
+    }
+
+    /// While flume is asked for the first launch, a member accepts a newer version of
+    /// the second unit's rule, and approves a proposal that queues a third unit. The
+    /// pass starts the first alone, says that the second waits for planning, and
+    /// asks Boom for the third's rule. The store is shut at each call.
+    #[test]
+    fn an_accept_while_an_earlier_launch_is_made() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let units = [1, 2].map(|n| on(n, &claim(n, 1), "add"));
+            approved(&host, id(0xa1), &[], &units).await;
+            let third = on(3, &claim(3, 1), "add");
+            support::made(&host, &id(0xa2), &[], &[third]).await;
+            let read = Arc::new(Mutex::new(0));
+            let (count, at_each) = (Arc::clone(&read), folders(&kit));
+            let at_launch = folders(&kit);
+            {
+                let mut state = programs.state();
+                state.at_each = Some(Box::new(move || {
+                    assert!(plan_now(&at_each).plan.units.len() >= 2);
+                    *count.lock().unwrap() += 1;
+                }));
+                state.at_launch = Some(Box::new(move |state| {
+                    state.in_force.insert("a-rule-of-2".to_owned(), 2);
+                    says_yes(&at_launch, id(0xa2));
+                }));
+            }
+            programs.forgets_calls();
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1)]);
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(2));
+            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
+            assert_eq!(programs.state().launched.len(), 1);
+            let of = [1, 2, 1, 2, 3].map(|n| format!("a-rule-of-{n}"));
+            assert_eq!(asked_in_force(&programs), of);
+            assert_eq!(*read.lock().unwrap(), programs.calls("").len());
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(3)]);
+        });
+    }
+
+    /// With no answer of Boom a pass starts each unit with no rule, and asks flume
+    /// again for the launch of a started one. It names each unit with a rule as one
+    /// that waits for Boom, with why, and asks Boom for no more versions in force
+    /// after the first call with no answer, also where that is right before a start.
+    /// The next pass, with Boom back, starts them.
+    #[test]
+    fn a_pass_with_boom_away() {
+        /// Units 1 and 2 on a rule each, unit 3 on none, and unit 4, whose start the
+        /// plan holds and whose launch flume does not.
+        async fn four(kit: &Kit) -> (Host, Programs) {
+            let (host, programs) = with_no_unit(kit).await;
+            let mut units = vec![on(4, &claim(4, 1), "add")];
+            units.extend([1, 2].map(|n| on(n, &claim(n, 1), "add")));
+            units.push(support::no_bolt(&id(0xc3), &name(3)));
+            approved(&host, id(0xa1), &[], &units).await;
+            starts_in_the_plan(&host, 4, 1).await;
+            programs.forgets_calls();
+            (host, programs)
+        }
+        /// Runs a pass that starts unit 3, asks for the launch of unit 4 and has the
+        /// units 1 and 2 wait for Boom, then one with Boom back, which starts them.
+        async fn passes(mut host: Host, programs: &Programs, asked: &[u8]) {
+            let answer = run(&mut host, None).await.unwrap();
+            let started = started_by(&answer.json);
+            assert!(started.contains(&"unit-3"), "{started:?}");
+            for waits in ["unit-1", "unit-2"] {
+                assert!(!started.contains(&waits), "{started:?}");
+            }
+            let mut left = not_started_by(&answer.json);
+            left.sort_unstable();
+            let left_units: Vec<&str> = left.iter().map(|(unit, _)| *unit).collect();
+            assert_eq!(left_units, [name(1), name(2)]);
+            for (_, why) in left {
+                let words = why.strip_prefix(WAITS_FOR_BOOM);
+                assert!(words.is_some_and(|words| words.starts_with("; ")), "{why}");
+                assert!(words.unwrap().contains("boom"), "{why}");
+            }
+            assert_eq!(launched_names(programs), [name(4), name(3)]);
+            let asked = asked.iter().map(|n| format!("a-rule-of-{n}"));
+            assert_eq!(asked_in_force(programs), asked.collect::<Vec<_>>());
+
+            programs.state().is_boom_down = false;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1), name(2)]);
+            assert_eq!(not_started_by(&answer.json), []);
+        }
+        /// The name of each launch that flume was asked for.
+        fn launched_names(programs: &Programs) -> Vec<String> {
+            let state = programs.state();
+            let name = |asked: &Vec<String>| {
+                let at = asked.iter().position(|each| each == "--name").unwrap();
+                asked[at + 1].clone()
+            };
+            state.launched.iter().map(name).collect()
+        }
+
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = four(&kit).await;
+            programs.state().is_boom_down = true;
+            passes(host, &programs, &[1]).await;
+        });
+        // Boom stops answering between the first read and the first start.
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = four(&kit).await;
+            let stops: Box<dyn FnOnce(&mut State) + Send> =
+                Box::new(|state| state.is_boom_down = true);
+            programs.state().at_launch = Some(stops);
+            passes(host, &programs, &[1, 2, 1]).await;
+        });
+        // Boom answers, and does not hold the version that the first unit names.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = with_no_unit(&kit).await;
+            let units = [on(1, &claim(1, 7), "add"), on(2, &claim(2, 1), "add")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(2)]);
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(1));
+            assert!(why.starts_with(WAITS_FOR_BOOM), "{why}");
+            assert!(why.contains(&"7".repeat(12)), "{why}");
+        });
+    }
+
     /// Whether the unit 1 of the host's plan waits for planning.
     async fn waits(host: &Host) -> bool {
         let read = host.store.reading(|reading| reading.standing()).await;
-        let standing = known(host, &read.unwrap()).await.unwrap();
+        let standing = known(host, &read.unwrap()).await.unwrap().standing;
         standing.waits_for_planning(standing.plan.unit(&id(0xc1)).unwrap())
     }
 
@@ -1731,7 +2335,7 @@ mod tests {
         /// The refusal's error, and the command of the unit's line.
         async fn refused(host: &Host) -> ((String, Value), String) {
             let read = host.store.reading(|reading| reading.standing()).await;
-            let mut standing = known(host, &read.unwrap()).await.unwrap();
+            let mut standing = known(host, &read.unwrap()).await.unwrap().standing;
             let unit = standing.plan.unit(&id(0xc1)).unwrap();
             let (_, line) = goes_on(&standing, unit, false);
             let start = json!({
@@ -1814,7 +2418,7 @@ mod tests {
             retried(&host, 1, 1).await;
             programs.forgets_calls();
             assert!(!waits(&host).await);
-            assert_eq!(programs.calls(""), Vec::<String>::new());
+            assert_eq!(programs.calls("flume"), Vec::<String>::new());
         });
     }
 

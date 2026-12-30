@@ -14,11 +14,13 @@ use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::answered::Answered;
 use super::change::{is_name, over};
 use super::commit::{path, ANSWERS, SETTLED};
 use super::kinds::why_left_out;
 use super::open::{BoltStands, OpenPlan};
 use super::walk::{record_name, Ask, BackPart, ChangedRule, Question, Questions};
+use crate::sheet::{words_over, BOLT_WORDS};
 
 /// An answer to a question that asks where a claim's unit goes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -132,6 +134,17 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>,
 #[serde(deny_unknown_fields)]
 struct File {
     answers: Vec<Value>,
+    /// Each question of the stage that a person answered.
+    #[serde(default)]
+    answered: Vec<Answered>,
+}
+
+/// What a person answered the stages that answer packets: what `settled`, the
+/// text of the settled answers, says where it is there, and else what
+/// `answers` says. A file that does not read gives none, and clashes by itself.
+pub fn answered(answers: Option<&str>, settled: Option<&str>) -> Vec<Answered> {
+    let text = settled.or(answers).unwrap_or_default();
+    serde_json::from_str::<File>(text).map_or_else(|_| Vec::new(), |file| file.answered)
 }
 
 /// What clashes, with the questions whose answers it names.
@@ -171,8 +184,8 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
-    /// A unit's words, or the reason of a cancel or of a move, that are longer
-    /// than the run takes.
+    /// A unit's words, the reason of a cancel or of a move, or a new bolt's
+    /// name, that are longer than the run takes.
     WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
@@ -326,6 +339,9 @@ pub struct Work {
     /// What each unit that has started lacks, as a session's plan says, in
     /// the words of the proposal's reason.
     pub lacks: Vec<String>,
+    /// What a person answered the run, with what became of each answer, in the
+    /// words of the proposal's reason.
+    pub answered: Vec<String>,
 }
 
 impl Work {
@@ -886,11 +902,22 @@ fn make_bolt(
             ),
         )),
         Some(made) => made.questions.push(question),
-        None => work.bolts.push(NewBolt {
-            name: name.to_owned(),
-            goal: goal.to_owned(),
-            questions: vec![question],
-        }),
+        None => {
+            if let Some(count) = words_over(name) {
+                clashes.push(Clash::new(
+                    Kind::WordsTooLong,
+                    [question],
+                    format!(
+                        "the answer to question {question} gives the new bolt {name} of {repository} a name of {count} words: it is at most {BOLT_WORDS}"
+                    ),
+                ));
+            }
+            work.bolts.push(NewBolt {
+                name: name.to_owned(),
+                goal: goal.to_owned(),
+                questions: vec![question],
+            });
+        }
     }
 }
 
@@ -1394,6 +1421,7 @@ fn resolved(
         named: Vec::new(),
         none: Vec::new(),
         lacks: Vec::new(),
+        answered: Vec::new(),
     }
 }
 
@@ -1424,17 +1452,22 @@ mod tests {
         std::iter::successors(Some(Kind::Unreadable), |kind| next(*kind)).collect()
     }
 
-    /// Each answer that the prompts of version 9 show reads, for a started unit
+    /// Each answer that the prompts of versions 9 and 10 show reads, for a started unit
     /// where it says what to change; and the kinds of clash that its `settle` is
     /// told of are those that the code writes, since its agent finds none
     /// elsewhere. The examples are files that the prompts' writers keep the
     /// prompts equal to (no-task-reads-markdown).
     #[test]
-    fn each_answer_that_version_9_shows_reads() {
+    fn each_answer_that_versions_9_and_10_show_reads() {
         let examples =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/boomdrive/tests/examples");
         let read = |name: &str| std::fs::read_to_string(examples.join(name)).unwrap();
-        for name in ["plan@9-answers.json", "plan@9-settled.json"] {
+        for name in [
+            "plan@9-answers.json",
+            "plan@9-settled.json",
+            "plan@10-answers.json",
+            "plan@10-settled.json",
+        ] {
             let file: File = serde_json::from_str(&read(name)).unwrap();
             let mut changes = 0;
             for answer in file.answers {
@@ -1457,7 +1490,9 @@ mod tests {
             }
             assert_eq!(changes, 1, "{name}");
         }
-        let told: Vec<Kind> = serde_json::from_str(&read("plan@9-clashes.json")).unwrap();
-        assert_eq!(told, kinds());
+        for name in ["plan@9-clashes.json", "plan@10-clashes.json"] {
+            let told: Vec<Kind> = serde_json::from_str(&read(name)).unwrap();
+            assert_eq!(told, kinds(), "{name}");
+        }
     }
 }

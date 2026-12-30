@@ -67,8 +67,8 @@ impl Idle {
         }
         let read = host.store.reading(|reading| reading.standing());
         let standing = read.await.map_err(Refused::Words)?;
-        let standing = amendments::known(host, &standing).await?;
-        Ok(Idle::of(host, &standing))
+        let known = amendments::known(host, &standing).await?;
+        Ok(Idle::of(host, &known.standing))
     }
 
     /// Whether approved work is left and nothing runs it.

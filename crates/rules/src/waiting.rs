@@ -211,7 +211,8 @@ pub struct Named {
     pub older_than_broker: bool,
     /// Since when a unit that is [`UnitIs::Started`] works, or since when one that
     /// is [`UnitIs::WaitsForPlanning`] was tried again: no run that began before
-    /// it answered for it. None where the caller does not say it.
+    /// it answered for it. None where the caller does not say it, and for a unit
+    /// that was never tried: each run then counts for it.
     #[serde(
         default,
         with = "time::serde::rfc3339::option",
@@ -226,8 +227,9 @@ pub struct Named {
 #[serde(rename_all = "kebab-case")]
 pub enum UnitIs {
     Queued,
-    /// It is queued again after a try that had an amendment, and starts only once
-    /// planning has answered for it: the plan's `waits_for_planning`.
+    /// It is queued, tried before or not, and starts only once planning has answered
+    /// for it: a rule that it names was replaced, or an ended try of it had an
+    /// amendment. It is the plan's `waits_for_planning`.
     WaitsForPlanning,
     Started,
     CameBack,
@@ -399,9 +401,10 @@ pub enum Until {
 /// check of the amendments passes would start runs without end
 /// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
 ///
-/// So is a unit that waits for planning before it starts again, whose rule waits
-/// in the same way: the run that wrote the amendment took the rule, and answered
-/// for the try that ended. A plan changes that unit, so while a proposal waits in
+/// So is a unit that waits for planning before it starts, whose rule waits in the
+/// same way. Of one that is tried again, the run that wrote the amendment took the
+/// rule, and answered for the try that ended. Of one that was never tried, a run or
+/// another unit can have taken the rule, and neither answered for it. A plan changes that unit, so while a proposal waits in
 /// the repository the rule is later, unless a started unit is behind it too.
 ///
 /// A unit that came back keeps the rule for later, also where a run or another unit

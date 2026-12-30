@@ -102,8 +102,9 @@ pub enum Rule {
     /// question is a member's alone.
     BoltRetryNotAMembers,
     /// An end that the plan holds already, a start with another number than
-    /// the unit's next or with the launch of a try that ended, or an answer that names another
-    /// launch than the work's last that ended.
+    /// the work's next or with the launch of a try that ended, a start of a
+    /// bolt that has started or that waits for its answer, or an answer that
+    /// names another launch than the work's last that ended.
     LaunchNotLast,
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
@@ -130,9 +131,15 @@ pub enum Rule {
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
-    /// A start of a unit that waits for planning, since an ended try of it had an
-    /// amendment that planning has not answered for in the plan.
+    /// A start of a unit that waits for planning, since a rule of it was replaced,
+    /// or an ended try of it had an amendment, and planning has not answered for
+    /// that in the plan. The unit can be one that was never tried.
     UnitWaitsForPlanning,
+    /// A start of a unit with a version of a rule of which the host's versions in
+    /// force say nothing, so that nobody knows whether the rule changed
+    /// (a-figure-a-tool-cannot-measure-is-absent-with-its-reason). Any other
+    /// refusal of the start comes first.
+    RuleNotKnown,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
     /// A next elaboration that covers an intent, by its name, whose next
@@ -174,7 +181,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 48] = [
+    pub const ALL: [Rule; 49] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -209,6 +216,7 @@ impl Rule {
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
         Rule::UnitWaitsForPlanning,
+        Rule::RuleNotKnown,
         Rule::ElaborationExists,
         Rule::IntentWaits,
         Rule::ElaborationUnknown,

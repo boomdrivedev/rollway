@@ -100,6 +100,7 @@ mod tests {
         use std::collections::BTreeSet;
 
         use events::Event;
+        use rollway_rules::act::WorkType;
         use rollway_rules::{Act, Unreadable};
         use serde_json::Value;
 
@@ -175,6 +176,11 @@ mod tests {
                 .map(|(name, _)| *name)
                 .collect()
         };
+        let is_of = |act: &Act, kind: WorkType| matches!(act, Act::StartTry(start) if start.work.kind == kind);
+        for kind in [WorkType::Bolt, WorkType::Unit] {
+            let is_read = acts.iter().any(|(_, act)| is_of(act, kind));
+            assert!(is_read, "no example starts a {kind:?}");
+        }
         assert_eq!(
             read_as(|act| matches!(act, Act::MergeUnit(_))),
             BTreeSet::from([store::drive_store::MERGE]),

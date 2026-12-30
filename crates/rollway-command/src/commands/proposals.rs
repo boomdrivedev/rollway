@@ -37,7 +37,7 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
+    let standing = amendments::known(host, &standing).await?.standing;
     let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
