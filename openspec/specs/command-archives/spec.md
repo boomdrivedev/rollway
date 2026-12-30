@@ -52,12 +52,7 @@ It SHALL refuse any other system with its usage and exit 2.
 
 ### Requirement: Each archive's binary names its tree and needs no library but its system's
 
-`dist.sh` SHALL fail, packing nothing, where the `rollway` it built answers `--version` with a line that does not begin `rollway tree ` and a tree id of 40 hexadecimal digits, where a Linux binary asks for a program interpreter or names a library to load, or shows no header that can be read, or where a macOS binary links a library outside `/usr/lib` and `/System` (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree@96349d88f992`). A Mac runs no Linux binary and has no `readelf`. There `dist.sh` SHALL take the tree from the message that cargo gives of the build script, fail unless the binary holds that tree, and read the binary's headers with `objdump`.
-
-#### Scenario: A Linux binary built on a Mac that does not pass
-
-- **WHEN** `rollway:dist-cases` runs `dist.sh x86_64-linux` on a Mac over a `rollway` that does not hold the tree that cargo gave, over one whose tree is `unknown`, over one whose `objdump` shows an `INTERP` header and a library, and over one whose `objdump` shows no header
-- **THEN** each answer says what is wrong, holds no archive, and exits 1
+`dist.sh` SHALL fail, packing nothing, where the `rollway` it built answers `--version` with a line that does not begin `rollway tree ` and a tree id of 40 hexadecimal digits, where a Linux binary asks for a program interpreter or names a library to load, or shows no header that can be read, or where a macOS binary links a library outside `/usr/lib` and `/System` (`a-build-names-its-revision-and-takes-nothing-from-outside-its-tree@96349d88f992`).
 
 #### Scenario: A Linux binary that is not static
 
@@ -73,6 +68,15 @@ It SHALL refuse any other system with its usage and exit 2.
 
 - **WHEN** `rollway:dist-cases` runs `dist.sh x86_64-linux` over a `rollway` that answers `rollway 0.1.0`, and over one that answers `rollway tree unknown`
 - **THEN** each answer names that line, holds no archive, and exits 1
+
+### Requirement: A Mac proves a Linux binary without running it
+
+A Mac runs no Linux binary and has no `readelf`. There `dist.sh` SHALL take the tree from the message that cargo gives of the build script, fail unless the binary holds that tree, and read the binary's headers with `objdump`.
+
+#### Scenario: A Linux binary built on a Mac that does not pass
+
+- **WHEN** `rollway:dist-cases` runs `dist.sh x86_64-linux` on a Mac over a `rollway` that does not hold the tree that cargo gave, over one whose tree is `unknown`, over one whose `objdump` shows an `INTERP` header and a library, and over one whose `objdump` shows no header
+- **THEN** each answer says what is wrong, holds no archive, and exits 1
 
 ### Requirement: A moon task builds each archive from the component's paths
 
