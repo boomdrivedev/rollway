@@ -8,7 +8,10 @@
 //! that it comes after it. What it lacks stands above its title, whole. Under
 //! the title it gives two lines of its words at most, what else the proposal
 //! changes of it, and its rules by name. One that the proposal changes, moves or drops says so in the
-//! place of its kind and its points. Above the intents stands the member who
+//! place of its kind and its points. Where agents' changes added a unit of a
+//! proposal that waits, or left it other than it was, since the proposal was
+//! made, a line under its title says so, and the section names each unit that
+//! they took out (a-repository-is-in-at-most-one-waiting-proposal). Above the intents stands the member who
 //! wanted the plan, whose key signed the yes that put its intent in progress,
 //! where that is one known member. With several owners each part gives its
 //! owner, who wanted it, its state, and its answer's notes. The sheet of a
@@ -32,6 +35,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::act::Answer as Given;
 use rollway_rules::owners::{intent_owners, PartOwner};
+use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
     missing, BoltChange, BoltIs, CameFrom, Does, PartStanding, PartState, Plan, Policy, Proposal,
     ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
@@ -477,7 +481,12 @@ pub fn drawn(
     look: &Look<'_>,
 ) -> Option<Answer> {
     let proposal = standing.proposal(id)?;
-    let proposed = standing.proposed_with(id, proposal.last_change(), &statements.replaced)?;
+    let mut proposed = standing.proposed_with(id, proposal.last_change(), &statements.replaced)?;
+    let signed = columns.makers.iter().filter(|maker| maker.signed);
+    let signed: Vec<u64> = signed.map(|maker| maker.number).collect();
+    let since = since_made(standing, id, &signed);
+    leave_out_emptied(&mut proposed, &since);
+    let proposed = proposed;
     let plan = &standing.plan;
     let (_, state_json) = state_words(proposal.state);
     let shown_parts = parts_shown(standing, proposal).map(|(_, parts)| parts);
@@ -546,6 +555,7 @@ pub fn drawn(
         plan,
         statements,
         purposes: &purposes,
+        since: &since,
         // Where each unit is for all of it, the lines at the top say so.
         are_alike: purposes
             .values()
@@ -587,7 +597,7 @@ pub fn drawn(
                 "goal": shown.goal,
                 "new": shown.is == BoltIs::New,
                 "owner": owner_json(standing, &shown.bolt),
-                "units": units_json(&proposed, plan, &purposes, &units),
+                "units": units_json(&drawing, &units),
             }));
         }
         let no_bolt = units_in(&proposed, repository, None);
@@ -600,10 +610,24 @@ pub fn drawn(
                 pages::add(&mut page, Weight::Plain, NUMBER, GOES_ALONE);
             }
         }
+        let out = since.taken_out.iter();
+        for (at, unit) in out
+            .filter(|unit| unit.repository == *repository)
+            .enumerate()
+        {
+            if at == 0 {
+                page.blank();
+            }
+            let title = unit_title(unit);
+            put(
+                &mut page,
+                &format!("Taken out of this plan later: {title}."),
+            );
+        }
         sections.push(json!({
             "repository": repository,
             "bolts": bolts,
-            "no_bolt": units_json(&proposed, plan, &purposes, &no_bolt),
+            "no_bolt": units_json(&drawing, &no_bolt),
         }));
     }
 
@@ -680,6 +704,12 @@ pub fn drawn(
         "sections": sections,
         "bolt_changes": proposed.bolt_changes,
         "unit_changes": proposed.unit_changes,
+        "taken_out": since.taken_out.iter().map(|unit| json!({
+            "id": unit.id,
+            "repository": unit.repository,
+            "bolt": unit.bolt,
+            "name": unit.name,
+        })).collect::<Vec<_>>(),
         "statements": statements.said,
         "unsaid": statements.unsaid,
         "changes": changes,
@@ -694,6 +724,22 @@ pub fn drawn(
         json,
         record: None,
     })
+}
+
+/// Takes out of `proposed` each bolt that it makes and that a unit which
+/// `since` says was taken out left empty: a yes makes no such bolt.
+fn leave_out_emptied(proposed: &mut Proposed, since: &Since) {
+    let units = &proposed.units;
+    let is_emptied = |id: &str| {
+        let was_in = |unit: &ProposedUnit| unit.bolt.as_deref() == Some(id);
+        since.taken_out.iter().any(was_in) && !units.iter().any(was_in)
+    };
+    proposed
+        .bolts
+        .retain(|bolt| !bolt.new || !is_emptied(&bolt.bolt));
+    proposed
+        .bolt_changes
+        .retain(|bolt| bolt.is != BoltIs::New || !is_emptied(&bolt.bolt));
 }
 
 /// Adds the lines of `text`, words to read, to `page`.
@@ -1322,6 +1368,8 @@ struct Drawing<'a> {
     statements: &'a Statements,
     /// What each unit is for, by its id.
     purposes: &'a BTreeMap<&'a str, Purpose>,
+    /// What came into the proposal since it was made.
+    since: &'a Since,
     /// Whether every unit is for each intent that the sheet names.
     are_alike: bool,
     look: &'a Look<'a>,
@@ -1414,6 +1462,13 @@ impl Drawing<'_> {
             page.push(Item::new(State::Waits, format!("missing: {thing}")));
         }
         page.push(Item::numbered(number, &now.title).note(self.note(unit)));
+        if let Some(mark) = self.since.marks.get(&unit.id) {
+            let said = match mark {
+                SinceMade::Added => "Added to this plan later.",
+                SinceMade::Changed => "Changed in this plan later.",
+            };
+            pages::add(page, Weight::Plain, NUMBER, said);
+        }
         if full {
             let mut named = format!("unit: {}, {}", unit.name, unit.id);
             if unit.does != Does::Add {
@@ -1494,15 +1549,17 @@ impl Drawing<'_> {
 }
 
 /// `units` as JSON, each unit that a unit waits for by its id and its
-/// name, the intents that it serves by `purposes`, each moved unit with where
-/// it came from, and each unit whose title or words the proposal changes with
-/// those that the plan held.
-fn units_json(
-    proposed: &Proposed,
-    plan: &Plan,
-    purposes: &BTreeMap<&str, Purpose>,
-    units: &[&ProposedUnit],
-) -> Vec<Value> {
+/// name, the intents that it serves, whether it came or changed since the
+/// proposal was made, each moved unit with where it came from, and each unit
+/// whose title or words the proposal changes with those that the plan held.
+fn units_json(drawing: &Drawing<'_>, units: &[&ProposedUnit]) -> Vec<Value> {
+    let Drawing {
+        proposed,
+        plan,
+        purposes,
+        since,
+        ..
+    } = drawing;
     units
         .iter()
         .map(|unit| {
@@ -1530,6 +1587,7 @@ fn units_json(
                 "intents": intents.map(|each| &each.intent).collect::<Vec<_>>(),
                 "waits": comes_after,
                 "moved_from": from,
+                "since_made": since.marks.get(&unit.id),
                 "was": was,
             })
         })

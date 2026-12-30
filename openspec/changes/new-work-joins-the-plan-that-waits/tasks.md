@@ -20,7 +20,7 @@ Read design.md first: each task names its decisions there. A check that runs no 
 
 ## 3. The person sees what came in
 
-- [ ] 3.1 In `crates/rollway-command/src/sheet.rs`, draw the marks and the units taken out on lines of their own, leave out a new bolt that taken-out units leave empty, and give `since_made` and `taken_out` in the JSON, by decision 10. The right edge of a unit stays as it is. Tests in `commands/show.rs`: `what_came_in_since_the_plan_was_made`, `work_that_a_planning_run_joined`, and `a_new_bolt_whose_one_unit_was_taken_out`, which approves the proposal and reads the plan. Check: `sluice exec main -- moon run command:test-files -- commands::show`.
+- [x] 3.1 In `crates/rollway-command/src/sheet.rs`, draw the marks and the units taken out on lines of their own, leave out a new bolt that taken-out units leave empty, and give `since_made` and `taken_out` in the JSON, by decision 10. The right edge of a unit stays as it is. Tests in `commands/show.rs`: `what_came_in_since_the_plan_was_made`, `work_that_a_planning_run_joined`, and `a_new_bolt_whose_one_unit_was_taken_out`, which approves the proposal and reads the plan. Check: `sluice exec main -- moon run command:test-files -- commands::show`.
 - [ ] 3.2 Hold that a yes does not take what came in meanwhile, by decision 13 (`a-proposals-yes-is-signed-in-rollway-and-rollway-links-to-boom@f90647c2bdc1`). Test in `commands/answer.rs`: `a_draft_joins_while_the_key_waits`, whose key lets a draft join before it signs, and whose second approve is taken. Check: `sluice exec main -- moon run command:test-files -- a_draft_joins_while_the_key_waits`.
 
 ## 4. Texts and lint
