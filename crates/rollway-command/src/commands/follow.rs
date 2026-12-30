@@ -1837,10 +1837,7 @@ pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>
     });
     let answered = units.chain(unrecorded);
     for (id, change, why) in answered.filter(|(_, _, why)| !flume::is_slow(why)) {
-        let change = Change {
-            command: flume::unlocked(why),
-            ..change.with_words(why)
-        };
+        let change = change.with_words(why);
         said.extend(once(told.entry(id.clone()).or_default(), change));
     }
     for each in &made.pass.amendments {
@@ -2163,10 +2160,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let why = refused.chain(unrecorded).find(|(id, _)| **id == unit.id);
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
         let why = match why {
-            Some((_, why)) => match flume::unlocked(why) {
-                Some(command) => format!("{why}: {command}"),
-                None => why.clone(),
-            },
+            Some((_, why)) => why.clone(),
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
             None if standing.waits_for_planning(unit) => {
                 amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
@@ -3019,6 +3013,7 @@ mod tests {
     use super::*;
     use crate::background::{Line, Reader};
     use crate::commands::record::{Scroll, Shown};
+    use crate::commands::start::Session;
     use crate::commands::support::{
         self, approved, flat, id, made_bolt, no_bolt, record, records, tagged, unit,
     };
@@ -5326,10 +5321,12 @@ mod tests {
         });
     }
 
-    /// A started unit whose launch flume does not take, as it does not answer
-    /// it or as no lock records the kind, has no place to look at: the follow
-    /// ends and names it with why, and with the command that locks the kind.
-    /// The next one launches it, and says once that it started.
+    /// A unit whose launch flume does not take has no place to look at, and
+    /// the follow ends and names it with why. Where flume did not answer, the
+    /// unit stays started, and the next follow launches it. Where no lock
+    /// records the kind, the unit came back, with the command that locks the
+    /// kind, and a follow launches it only after a retry. Its start is said
+    /// once.
     #[test]
     fn a_follow_names_a_start_that_flume_does_not_take() {
         for lock in [None, Some("flume kinds lock --host chore@1")] {
@@ -5342,6 +5339,7 @@ mod tests {
                 }
                 let (said, outcome) = followed(&mut host).await;
                 assert!(!said.contains("started   tidy"), "{said}");
+                assert_eq!(said.contains("came back"), lock.is_some(), "{said}");
                 let words = left(outcome);
                 assert!(words.contains("tidy: "), "{words}");
                 let why = lock.unwrap_or("flume launch");
@@ -5350,6 +5348,16 @@ mod tests {
 
                 world.0.lock().unwrap().unlocked_kind = None;
                 world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+                if let Some(lock) = lock {
+                    assert!(flat(&said).contains(lock), "{said}");
+                    let (_, outcome) = followed(&mut host).await;
+                    assert!(left(outcome).contains("rollway retry tidy"));
+                    assert_eq!(world.launched(), Vec::<String>::new());
+                    let agent = Session::Place(Some(support::PLACE.to_owned()));
+                    let tidy = back::Named::Unit("tidy");
+                    let retried = back::retry(&mut host, &agent, tidy, None, None).await;
+                    retried.unwrap();
+                }
                 let (said, outcome) = followed(&mut host).await;
                 assert_eq!(said.matches("started   tidy").count(), 1, "{said}");
                 done(outcome);

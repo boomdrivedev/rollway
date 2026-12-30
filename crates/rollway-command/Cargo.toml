@@ -40,7 +40,8 @@ weir-bounded.workspace = true
 # terminal, or plain where there is none.
 weir-terminal.workspace = true
 # The cleaning of the title that a unit's or a bolt's work lands under, which a
-# public history can hold.
+# public history can hold, and of flume's words for the end of a launch, so that
+# neither holds a path of the computer or a secret.
 weir-words.workspace = true
 # The runtime of each read and each write, and the tasks that a store's
 # opening runs on and their stop.
