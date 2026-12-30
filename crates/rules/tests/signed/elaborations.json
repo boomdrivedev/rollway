@@ -1,0 +1,108 @@
+{
+  "events": [
+    {
+      "number": 4,
+      "name": "v1.ElaborationProposed",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": ["members-sign-every-act@5e6f7a8b9c0d"],
+        "kind": "elaboration",
+        "based_on": [],
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "at": "2026-12-10T10:00:00Z"
+      }
+    },
+    {
+      "number": 5,
+      "name": "v1.ElaborationAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ElaborationAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "elaboration_hash": "73e48409c89eff4b193cd53546f85060db2fd6545527f8359198b5cbc950e107",
+        "answer": "approved",
+        "starts": "63a2fb824a06163f74296a01ac0bf377c4136b66612cfb066bf616e0bda56556",
+        "notes": "",
+        "read_up_to": {
+          "number": 4,
+          "head": "6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47"
+        },
+        "signers_last_act": null,
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBNfAhwYTr0hwwJdIWT9aDO2ZwHA5kH3M1gKx7+RC28P+fEadTUPaVQQK6gXY\njvZkzLxunxCX4vcRfCU5DPiDoB\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-10T10:05:00Z"
+      }
+    },
+    {
+      "number": 12,
+      "name": "v1.ElaborationStarted",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "cause": {
+          "type": "yes",
+          "act": "440a1225f2bab619a07d252fd689553514ba83dd8669cac220c2d1c0ea19441c"
+        },
+        "launch": "lch-95fc5f28f57ce24c2f1c27802408ebb8",
+        "place": "6ead3efd7912a3fe41d808ae5b985226",
+        "at": "2026-12-10T10:06:00Z",
+        "seq": 12
+      }
+    },
+    {
+      "number": 28,
+      "name": "v1.ElaborationRenamed",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "subject": "Which acts a member signs, and what a page says of them",
+        "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "at": "2026-12-16T09:00:00Z"
+      }
+    },
+    {
+      "number": 29,
+      "name": "v1.IntentJoined",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "intent": "a-page-says-who-signed@2c4e6a8b0d1f",
+        "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "at": "2026-12-16T09:05:00Z"
+      }
+    },
+    {
+      "number": 30,
+      "name": "v1.ElaborationEnded",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "launch": "lch-95fc5f28f57ce24c2f1c27802408ebb8",
+        "closed_by": {
+          "by": "member",
+          "member": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+        },
+        "boom_entry": 9120,
+        "at": "2026-12-16T16:00:00Z"
+      }
+    },
+    {
+      "number": 31,
+      "name": "v1.ElaborationAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ElaborationAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "elaboration_hash": "9d252e2b038c2bab8bcba5fbf07a7d089c1fb0f0d9db7ba92726bcca9f2d0cc8",
+        "answer": "approved",
+        "starts": "e8a4d4d903795d6f8d51366ed761a07353b3e24fe06c4029c3cfb6247449b894",
+        "notes": "Go on with what a page shows.",
+        "read_up_to": {
+          "number": 30,
+          "head": "eabd7d0db6e908bd237d76a63fd8c010ae7be6936ce39129d72cfcdcc6fdf363"
+        },
+        "signers_last_act": "1c59f328c494b05bd6992cd778928022d167b6599a51fb0796a1a49a4c38e65f",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEA7UrdogR+klPdvs8g+mJertHlcczG3N4fajLZO39JlpAXVwX62WRcnb2WDQz\n14pSYRAcahXUroxVvWpF62Ql8E\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-17T09:00:00Z"
+      }
+    }
+  ]
+}

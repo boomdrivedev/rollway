@@ -144,6 +144,29 @@ fn the_published_ids() {
     }
 }
 
+/// The published examples of one elaboration's life, each under its number in
+/// the store: the rules take each, and make the hash that each yes names.
+#[test]
+fn the_published_life() {
+    let published = include_str!("../signed/elaborations.json");
+    let published: Value = serde_json::from_str(published).unwrap();
+    let mut standing = Standing::default();
+    for event in published["events"].as_array().unwrap() {
+        let (name, args) = (event["name"].as_str().unwrap(), &event["args"]);
+        if let Some(named) = args.get("elaboration_hash") {
+            let elaboration = args["elaboration"].as_str().unwrap();
+            assert_eq!(json!(elaboration_hash(&standing, elaboration)), *named);
+        }
+        let act = Act::from_event(name, args.clone()).unwrap();
+        let number = event["number"].as_u64().unwrap();
+        assert_eq!(judge_at(&mut standing, &act, number), Ok(()), "{name}");
+    }
+    let held = &standing.elaborations[0];
+    assert_eq!(held.state, ElaborationState::Approved);
+    assert_eq!(held.intents.len(), 2);
+    assert!(held.yes.is_some());
+}
+
 /// A yes starts it once. An older yes, and one that an end came after, starts
 /// nothing.
 #[test]

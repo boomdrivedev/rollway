@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use rollway_rules::signed::{milestones_hash, proposal_hash};
+use rollway_rules::signed::{milestones_hash, part_hash, proposal_hash};
 use rollway_rules::{judge, Act, MilestoneState, Rule, Standing};
 use serde_json::{json, Value};
 
@@ -141,6 +141,26 @@ fn the_published_milestones() {
         }
         take(&mut standing, event);
     }
+
+    let withdrawal = &published["withdrawal"];
+    let proposal = withdrawal["args"]["proposal"].as_str().unwrap();
+    let hash = json!(proposal_hash(&standing, proposal));
+    assert_eq!(hash, withdrawal["args"]["proposal_hash"]);
+    take(&mut standing.clone(), withdrawal);
+
+    for event in published["part"].as_array().unwrap() {
+        if let Some(named) = event["args"].get("part_hash") {
+            let owner = event["args"]["owner"].as_str();
+            assert_eq!(json!(part_hash(&standing, proposal, owner)), *named);
+        }
+        take(&mut standing, event);
+    }
+    let refusal = refuses(
+        &standing,
+        "v1.ProposalWithdrawn",
+        withdrawal["args"].clone(),
+    );
+    assert_eq!(refusal.rule, Rule::ProposalSignedByMember);
 }
 
 /// The changes of one act apply in their order, a dropped milestone leaves the

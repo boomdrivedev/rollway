@@ -483,5 +483,100 @@
         "at": "2026-12-29T09:07:00Z"
       }
     }
+  ],
+  "withdrawal": {
+    "name": "v1.ProposalWithdrawn",
+    "args": {
+      "proposal": "5af3edf50f8d495d4442969063410e6e",
+      "proposal_hash": "ca63d8f4b0ecbc35a686f42ab30d1680818f2c6db94a9637b7dd1a88cc9659bd",
+      "place": "aceb977ec82994ff5343cef7f3b69cd2",
+      "words": "Each rule holds on main since yesterday's merge.",
+      "no_work": [
+        {
+          "repository": "acme/api",
+          "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
+          "why": "A merge of yesterday sends the code.",
+          "looked_at": {
+            "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+            "paths": ["src/mail/code.ts"]
+          }
+        },
+        {
+          "repository": "acme/client",
+          "claim": "a-person-signs-in-with-a-code@1f0c2b3a4d5e",
+          "why": "The client signs in with the code since yesterday.",
+          "looked_at": {
+            "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
+            "paths": ["src/screens/sign-in.ts"]
+          }
+        },
+        {
+          "repository": "acme/client",
+          "claim": "a-wrong-code-says-what-to-do@7a8b9c0d1e2f",
+          "why": "The same merge says that a code is wrong.",
+          "looked_at": {
+            "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
+            "paths": ["src/screens/sign-in.ts"]
+          }
+        }
+      ],
+      "at": "2026-12-29T11:00:00Z"
+    }
+  },
+  "part": [
+    {
+      "name": "v1.ProposalPartsSet",
+      "args": {
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "change": 3,
+        "parts": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "intents": ["a-person-signs-in-with-no-password@6b0d2f4a8c1e"],
+            "bolts": ["720769f60507535218cfec20b822a5aa", "4932d7dd30cbdcc2ac6985093e1718db"],
+            "units": ["ff6876beda40a049a95688115890ae75", "71ae6715148aeb8b7325e9144fe673d2"]
+          },
+          {
+            "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+            "intents": ["a-screen-says-what-went-wrong@9e1c3a5f7b2d"],
+            "bolts": ["4932d7dd30cbdcc2ac6985093e1718db"],
+            "units": ["c78c4796f3b90d320817e299aa9aa3b8"]
+          }
+        ],
+        "at": "2026-12-29T09:07:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalPartAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ProposalPartAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "proposal_hash": "ca63d8f4b0ecbc35a686f42ab30d1680818f2c6db94a9637b7dd1a88cc9659bd",
+        "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "part_hash": "c9cb7c9a8bf6059c02b215bf04559dd58e32c533d49448cdf33ef981d0eed3ac",
+        "answer": "approved",
+        "changes": 3,
+        "units": [
+          {
+            "unit": "ff6876beda40a049a95688115890ae75",
+            "claims": ["a-code-is-sent-within-a-minute@5d0c1e2f3a4b"]
+          },
+          {
+            "unit": "71ae6715148aeb8b7325e9144fe673d2",
+            "claims": ["a-person-signs-in-with-a-code@1f0c2b3a4d5e"]
+          }
+        ],
+        "notes": "",
+        "read_up_to": {
+          "number": 64,
+          "head": "2cbdff552e09a8726c62a163bbb3ff0c09aec442d233f77de47cca33876791b5"
+        },
+        "signers_last_act": "f8621aacb00b4833fbe99ed12a46fbe825e487b45bcf56b4a646daea140da418",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEDD4Wy70B6R7MS/j+lIgG+Rfdjr8C7c34btJo65JkpRtLN+2I74VfYBKN1SXB\nCDnzWP6Q2/WNz0I2eiVixG4GAK\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-29T10:00:00Z"
+      }
+    }
   ]
 }
