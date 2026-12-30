@@ -6,12 +6,18 @@
 //! due of a bolt, and which of flume's records are of it, are the rules' to
 //! say ([`rollway_rules::due`], [`rollway_rules::records`]).
 //!
-//! Rollway's store holds a bolt's start, and flume's place is the bolt's by
-//! the id of the launch that the start names, whatever its name
-//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for;
-//! a-launch-belongs-to-the-unit-whose-start-names-its-id). It holds each ask for its merge by a number, `v1.BoltMergeRequested`, and
-//! the cancel of one, `v1.BoltMergeCancelRequested`, each before flume or the
-//! merge queue is asked. Where the merge stands is flume's to say, so a pass
+//! A bolt starts as a unit does: the plan holds its start, with the id of its
+//! launch, before flume is asked for the place
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). A place is the
+//! bolt's by that id alone, whatever its name, so one that a person launched by
+//! hand is not (a-launch-belongs-to-the-unit-whose-start-names-its-id). A bolt
+//! whose launch ended with nothing merged came back, in the plan too, and
+//! has no place until a member's retry ([`super::back`]).
+//!
+//! Rollway's store holds each ask for a bolt's merge by a number,
+//! `v1.BoltMergeRequested`, and the cancel of one,
+//! `v1.BoltMergeCancelRequested`, each before flume or the merge queue is
+//! asked. Where the merge stands is flume's to say, so a pass
 //! that stops at any point asks for nothing twice. The number of an ask is
 //! the one past the newest that flume's store holds for the bolt's launch, or
 //! that Rollway's store wrote before flume was asked.

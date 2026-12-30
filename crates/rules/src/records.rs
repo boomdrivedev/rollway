@@ -1,7 +1,11 @@
 //! Which record of flume's store belongs to which unit or bolt of the plan: the
-//! unit that an end ends and how, by the id of the launch that the unit's
-//! start names (a-launch-belongs-to-the-unit-whose-start-names-its-id), and a
-//! bolt's places. It reads the plan and flume's records as its caller gives
+//! unit that an end ends and how, and where a bolt's launch stands, not held,
+//! live, landed or ended with nothing merged, so that the bolt comes back.
+//! Each is found by the id of the launch that the start in the plan names, and
+//! never by a name, a kind, a repository or a time
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id). The plan holds that
+//! start before flume is asked for the launch
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
 
 use std::collections::BTreeMap;

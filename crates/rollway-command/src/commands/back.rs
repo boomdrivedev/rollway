@@ -3,6 +3,14 @@
 //! or `--bolt` takes work out of the plan
 //! (a-unit-that-came-back-is-tried-again-or-dropped).
 //!
+//! A unit or a bolt came back where the launch that its start names ended with
+//! nothing merged, by the end that a pass wrote into the plan
+//! ([`super::run`]). So the plan alone says what came back and by which launch,
+//! and a place of a bolt's name that another launch made says nothing of it
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id). A bolt tried again
+//! gets a start and a launch of its own, the start first
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for).
+//!
 //! A retry changes nothing that a member approved, so it has no signature: a
 //! member asks for it, or for a unit an agent with its place. A drop is a member's act
 //! alone, signed on the host by their own key. It takes each queued

@@ -1,6 +1,6 @@
 //! `rollway run`: one pass over a drive with no cloud, where Rollway puts
-//! the start of each unit whose turn has come into the plan, asks flume to run
-//! the unit, and writes the end of each launch
+//! the start of each bolt and of each unit whose turn has come into the plan,
+//! asks flume for its launch, and writes the end of each launch
 //! (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci). On a drive
 //! with the cloud the broker does both, so the pass is refused there
 //! (each-drive-has-one-broker-that-hands-its-work-to-its-machines).
@@ -18,9 +18,14 @@
 //! point loses nothing and starts no unit twice. The store is shut while
 //! flume works (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 //!
-//! It also starts the place of each bolt, asks for its merge once its units
-//! have ended, and closes it in the plan once it has merged, by what
-//! [`rollway_rules::due`] says ([`super::bolts`]). Last it hands to flume each
+//! A bolt starts in the same way, before its units: its start is in the plan
+//! first, and flume is then asked for its place by the start's id, and asked
+//! again by the same id where it does not hold that launch. Where the place
+//! was dropped or the launch refused, the pass writes that end, and the bolt
+//! came back: nothing of it starts until a member's retry ([`super::back`]).
+//! The pass asks for a bolt's merge once its units have ended, and closes it in
+//! the plan once it has merged. What is due of a bolt is
+//! [`rollway_rules::due`]'s to say ([`super::bolts`]). Last the pass hands to flume each
 //! amendment of the work in flight that the rules let through
 //! ([`super::amendments`]).
 //!
