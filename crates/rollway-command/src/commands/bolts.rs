@@ -22,8 +22,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use livestore_schema::Event as _;
-use rollway_rules::records::{bolt_launch, branch, has, Newest, Places};
-use rollway_rules::{Bolt, BoltPlace, BoltStage, BoltState, Standing, Unit, UnitState};
+use rollway_rules::records::{bolt_launch, branch, has, Head, Newest, Places, Said};
+use rollway_rules::{Bolt, BoltPlace, BoltStage, BoltState, Policy, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
@@ -49,6 +49,17 @@ const KIND: &str = "rollway/bolt";
 /// Why an ask is flume's to do and no command's to take back.
 const NO_NUMBER: &str =
     "flume holds the ask by no number, so no command of Rollway's takes it back";
+
+/// Why a bolt whose units have ended waits for flume to say its head.
+pub(super) const NO_HEAD: &str = "flume does not say yet at which commit its branch stands, so its merge is not asked for; the next pass looks again";
+
+/// Why a bolt whose ask found the branch at another commit waits, while
+/// flume's status still gives the commit of that ask.
+pub(super) const LEFT_HEAD: &str = "flume found its branch at another commit than its status gives, so its merge is not asked for; the next pass looks again";
+
+/// What flume gives of a head that no landing and no take left there.
+const UNKNOWN_HEAD: &str =
+    "flume names no landing on its branch and no take of its base that left it there";
 
 /// How many times flume is asked to take an ask back until it says whether
 /// that came in time, and how long lies between two.
@@ -76,6 +87,11 @@ pub(super) struct Bolts {
     pub(super) no_priority: Option<String>,
     /// Why nothing more is done of a bolt in this pass, by its id.
     pub(super) refused: BTreeMap<String, Change>,
+    /// The bolts whose merge this pass did not ask for since the head of the
+    /// branch is not known, or moved: a later look at flume can give it.
+    pub(super) headless: BTreeSet<String>,
+    /// The manual bolts whose head can hold work that the plan does not know.
+    unknown: BTreeSet<String>,
     /// The submission of each bolt whose merge is asked for, by the bolt's
     /// id: its number in the merge queue, and the branch that it lands on.
     submissions: BTreeMap<String, (String, Option<String>)>,
@@ -122,6 +138,16 @@ impl Numbered {
             let launch = launch.to_owned();
             Numbered { launch, held }
         }))
+    }
+
+    /// Whether flume found the branch at another commit than `head`, at which
+    /// `ask` asked for the merge last.
+    pub(super) fn has_left(&self, ask: Option<&MergeAsk>, head: &str) -> bool {
+        self.newest().zip(ask).is_some_and(|(newest, ask)| {
+            newest.found_another_head()
+                && newest.number == ask.number
+                && ask.head.as_deref() == Some(head)
+        })
     }
 
     fn newest(&self) -> Option<&MergeRequest> {
@@ -250,6 +276,48 @@ pub(super) fn as_told(mut place: Place, is_unasked: bool) -> Place {
     place
 }
 
+/// The head that the branch of `bolt` has now, by flume's records `places`
+/// and its status `place` of the bolt's place, where `ask` is the newest ask
+/// for the merge.
+fn head_of(places: &Places, bolt: &Bolt, place: &Place, ask: Option<&MergeAsk>) -> Head {
+    let take = place.take.as_ref();
+    let said = Said {
+        head: place.head.as_deref(),
+        taken: take.and_then(|take| take.landed()),
+        is_taking: take.is_some_and(|take| take.is_under_way()),
+        asked: ask.and_then(|ask| ask.head.as_deref()),
+    };
+    places.head(bolt, &said)
+}
+
+/// The head that the branch of `bolt` has now, for an approval that names
+/// none, with what flume says of it, or why it is not known.
+pub(super) fn head_to_approve(
+    host: &Host,
+    bolt: &Bolt,
+    standing: &Standing,
+    runs: (&BTreeMap<String, String>, Option<&MergeAsk>),
+) -> Result<(String, String), String> {
+    let (run, drive) = (&*host.run, host.store.drive().as_str());
+    let (entered, ask) = runs;
+    let mut places = Places::default();
+    places.take(&flume::launches(run, drive, 0)?.records);
+    let Newest::Live(_) = places.newest(standing, entered, bolt) else {
+        return Err("flume holds no live place of it".to_owned());
+    };
+    let unit = followed(bolt, run, &mut Clones::default())?;
+    let place = flume::status(run, &unit.folder, &unit.place)?;
+    let place = place.ok_or("flume holds no live place of it on this computer")?;
+    match head_of(&places, bolt, &place, ask) {
+        Head::At(head) => Ok((head, "where its branch stands now".to_owned())),
+        Head::Unknown(head) => {
+            let from = format!("where its branch stands now, though {UNKNOWN_HEAD}");
+            Ok((head, from))
+        }
+        Head::Unsaid => Err("flume does not say yet at which commit its branch stands".to_owned()),
+    }
+}
+
 /// The event `name` of the ask numbered `number` for the merge of `bolt` of
 /// `drive`, with the fields `more`. Where `numbered` gives no launch, flume
 /// holds no id of it, and the event names the first.
@@ -341,6 +409,8 @@ impl Bolts {
     /// Forgets what the last pass was refused, so that this one asks again.
     pub(super) fn begin(&mut self) {
         self.refused.clear();
+        self.headless.clear();
+        self.unknown.clear();
         self.submissions.clear();
         self.launches.clear();
         self.kept = None;
@@ -373,6 +443,7 @@ impl Bolts {
         let (run, drive) = (&*host.run, host.store.drive().as_str());
         let mut known = Vec::new();
         for bolt in standing.plan.bolts.iter().filter(|bolt| bolt.is_open()) {
+            let mut head_commit = None;
             let stage = match self.places.newest(standing, &runs.entered, bolt) {
                 Newest::None if self.made.contains(&bolt.bolt) => BoltStage::BranchCreated,
                 Newest::None => continue,
@@ -427,13 +498,24 @@ impl Bolts {
                                 self.launches.insert(bolt.bolt.clone(), launch.clone());
                             }
                             let ask = runs.merge_asks.get(&bolt.bolt);
-                            match is_unasked(run, drive, &place, ask) {
+                            let stage = match is_unasked(run, drive, &place, ask) {
                                 Ok(true) => BoltStage::BranchCreated,
                                 Ok(false) => stage(&place, ask),
                                 Err(why) => {
                                     self.not_known(bolt, &why);
                                     stage(&place, ask)
                                 }
+                            };
+                            if stage == BoltStage::BranchCreated
+                                && standing.plan.has_ended_units(&bolt.bolt)
+                            {
+                                let head = head_of(&self.places, bolt, &place, ask);
+                                head_commit = self.head_to_ask(host, bolt, head);
+                            }
+                            if self.headless.contains(&bolt.bolt) {
+                                BoltStage::MergeRequested
+                            } else {
+                                stage
                             }
                         }
                         // Its end is the next record of flume's store, or the
@@ -449,7 +531,7 @@ impl Bolts {
             known.push(BoltPlace {
                 bolt: bolt.bolt.clone(),
                 stage,
-                head_commit: self.places.head(bolt).map(str::to_owned),
+                head_commit,
             });
         }
         // What no pass took says nothing of a later one.
@@ -457,6 +539,45 @@ impl Bolts {
             looked.clear();
         }
         known
+    }
+
+    /// The commit of `head`, at which the merge of `bolt` is asked for or an
+    /// approval is, or none where the bolt waits. A manual bolt's approver
+    /// judges a head that flume names nothing for; of any other bolt nobody
+    /// does, so it is not asked for.
+    fn head_to_ask(&mut self, host: &Host, bolt: &Bolt, head: Head) -> Option<String> {
+        match head {
+            Head::At(head) => Some(head),
+            Head::Unknown(head) if bolt.policy == Some(Policy::Manual) => {
+                self.unknown.insert(bolt.bolt.clone());
+                Some(head)
+            }
+            Head::Unknown(head) => {
+                let words = format!(
+                    "its branch stands at {head}, and {UNKNOWN_HEAD}, so its merge is not asked for; once it is set to manual, an approval of that commit lets it through"
+                );
+                let (name, repository) = (&bolt.name, &bolt.repository);
+                let manual = format!("rollway bolt policy {name} manual --repository {repository}");
+                let change = Change {
+                    command: Some(next_command(host, &manual)),
+                    ..change_of(bolt, What::Waits).with_words(words)
+                };
+                self.refused.insert(bolt.bolt.clone(), change);
+                None
+            }
+            Head::Unsaid => {
+                self.waits_for_head(bolt, NO_HEAD);
+                None
+            }
+        }
+    }
+
+    /// Does nothing more of `bolt` in this pass, as the head of its branch is
+    /// not known, for `why`.
+    pub(super) fn waits_for_head(&mut self, bolt: &Bolt, why: &str) {
+        let change = change_of(bolt, What::NotRead).with_words(why.to_owned());
+        self.refused.insert(bolt.bolt.clone(), change);
+        self.headless.insert(bolt.bolt.clone());
     }
 
     /// Does nothing more of `bolt` in this pass, as flume does not say where
@@ -540,9 +661,14 @@ impl Bolts {
         let asked = match numbered {
             Some(Numbered { launch, .. }) => {
                 let asked = flume::merge(run, drive, launch, ask.number, ask.head.as_deref());
-                asked.and_then(|request| match request.refusal() {
-                    None => Ok(words.to_owned()),
-                    Some(why) => Err(why.to_owned()),
+                asked.and_then(|request| {
+                    if request.found_another_head() {
+                        self.headless.insert(bolt.bolt.clone());
+                    }
+                    match request.refusal() {
+                        None => Ok(words.to_owned()),
+                        Some(why) => Err(why.to_owned()),
+                    }
                 })
             }
             None => followed(bolt, run, clones)
@@ -792,13 +918,22 @@ pub(super) async fn take_later_ask_back(
 }
 
 /// The record that the manual bolt `bolt` waits for an approval of its head
-/// `head`, with the command that gives it.
-pub(super) fn approval_awaited(host: &Host, bolt: &Bolt, head: Option<&str>) -> Change {
-    let words = "its units have merged, and it needs approval";
+/// `head`, with the command that gives it. `bolts` says whether flume names
+/// what left the branch there.
+pub(super) fn approval_awaited(
+    host: &Host,
+    bolts: &Bolts,
+    bolt: &Bolt,
+    head: Option<&str>,
+) -> Change {
+    let mut words = "its units have merged, and it needs approval".to_owned();
     let head = head.unwrap_or("<commit>");
+    if bolts.unknown.contains(&bolt.bolt) {
+        words = format!("{words}: its branch stands at {head}, and {UNKNOWN_HEAD}");
+    }
     let yes = format!("rollway approve --bolt {} --artifact {head}", bolt.name);
     Change {
-        words: Some(words.to_owned()),
+        words: Some(words),
         command: Some(next_command(host, &yes)),
         ..change_of(bolt, What::Waits)
     }

@@ -49,7 +49,9 @@ use weir_resident::children::Run;
 
 use super::amendments::{self, Judged};
 use super::back;
-use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
+use super::bolts::{
+    approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts, LEFT_HEAD, NO_HEAD,
+};
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
@@ -353,6 +355,13 @@ pub(super) async fn pass(
         };
         let head = places.iter().find(|place| place.bolt == id);
         let head = head.and_then(|place| place.head_commit.as_deref());
+        let Some(head) = head else {
+            // The pass knew why already, or its place was made in it.
+            if !bolts.refused.contains_key(&id) {
+                bolts.waits_for_head(bolt, NO_HEAD);
+            }
+            continue;
+        };
         // A drop or a policy since this pass read the plan has the bolt land
         // no more, or not yet, so the next pass reads it again.
         match host.store.reading(|reading| reading.standing()).await {
@@ -376,9 +385,12 @@ pub(super) async fn pass(
         };
         let numbered = numbered.as_ref();
         let ask = plan.runs.merge_asks.get(&id);
+        if numbered.is_some_and(|numbered| numbered.has_left(ask, head)) {
+            bolts.waits_for_head(bolt, LEFT_HEAD);
+            continue;
+        }
         let at = moment((host.clock)());
-        let head = head.ok_or_else(|| "flume's records give no head of it".to_owned());
-        let ask = head.and_then(|head| next_ask((&drive, bolt), ask, numbered, head, &at));
+        let ask = next_ask((&drive, bolt), ask, numbered, head, &at);
         if let Err(why) = put(host, &id, ask, &mut plan.runs, &mut pass).await {
             bolts.not_recorded(bolt, &why);
             continue;
@@ -393,6 +405,12 @@ pub(super) async fn pass(
             place
                 .into_iter()
                 .for_each(|place| place.stage = BoltStage::MergeRequested);
+        }
+    }
+    // A follow looks at each again, and the next pass goes on by what it finds.
+    for place in &mut places {
+        if bolts.headless.contains(&place.bolt) {
+            place.stage = BoltStage::MergeRequested;
         }
     }
     if asked.any {
@@ -1292,7 +1310,7 @@ impl Pass {
             if let Some(bolt) = bolt.filter(|bolt| waits_for_approval(&standing.plan, bolt, place))
             {
                 let head = place.head_commit.as_deref();
-                self.of_bolt(&bolt.bolt, approval_awaited(host, bolt, head));
+                self.of_bolt(&bolt.bolt, approval_awaited(host, bolts, bolt, head));
             }
         }
     }
