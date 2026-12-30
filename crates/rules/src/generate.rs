@@ -23,10 +23,11 @@ use serde_json::{json, Map, Value};
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
     FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Read,
-    Remove, Retry, SetParts, SetPolicy, UnownBolt, Work, WorkType,
+    Remove, Retry, SetParts, SetPolicy, StartTry, UnownBolt, Work, WorkType,
 };
 use crate::events::v1;
 use crate::proposing::View;
+use crate::records;
 use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
@@ -247,6 +248,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         8 => Act::CloseBolt(OnBolt {
             bolt: bolt_id(seed.a),
         }),
+        9 if !seed.d.is_multiple_of(2) => start_try(standing, seed),
         9 => Act::StartUnit(OnUnit {
             unit: unit_id(UnitState::Queued, seed.a),
         }),
@@ -311,6 +313,33 @@ fn last_launch(standing: &Standing, work: &Work) -> String {
     let last = tries_of(standing, work).last();
     let next = || launch_id("local", work.kind, &work.id, 1);
     last.map_or_else(next, |last| last.launch.clone())
+}
+
+/// The start of the next try of a queued unit, from its branch, now and then
+/// with another number, launch or branch, or of a bolt.
+fn start_try(standing: &Standing, seed: &Seed) -> Act {
+    let work = match pick(&open_bolts(standing), seed.a) {
+        Some(bolt) if seed.b % 8 == 7 => bolt_work(bolt),
+        _ => unit_of(standing, &[UnitState::Queued], seed.a),
+    };
+    let next = tries_of(standing, &work).len() + 1;
+    let (attempt, launch) = match seed.c % 8 {
+        7 => (next + 1, launch_id("local", work.kind, &work.id, next + 1)),
+        6 => (next, last_launch(standing, &work)),
+        _ => (next, launch_id("local", work.kind, &work.id, next)),
+    };
+    let unit = standing.plan.unit(&work.id);
+    let branch = unit.and_then(|unit| records::base(standing, unit));
+    Act::StartTry(StartTry {
+        launch,
+        attempt: attempt as u64,
+        branch: if seed.c % 8 == 5 {
+            "bolt/another".to_owned()
+        } else {
+            branch.unwrap_or_else(|| "main".to_owned())
+        },
+        work,
+    })
 }
 
 /// The end of a launch of a unit, mostly of one that runs, or now and then of
