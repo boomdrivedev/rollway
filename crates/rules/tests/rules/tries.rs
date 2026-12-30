@@ -8,7 +8,9 @@
 use std::collections::BTreeMap;
 
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::records::{ended_unit, End, Fact, Launched, Places, Record, Started, UnitEnd};
+use rollway_rules::records::{
+    ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
+};
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
@@ -887,4 +889,115 @@ fn a_record_is_a_units_by_its_launchs_id() {
         let unit = ended.map(|(unit, _)| unit.name.as_str());
         assert_eq!(unit, is_its.then_some("first"), "{held:?} {outcome}");
     }
+}
+
+/// Where a bolt's launch stands is said by its id alone, whatever became of a
+/// place of the bolt's own repository, kind and name that another launch made.
+#[test]
+fn a_place_is_a_bolts_by_its_launchs_id() {
+    let own = launch_id(DRIVE, WorkType::Bolt, &id(BOLT), 1);
+    let launch = |number, place: &str, launch_id: Option<&str>| {
+        let mut record = launch_of(place, launch_id);
+        record.number = number;
+        if let Fact::Launch(launch) = &mut record.fact {
+            launch.name = "greeting".to_owned();
+            launch.kind = "rollway/bolt@1".to_owned();
+            launch.base = "main".to_owned();
+        }
+        record
+    };
+    let end = |outcome: &str, commit: Option<&str>| End {
+        outcome: outcome.to_owned(),
+        commit: commit.map(str::to_owned),
+        ended_at: AT.to_owned(),
+        reason: None,
+        head: None,
+    };
+    let ended = |number, place: &str, end: &End| Record {
+        number,
+        place: place.to_owned(),
+        fact: Fact::End(end.clone()),
+    };
+    let unread = |number, is_launch: bool| Record {
+        number,
+        place: PLACE.to_owned(),
+        fact: Fact::Unread {
+            launch_id: is_launch.then(|| own.clone()),
+            is_launch,
+            why: "it has no name".to_owned(),
+        },
+    };
+    let landed = end("landed", Some(HEAD));
+    let others = [
+        launch(1, "by-hand", None),
+        launch(2, "of-another", Some("lch-another")),
+        launch(3, "live-by-hand", None),
+        ended(4, "by-hand", &landed),
+        ended(5, "of-another", &end("dropped", None)),
+    ];
+    let held = launch(6, PLACE, Some(&own));
+    let stands = |records: &[Record], expected: OfLaunch| {
+        // The other places stand before the launch's own, and after it.
+        for places_of in [[&others, records], [records, &others]] {
+            let mut places = Places::default();
+            places_of.iter().for_each(|records| places.take(records));
+            assert_eq!(places.of_launch(&own), expected);
+        }
+    };
+    let other = |why: &str| OfLaunch::Other {
+        number: 7,
+        why: why.to_owned(),
+    };
+
+    stands(&[], OfLaunch::NotHeld);
+    stands(std::slice::from_ref(&held), OfLaunch::Live(PLACE));
+    let of_landed = || OfLaunch::Landed {
+        commit: HEAD,
+        end: &landed,
+    };
+    stands(&[held.clone(), ended(7, PLACE, &landed)], of_landed());
+    let no_commit = end("landed", None);
+    stands(
+        &[held.clone(), ended(7, PLACE, &no_commit)],
+        other("its place landed, and the end names no commit"),
+    );
+    for (outcome, as_try) in [
+        ("dropped", TryEnd::Dropped),
+        ("refused", TryEnd::Refused),
+        ("canceled", TryEnd::Canceled),
+    ] {
+        let end = end(outcome, None);
+        let came_back = OfLaunch::CameBack {
+            outcome: as_try,
+            number: 7,
+            end: &end,
+        };
+        // The first end counts.
+        let records = [
+            held.clone(),
+            ended(7, PLACE, &end),
+            ended(8, PLACE, &landed),
+        ];
+        stands(&records, came_back);
+    }
+    for outcome in ["done", "vanished"] {
+        stands(
+            &[held.clone(), ended(7, PLACE, &end(outcome, None))],
+            other(&format!(
+                "its place ended {outcome}, which is no bolt's end"
+            )),
+        );
+    }
+
+    // A launch whose own record does not read has its place all the same.
+    stands(&[unread(6, true)], OfLaunch::Live(PLACE));
+    stands(&[unread(6, true), ended(7, PLACE, &landed)], of_landed());
+    stands(
+        &[held.clone(), unread(7, false)],
+        other("flume's record of it does not read: it has no name"),
+    );
+    stands(
+        &[held, unread(7, false), ended(8, PLACE, &landed)],
+        of_landed(),
+    );
 }

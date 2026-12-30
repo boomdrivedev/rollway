@@ -111,6 +111,26 @@ pub enum UnitEnd<'a> {
     Other(&'a str),
 }
 
+/// Where the launch of a bolt's start stands in flume's store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OfLaunch<'a> {
+    /// flume's store holds no such launch.
+    NotHeld,
+    /// Its place, by its id in flume's store.
+    Live(&'a str),
+    /// It landed at this commit, by this end.
+    Landed { commit: &'a str, end: &'a End },
+    /// It ended with nothing merged, by the record of this number.
+    CameBack {
+        outcome: TryEnd,
+        number: i64,
+        end: &'a End,
+    },
+    /// It ended in a way that the plan cannot hold, by the record of this
+    /// number, and why.
+    Other { number: i64, why: String },
+}
+
 /// The branch of the bolt named `name`.
 pub fn branch(name: &str) -> String {
     format!("bolt/{name}")
@@ -308,6 +328,51 @@ impl Places {
     /// none where flume's store holds no such launch.
     pub fn made_by(&self, launch: &str) -> Option<&str> {
         self.launches.get(launch).map(String::as_str)
+    }
+
+    /// Where the launch `launch` of a bolt's start stands, by its id alone: a
+    /// place of the bolt's name that another launch made is not the bolt's
+    /// (a-launch-belongs-to-the-unit-whose-start-names-its-id). The first end of
+    /// its place that reads counts, and one that does not read only where no
+    /// other is there.
+    pub fn of_launch(&self, launch: &str) -> OfLaunch<'_> {
+        let Some(place) = self.made_by(launch) else {
+            return OfLaunch::NotHeld;
+        };
+        let ends = || self.ends.iter().filter(|end| end.place == place);
+        let read = ends().find_map(|record| match &record.fact {
+            Fact::End(end) => Some((record.number, end)),
+            _ => None,
+        });
+        let Some((number, end)) = read else {
+            let unread = ends().find_map(|record| match &record.fact {
+                Fact::Unread { why, .. } => Some((record.number, why)),
+                _ => None,
+            });
+            return unread.map_or(OfLaunch::Live(place), |(number, why)| OfLaunch::Other {
+                number,
+                why: format!("flume's record of it does not read: {why}"),
+            });
+        };
+        let came_back = |outcome| OfLaunch::CameBack {
+            outcome,
+            number,
+            end,
+        };
+        match (end.outcome.as_str(), end.commit.as_deref()) {
+            ("landed", Some(commit)) => OfLaunch::Landed { commit, end },
+            ("landed", None) => OfLaunch::Other {
+                number,
+                why: "its place landed, and the end names no commit".to_owned(),
+            },
+            ("dropped", _) => came_back(TryEnd::Dropped),
+            ("refused", _) => came_back(TryEnd::Refused),
+            ("canceled", _) => came_back(TryEnd::Canceled),
+            (outcome, _) => OfLaunch::Other {
+                number,
+                why: format!("its place ended {outcome}, which is no bolt's end"),
+            },
+        }
     }
 
     /// The ends up to the number `position` of the places in which the units
