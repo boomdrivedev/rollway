@@ -1428,7 +1428,8 @@ fn a_run_after_a_yes_by_each_ledger() {
             );
             let read_by = Rc::new(RefCell::new(ledger));
             let by = Rc::clone(&read_by);
-            run.host.stores = Box::new(move |drive| stores(drive).by_ledger(by.borrow().clone()));
+            run.host.stores =
+                Box::new(move |drive| Ok(stores(drive)?.by_ledger(by.borrow().clone())));
 
             let found = run.finds().await;
             if n == 1 {

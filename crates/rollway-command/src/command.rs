@@ -784,7 +784,8 @@ fn planning(build: Build, step: Step) -> Outcome {
     let mut planning = Planning {
         folder,
         stores: Box::new(move |drive| {
-            giving(DriveStore::of_host(drive, build.of_store())).from_source()
+            let drive = drive::of_brief(&host_folder()?, &drive)?;
+            Ok(giving(DriveStore::of_host(drive, build.of_store())).from_source())
         }),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),

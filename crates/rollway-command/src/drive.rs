@@ -88,6 +88,23 @@ pub fn take(
     }
 }
 
+/// The drive `drive` that a planning run's brief names by its id, refused
+/// where no `host.toml` of `folder` lists it. No variable and no repository
+/// is read (a-planning-launch-reads-the-drive-only-through-its-brief).
+pub fn of_brief(folder: &Path, drive: &DriveId) -> Result<DriveId, Refused> {
+    let taken = take(folder, Some(drive.as_str()), None, || Ok(None))?;
+    if taken.drive == *drive {
+        return Ok(taken.drive);
+    }
+    let words = format!(
+        "the brief names the drive `{}` by its id, and this computer lists the drive `{}` by that name",
+        drive.as_str(),
+        taken.drive.as_str()
+    );
+    let next = Vec::new();
+    Err(Refused::NotFound { words, next })
+}
+
 /// The repository of the current folder, `<owner>/<name>`, as the address of
 /// git's remote `origin` there names it, or none for a folder of no git
 /// repository or with no `origin`. Any other end of git is refused: the
