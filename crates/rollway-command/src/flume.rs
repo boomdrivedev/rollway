@@ -821,6 +821,30 @@ pub struct Kind {
     pub refused: Option<String>,
 }
 
+/// How flume holds the repository in `folder`: its binding and its kinds.
+fn binding(run: &dyn Run, folder: &Path) -> Result<Value, String> {
+    let mut command = Command::new(FLUME);
+    command
+        .args(["status", "--binding", "--json", "--repository"])
+        .arg(folder);
+    asked(run, Call::new(STATUS, command, TRY_FOR))
+}
+
+/// The default branch of the repository in `folder`, whose name flume owns
+/// (a-rule-two-tools-apply-has-one-owner), or why it gives none.
+pub fn default_branch(run: &dyn Run, folder: &Path) -> Result<String, String> {
+    let answer = binding(run, folder)?;
+    let held = &answer["status"]["repositories"][0]["binding"];
+    let branch = held["read"]["branch"].as_str();
+    branch
+        .filter(|branch| !branch.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| {
+            let folder = folder.display();
+            format!("flume gives no default branch of the repository in {folder}: {held}")
+        })
+}
+
 /// The kinds that flume holds for the repository in `folder`, each at its
 /// newest version, in the order that flume gives them.
 pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
@@ -844,12 +868,7 @@ pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
         #[serde(default)]
         refused: Option<String>,
     }
-    let mut command = Command::new(FLUME);
-    command
-        .args(["status", "--binding", "--json", "--repository"])
-        .arg(folder);
-    let answer = asked(run, Call::new(STATUS, command, TRY_FOR))?;
-    let answer = read::<Answer>(STATUS, answer)?;
+    let answer = read::<Answer>(STATUS, binding(run, folder)?)?;
     let mut newest: Vec<Kind> = Vec::new();
     for held in answer
         .status
@@ -1471,6 +1490,40 @@ mod tests {
             clone(&answer(Value::Null), "boomdrivedev/rollway"),
             Ok(None)
         );
+    }
+
+    /// The default branch by its name. Where flume does not read the
+    /// repository's binding, its answer is why there is none, and where it
+    /// refuses, its words are.
+    #[test]
+    fn the_default_branch_of_a_repository() {
+        let folder = Path::new("/clones/rollway");
+        let answered = |answer: Answer| {
+            let script = Scripted::default();
+            let asked = [
+                "status",
+                "--binding",
+                "--json",
+                "--repository",
+                "/clones/rollway",
+            ];
+            script.script(FLUME, &asked, answer);
+            default_branch(&script, folder)
+        };
+        let gives = |binding: Value| {
+            let bound = json!({"repository": "/clones/rollway", "binding": binding, "kinds": []});
+            let answer = json!({"status": {"repositories": [bound]}});
+            answered(Answer::code(0).stdout(answer.to_string()))
+        };
+        let read = json!({"read": {"branch": "trunk", "revision": "a".repeat(40)}});
+        assert_eq!(gives(read), Ok("trunk".to_owned()));
+        let why = gives(json!({"unread": {"why": "its origin does not answer"}})).unwrap_err();
+        assert!(why.starts_with("flume gives no default branch"), "{why}");
+        assert!(why.contains("its origin does not answer"), "{why}");
+        let reason = "no repository of the host is in /clones/rollway";
+        let refused = json!({"refused": {"refusal": {"reason": reason}}}).to_string();
+        let refused = answered(Answer::code(1).stdout(refused));
+        assert_eq!(refused, Err(reason.to_owned()));
     }
 
     /// A launch taken gives its place's id; one whose answer names no place
