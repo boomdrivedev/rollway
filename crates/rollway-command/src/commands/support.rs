@@ -588,6 +588,17 @@ pub(crate) async fn removal(host: &Host, work: Value, launch: Value) -> Event {
     Event::read("v1.WorkRemoved", signed_by(&a_key(), args)).unwrap()
 }
 
+/// Starts the unit `only` of the bolt `the-bolt`, and merges it.
+pub(crate) async fn merges(host: &Host, only: &str) {
+    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
+    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
+    write(host, "v1.UnitStarted", started).await;
+    let merged = json!({
+        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
+    });
+    write(host, "v1.UnitMerged", merged).await;
+}
+
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
 /// part of [`ADA`], who approves that part with her key; then the unit starts
 /// and merges, and the bolt closes.
@@ -610,13 +621,8 @@ pub(crate) async fn built(host: &Host) {
     let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
     write(host, "v1.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
 
-    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
-    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
-    write(host, "v1.UnitStarted", started).await;
-    let merged = json!({
-        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
-    });
-    write(host, "v1.UnitMerged", merged).await;
+    merges(host, &only).await;
+    let revision = "b".repeat(40);
     let closed = json!({"bolt": bolt, "branch": "main", "revision": revision, "at": AT});
     write(host, "v1.BoltClosed", closed).await;
 }
