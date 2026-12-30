@@ -285,6 +285,24 @@ pub(crate) fn empty_flume() -> Scripted {
     flume
 }
 
+/// [`empty_flume`], which gives `held` as the kinds of [`ROLLWAY`].
+pub(crate) fn flume_of_kinds(held: &Value) -> Scripted {
+    const FOLDER: &str = "/clones/rollway";
+    let flume = empty_flume();
+    let gives = |answer: Value| Answer::code(0).stdout(answer.to_string());
+    flume.script(
+        "flume",
+        &["clone", "--json", ROLLWAY],
+        gives(json!({"clone": {"folder": FOLDER}})),
+    );
+    flume.script(
+        "flume",
+        &["status", "--binding", "--json", "--repository", FOLDER],
+        gives(json!({"status": {"repositories": [{"kinds": held}]}})),
+    );
+    flume
+}
+
 /// The kind of the error that `outcome` is, and the commands that help with
 /// it, as `--json` prints them with exit 1.
 pub(crate) fn kind<T>(outcome: Result<T, Refused>) -> (String, Value) {

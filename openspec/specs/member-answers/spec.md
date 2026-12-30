@@ -101,6 +101,24 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 - **WHEN** a member approves a proposal that a member already dropped
 - **THEN** the command is refused under `proposal-not-waiting`, no key is asked to sign, and the store holds the events that it held before
 
+### Requirement: A yes to a changed kind that lands nothing is refused before the key is asked
+
+Before the key is told or asked anything, `rollway approve` SHALL ask flume, as `rollway propose` does, whether the kind lands of each unit that the yes makes or changes and whose kind a change of the proposal set. Where flume says that it lands nothing, the command SHALL be refused as `invalid_input`, naming the unit, its kind, its repository and the command that sends the proposal back (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A signed change to a kind that lands nothing
+
+- **WHEN** a member's signed change gives a unit a kind that flume says lands nothing in its repository, and a member approves the proposal
+- **THEN** the command is refused naming the unit, the kind and the repository, no key is asked to sign, and the store holds the events that it held before
+
+### Requirement: A yes is taken where flume does not say whether a changed kind lands
+
+Where flume does not say whether such a kind lands, `rollway approve` SHALL take the yes, and SHALL name the kind, the repository and why: in a warning, and with `--json` in the answer's `kinds_not_read`.
+
+#### Scenario: A signed change to a kind that flume does not know
+
+- **WHEN** a member's signed change gives a unit a kind that flume does not hold for its repository, and a member approves the proposal
+- **THEN** the yes is signed and written, and the answer names the kind and why it is not known whether it lands
+
 ### Requirement: An answer that the store would refuse is refused before the key is asked
 
 Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or are too long, the command SHALL be refused. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
