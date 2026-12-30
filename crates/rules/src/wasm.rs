@@ -111,6 +111,34 @@ pub fn amendments(given: &str, ledger: &str) -> Result<String, JsError> {
     crate::amendments_json(given, ledger).map_err(|words| JsError::new(&words))
 }
 
+/// Says what one attempt of a unit rests on, from the JSON text `given` of
+/// `{ "claims", "amendments", "refused" }`: the unit's claims in the plan, each
+/// `<name>@<version>`; each amendment of the attempt, whole, in the store's
+/// order; and the ids of those that were refused. It gives the JSON text of
+/// `{ "claims", "last" }`: the versions that the attempt rests on, and the id
+/// of the last amendment that counts, or null. The next amendment of the
+/// attempt follows that one.
+///
+/// The caller gives in `refused` each amendment that was refused for
+/// `follows`, `claims` or `made_by`, by [`amendments`] or by an earlier answer
+/// of the drive. One that waits is not refused, and counts, since planning has
+/// answered for the unit. One that a host answered `not_kept` is no refusal
+/// either: its text has a fault, which planning does not answer again by
+/// itself. An attempt is one launch, so an amendment of another launch of the
+/// unit is left out.
+///
+/// A host gives these versions as the rules of a started unit to the
+/// `waiting` of the brief's module, and the refused ids of the drive as the
+/// `refused_amendments` of what is due.
+///
+/// Throws an `Error` whose words name the text that cannot be read
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment;
+/// a-rule-two-tools-apply-has-one-owner).
+#[wasm_bindgen]
+pub fn rests_on(given: &str) -> Result<String, JsError> {
+    crate::rests_on_json(given).map_err(|words| JsError::new(&words))
+}
+
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",

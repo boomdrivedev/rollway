@@ -8,6 +8,7 @@
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 // Each case of crates/rules/tests/amendments is judged by its `amendments`.
+// Each case of crates/rules/tests/rests_on is read by its `rests_on`.
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown.
 // Beside the tables, `proposed` is held to the state that the module's
@@ -154,6 +155,16 @@ describe("the module judges the amendments of an attempt as the machine's build 
       for (const { answer, reason } of JSON.parse(held)) {
         expect(answer === "refuse" ? reasons : [null]).toContain(reason);
       }
+    });
+  }
+});
+
+describe("the module says what an attempt rests on as the machine's build does", () => {
+  for (const file of table("rests_on")) {
+    test(file, () => {
+      const { given } = JSON.parse(readFileSync(join(tests, "rests_on", file), "utf8"));
+      const held = snapshot(snapshots, `rules__amendments__rests_on@${file}`);
+      expectHeld(() => rules.rests_on(text(given)), held, refusal);
     });
   }
 });

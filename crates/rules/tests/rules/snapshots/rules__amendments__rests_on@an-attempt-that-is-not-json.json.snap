@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/rests_on/an-attempt-that-is-not-json.json
+---
+error: what is given of the attempt is not JSON: EOF while parsing an object at line 1 column 1

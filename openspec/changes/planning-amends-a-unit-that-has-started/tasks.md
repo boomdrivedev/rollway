@@ -4,9 +4,9 @@ Work in order. Each group is one commit or more. `rules` below is `crates/rules`
 
 ## 1. What an attempt rests on
 
-- [ ] 1.1 `rests_on` and its text form `rests_on_json` stand in `rules/src/amendments.rs` by decision 1. The table `rules/tests/rests_on/*.json` has a case for each scenario of `amendment-rules` but the last, one for a version that is not rested on, and one for each text that does not read, and the test `amendments::each_case_of_what_an_attempt_rests_on` holds each to its snapshot. Check: `sluice exec main -- moon run rules:test-files -- --test rules amendments::each_case_of_what_an_attempt_rests_on`.
-- [ ] 1.2 The property test `amendments::what_an_attempt_rests_on_is_the_judges_line` generates an attempt, gives each amendment that the judge refuses as refused, and compares what is left. Check: `sluice exec main -- moon run rules:test-files -- --test rules amendments::what_an_attempt_rests_on_is_the_judges_line`.
-- [ ] 1.3 `rules/src/wasm.rs` exports `rests_on` and says what its caller gives as refused. `rules/tests/wasm/cases.test.mjs` holds the module to the snapshots of 1.1, and the task `rules:test` names the new table's folder where it names the others. Check: `sluice exec main -- moon run rules:lint`.
+- [x] 1.1 `rests_on` and its text form `rests_on_json` stand in `rules/src/amendments.rs` by decision 1. The table `rules/tests/rests_on/*.json` has a case for each scenario of `amendment-rules` but the last, one for a version that is not rested on, and one for each text that does not read, and the test `amendments::each_case_of_what_an_attempt_rests_on` holds each to its snapshot. Check: `sluice exec main -- moon run rules:test-files -- --test rules amendments::each_case_of_what_an_attempt_rests_on`.
+- [x] 1.2 The property test `amendments::what_an_attempt_rests_on_is_the_judges_line` generates an attempt, gives each amendment that the judge refuses as refused, and compares what is left. Check: `sluice exec main -- moon run rules:test-files -- --test rules amendments::what_an_attempt_rests_on_is_the_judges_line`.
+- [x] 1.3 `rules/src/wasm.rs` exports `rests_on` and says what its caller gives as refused. `rules/tests/wasm/cases.test.mjs` holds the module to the snapshots of 1.1, and the task `rules:test` names the new table's folder where it names the others. Check: `sluice exec main -- moon run rules:lint`.
 
 ## 2. When a rule waits
 
