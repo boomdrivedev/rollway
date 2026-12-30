@@ -627,7 +627,7 @@ impl<'a> One<'a> {
         }
     }
 
-    /// Each wait is on a unit of the same bolt, or of a chore on a chore. The
+    /// Each wait is on a unit of the same bolt, or of one in no bolt on another. The
     /// plan of the run holds a merged unit only while its bolt is open, so its
     /// work has not landed.
     fn waits(&mut self) {

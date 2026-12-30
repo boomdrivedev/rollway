@@ -61,7 +61,7 @@ The plan as a proposal leaves it SHALL hold no circle of waits, each unit that i
 - **WHEN** a proposal is made whose unit in one bolt waits for a unit that merged into another bolt, which is open
 - **THEN** the rules refuse it under the rule that a wait is across bolts, and take it once that bolt has closed
 
-#### Scenario: A unit that waits for a chore that has not merged
+#### Scenario: A unit that waits for one in no bolt that has not merged
 
 - **WHEN** a proposal is made whose unit waits for a queued or started unit with no bolt
 - **THEN** the rules take it where the new unit has no bolt and is of the same repository, and otherwise refuse it under the rule that a wait is across bolts

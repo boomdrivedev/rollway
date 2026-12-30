@@ -37,7 +37,7 @@ fn read(event: &Event) -> Act {
 /// Why `standing`'s plan is out of shape, if it is: a unit in a bolt of
 /// another repository, a unit that waits for itself, a queued unit that
 /// waits for a unit that is not in its bolt and has not landed, but for a
-/// chore that waits for a chore of its repository, an open bolt
+/// unit in no bolt that waits for another of its repository, an open bolt
 /// that is not once in its repository's line or a closed bolt in one, a bolt
 /// that came back and is closed or has no try that merged nothing, or a
 /// repository in two waiting proposals.

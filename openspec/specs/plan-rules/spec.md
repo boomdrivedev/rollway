@@ -32,12 +32,12 @@ After each act that the rules take, each unit in a bolt SHALL be of the bolt's r
 
 Each queued unit SHALL wait to merge only for units in its own bolt, for units whose work has landed, or, where it has no bolt, for units of its repository with no bolt. The work of a unit has landed once it merged and its bolt closed, or once it merged where it has no bolt. The rules SHALL refuse each act that would leave another wait.
 
-#### Scenario: A chore that waits for a chore that has not merged
+#### Scenario: A unit in no bolt that waits for one that has not merged
 
 - **WHEN** a proposal adds a unit with no bolt that waits for a queued or started unit of its repository with no bolt
 - **THEN** the rules take it
 
-#### Scenario: A unit of a bolt that waits for a chore that has not merged
+#### Scenario: A unit of a bolt that waits for one in no bolt that has not merged
 
 - **WHEN** a proposal adds a unit in a bolt that waits for a queued or started unit with no bolt
 - **THEN** the rules refuse it under the rule that a wait is across bolts, and take it once that unit has merged
@@ -181,7 +181,7 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 - **WHEN** a standing holds a queued unit that waits for a unit merged into another bolt, and that bolt is open or dropped
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the open bolt has closed
 
-#### Scenario: A chore that waits for a chore
+#### Scenario: A unit in no bolt that waits for another
 
 - **WHEN** a queued unit with no bolt waits for a unit of its repository with no bolt, which is started and then merges
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the other has merged

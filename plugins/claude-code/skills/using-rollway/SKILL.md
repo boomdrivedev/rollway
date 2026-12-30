@@ -90,8 +90,8 @@ The draft's fields:
     started unit of the plan there. The draft's name comes first. Each is
     in this unit's own bolt: outside it, a unit waits only for work that
     has landed. So put this unit into that open bolt, or propose it once
-    that bolt has landed. A chore, a unit with no bolt, can also wait for
-    a chore of its repository that has not merged.
+    that bolt has landed. A unit with no bolt can also wait for
+    another of its repository with none that has not merged.
 
 Each name is in kebab case, such as `signed-answers`. No two bolts and
 no two units of one repository in a draft have one name. A new name
