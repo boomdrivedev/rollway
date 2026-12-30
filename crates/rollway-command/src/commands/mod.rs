@@ -1058,6 +1058,29 @@ mod tests {
         });
     }
 
+    /// A refusal of the rules that gives a command of its own names the drive
+    /// in it once, also where a follow prints it again from a run's last value.
+    #[test]
+    fn a_refusals_own_command_names_the_drive_once() {
+        let ask = "rollway ask example/crew a-newer-rule";
+        let d1 = DriveId::new("d1").unwrap();
+        for (named, expected) in [
+            (Some(&d1), format!("{ask} --drive d1")),
+            (None, ask.to_owned()),
+        ] {
+            let refused = Refused::Rules(Refusal {
+                rule: Rule::UnitWaitsForPlanning,
+                words: "the unit waits for planning".into(),
+                offer: Vec::new(),
+                next: Some(ask.into()),
+            });
+            let first = last_value(&Err(refused), named);
+            assert_eq!(first["error"]["next"], json!([expected]));
+            let again = last_value(&Err(refused_of(&first["error"])), named);
+            assert_eq!(again["error"]["next"], json!([expected]));
+        }
+    }
+
     /// An approval and a sheet where no proposal waits: the words name the
     /// command that asks for one, on `d1` where the command named it, and with
     /// no option where it named none.

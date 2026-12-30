@@ -38,7 +38,7 @@ Each command SHALL read and write the store of the drive that `--drive` names, e
 
 ### Requirement: An error names the commands that help on its drive
 
-An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet. Where the command was given `--drive`, each command of Rollway's in `next` SHALL name that drive by its id. Each entry SHALL be a whole command line with no placeholder. The text without `--json` SHALL NOT show `next`.
+An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet, or for the refused start of a unit that waits for planning the one that the unit's line gives. Each entry SHALL be a whole command line with no placeholder, and one of Rollway's SHALL name by its id the drive that `--drive` gave. The text without `--json` SHALL NOT show `next`.
 
 #### Scenario: No such proposal on a named drive
 
@@ -59,6 +59,16 @@ An error that names a proposal, a bolt, a unit or a part that is not there, that
 
 - **WHEN** `rollway --json --drive "My work" show ffff` is run, the drive of that name has the id `d1`, and no proposal's id begins so
 - **THEN** `next` is `rollway proposals --all --drive d1` alone
+
+#### Scenario: The start of a unit that waits for planning
+
+- **WHEN** the rules refuse the start of a unit under `unit-waits-for-planning`, with `--json` and no `--drive`
+- **THEN** `next` is the whole `rollway ask` of the rules that the unit waits for alone, or `rollway proposals` alone where a proposal waits in the unit's repository
+
+#### Scenario: The start of a unit that waits for planning on a named drive
+
+- **WHEN** the rules refuse the start of a unit under `unit-waits-for-planning` with a `rollway ask` of its own, with `--json --drive d1`
+- **THEN** `next` is that `rollway ask` alone, ending in one `--drive d1`, also where a follow prints the refusal of the run that it shows
 
 ## ADDED Requirements
 
