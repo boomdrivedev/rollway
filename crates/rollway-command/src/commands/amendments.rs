@@ -18,13 +18,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use rollway_rules::act::WorkType;
+use rollway_rules::act::{Act, OnUnit, WorkType};
 use rollway_rules::amendments::{
     amendments, Answer, Attempt as Of, Given, Is, PlanningRun, Reason, Stands, Version, Written,
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{launch_id, AmendedTry, Does, Standing, Unit, UnitState};
+use rollway_rules::{judge, launch_id, AmendedTry, Does, Rule, Standing, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -409,6 +409,19 @@ impl Known {
             ..standing.with_amended(&self.standing.amended)
         }
     }
+
+    /// Why `unit` waits for planning or for Boom before it starts, or none where it
+    /// waits for neither.
+    pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
+        let for_planning = waits_for_planning(host, &self.standing, unit);
+        for_planning.or_else(|| waits_for_boom(&self.standing, &self.unread, unit))
+    }
+
+    /// Why Boom did not say which version is in force of a rule of the queued
+    /// `unit`, or none.
+    pub(super) fn rules_unread(&self, unit: &Unit) -> Option<String> {
+        rules_unread(&self.standing, &self.unread, unit)
+    }
 }
 
 /// Each version that a queued unit of `standing` names, and each of a unit that a
@@ -448,7 +461,7 @@ pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Ref
     })
 }
 
-/// What the line of a unit says that waits for planning before it starts again.
+/// What the line of a unit says that waits for planning before it starts.
 pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it changed";
 
 /// What lets `unit` of `standing`, which waits for planning, go on, in words, and
@@ -481,6 +494,50 @@ pub(super) fn waits_for_planning(host: &Host, standing: &Standing, unit: &Unit) 
         "{WAITS_FOR_PLANNING}; it starts by itself once its plan rests on the rule as it \
          stands; {words}: {command}"
     ))
+}
+
+/// What the line of a unit says that would start, but that Boom does not say which
+/// version of a rule of it is in force.
+pub(super) const WAITS_FOR_BOOM: &str =
+    "waits for Boom: it does not say whether a rule of it changed";
+
+/// Whether `unit` of `standing` waits for Boom: whether nothing refuses its start but
+/// that a version in force is not known. One that waits for another unit, or whose
+/// bolt came back, waits for that first.
+pub(super) fn is_for_boom(standing: &Standing, unit: &Unit) -> bool {
+    let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
+    if bolt.is_some_and(|bolt| bolt.came_back) || standing.not_known(unit).is_empty() {
+        return false;
+    }
+    let start = Act::StartUnit(OnUnit {
+        unit: unit.id.clone(),
+    });
+    judge(&mut standing.clone(), &start)
+        .is_err_and(|refusal| refusal.rule == Rule::RuleNotKnown)
+}
+
+/// Why Boom did not say which version is in force in the place of one that the
+/// queued `unit` of `standing` names, by `unread`; none where it said it of each.
+pub(super) fn rules_unread(standing: &Standing, unread: &Unread, unit: &Unit) -> Option<String> {
+    let missing = standing.not_known(unit).into_iter();
+    let mut said: Vec<&str> = Vec::new();
+    for why in missing.filter_map(|claim| unread.get(claim)) {
+        if !said.contains(&why.as_str()) {
+            said.push(why);
+        }
+    }
+    (!said.is_empty()).then(|| said.join("; "))
+}
+
+/// Why `unit` of `standing` waits for Boom, with Boom's words by `unread`, or none
+/// where it does not.
+pub(super) fn waits_for_boom(standing: &Standing, unread: &Unread, unit: &Unit) -> Option<String> {
+    if !is_for_boom(standing, unit) {
+        return None;
+    }
+    let why = rules_unread(standing, unread, unit);
+    let why = why.map_or_else(String::new, |why| format!("; {why}"));
+    Some(format!("{WAITS_FOR_BOOM}{why}"))
 }
 
 /// The id of each amendment that was refused, of the present attempts of the
@@ -956,7 +1013,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use rollway_rules::{judge, Act, Newest, Rule};
+    use rollway_rules::Newest;
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -969,6 +1026,7 @@ mod tests {
     use crate::commands::plan::plan;
     use crate::commands::run::{pass, run, scripts::plan_now};
     use crate::commands::show::show;
+    use crate::commands::start::Session;
     use crate::commands::status::status;
     use crate::commands::support::{
         self, a_key, approved, by_ledger, commit, flat, id, logged, unit, with_a_silent_cloud,
@@ -1800,6 +1858,131 @@ mod tests {
             assert!(known.unread.is_empty());
             assert_eq!(programs.calls(""), Vec::<String>::new());
         });
+    }
+
+    /// A unit that never started and whose rule was replaced waits for planning
+    /// wherever the plan is shown, with the command that lets it go on. Where Boom
+    /// does not say which version is in force, one that would start waits for Boom,
+    /// with Boom's words, and one that waits for another unit says that. None of
+    /// them counts among what waits for a run.
+    #[test]
+    fn how_the_plan_shows_a_unit_on_a_replaced_rule() {
+        /// What each command says of the units: the text of `plan`, `status` and
+        /// `show` of the first, the JSON of the first unit by each, and that of the
+        /// second by `plan`.
+        async fn shown(host: &mut Host) -> ([String; 3], [Value; 3], Value) {
+            let by_plan = plan(host, false).await.unwrap();
+            let by_status = status(host).await.unwrap();
+            let by_show = show(host, Some("unit-1"), false).await.unwrap();
+            let texts = [&by_plan, &by_status, &by_show].map(|each| flat(&each.text()));
+            let units = &by_plan.json["repositories"][0]["no_bolt"];
+            let first = [
+                units[0].clone(),
+                by_status.json["queued"][0].clone(),
+                by_show.json["unit"].clone(),
+            ];
+            (texts, first, units[1].clone())
+        }
+        /// Unit 1 on the claim 1, and unit 2 on the claim 2, which waits for it.
+        async fn two(kit: &Kit) -> (Host, Programs) {
+            let (host, programs) = planned(kit, 0, 0).await;
+            let mut second = on(2, &claim(2, 1), "add");
+            second["waits"] = json!([id(0xc1)]);
+            let units = [on(1, &claim(1, 1), "add"), second];
+            approved(&host, id(0xa1), &[], &units).await;
+            (host, programs)
+        }
+        async fn waits_for_a_run(host: &Host) -> bool {
+            let idle = Idle::read(host).await.unwrap().unwrap();
+            idle.words(host).is_some()
+        }
+        let replaced = |programs: &Programs| {
+            let in_force = ("a-rule-of-1".to_owned(), 2);
+            programs.state().in_force.extend([in_force]);
+        };
+        let ask = || format!("rollway ask {ROLLWAY} a-rule-of-1");
+
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = two(&kit).await;
+            let (texts, first, _) = shown(&mut host).await;
+            for text in texts {
+                assert!(!text.contains("waits for planning"), "{text}");
+                assert!(!text.contains("waits for Boom"), "{text}");
+            }
+            for unit in first {
+                assert_eq!(unit["waits_for_planning"], json!(false));
+                assert_eq!(unit["rules_unread"], json!(null));
+            }
+            assert!(waits_for_a_run(&host).await, "an unchanged rule");
+
+            replaced(&programs);
+            let (texts, first, second) = shown(&mut host).await;
+            for text in texts {
+                assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+                assert!(text.contains(&ask()), "{text}");
+            }
+            for unit in first {
+                assert_eq!(unit["waits_for_planning"], json!(true));
+                assert_eq!(unit["rules_unread"], json!(null));
+            }
+            assert_eq!(second["waits_for_planning"], json!(false));
+            assert!(!waits_for_a_run(&host).await, "a replaced rule");
+
+            let more = on(3, &claim(3, 1), "add");
+            support::made(&host, &id(0xa2), &[], &[more]).await;
+            let (texts, _, _) = shown(&mut host).await;
+            for text in texts {
+                assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+                assert!(text.contains(WAITING) && !text.contains(&ask()), "{text}");
+            }
+        });
+
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = two(&kit).await;
+            programs.state().is_boom_down = true;
+            let (texts, first, second) = shown(&mut host).await;
+            let words = first[0]["rules_unread"].as_str().unwrap();
+            for unit in &first {
+                assert_eq!(unit["waits_for_planning"], json!(false));
+                assert_eq!(unit["rules_unread"], json!(words));
+            }
+            assert_eq!(second["waits_for_planning"], json!(false));
+            assert_eq!(second["rules_unread"], json!(words));
+            assert_eq!(first[1]["waits"], json!(["boom"]));
+            for text in &texts {
+                assert!(text.contains(WAITS_FOR_BOOM), "{text}");
+                assert!(!text.contains("rollway ask"), "{text}");
+            }
+            assert!(!texts[0].contains(words), "{}", texts[0]);
+            assert!(texts[1].contains(&flat(words)), "{}", texts[1]);
+            assert!(texts[2].contains(&flat(words)), "{}", texts[2]);
+            // The second unit says which unit it comes after.
+            assert_eq!(texts[0].matches(WAITS_FOR_BOOM).count(), 1, "{}", texts[0]);
+            assert!(texts[0].contains("after "), "{}", texts[0]);
+            let by_show = show(&mut host, Some("unit-2"), false).await.unwrap();
+            assert!(!flat(&by_show.text()).contains(WAITS_FOR_BOOM));
+            assert!(!waits_for_a_run(&host).await, "Boom away");
+        });
+
+        for is_boom_down in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, programs) = two(&kit).await;
+                starts(&host, &programs, 1, 1).await;
+                ends(&host, &programs, 1, 1, "dropped").await;
+                replaced(&programs);
+                programs.state().is_boom_down = is_boom_down;
+                let session = Session::Place(Some(RUN.to_owned()));
+                let named = back::Named::Unit("unit-1");
+                let tried = back::retry(&mut host, &session, named, None, None).await;
+                let text = flat(&tried.unwrap().answer.text());
+                if is_boom_down {
+                    assert!(text.contains(&format!("Now it {WAITS_FOR_BOOM}; ")), "{text}");
+                } else {
+                    assert!(text.contains(&format!("Now it {WAITS_FOR_PLANNING}")), "{text}");
+                    assert!(text.contains(&ask()), "{text}");
+                }
+            });
+        }
     }
 
     /// Whether the unit 1 of the host's plan waits for planning.
