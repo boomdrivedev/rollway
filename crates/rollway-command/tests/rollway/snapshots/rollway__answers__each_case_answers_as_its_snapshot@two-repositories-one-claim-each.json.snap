@@ -24,6 +24,11 @@ input_file: crates/rollway-command/tests/answers/two-repositories-one-claim-each
           "repository": "boomdrivedev/boom"
         }
       ],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
+      "no_work": [],
       "place": "0af7651916cd43dd8448eb211c80319c",
       "point": 41,
       "proposal": "00000000000000000000000000000005",

@@ -21,7 +21,7 @@ input_file: crates/rollway-command/tests/answers/earlier-units-keep-their-parts.
       "number": 2,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "e4314b5db984052b3d13b11e5ddcb479e0e8a0d477dc697fc6651c13303ffa57",
+      "proposal_hash": "21b8c46d612ea8c82a47807fd6100dede71c49f5443df462abf4fb473dc59acb",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 41
@@ -68,7 +68,7 @@ input_file: crates/rollway-command/tests/answers/earlier-units-keep-their-parts.
       "number": 3,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "eadf2f862fc91481ce355d4c46e74c69c055fbe0604f491efec7433ccc924956",
+      "proposal_hash": "6e81e85f3c5109fb62e04c4c49084a0c85253c52d068123c60064c15003536d9",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 41

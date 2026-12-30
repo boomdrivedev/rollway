@@ -14,6 +14,11 @@ input_file: crates/rollway-command/tests/drafts/a-new-bolt-with-two-units.json
       "repository": "boomdrivedev/rollway"
     }
   ],
+  "milestones": {
+    "new": [],
+    "places": []
+  },
+  "no_work": [],
   "place": "d2cc1b95c40d350c9809f8713c480b18",
   "point": 41,
   "proposal": "00000000000000000000000000000004",
@@ -51,7 +56,10 @@ input_file: crates/rollway-command/tests/drafts/a-new-bolt-with-two-units.json
       "points": 3,
       "repository": "boomdrivedev/rollway",
       "waits": [
-        "00000000000000000000000000000002"
+        {
+          "type": "merged",
+          "unit": "00000000000000000000000000000002"
+        }
       ],
       "words": "The words of the-check."
     }

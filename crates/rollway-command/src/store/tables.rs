@@ -2835,7 +2835,9 @@ pub(crate) mod tests {
             assert_eq!(claims[0]["version"], "0123456789ab");
             assert_eq!(
                 rows(&store, "unit_waits"),
-                [json!({"unit": second, "wait": {"type": "merged", "unit": first}, "position": 0})]
+                [
+                    json!({"unit": second, "wait": json!(Wait::merged(&first)).to_string(), "position": 0})
+                ]
             );
             let proposals = rows(&store, "proposals");
             assert_eq!(proposals.len(), 1, "{proposals:?}");
@@ -2922,7 +2924,9 @@ pub(crate) mod tests {
             assert_eq!(held_rows.len(), 1, "{held_rows:?}");
             assert_eq!(held_rows[0]["position"], 0);
             assert_eq!(held_rows[0]["state"], "reached");
-            assert_eq!(held_rows[0]["reached"], json!(newer));
+            let reached_with = held_rows[0]["reached"].as_str().unwrap();
+            let reached_with: Value = serde_json::from_str(reached_with).unwrap();
+            assert_eq!(reached_with, json!(newer));
             assert_eq!(held_rows[0]["reached_at"], AT);
             assert_eq!(
                 rows(&store, "milestone_ends"),

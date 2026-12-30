@@ -18,7 +18,7 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
       "number": 1,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "f66dd99d347fe114f31d473174d3fc7eb9c6a05049d957b70e5cc7f306d1c9cf",
+      "proposal_hash": "d65fa9005118ee68038cebf0ad7a810050dccc1c59a2f43ac82b46f12cc994d4",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 41
@@ -53,7 +53,7 @@ input_file: crates/rollway-command/tests/answers/a-sent-back-part-placed-again.j
       "number": 2,
       "place": "0af7651916cd43dd8448eb211c80319c",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "545dec8d7ab4f724dc66e056face7979314ef0b41ebe6a9119f02effe795c6d3",
+      "proposal_hash": "1fbc70eebd2de301507d1e4158c8c18e565b4e5a12366f24eac953e2d0b13ece",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 41

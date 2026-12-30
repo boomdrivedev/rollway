@@ -19,7 +19,7 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
       "number": 1,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "ae96041f4e47a2bb52779f6767994ad45936f20a7a908b0833cbcfb18a5d5e52",
+      "proposal_hash": "36ffa7f66e93e0b70c33d2a51b5b679c0a29bdb4ac507a999aa9d923fef2ac33",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4
@@ -42,7 +42,7 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
       "number": 2,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "9947dfddd73021d3694fdab5efd1322ef3f6cd2d9196ef9d960af51fdb52279b",
+      "proposal_hash": "39ab657b1c5faa260badef49263a9eac94ef210f7349c963389475f787ed4888",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4
@@ -75,7 +75,7 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
       "number": 3,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "8a7cf452a98a4975a9346dbe749b8b75ea15e5303919e10d92c747faad5ebac5",
+      "proposal_hash": "65dcd0a2cc470e9df892f10e6d917b231bb362c208e5ef68d79739c762853b8f",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4
@@ -100,7 +100,10 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
           "points": 3,
           "repository": "boomdrivedev/rollway",
           "waits": [
-            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            {
+              "type": "merged",
+              "unit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            }
           ],
           "words": "The words of the-third."
         }
@@ -110,7 +113,7 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
       "number": 4,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "2d13a33ca8bdb51126eddc26a3eb235e9c27e463d31d257e415375f4317597e1",
+      "proposal_hash": "4a388b264d740d4c3120b91ae3f6a5fe621677246ce3eada7e9f01233cb8c8b7",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4
@@ -128,7 +131,10 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
         "act": "waits",
         "unit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
         "waits": [
-          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          {
+            "type": "merged",
+            "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
         ]
       },
       "drive": "local",
@@ -136,7 +142,7 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
       "number": 5,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "3e2d3459aa75503d10743d8c23fc8158151df2cc1cdcc7184ad86bd18d2a84f4",
+      "proposal_hash": "1bababf20fa07907e7c1c10d8e1f3f40a1f6ea8831792dde29d5f9025b23a8e1",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4
@@ -170,6 +176,11 @@ input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-an
     "args": {
       "at": "2026-12-11T09:00:00Z",
       "bolts": [],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
+      "no_work": [],
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "point": 4,
       "proposal": "00000000000000000000000000000004",
