@@ -1385,8 +1385,9 @@ mod tests {
 
     /// A member drops work while a pass launches: what flume was not asked
     /// for yet is passed over, a unit or a whole bolt, and the pass says so.
-    /// The unit that flume is asked for then has started, so the rules refuse
-    /// its drop, and it goes on.
+    /// The unit that flume is asked for then has started, so the rules refuse a
+    /// removal of it that comes alone, with no end of its launch before it, and it
+    /// goes on.
     #[test]
     fn work_dropped_while_a_pass_launches() {
         let second = || json!({"type": "unit", "id": id(0xc2)});
