@@ -81,8 +81,8 @@ fn unwritten(why: &str) -> String {
     format!("its start is not in the plan, so flume is not asked for it: {why}; the next pass tries again")
 }
 
-/// What Rollway does about a start or an end that flume's store holds and
-/// its own does not yet.
+/// What Rollway does about an end that flume's store holds and its own does not
+/// yet.
 const NEXT: &str = "; the next pass reads it again and records it";
 
 /// Makes one pass over the host's drive, whose places' ends go to
@@ -320,9 +320,6 @@ pub(super) async fn pass(
     };
     let mut asked = plan.launch(asking, (&next, &places), &mut pass).await;
     asked.any |= any;
-    if asked.any {
-        plan.overtaken(host, clones, &mut asked, &mut pass).await;
-    }
     let taken = plan.refused(asked.refused, &moment((host.clock)()));
     match host.store.write_all(&taken.events).await {
         Ok(_) => pass.wrote(taken),
@@ -398,9 +395,13 @@ pub(super) async fn pass(
                     Ok(_) => pass.wrote(taken),
                     Err(error) => pass.lost(taken, &words_of(error)),
                 }
-                pass.unread(&asked.launched, "flume's store gives no launch of it");
             }
-            Err(why) => pass.unread(&asked.launched, &why),
+            // Each start is in the plan already, so this is of no unit.
+            Err(why) => {
+                let change = Change::of("", "flume's store", What::NotRead);
+                let change = change.with_words(why);
+                pass.of_bolt("", change);
+            }
         }
     }
     pass.end(host, bolts, &plan, &places);
@@ -580,8 +581,6 @@ impl Asking<'_> {
 struct Asked {
     /// Whether it asked for any launch.
     any: bool,
-    /// Each unit whose launch flume took.
-    launched: Vec<Named>,
     /// Each unit whose launch flume refused, with its words.
     refused: Vec<(Named, String)>,
     /// Why flume refused the priority of a launch that it took without one.
@@ -1080,48 +1079,12 @@ impl Plan {
         match flume::launch(&*asking.host.run, &launch) {
             Ok(place) => {
                 asked.no_priority = asked.no_priority.take().or(place.no_priority);
-                asked.launched.push(Named::of(unit));
                 pass.took(unit, started, None);
             }
             Err(why) if why.is_refusal && flume::unlocked(&why.words).is_none() => {
                 asked.refused.push((Named::of(unit), why.words));
             }
             Err(why) => pass.not_started.push((Named::of(unit), why.words)),
-        }
-    }
-
-    /// Reads the plan once more after the launches `asked`, and names in
-    /// `pass` each unit that was dropped while flume took its launch, with
-    /// what becomes of its place: no run of the plan holds that start. One
-    /// that flume refused meanwhile has no end to write.
-    async fn overtaken(
-        &mut self,
-        host: &Host,
-        clones: &mut Clones,
-        asked: &mut Asked,
-        pass: &mut Pass,
-    ) {
-        // Where it does not read, the write after it says so.
-        if self.read_again(host).await.is_err() {
-            return;
-        }
-        let dropped = |unit: &Named| {
-            let held = self.standing.plan.unit(&unit.unit);
-            held.filter(|held| held.state == UnitState::Dropped)
-        };
-        asked.refused.retain(|(unit, _)| dropped(unit).is_none());
-        for unit in &asked.launched {
-            let Some(held) = dropped(unit) else { continue };
-            let give_up = place_command(&*host.run, clones, held, "drop");
-            pass.unrecorded.push(Unrecorded {
-                unit: unit.clone(),
-                number: None,
-                why: format!(
-                    "it was dropped while flume was asked for it, and {}: {give_up}",
-                    works_on(&self.standing, held)
-                ),
-                is_end: false,
-            });
         }
     }
 
@@ -1330,24 +1293,6 @@ impl Pass {
                 why: format!("{why}{NEXT}"),
                 is_end: false,
             }));
-    }
-
-    /// Names each unit of `launched`, whose launches flume took, that the
-    /// answer does not yet name, as launched and not recorded because of
-    /// `why`.
-    fn unread(&mut self, launched: &[Named], why: &str) {
-        for unit in launched {
-            let named = self.moved.iter().any(|run| run.unit == *unit)
-                || self.unrecorded.iter().any(|each| each.unit == *unit);
-            if !named {
-                self.unrecorded.push(Unrecorded {
-                    unit: unit.clone(),
-                    number: None,
-                    why: format!("flume launched it, and its start is not recorded: {why}{NEXT}"),
-                    is_end: false,
-                });
-            }
-        }
     }
 
     /// The pass's answer over `standing`, the plan as it leaves it: each unit
@@ -3138,9 +3083,9 @@ mod fails {
         });
     }
 
-    /// flume takes the launch and refuses the read after it: the answer
-    /// names the unit with flume's words. Where the read gives no launch of
-    /// the unit, the answer names it too.
+    /// flume takes the launch and refuses the read after it: the unit is
+    /// started, with no number, and flume's words are said once. The next pass
+    /// finds the launch and asks for no second one.
     #[test]
     fn the_read_after_the_launches_fails() {
         kit::run(Setup::default(), |kit| async move {
@@ -3160,36 +3105,34 @@ mod fails {
                 Some(&launch),
                 took(PLACE),
             );
-            flume.read(5, refused("the store is held"));
+            let why = "the store is held";
+            flume.read(5, refused(why));
             let answer = run(&mut host, None).await.unwrap();
-            let [lost] = &answer.json["unrecorded"].as_array().unwrap()[..] else {
+            let [started] = &answer.json["started"].as_array().unwrap()[..] else {
                 panic!("{}", answer.json)
             };
-            assert_eq!(lost["name"], "first");
-            assert_eq!(lost["number"], Value::Null);
-            let why = lost["why"].as_str().unwrap();
-            assert!(why.contains("flume launched it"), "{why}");
-            assert!(why.contains("the store is held"), "{why}");
-            assert_eq!(answer.json["started"], json!([]));
-
-            let unheld = Scripted::default();
-            host.run = Box::new(unheld.clone());
-            let flume = super::scripts::Flume(unheld);
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
-            flume.clones(Some(CLONE));
-            let launch = launch_of_unit(1, 1);
-            flume.launch(
-                "first",
-                "change",
-                base,
-                &[CLAIM],
-                &brief,
-                Some(&launch),
-                took(PLACE),
+            assert_eq!(started["name"], "first");
+            assert_eq!(started["number"], Value::Null);
+            assert_eq!(answer.json["unrecorded"], json!([]));
+            let said = &answer.json["bolts"];
+            assert_eq!(said.as_array().unwrap().len(), 1, "{said}");
+            assert_eq!(
+                (&said[0]["change"], &said[0]["words"]),
+                (&json!("not_read"), &json!(why))
             );
-            flume.holds(5, 6, &[]);
+            assert_eq!(answer.text().matches(why).count(), 1, "{}", answer.text());
+
+            let next = Scripted::default();
+            host.run = Box::new(next.clone());
+            let flume = super::scripts::Flume(next);
+            let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");
+            flume.holds(0, 20, &[based(1, "the-bolt"), by_id(start, &launch)]);
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["unrecorded"][0]["name"], "first");
+            assert_eq!(flume.asked(), ["launches 0"]);
+            assert_eq!(answer.json["not_started"], json!([]));
+            let starts = logged(&kit).await.into_iter();
+            let starts = starts.filter(|name| name == "v1.WorkAttemptStarted");
+            assert_eq!(starts.count(), 1);
         });
     }
 
