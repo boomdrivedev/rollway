@@ -1,9 +1,16 @@
-// The recipe of Rollway's WebAssembly modules, crates/rules/build-wasm.sh,
-// held to its tools' pins (tools-at-their-pinned-versions): each case runs a
-// copy of the script in a scratch tree of its own, whose pins the case writes,
-// with stand-ins first on PATH for bun, wasm-bindgen and cargo, and a stand-in
-// for binaryen's package in ROLLWAY_BINARYEN. The stand-in for cargo logs what
-// it is asked and fails, so a case shows whether the script reached the build.
+// The two scripts that make the archives of Rollway's WebAssembly modules. The
+// recipe, crates/rules/build-wasm.sh, is held to its tools' pins
+// (tools-at-their-pinned-versions), and crates/rules/dist-wasm.sh to packing
+// the module that passed its test and no other
+// (each-file-is-built-once-and-taken-everywhere-by-its-digest).
+//
+// Each case of the recipe runs a copy of the script in a scratch tree of its
+// own, whose pins the case writes, with stand-ins first on PATH for bun,
+// wasm-bindgen and cargo, and a stand-in for binaryen's package in
+// ROLLWAY_BINARYEN. The stand-in for cargo logs what it is asked and fails, so
+// a case shows whether the script reached the build.
+// Each case of the packing runs a copy of that script beside a stand-in for the
+// module's test, which leaves the files that the case names.
 
 import { afterEach, describe, expect, test } from "bun:test";
 import {
@@ -104,6 +111,65 @@ esac
       const script = "crates/rules/build-wasm.sh";
       copyFileSync(join(scripts, "build-wasm.sh"), join(tree, script));
       expect(run(tree, script, ["rollway-rules", "module"])).toMatchSnapshot();
+    });
+  }
+});
+
+describe("dist-wasm.sh packs the module that passed its test", () => {
+  const brief = [
+    "rollway_brief_bg.wasm",
+    "rollway_brief_bg.wasm.d.ts",
+    "rollway_brief.js",
+    "rollway_brief.d.ts",
+  ];
+  const cases = {
+    // The package.json is one more file of the build, which the archive leaves out.
+    "the brief's archive": {
+      crate: "rollway-brief",
+      folder: "brief",
+      built: [...brief, "package.json"],
+    },
+    "a crate with no module": { crate: "rollway", folder: "rollway", built: [] },
+    "a test that fails over an earlier archive": {
+      crate: "rollway-rules",
+      folder: "rules",
+      earlier: true,
+      built: undefined,
+    },
+    "a module with no rollway_rules.js": {
+      crate: "rollway-rules",
+      folder: "rules",
+      earlier: true,
+      built: ["rollway_rules_bg.wasm", "rollway_rules_bg.wasm.d.ts", "rollway_rules.d.ts"],
+    },
+  };
+
+  for (const [name, { crate, folder, earlier, built }] of Object.entries(cases)) {
+    test(name, () => {
+      const archive = `crates/${folder}/dist/${crate}-wasm.tar.gz`;
+      const module = `target/wasm/${crate}`;
+      const tree = scratch({
+        "stand-ins/cargo": `#!/bin/sh
+echo "{\\"target_directory\\":\\"$PWD/target\\",\\"version\\":1}"
+`,
+        [`crates/${folder}/test-wasm.sh`]: built
+          ? `mkdir -p ${module} && cd ${module} && touch ./${built.join(" ./")}\n`
+          : "exit 1\n",
+        // An earlier build's file, which the archive never takes.
+        [`${module}/rollway_rules.js`]: "earlier",
+        ...(earlier ? { [archive]: "earlier" } : {}),
+      });
+      const script = "crates/rules/dist-wasm.sh";
+      mkdirSync(dirname(join(tree, script)), { recursive: true });
+      copyFileSync(join(scripts, "dist-wasm.sh"), join(tree, script));
+      const { cargo: _, ...answer } = run(tree, script, [crate]);
+      const packed = existsSync(join(tree, archive))
+        ? Bun.spawnSync(["tar", "-tzf", join(tree, archive)])
+            .stdout.toString()
+            .trim()
+            .split("\n")
+        : "no archive";
+      expect({ ...answer, packed }).toMatchSnapshot();
     });
   }
 });

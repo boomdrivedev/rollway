@@ -59,3 +59,56 @@ exports[`build-wasm.sh runs its tools at the tree's pins a .prototools that list
   "stdout": "",
 }
 `;
+
+exports[`dist-wasm.sh packs the module that passed its test the brief's archive 1`] = `
+{
+  "exit": 0,
+  "packed": [
+    "rollway_brief_bg.wasm",
+    "rollway_brief_bg.wasm.d.ts",
+    "rollway_brief.js",
+    "rollway_brief.d.ts",
+  ],
+  "stderr": "",
+  "stdout": 
+"dist-wasm: crates/brief/dist/rollway-brief-wasm.tar.gz holds rollway_brief_bg.wasm rollway_brief_bg.wasm.d.ts rollway_brief.js rollway_brief.d.ts
+"
+,
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a crate with no module 1`] = `
+{
+  "exit": 2,
+  "packed": "no archive",
+  "stderr": 
+"usage: sh crates/rules/dist-wasm.sh rollway-rules|rollway-brief
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a test that fails over an earlier archive 1`] = `
+{
+  "exit": 1,
+  "packed": "no archive",
+  "stderr": 
+"dist-wasm: the test of rollway-rules's module failed; it packed nothing
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a module with no rollway_rules.js 1`] = `
+{
+  "exit": 1,
+  "packed": "no archive",
+  "stderr": 
+"dist-wasm: the build left no rollway_rules.js; it packed nothing
+"
+,
+  "stdout": "",
+}
+`;
