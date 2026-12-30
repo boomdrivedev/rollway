@@ -715,7 +715,11 @@ pub fn awaited(standing: &Standing, repository: &str) -> BTreeSet<String> {
         let pairs = amended.flat_map(|one| &one.amendment.claims);
         names.extend(pairs.flat_map(|pair| [&pair.claim, &pair.replaces]));
         let replaced = standing.replaced(unit).into_iter();
-        names.extend(replaced.flat_map(|one| [Some(&one.claim), one.in_force.as_ref()]).flatten());
+        names.extend(
+            replaced
+                .flat_map(|one| [Some(&one.claim), one.in_force.as_ref()])
+                .flatten(),
+        );
     }
     let names = names.into_iter();
     names.map(|cited| record_name(cited).to_owned()).collect()

@@ -787,7 +787,11 @@ fn asks_for_a_done_rule(held: &[&str]) -> Launches {
     let stands = json!({"claims": [{
         "name": name, "kind": "decision", "version": version, "statement": "The rule's words.",
     }]});
-    gives("boom", &["query", "--repository", "rollway", "--json"], stands);
+    gives(
+        "boom",
+        &["query", "--repository", "rollway", "--json"],
+        stands,
+    );
     let whole = json!({
         "statement": "The rule's words.", "decided_in": 4725,
         "intents": [{
@@ -861,7 +865,10 @@ fn an_ask_for_the_rule_of_a_queued_unit() {
                 assert!(words.contains("nothing was launched"), "{named}: {words}");
                 let says = "it is not known whether a unit waits for the plan of one";
                 assert!(words.contains(says), "{named}: {words}");
-                assert!(words.contains("gives no version 000000000000"), "{named}: {words}");
+                assert!(
+                    words.contains("gives no version 000000000000"),
+                    "{named}: {words}"
+                );
                 return;
             }
             let Ok((mut answer, run)) = outcome else {

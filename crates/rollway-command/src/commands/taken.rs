@@ -186,11 +186,7 @@ type Read = ((Vec<Named>, bool), Option<u64>, Option<String>);
 /// What the store and Boom give of `repository`. A drive with no store has none of
 /// it, and none is made. `refused` are the amendments that were refused, as the
 /// ask's brief names them.
-async fn held(
-    host: &Host,
-    repository: &str,
-    refused: &BTreeSet<String>,
-) -> Result<Read, String> {
+async fn held(host: &Host, repository: &str, refused: &BTreeSet<String>) -> Result<Read, String> {
     if !host.store.is_there() {
         return Ok(((Vec::new(), false), None, None));
     }

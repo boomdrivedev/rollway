@@ -827,9 +827,21 @@ mod tests {
         shows(&boom, "older", None, &[ONE], &[("newer", "superseded")]);
         shows(&boom, "newer", Some(TWO), &[TWO, "999999999999"], &[]);
         shows(&boom, "first", None, &[ONE], &[("second", accepted)]);
-        shows(&boom, "second", None, &[ONE], &[("first", accepted), ("third", accepted)]);
+        shows(
+            &boom,
+            "second",
+            None,
+            &[ONE],
+            &[("first", accepted), ("third", accepted)],
+        );
         shows(&boom, "third", Some(ONE), &[ONE], &[]);
-        shows(&boom, "only-proposed-against", None, &[ONE], &[("newer", "proposed")]);
+        shows(
+            &boom,
+            "only-proposed-against",
+            None,
+            &[ONE],
+            &[("newer", "proposed")],
+        );
         shows(&boom, "withdrawn", None, &[ONE], &[]);
         shows(&boom, "of-another-store", Some(ONE), &[ONE], &[]);
         let refused = json!({"format": "boom-refused/1",
@@ -862,7 +874,10 @@ mod tests {
         }
 
         for (claim, why) in [
-            ("of-another-store@222222222222", "gives no version 222222222222"),
+            (
+                "of-another-store@222222222222",
+                "gives no version 222222222222",
+            ),
             ("none@111111111111", "no claim has the name `none`"),
             ("lacks@111111111111", "missing field `accepted`"),
         ] {
@@ -889,7 +904,10 @@ mod tests {
         assert_eq!(in_force_there, Some("stands@111111111111"));
 
         let three = cited(&["a@111111111111", "b@111111111111", "c@111111111111"]);
-        for (is_late, words) in [(false, "boom does not run"), (true, "did not answer in time")] {
+        for (is_late, words) in [
+            (false, "boom does not run"),
+            (true, "did not answer in time"),
+        ] {
             let calls = AtomicUsize::new(0);
             let silent = Silent { is_late, calls };
             let found = in_force(&silent, &three, LOCAL);

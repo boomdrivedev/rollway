@@ -432,7 +432,9 @@ pub(super) fn named_by_queued(standing: &Standing) -> BTreeSet<String> {
 /// Each version that a queued one of `units` names.
 fn named_by<'a>(units: impl Iterator<Item = &'a Unit>) -> BTreeSet<String> {
     let queued = units.filter(|unit| unit.state == UnitState::Queued);
-    queued.flat_map(|unit| unit.claims.iter().cloned()).collect()
+    queued
+        .flat_map(|unit| unit.claims.iter().cloned())
+        .collect()
 }
 
 /// The same as [`named_by_queued`], and each version of a unit that a waiting proposal adds or changes,
@@ -542,8 +544,7 @@ pub(super) fn is_for_boom(standing: &Standing, unit: &Unit) -> bool {
     let start = Act::StartUnit(OnUnit {
         unit: unit.id.clone(),
     });
-    judge(&mut standing.clone(), &start)
-        .is_err_and(|refusal| refusal.rule == Rule::RuleNotKnown)
+    judge(&mut standing.clone(), &start).is_err_and(|refusal| refusal.rule == Rule::RuleNotKnown)
 }
 
 /// Why Boom did not say which version is in force in the place of one that the
@@ -1902,8 +1903,12 @@ mod tests {
             assert_eq!(unread, [&claim(5, 1)]);
             let calls = [2, 3, 4, 5].map(|n| format!("boom show a-rule-of-{n}"));
             assert_eq!(programs.calls(""), calls);
-            assert!(known.standing.waits_for_planning(&known.standing.plan.units[1]));
-            assert!(!known.standing.waits_for_planning(&known.standing.plan.units[2]));
+            assert!(known
+                .standing
+                .waits_for_planning(&known.standing.plan.units[1]));
+            assert!(!known
+                .standing
+                .waits_for_planning(&known.standing.plan.units[2]));
         });
         kit::run(Setup::default(), |kit| async move {
             let (host, programs) = planned(&kit, 0, 0).await;
@@ -2033,9 +2038,15 @@ mod tests {
                 let tried = back::retry(&mut host, &session, named, None, None).await;
                 let text = flat(&tried.unwrap().answer.text());
                 if is_boom_down {
-                    assert!(text.contains(&format!("Now it {WAITS_FOR_BOOM}; ")), "{text}");
+                    assert!(
+                        text.contains(&format!("Now it {WAITS_FOR_BOOM}; ")),
+                        "{text}"
+                    );
                 } else {
-                    assert!(text.contains(&format!("Now it {WAITS_FOR_PLANNING}")), "{text}");
+                    assert!(
+                        text.contains(&format!("Now it {WAITS_FOR_PLANNING}")),
+                        "{text}"
+                    );
                     assert!(text.contains(&ask()), "{text}");
                 }
             });
@@ -2063,8 +2074,13 @@ mod tests {
     /// The names of the units that it did not start, each with why.
     fn not_started_by(json: &Value) -> Vec<(&str, &str)> {
         let left = json["not_started"].as_array().unwrap().iter();
-        left.map(|unit| (unit["name"].as_str().unwrap(), unit["why"].as_str().unwrap()))
-            .collect()
+        left.map(|unit| {
+            (
+                unit["name"].as_str().unwrap(),
+                unit["why"].as_str().unwrap(),
+            )
+        })
+        .collect()
     }
 
     /// A unit that never started and whose rule was replaced since it was queued is

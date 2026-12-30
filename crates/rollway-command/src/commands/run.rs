@@ -3065,8 +3065,7 @@ mod again {
     use crate::commands::follow::world::World;
     use crate::commands::start::Session;
     use crate::commands::support::{
-        self,
-        approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
+        self, approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
     };
 
     const BASE: &str = "bolt/the-bolt";

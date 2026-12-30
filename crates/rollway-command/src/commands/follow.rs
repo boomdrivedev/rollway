@@ -5417,7 +5417,11 @@ mod tests {
             follow(&mut host, None, &mut screen).await.unwrap();
             assert_eq!(world.launched(), ["chore--tidy", "chore--ruled"]);
             let said = records(&told.lock().unwrap());
-            assert_eq!(said.matches(amendments::WAITS_FOR_BOOM).count(), 1, "{said}");
+            assert_eq!(
+                said.matches(amendments::WAITS_FOR_BOOM).count(),
+                1,
+                "{said}"
+            );
             assert_eq!(said.matches("started   ruled").count(), 1, "{said}");
         });
         kit::run(Setup::default(), move |kit| async move {
