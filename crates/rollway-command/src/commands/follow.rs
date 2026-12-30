@@ -2583,9 +2583,14 @@ pub(super) mod world {
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
                 }
-                "binding" => Ok(json!({"status": {"repositories": [
-                    {"binding": {"read": {"branch": "main"}}, "kinds": []},
-                ]}})),
+                "binding" => Ok(json!({"status": {"repositories": [{
+                    "binding": {"read": {"branch": "main"}},
+                    "kinds": [
+                        {"kind": "flume/chore@5", "lands": true},
+                        {"kind": "flume/fix@5", "lands": true},
+                        {"kind": "flume/research@1", "lands": false},
+                    ],
+                }]}})),
                 "status" if arguments[2] == "--line" => {
                     let place = &arguments[1];
                     self.lined.remove(place);
@@ -3097,6 +3102,28 @@ mod tests {
                     of("the-bolt", &[]),
                 ]
             );
+        });
+    }
+
+    /// The launch of a bolt gives its goal as the title, and each unit's
+    /// the title of its words.
+    #[test]
+    fn the_title_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let mut first = unit(&id(0xc1), Some(&bolt), "first", &[]);
+            first["words"] = json!("Greet a friend\n\nSay hello.");
+            let mut held = made_bolt(&bolt, "the-bolt");
+            held["goal"] = json!("Friends are greeted.");
+            approved(&host, id(0xa1), &[held], &[first]).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let calls = world.calls("launch");
+            let titles = calls.iter().flatten();
+            let titles: Vec<_> = titles
+                .filter_map(|each| each.strip_prefix("--title="))
+                .collect();
+            assert_eq!(titles, ["Friends are greeted", "Greet a friend"]);
         });
     }
 
@@ -3827,7 +3854,7 @@ mod tests {
                 let answer = super::super::run::run(&mut host, given).await.unwrap();
                 let command = format!(
                     "flume launch --kind rollway/bolt --name the-bolt \
-                     --repository /clones/rollway --drive local --recipient {named}"
+                     --title='The goal of the-bolt' --repository /clones/rollway --drive local --recipient {named}"
                 );
                 assert_eq!(answer.json["bolts"][0]["command"], command);
             });

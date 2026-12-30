@@ -363,8 +363,8 @@ impl Head {
     /// Checks `events`, whose signed acts `signer` is yet to sign, as a write
     /// of them at this head does, all but the signature: by the rules, by
     /// the form of a signed act, and by weir's check of each event at a
-    /// commit, which refuses what the event's schema refuses, a secret and a
-    /// path of the computer.
+    /// commit, which refuses what the event's schema refuses, a secret, and a
+    /// path of the computer in a text that nobody wrote for others.
     /// None is taken while the store's own events wait to reach the cloud.
     pub fn takes(&self, events: &[Event], signer: &PublicKey) -> Result<(), WriteError> {
         has_settled(&self.store, self.waiting)?;

@@ -14,7 +14,7 @@ use livestore_schema::Event as _;
 use rollway_rules::{judge, Act, Refusal, Standing};
 use serde_json::{json, Value};
 
-use super::{moment, Answer, Host, Outcome, Refused};
+use super::{lands, moment, Answer, Host, Outcome, Refused};
 use crate::draft::{self, Against};
 use crate::events::{v1, Event};
 use crate::ledger::Told;
@@ -24,8 +24,8 @@ use crate::store::tables::{ProposalColumns, Reason};
 
 /// Proposes the draft of the file `file`, else of standard input, made by
 /// the place `place`: it reads the store, resolves the draft with the
-/// clock and fresh ids, writes the proposal, and answers its id and its
-/// sheet.
+/// clock and fresh ids, checks with flume that each unit's kind lands,
+/// writes the proposal, and answers its id and its sheet.
 pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) -> Outcome {
     let text = match file {
         Some(file) => std::fs::read_to_string(file).map_err(|error| {
@@ -44,7 +44,10 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
         .await
         .map_err(Refused::Words)?;
     let made = made(host, &text, place, &standing, count)?;
-    written(host, &made).await
+    let unread = lands::check(host, &made)?;
+    let mut answer = written(host, &made).await?;
+    unread.put(&mut answer.json);
+    Ok(answer)
 }
 
 /// A proposal that a draft makes, not written yet.

@@ -55,6 +55,7 @@ use crate::events::{v1, Event};
 use crate::flume::{self, Launch};
 use crate::intents::Intents;
 use crate::pages;
+use crate::sheet::{lands_under, title_of};
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
 
 /// Why nothing starts a queued unit whose bolt has landed, and what a person
@@ -1142,6 +1143,7 @@ fn launch_of(
         repository: folder,
         kind: unit.kind.clone(),
         name: unit.name.clone(),
+        title: Some(lands_under(&title_of(&unit.words, &unit.name), &unit.name)),
         base: Some(started.branch.clone()),
         rules,
         brief: unit_brief(standing, unit, drive, serves),
@@ -1541,11 +1543,27 @@ mod launches {
                 repository: "/clones/rollway".into(),
                 kind: "change".into(),
                 name: "first".into(),
+                title: Some("first".into()),
                 rules: vec![CLAIM.into()],
                 id: Some("lch-1".into()),
                 ..Launch::default()
             }
         );
+    }
+
+    /// The launch of a unit gives the title that its words open with, else
+    /// its name in plain words.
+    #[test]
+    fn the_title_of_a_units_launch() {
+        let of = |words: &str| {
+            let mut held = unit(1, None, "greet-a-friend", &[]);
+            held.words = words.to_owned();
+            let plan = plan(Vec::new(), vec![held]);
+            launch(&plan, &plan.standing.plan.units[0]).title.unwrap()
+        };
+        assert_eq!(of("Rollway greets\n\nThe rest."), "Rollway greets");
+        assert_eq!(of("fix: it greets\n\nThe rest."), "fix: it greets");
+        assert_eq!(of("Words with no title."), "greet a friend");
     }
 
     /// The launch of a unit names each claim of that unit once, in the
@@ -2089,8 +2107,10 @@ mod scripts {
             answer: Said,
         ) {
             let brief = format!("--brief={brief}");
+            let title = format!("--title={}", name.replace('-', " "));
             let mut asked = vec!["launch", "--json", "--drive", "local"];
             asked.extend(["--repository", CLONE, "--kind", kind, "--name", name]);
+            asked.push(&title);
             asked.extend(["--base", base]);
             for rule in rules {
                 asked.extend(["--rule", rule]);

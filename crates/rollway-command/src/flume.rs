@@ -100,6 +100,9 @@ pub struct Launch {
     /// The kind, whose version flume picks where it names none.
     pub kind: String,
     pub name: String,
+    /// The line that the work lands under, after the type that flume gives
+    /// it, or none for flume's own.
+    pub title: Option<String>,
     /// The branch to start from, or none for the repository's default
     /// branch.
     pub base: Option<String>,
@@ -848,9 +851,21 @@ pub fn default_branch(run: &dyn Run, folder: &Path) -> Result<String, String> {
         })
 }
 
-/// The kinds that flume holds for the repository in `folder`, each at its
-/// newest version, in the order that flume gives them.
-pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
+/// A kind at one version, as flume holds it for a repository.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldKind {
+    /// Its source and its name, `<source>/<name>`.
+    pub name: String,
+    pub version: u32,
+    /// Whether its work lands there, or none where flume did not read it.
+    pub lands: Option<bool>,
+    /// Why flume would not run it there, in flume's words.
+    pub refused: Option<String>,
+}
+
+/// Each version of each kind that flume holds for the repository in
+/// `folder`, in the order that flume gives them.
+pub fn held_kinds(run: &dyn Run, folder: &Path) -> Result<Vec<HeldKind>, String> {
     #[derive(Deserialize)]
     struct Answer {
         status: Status,
@@ -872,31 +887,50 @@ pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
         refused: Option<String>,
     }
     let answer = read::<Answer>(STATUS, binding(run, folder)?)?;
+    let kinds = answer.status.repositories.into_iter();
+    let kinds = kinds.flat_map(|one| one.kinds).filter_map(|kind| {
+        let (name, version) = kind.kind.split_once('@')?;
+        Some(HeldKind {
+            name: name.to_owned(),
+            version: version.parse().ok()?,
+            lands: kind.lands,
+            refused: kind.refused,
+        })
+    });
+    Ok(kinds.collect())
+}
+
+/// The one of `held` that flume runs for the kind `name`, which names no
+/// version: the newest. flume reads a name with no source as the
+/// repository's kind, else its own.
+pub fn kind_named<'a>(held: &'a [HeldKind], name: &str) -> Option<&'a HeldKind> {
+    let of = |name: &str| {
+        let all = held.iter().filter(|one| one.name == name);
+        all.max_by_key(|one| one.version)
+    };
+    if name.contains('/') {
+        return of(name);
+    }
+    of(&format!("repo/{name}")).or_else(|| of(&format!("flume/{name}")))
+}
+
+/// The kinds that flume holds for the repository in `folder`, each at its
+/// newest version, in the order that flume gives them.
+pub fn kinds(run: &dyn Run, folder: &Path) -> Result<Vec<Kind>, String> {
     let mut newest: Vec<Kind> = Vec::new();
-    for held in answer
-        .status
-        .repositories
-        .into_iter()
-        .flat_map(|one| one.kinds)
-    {
-        let Some((name, version)) = held.kind.split_once('@') else {
-            continue;
-        };
-        let Ok(version) = version.parse::<u32>() else {
-            continue;
-        };
+    for held in held_kinds(run, folder)? {
         let refused = held.refused.or_else(|| match held.lands {
             Some(true) => None,
             Some(false) => Some("it does not land".to_owned()),
             None => Some("flume did not read whether it lands".to_owned()),
         });
         let kind = Kind {
-            name: name.to_owned(),
-            version,
+            name: held.name,
+            version: held.version,
             refused,
         };
         match newest.iter_mut().find(|one| one.name == kind.name) {
-            Some(one) if one.version < version => *one = kind,
+            Some(one) if one.version < kind.version => *one = kind,
             Some(_) => {}
             None => newest.push(kind),
         }
@@ -1099,6 +1133,10 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         .arg("--repository")
         .arg::<&Path>(&launch.repository)
         .args(["--kind", &launch.kind, "--name", &launch.name]);
+    // In one argument, as the brief is.
+    if let Some(title) = &launch.title {
+        command.arg(format!("--title={title}"));
+    }
     if let Some(base) = &launch.base {
         command.args(["--base", base]);
     }
@@ -1235,6 +1273,7 @@ mod tests {
             repository: "/clones/rollway".into(),
             kind: "change".into(),
             name: "the-unit".into(),
+            title: Some("--The title".into()),
             base: Some("bolt/the-bolt".into()),
             rules: vec!["b-rule@0123456789ab".into(), "a-rule@ba9876543210".into()],
             brief: "--The words.".into(),
@@ -1342,8 +1381,8 @@ mod tests {
     }
 
     /// The arguments of each call, as flume's command line takes them: a
-    /// launch with every field, and one with no base, no rule, no recipient
-    /// and no priority.
+    /// launch with every field, and one with no title, no base, no rule, no
+    /// recipient and no priority.
     #[test]
     fn the_arguments_of_each_call() {
         let script = Scripted::default();
@@ -1352,6 +1391,7 @@ mod tests {
         clone(&script, "boomdrivedev/rollway").unwrap_err();
         launch(&script, &a_launch()).unwrap_err();
         let plain = Launch {
+            title: None,
             base: None,
             rules: Vec::new(),
             recipient: None,
@@ -1380,6 +1420,7 @@ mod tests {
             "the-unit",
         ];
         let whole = [
+            "--title=--The title",
             "--base",
             "bolt/the-bolt",
             "--rule",
