@@ -227,6 +227,56 @@ fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Outp
         .unwrap_or_else(|error| panic!("{program} does not run: {error}"))
 }
 
+/// The drive `d1` keeps `example/crew`, and `d2` is the default. A command
+/// that names no drive reaches `d1` in a clone of that repository, whatever
+/// the case of its letters, and `d2` in a folder of no repository; and
+/// `--drive d9`, which no file lists, is refused. Each makes the store of its
+/// own drive alone, and the last none.
+#[test]
+fn a_command_takes_the_drive_of_its_folder() {
+    let home = scratch();
+    let home = home.path();
+    lists(
+        home,
+        "default_drive = \"d2\"\n[[drives]]\nid = \"d1\"\nrepositories = [\"example/crew\"]\n[[drives]]\nid = \"d2\"\n",
+    );
+    let clone = worktree(home);
+    let origin = "git@github.com:Example/Crew.git";
+    git(home, &clone, &["remote", "add", "origin", origin]);
+    let elsewhere = home.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let file = home.join("draft.json");
+    std::fs::write(&file, draft("a-drive-plans")).unwrap();
+    let (binary, file) = (program(), file.to_str().unwrap().to_owned());
+    let binary = binary.to_str().unwrap();
+    // The stores that stand once `rollway propose` ran in `folder`.
+    let proposes = |folder: &Path, options: &[&str]| {
+        let arguments = [&["--json"], options, &["propose", &file]].concat();
+        let proposed = run_in(home, folder, binary, &arguments);
+        let mut stores = Vec::new();
+        for tools in ["data", "state"] {
+            let made = std::fs::read_dir(home.join(tools).join("rollway/stores"));
+            let made = made.into_iter().flatten();
+            stores.extend(made.map(|store| store.unwrap().file_name().into_string().unwrap()));
+        }
+        stores.sort();
+        (proposed, stores)
+    };
+
+    let (refused, stores) = proposes(&clone, &["--drive", "d9"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(printed(&refused)["error"]["kind"], "not_found");
+    assert_eq!(stores, [""; 0]);
+
+    let (of_repository, stores) = proposes(&clone, &[]);
+    assert_eq!(of_repository.status.code(), Some(0), "{of_repository:?}");
+    assert_eq!(stores, ["rollway_d1"]);
+
+    let (by_default, stores) = proposes(&elsewhere, &[]);
+    assert_eq!(by_default.status.code(), Some(0), "{by_default:?}");
+    assert_eq!(stores, ["rollway_d1", "rollway_d2"]);
+}
+
 /// Runs `git` with `arguments` in `folder`, and gives what it printed.
 fn git(home: &Path, folder: &Path, arguments: &[&str]) -> String {
     let output = run_in(home, folder, "git", arguments);
