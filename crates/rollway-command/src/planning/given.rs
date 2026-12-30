@@ -44,6 +44,8 @@ pub struct Giving<'a> {
     pub members: &'a [MembersChange],
     /// Each bolt whose branch was not read, by its repository and name.
     pub unread: &'a [(String, String)],
+    /// What a person answered earlier runs on the due repositories, in words.
+    pub answered: &'a [String],
 }
 
 /// The text.
@@ -54,6 +56,7 @@ pub fn text(giving: &Giving<'_>) -> String {
     for plan in giving.plans {
         whole_plan(&mut text, giving, plan);
     }
+    answered(&mut text, giving.answered);
     purpose(&mut text, giving);
     due(&mut text, giving);
     text
@@ -85,6 +88,17 @@ fn intents_of<'a>(brief: &'a Brief, due: &'a Due) -> impl Iterator<Item = &'a st
         .filter(|claim| claim.claim == due.rule)
         .flat_map(|claim| &claim.intents)
         .map(|intent| intent.intent.as_str())
+}
+
+/// What a person answered planning before, so that no run asks it again.
+fn answered(text: &mut String, answered: &[String]) {
+    if answered.is_empty() {
+        return;
+    }
+    text.push_str("\n## What a person answered planning before\n\n");
+    for says in answered {
+        text.push_str(&format!("- {says}\n"));
+    }
 }
 
 /// Each intent that a due rule serves, whole and in Boom's own words.

@@ -334,6 +334,15 @@ In version 10, the title of a unit SHALL stand after its lines `Missing: ` and c
 - **WHEN** version 10's prompts of `answer` and `settle` are read
 - **THEN** each says that the title stands after the lines `Missing: `, and when a unit keeps its title
 
+### Requirement: In version 10 each answer ends as a proposed rule or as why it needs none
+
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent end each answer that a person gave it in one of two ways: a rule that it proposes in Boom, where an agent that does other work in the repository would make a mistake without it, or else one line that says why it needs none. The agent SHALL give each in `answered` of its file and SHALL go on without waiting for a yes in Boom. The prompt of `plan` SHALL have its agent ask nothing that `given.md` gives as answered before.
+
+#### Scenario: What the prompts show
+
+- **WHEN** the example plan and the example answers of version 10's prompts are read
+- **THEN** each holds one answer with a `rule` and one with a `why`, and none with both
+
 ### Requirement: In version 10 a new bolt's name has five words at most
 
 In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent name each new bolt in kebab case with five words at most.

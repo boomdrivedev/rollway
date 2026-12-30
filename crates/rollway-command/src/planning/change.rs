@@ -16,6 +16,7 @@ use rollway_brief::Brief;
 use rollway_rules::{missing, with_missing, Change, Standing, MISSING};
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::answered::Answered;
 use super::answers::{Begun, Checked, Named, NewBolt, NewUnit, Placement, Wait, Work};
 use super::find::{Found, Is};
 use super::given::unit_name;
@@ -51,6 +52,9 @@ pub struct NewWork {
     pub made: Vec<MadeBy>,
     pub none: Vec<NoWork>,
     pub missing: Vec<Missing>,
+    /// Each question that a person answered, with what became of the answer.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub answered: Vec<Answered>,
 }
 
 /// Where the new work goes in the plan.

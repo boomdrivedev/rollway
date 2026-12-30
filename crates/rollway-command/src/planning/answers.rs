@@ -14,6 +14,7 @@ use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use super::answered::Answered;
 use super::change::{is_name, over};
 use super::commit::{path, ANSWERS, SETTLED};
 use super::kinds::why_left_out;
@@ -133,6 +134,17 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>,
 #[serde(deny_unknown_fields)]
 struct File {
     answers: Vec<Value>,
+    /// Each question of the stage that a person answered.
+    #[serde(default)]
+    answered: Vec<Answered>,
+}
+
+/// What a person answered the stages that answer packets: what `settled`, the
+/// text of the settled answers, says where it is there, and else what
+/// `answers` says. A file that does not read gives none, and clashes by itself.
+pub fn answered(answers: Option<&str>, settled: Option<&str>) -> Vec<Answered> {
+    let text = settled.or(answers).unwrap_or_default();
+    serde_json::from_str::<File>(text).map_or_else(|_| Vec::new(), |file| file.answered)
 }
 
 /// What clashes, with the questions whose answers it names.
@@ -327,6 +339,9 @@ pub struct Work {
     /// What each unit that has started lacks, as a session's plan says, in
     /// the words of the proposal's reason.
     pub lacks: Vec<String>,
+    /// What a person answered the run, with what became of each answer, in the
+    /// words of the proposal's reason.
+    pub answered: Vec<String>,
 }
 
 impl Work {
@@ -1406,6 +1421,7 @@ fn resolved(
         named: Vec::new(),
         none: Vec::new(),
         lacks: Vec::new(),
+        answered: Vec::new(),
     }
 }
 
