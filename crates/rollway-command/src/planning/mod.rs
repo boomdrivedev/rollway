@@ -15,4 +15,5 @@ pub mod kinds;
 pub mod open;
 pub mod paths;
 pub mod reasons;
+pub mod started;
 pub mod walk;

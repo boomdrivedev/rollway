@@ -87,15 +87,34 @@ fn put_in_progress(signed: &str) -> Option<String> {
     name.as_str().map(str::to_owned)
 }
 
-/// The member whose key signed `entry`, or none where its signature does not
-/// verify or `holders` gives no member of the key. A key that was revoked
-/// since still names who signed, as Boom counted the entry at its place.
-fn signer(entry: &BoomEntry, holders: Holders<'_>) -> Option<String> {
-    let signature = entry.signature.as_deref()?;
-    let key = signing_key(signature)?;
-    weir_sign::verify(BOOMS, &key, entry.signed.as_bytes(), signature).ok()?;
-    let holder = holders(&key).ok()??;
-    Some(holder.member)
+/// Who signed an entry of Boom's log, by the keys that a ledger holds.
+pub(crate) enum Signer {
+    /// The member whose key it is. A key that was revoked since still names
+    /// who signed, as Boom counted the entry at its place.
+    Member(String),
+    /// It carries no signature that verifies over its signed text.
+    NotVerified,
+    /// It verifies, by a key that the ledger holds for no member.
+    NoMember,
+    /// It verifies, and the ledger does not say whose key it is, with why.
+    NotKnown(String),
+}
+
+/// Who signed `entry`, by the members that `holders` gives of its key.
+pub(crate) fn signer(entry: &BoomEntry, holders: Holders<'_>) -> Signer {
+    let verified = entry.signature.as_deref().and_then(|signature| {
+        let key = signing_key(signature)?;
+        weir_sign::verify(BOOMS, &key, entry.signed.as_bytes(), signature).ok()?;
+        Some(key)
+    });
+    let Some(key) = verified else {
+        return Signer::NotVerified;
+    };
+    match holders(&key) {
+        Ok(Some(holder)) => Signer::Member(holder.member),
+        Ok(None) => Signer::NoMember,
+        Err(why) => Signer::NotKnown(why),
+    }
 }
 
 /// The owner of each of `intents`, by the intent's name, where it is known:
@@ -118,7 +137,7 @@ pub fn intent_owners<'a>(
             continue;
         };
         if sought.remove(name.as_str()) {
-            if let Some(member) = signer(entry, holders) {
+            if let Signer::Member(member) = signer(entry, holders) {
                 owners.insert(name, member);
             }
         }

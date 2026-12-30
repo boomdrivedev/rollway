@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use rollway_brief::{Claim, IntentState};
 use rollway_rules::waiting::{
-    waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named, PlannedTo, Run, Stands,
-    UnitIs,
+    can_be_superseded, waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named,
+    PlannedTo, Run, Stands, UnitIs,
 };
 use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
@@ -27,7 +27,8 @@ use crate::flume::{self, Listed};
 use crate::pages;
 use crate::planning::commit::{self, FOUND, PROPOSED};
 use crate::planning::find::Found;
-use crate::planning::walk::sent_back;
+use crate::planning::started::{self, Started};
+use crate::planning::walk::{record_name, sent_back};
 
 /// Adds to `answer`, that of an ask which launched `run`, each of its claims
 /// that was planned already, that needs no work or that another run plans
@@ -36,18 +37,31 @@ use crate::planning::walk::sent_back;
 pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let claims = run.given.as_ref().map_or(&[][..], |given| &given.claims);
     let mut unread = Vec::new();
-    let ((units, a_proposal_waits), planned_to) =
-        held(host, &run.repository).await.unwrap_or_else(|why| {
+    // The ask's answer holds the brief that it launched, with what Boom says of
+    // each claim's intents and each amendment that was refused.
+    let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
+    let refused = brief.iter().flat_map(|brief| &brief.refused_amendments);
+    let refused = refused.cloned().collect();
+    let ((units, a_proposal_waits), planned_to) = held(host, &run.repository, &refused)
+        .await
+        .unwrap_or_else(|why| {
             unread.push(why);
             ((Vec::new(), false), None)
         });
+    let rests_on = units.iter().filter(|unit| {
+        let in_work = [
+            UnitIs::Queued,
+            UnitIs::WaitsForPlanning,
+            UnitIs::Started,
+            UnitIs::CameBack,
+        ];
+        unit.state.is_some_and(|state| in_work.contains(&state))
+    });
+    let rests_on: Vec<Vec<String>> = rests_on.map(|unit| unit.rules.clone()).collect();
     let runs = runs(host, run, claims).unwrap_or_else(|why| {
         unread.push(why);
         Vec::new()
     });
-    // The ask's answer holds the brief that it launched, with what Boom says of
-    // each claim's intents.
-    let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
     let briefed = brief.iter().flat_map(|brief| &brief.repositories);
     let briefed: Vec<&Claim> = briefed
         .filter(|due| due.repository == run.repository)
@@ -65,12 +79,20 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             None
         });
         let of_brief = briefed.iter().find(|one| one.claim == *claim);
-        rules.push(accepted(
-            claim,
-            &run.repository,
-            of_brief.copied(),
-            accepted_in,
-        ));
+        let mut accepted = accepted(claim, &run.repository, of_brief.copied(), accepted_in);
+        // Asked where the find asks it too: a claim of another name that a unit in
+        // work names can be the older one, whatever else is named.
+        let mut in_work = rests_on.iter();
+        if in_work.any(|rules| can_be_superseded(claim, rules)) {
+            match boom::superseded(&*host.run, claim, host.store.drive().as_str()) {
+                Ok(older) => {
+                    let names = older.iter().map(|older| record_name(older).to_owned());
+                    accepted.supersedes = names.collect();
+                }
+                Err(why) => unread.push(why),
+            }
+        }
+        rules.push(accepted);
     }
     let planned = planned_to.map(|boom_point| PlannedTo {
         repository: run.repository.clone(),
@@ -144,6 +166,7 @@ fn accepted(
         rule: rule.to_owned(),
         binds: Binds::Repositories(vec![repository.to_owned()]),
         accepted_in,
+        supersedes: Vec::new(),
         intents: intents.collect(),
         held_in: has_held
             .then(|| repository.to_owned())
@@ -156,30 +179,46 @@ fn accepted(
 
 /// What [`units`] gives of `repository`, and the entry of Boom's store to
 /// which a run planned every due rule of it, or none. A drive with no store
-/// has neither, and none is made.
-async fn held(host: &Host, repository: &str) -> Result<((Vec<Named>, bool), Option<u64>), String> {
+/// has neither, and none is made. `refused` are the amendments that were
+/// refused, as the ask's brief names them.
+async fn held(
+    host: &Host,
+    repository: &str,
+    refused: &BTreeSet<String>,
+) -> Result<((Vec<Named>, bool), Option<u64>), String> {
     if !host.store.is_there() {
         return Ok(((Vec::new(), false), None));
     }
-    let (standing, planned_to) = host
+    let ((standing, starts), amended, planned_to) = host
         .store
-        .reading(|reading| Ok((reading.standing()?, reading.planned_to(repository)?)))
+        .reading(|reading| {
+            let planned_to = reading.planned_to(repository)?;
+            let plan = (reading.standing()?, reading.starts()?);
+            Ok((plan, reading.amendments()?, planned_to))
+        })
         .await?;
-    Ok((units(&standing, repository), planned_to))
+    let drive = host.store.drive().as_str();
+    let started = started::started(drive, (&standing, &starts), &amended, refused);
+    let standing = standing.with_amended(&standing.amended_tries(&amended, refused));
+    let units = units(&standing, repository, &started);
+    Ok((units, planned_to))
 }
 
 /// What [`waiting`] is given of the units of `repository` in `standing`, and
 /// whether a proposal waits there: each unit of the plan as the plan holds it,
-/// each that the waiting proposal adds or changes as the proposal leaves it,
+/// but one of `started` as its attempt leaves it, and one that the amendments of
+/// its ended tries have wait for planning as that, each that the waiting proposal adds or changes as the proposal leaves it,
 /// and each that a proposal added and that is in neither, as dropped. One that
 /// an approved proposal dropped from the plan is told apart, since the rules
 /// that it named lost their work with it.
-fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
+fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Named>, bool) {
     let named = |rules: &[String], state| Named {
         repository: repository.to_owned(),
         rules: rules.to_vec(),
         state: Some(state),
         older_than_broker: false,
+        // An ask launches its run however many runs there were.
+        since: None,
     };
     let of_plan = || {
         let units = standing.plan.units.iter();
@@ -197,6 +236,7 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
     let mut units: Vec<Named> = of_plan()
         .map(|unit| {
             let state = match unit.state {
+                UnitState::Queued if standing.waits_for_planning(unit) => UnitIs::WaitsForPlanning,
                 UnitState::Queued => UnitIs::Queued,
                 UnitState::Started => UnitIs::Started,
                 UnitState::CameBack => UnitIs::CameBack,
@@ -204,7 +244,9 @@ fn units(standing: &Standing, repository: &str) -> (Vec<Named>, bool) {
                 UnitState::Dropped if dropped_by_plan.contains(&unit.id) => UnitIs::DroppedByPlan,
                 UnitState::Dropped => UnitIs::Dropped,
             };
-            named(&unit.claims, state)
+            let mut started = started.iter();
+            let now = started.find(|one| one.unit == unit.id);
+            named(now.map_or(&unit.claims, |now| &now.claims), state)
         })
         .collect();
     let mut proposals = standing.proposals.iter();
@@ -272,8 +314,9 @@ fn runs(host: &Host, own: &Followed, claims: &[String]) -> Result<Vec<Run>, Stri
 }
 
 /// The rules that the planning run in `listed` was given to plan in
-/// `repository`, by what its find left, but those that it left for later; none
-/// where it left nothing that reads or is another drive's.
+/// `repository`, by what its find left, but those that it left for later, at the
+/// find or at its end; none where it left nothing that reads or is another
+/// drive's.
 fn given(host: &Host, listed: &Listed, repository: &str) -> Vec<String> {
     let found = commit::read(listed.place.as_ref(), FOUND).ok().flatten();
     let found = found.and_then(|text| serde_json::from_str::<Found>(&text).ok());
@@ -281,9 +324,14 @@ fn given(host: &Host, listed: &Listed, repository: &str) -> Vec<String> {
     let Some(found) = found else {
         return Vec::new();
     };
+    let planned = planned(listed.place.as_ref()).unwrap_or_default();
     let is_held = |rule: &str| {
         let mut held = found.held.iter();
+        let mut left = planned.left.iter();
         held.any(|held| held.repository == repository && held.rule == rule)
+            || left.any(|left| {
+                left.repository == repository && left.rules.iter().any(|one| one == rule)
+            })
     };
     let due = found.due.iter();
     due.filter(|due| due.repository == repository && !is_held(&due.rule))
@@ -304,6 +352,7 @@ fn came_to(
         repository: repository.to_owned(),
         rules,
         came_to,
+        began_at: None,
     };
     let place = flume::status(&*host.run, &listed.repository, &listed.place)?;
     match ended(place.as_ref()) {
@@ -317,8 +366,9 @@ fn came_to(
     let (none, others): (Vec<String>, Vec<String>) = rules.into_iter().partition(needs_none);
     let proposed = commit::read(folder, PROPOSED).ok().flatten();
     let proposed = proposed.and_then(|text| serde_json::from_str::<Proposed>(&text).ok());
-    let has_written =
-        proposed.is_some_and(|made| made.proposal.is_some() || !made.changes.is_empty());
+    let has_written = proposed.is_some_and(|made| {
+        made.proposal.is_some() || !made.changes.is_empty() || !made.amendments.is_empty()
+    });
     let wrote = if has_written {
         CameTo::WrotePlan
     } else {
@@ -426,6 +476,70 @@ mod tests {
                 assert!(!open::folder(folder, &local()).exists());
             }
         });
+    }
+
+    /// The ask says nothing of a claim that a started unit is behind, by the
+    /// claim that it supersedes, though a run planned to the entry that accepted
+    /// it, and also where a queued unit or the started unit itself names it. Where
+    /// Boom does not say what it supersedes, that is said.
+    #[test]
+    fn a_claim_that_supersedes_the_one_of_a_started_unit() {
+        const OLDER: &str = "an-older-rule@111111111111";
+        let cases = [true, false].into_iter().flat_map(|boom_says| {
+            let named = [(false, false), (true, false), (false, true)];
+            named.map(|(beside, by_itself)| (boom_says, beside, by_itself))
+        });
+        for (boom_says, is_named, names_both) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let mut unit = no_bolt(&id(0xc1), "tidy");
+                unit["claims"] = if names_both {
+                    json!([CLAIM, OLDER])
+                } else {
+                    json!([OLDER])
+                };
+                let mut beside = no_bolt(&id(0xc2), "tidy-again");
+                beside["claims"] = json!([CLAIM]);
+                let units = if is_named {
+                    vec![unit, beside]
+                } else {
+                    vec![unit]
+                };
+                support::approved(&host, id(0xa1), &[], &units).await;
+                let started = json!({
+                    "unit": id(0xc1), "place": support::PLACE, "branch": "main",
+                    "at": support::AT, "seq": 1,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+                let planned = json!({
+                    "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+                });
+                support::write(&host, "v1.RepositoriesPlanned", planned).await;
+                let programs = flume(None);
+                let (older, at) = OLDER.split_once('@').unwrap();
+                let whole = json!({
+                    "decided_in": 4725, "supersedes": {"claim": older, "version": at},
+                });
+                let (name, at) = CLAIM.split_once('@').unwrap();
+                let versions = json!({"versions": [{"version": at, "base": null}]});
+                let says = |asked: &str, answer: &Value| {
+                    let said = Said::code(0).stdout(answer.to_string());
+                    programs.script("boom", &["show", asked, "--json"], said);
+                };
+                says(CLAIM, &whole);
+                if boom_says {
+                    says(name, &versions);
+                }
+                host.run = Box::new(programs);
+                let answer = added(&host).await;
+                if boom_says {
+                    assert_eq!(answer.text(), "");
+                    assert_eq!(answer.json, json!({"already": []}));
+                } else {
+                    assert!(answer.json["already_unread"].is_string());
+                }
+            });
+        }
     }
 
     #[test]

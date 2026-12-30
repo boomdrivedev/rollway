@@ -131,6 +131,15 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 - **WHEN** a queued unit with no bolt waits for a unit of its repository with no bolt, which is started and then merges
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the other has merged
 
+### Requirement: No unit that waits for planning starts
+
+A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. The refusal SHALL give as `next` the whole `rollway ask` of the rules that the unit waits for, and none where a proposal waits in its repository. No act SHALL put an amendment into the standing.
+
+#### Scenario: The start of a unit that waits for planning
+
+- **WHEN** the start of a unit that is tried again is judged, and `amended` holds an amendment of its ended try that replaced a version which the unit names
+- **THEN** the rules refuse it under `unit-waits-for-planning`, with `rollway ask <repository> <rule>` as `next`, and take it once the plan names no such version
+
 ### Requirement: A unit that has started goes on
 
 A unit that has started SHALL go on, whatever it waited for (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`).

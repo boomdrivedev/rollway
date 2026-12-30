@@ -30,6 +30,7 @@ use rollway_rules::{judge, Act};
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::idle::Idle;
 use super::starts::Starts;
 use super::watch::Written;
@@ -130,7 +131,8 @@ pub async fn approve(
     let maker = head.acts.maker(Some(signer.public_key()));
     let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
-    let starts = Starts::of(host, (standing, standing), None);
+    let known = amendments::known(host, standing).await?;
+    let starts = Starts::of(host, (&known, &known), None);
     let mut told = Page::new();
     starts.ask(&mut told);
     told.push(Words::new(

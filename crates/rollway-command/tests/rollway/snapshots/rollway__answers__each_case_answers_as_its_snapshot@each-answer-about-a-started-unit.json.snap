@@ -1,0 +1,73 @@
+---
+source: crates/rollway-command/tests/rollway/answers.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/answers/each-answer-about-a-started-unit.json
+---
+[
+  {
+    "name": "v1.WorkAttemptAmended",
+    "args": {
+      "amendment": {
+        "change": "Sign each change.",
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "replaces": "members-sign-every-act@0a0a0a0a0a0a"
+          }
+        ],
+        "follows": null,
+        "id": "00000000000000000000000000000001",
+        "made_by": "0af7651916cd43dd8448eb211c80319c",
+        "words": "Each act is signed, a change too."
+      },
+      "at": "2026-12-11T09:00:00Z",
+      "host": null,
+      "launch": "lch-070b4845d7dbd4a6ae5387a0df15fe7a",
+      "unit": "000000000000000000000000000000c1"
+    }
+  },
+  {
+    "name": "v1.WorkAttemptAmended",
+    "args": {
+      "amendment": {
+        "change": "The unit's new words hold now, since it rests on newer rules: members-sign-every-act@0c1d2e3f4a5b in the place of members-sign-every-act@0a0a0a0a0a0a. Make the work hold them.",
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "replaces": "members-sign-every-act@0a0a0a0a0a0a"
+          }
+        ],
+        "follows": null,
+        "id": "00000000000000000000000000000002",
+        "made_by": "0af7651916cd43dd8448eb211c80319c",
+        "words": "Each act is signed by its member's key."
+      },
+      "at": "2026-12-11T09:00:00Z",
+      "host": null,
+      "launch": "lch-b6a96750f16c292c68f649fbd4421c8d",
+      "unit": "000000000000000000000000000000c2"
+    }
+  },
+  {
+    "name": "v1.WorkAttemptAmended",
+    "args": {
+      "amendment": {
+        "change": "Nothing: the work and its words stay as they are. They make the newer rules hold: members-sign-every-act@0c1d2e3f4a5b in the place of members-sign-every-act@0a0a0a0a0a0a.",
+        "claims": [
+          {
+            "claim": "members-sign-every-act@0c1d2e3f4a5b",
+            "replaces": "members-sign-every-act@0a0a0a0a0a0a"
+          }
+        ],
+        "follows": null,
+        "id": "00000000000000000000000000000003",
+        "made_by": "0af7651916cd43dd8448eb211c80319c",
+        "words": "The words of keep-this."
+      },
+      "at": "2026-12-11T09:00:00Z",
+      "host": null,
+      "launch": "lch-8265c19c33dc4f597328369ec6c77540",
+      "unit": "000000000000000000000000000000c3"
+    }
+  }
+]

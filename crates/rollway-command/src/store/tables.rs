@@ -1200,6 +1200,8 @@ pub fn standing<E: Display>(
         owners,
         tries,
         bolt_tries,
+        // The store proves none of them, so the caller says which there are.
+        amended: Vec::new(),
     };
     standing.normalize();
     Ok(standing)
@@ -1911,7 +1913,11 @@ pub(crate) mod tests {
         }
         kit::run(Setup::default(), |kit| async move {
             let store = opened(&kit).await;
-            let nowhere = ["v1.BoltBranchCreated", "v1.BoltMergeStatusChanged"];
+            let nowhere = [
+                "v1.BoltBranchCreated",
+                "v1.BoltMergeStatusChanged",
+                "v1.WorkAttemptAmended",
+            ];
             for name in nowhere {
                 committed(&store, name, example(name)).await;
             }

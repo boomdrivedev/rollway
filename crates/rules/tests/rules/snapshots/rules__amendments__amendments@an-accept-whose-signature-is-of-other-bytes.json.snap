@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/an-accept-whose-signature-is-of-other-bytes.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "claims",
+    "words": "no member accepted an-export-writes-each-time-in-utc@222222222222: its accept carries no signature that verifies"
+  }
+]

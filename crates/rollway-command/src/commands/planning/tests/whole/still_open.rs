@@ -192,9 +192,9 @@ fn a_unit_with_two_changed_rules() {
     }
 }
 
-/// A rule that changed while its unit was at work: nothing asks of it until the
-/// unit has merged. It is then due as new work, and the session is given what
-/// the rule leaves open.
+/// A rule that changed while its unit was at work: a packet asks of the unit.
+/// Once the unit has merged, the rule is due as new work, and the session is
+/// given what the rule leaves open.
 #[test]
 fn a_rule_that_changed_while_its_unit_was_at_work() {
     kit::run(Setup::default(), |kit| async move {
@@ -206,10 +206,11 @@ fn a_rule_that_changed_while_its_unit_was_at_work() {
         });
         support::write(&host, "v1.UnitStarted", started).await;
         let shown = run.finds().await;
-        assert_eq!(shown.exit, 7, "{shown:?}");
+        assert_eq!(shown.exit, 5, "{shown:?}");
         let found = run_file(&run.folder, "found.json");
-        assert_eq!(found["held"][0]["rule"], NAMES);
-        assert_eq!(found["held"][0]["until"], "a-started-unit-has-ended");
+        assert_eq!(found["held"], json!([]));
+        let asked = run_file(&run.folder, "questions.json");
+        assert_eq!(asked["questions"][0]["begun"], true);
 
         let merged = json!({
             "unit": unit, "branch": "bolt/greetings", "revision": "a".repeat(40),

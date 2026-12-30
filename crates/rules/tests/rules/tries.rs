@@ -11,8 +11,8 @@ use rollway_rules::act::{Work, WorkType};
 use rollway_rules::records::{ended_unit, End, Fact, Launched, Places, Record, Started, UnitEnd};
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
-    due, judge, launch_id, turns, unit_brief, Act, BoltPlace, BoltStage, BoltState, Due, Rule,
-    Standing, TryEnd, UnitState,
+    due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
+    Due, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -678,6 +678,48 @@ fn a_start_names_its_launch_and_its_number() {
     assert_eq!(refuses(&chore, STARTED, of_bolt), Rule::WorkChangedSince);
     takes(&mut chore, STARTED, start_of(FIRST, 1, "trunk"));
     assert_eq!(states(&chore)[0], UnitState::Started);
+}
+
+/// A unit that is tried again after a try that had an amendment waits for planning,
+/// however the try ended: the rules refuse both forms of its start, and it has no
+/// turn, until the plan names no version that the amendment replaced. An amendment
+/// of another unit's try holds it back from nothing.
+#[test]
+fn a_unit_that_waits_for_planning_has_no_start() {
+    const OLDER: &str = "a-greeting-names-its-reader@000000000000";
+    const NEWER: &str = "a-greeting-names-its-reader@111111111111";
+    let amended = |launch: String| {
+        let amendment = json!({
+            "id": id(0x61), "follows": null, "made_by": PLACE,
+            "claims": [{"claim": NEWER, "replaces": OLDER}],
+            "words": "The new words.", "change": "What to change.",
+        });
+        let amendment = serde_json::from_value(amendment).unwrap();
+        AmendedTry { launch, amendment }
+    };
+    let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+    let again = start_of(FIRST, 2, OF_BOLT);
+    let has_turn = |standing: &Standing| turns(standing).iter().any(|unit| unit.id == id(FIRST));
+    for outcome in ["dropped", "refused", "canceled"] {
+        let mut standing = ended(outcome);
+        standing.plan.units[0].claims = vec![OLDER.to_owned()];
+        takes(&mut standing, RETRY, retry(FIRST, 1, None));
+        assert!(has_turn(&standing), "{outcome}, with no amendment");
+
+        let another = launch_id(DRIVE, WorkType::Unit, &id(SECOND), 1);
+        assert!(has_turn(&standing.with_amended(&[amended(another)])));
+
+        let mut waits = standing.with_amended(&[amended(launch.clone())]);
+        assert!(!has_turn(&waits), "{outcome}");
+        let rule = Rule::UnitWaitsForPlanning;
+        assert_eq!(refuses(&waits, STARTED, again.clone()), rule);
+        let by_unit = json!({"unit": id(FIRST)});
+        assert_eq!(refuses(&waits, "v1.UnitStarted", by_unit), rule);
+
+        waits.plan.units[0].claims = vec![NEWER.to_owned()];
+        assert!(has_turn(&waits), "{outcome}, once planning answered");
+        takes(&mut waits, STARTED, again.clone());
+    }
 }
 
 /// The plan holds nothing of a bolt's start, whatever its number.

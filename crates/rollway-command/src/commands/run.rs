@@ -20,7 +20,9 @@
 //!
 //! It also starts the place of each bolt, asks for its merge once its units
 //! have ended, and closes it in the plan once it has merged, by what
-//! [`rollway_rules::due`] says ([`super::bolts`]).
+//! [`rollway_rules::due`] says ([`super::bolts`]). Last it hands to flume each
+//! amendment of the work in flight that the rules let through
+//! ([`super::amendments`]).
 //!
 //! Rollway names the branch that a unit starts from, and no field of
 //! flume's names the bolt (flume-never-names-a-bolt).
@@ -30,7 +32,7 @@
 //! ([`crate::background`]), so a `rollway run` beside one says that a run is
 //! at work, and makes none.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
@@ -45,6 +47,7 @@ use rollway_rules::{
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
+use super::amendments::{self, Judged};
 use super::back;
 use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
 use super::follow::{not_given, Change, What, SLOW_WORK};
@@ -197,6 +200,7 @@ pub(super) async fn pass(
         drive: drive.clone(),
         standing,
         runs,
+        refused: BTreeSet::new(),
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -234,6 +238,11 @@ pub(super) async fn pass(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     pass.wrote(taken);
+    // Also of each unit that came back, which a member can have tried again
+    // before this pass starts anything.
+    let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
+    plan.refused = refused.map_err(Refused::Words)?;
+    plan.amended();
 
     let closes = bolts.closes(&plan.standing, &plan.runs.entered);
     let closes: Vec<_> = closes
@@ -319,6 +328,7 @@ pub(super) async fn pass(
     }
     let next = plan.due(&places);
     pass.not_started.extend(plan.landed());
+    pass.not_started.extend(plan.wait_for_planning(host));
     let asking = Asking {
         host,
         recipient,
@@ -420,6 +430,15 @@ pub(super) async fn pass(
             Err(why) => Err(why),
         },
     };
+    // Last, so that a slow read of Boom holds back no launch, and so that a
+    // unit that this pass started gets its amendments in it.
+    match amendments::looked((&host.store, &*host.run), clones, bolts).await {
+        Ok(look) => pass.amendments = look.handed_over(&*host.run),
+        Err(why) => {
+            let change = Change::of("", "the amendments", What::NotRead).with_words(why);
+            pass.of_bolt("amendments", change);
+        }
+    }
     let left = left.unwrap_or_else(|why| {
         let unit = "the planning runs' places";
         let change = Change::of("", unit, What::NotEnded).with_words(why);
@@ -544,6 +563,10 @@ pub(super) struct Plan {
     pub(super) drive: String,
     pub(super) standing: Standing,
     pub(super) runs: Runs,
+    /// The ids of the amendments of ended tries that were refused for what they
+    /// are, as the pass read them once. Each other one has its unit wait for
+    /// planning, also one that was written since.
+    pub(super) refused: BTreeSet<String>,
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -701,7 +724,7 @@ impl Unrecorded {
 }
 
 impl Named {
-    fn of(unit: &Unit) -> Named {
+    pub(super) fn of(unit: &Unit) -> Named {
         Named {
             unit: unit.id.clone(),
             repository: unit.repository.clone(),
@@ -710,7 +733,7 @@ impl Named {
     }
 
     /// The unit as JSON, with `more` beside its own fields.
-    fn json(&self, more: Value) -> Value {
+    pub(super) fn json(&self, more: Value) -> Value {
         let mut value = json!({
             "unit": self.unit,
             "repository": self.repository,
@@ -724,6 +747,15 @@ impl Named {
 }
 
 impl Plan {
+    /// Gives the plan the amendments of its ended tries, so that the rules start
+    /// no unit that waits for planning.
+    fn amended(&mut self) {
+        let amended = self
+            .standing
+            .amended_tries(&self.runs.amended, &self.refused);
+        self.standing.amended = amended;
+    }
+
     /// What is due, where `places` is what is known of the bolts.
     pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
         due(&self.standing, places)
@@ -740,6 +772,21 @@ impl Plan {
         units
             .map(|unit| (Named::of(unit), LANDED.to_owned()))
             .collect()
+    }
+
+    /// Each queued unit that waits for planning before it starts again, in a bolt
+    /// that is open or in none, with what a person does about it.
+    fn wait_for_planning(&self, host: &Host) -> Vec<(Named, String)> {
+        let plan = &self.standing.plan;
+        let units = plan.units.iter().filter(|unit| {
+            let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
+            bolt.is_none_or(|bolt| bolt.is_open())
+        });
+        let waits = units.filter_map(|unit| {
+            let why = amendments::waits_for_planning(host, &self.standing, unit)?;
+            Some((Named::of(unit), why))
+        });
+        waits.collect()
     }
 
     /// Takes `records`, the launches and ends of one read of flume's store,
@@ -925,13 +972,14 @@ impl Plan {
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
         let read = host.store.reading(|reading| reading.plan()).await?;
         (self.standing, self.runs) = read;
+        self.amended();
         Ok(())
     }
 
     /// Why nothing is asked of flume for `unit`, which was due as an earlier
     /// read of the plan gave it, now that the plan stands as it does; none
     /// where it is due as it was. `places` is what is known of the bolts.
-    fn passed_over(&self, unit: &Unit, places: &[BoltPlace]) -> Option<String> {
+    fn passed_over(&self, host: &Host, unit: &Unit, places: &[BoltPlace]) -> Option<String> {
         let Some(now) = self.standing.plan.unit(&unit.id) else {
             return Some(DROPPED.to_owned());
         };
@@ -948,6 +996,9 @@ impl Plan {
             }
             UnitState::Queued if now != unit => {
                 format!("it was changed in the plan {before}, so a later pass starts it as it stands now")
+            }
+            UnitState::Queued if self.standing.waits_for_planning(now) => {
+                return amendments::waits_for_planning(host, &self.standing, now);
             }
             UnitState::Queued => {
                 let is_due = self.due(places).contains(&Due::StartUnit(unit.id.clone()));
@@ -1030,7 +1081,7 @@ impl Plan {
     ) -> Result<(), String> {
         let read = self.read_again(host).await;
         read.map_err(|why| unread_plan(&why))?;
-        if let Some(why) = self.passed_over(unit, places) {
+        if let Some(why) = self.passed_over(host, unit, places) {
             return Err(why);
         }
         let attempt = self.standing.tries(&unit.id).len() + 1;
@@ -1184,6 +1235,8 @@ pub(super) struct Pass {
     /// What changed of each bolt, by its id, with how many units had moved
     /// before it.
     pub(super) bolts: Vec<(usize, String, Change)>,
+    /// Each amendment that no place had taken, with what became of it.
+    pub(super) amendments: Vec<Judged>,
     /// How many events it wrote to Rollway's store.
     pub(super) events: u64,
 }
@@ -1355,6 +1408,16 @@ impl Pass {
             listed.push(unit.json(json!({ "number": number, "why": why })));
         }
         json["unrecorded"] = Value::Array(listed);
+        for each in &self.amendments {
+            let Named {
+                repository, name, ..
+            } = &each.unit;
+            let of = format!("{repository} {name}");
+            let (word, told) = (each.word(), each.told());
+            text.push_str(&format!("{word} {}: {told}\n", of.trim_start()));
+        }
+        let listed = self.amendments.iter().map(Judged::json);
+        json["amendments"] = Value::Array(listed.collect());
         let slow = |change: &Change| {
             let words = change.words.as_deref();
             change.change == What::NotRead && words.is_some_and(flume::is_slow)
@@ -1455,6 +1518,7 @@ pub(super) mod tests {
             drive: "local".into(),
             standing,
             runs,
+            refused: BTreeSet::new(),
         }
     }
 
@@ -1504,7 +1568,28 @@ pub(super) mod tests {
 mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
-    use crate::commands::support::{id, CLAIM};
+    use crate::commands::support::{self, id, CLAIM, PLACE};
+    use weir_resident::kit::{self, Setup};
+
+    /// Has the unit 1 of `plan` be tried again after a try that had an amendment.
+    fn amended_before(plan: &mut Plan) {
+        let launch = launch_id("local", WorkType::Unit, &id(0xc1), 1);
+        let ended = json!({
+            "launch": launch, "outcome": "dropped", "words": null, "head": null, "asked": null,
+        });
+        let ended = serde_json::from_value(ended).unwrap();
+        plan.standing.tries.insert(id(0xc1), vec![ended]);
+        let amended = json!({
+            "unit": id(0xc1), "launch": launch, "host": null, "at": super::tests::LATER,
+            "amendment": {
+                "id": id(0x61), "follows": null, "made_by": PLACE,
+                "claims": [{"claim": "a-newer-rule@222222222222", "replaces": CLAIM}],
+                "words": "The new words.", "change": "What to change.",
+            },
+        });
+        plan.runs.amended = vec![serde_json::from_value(amended).unwrap()];
+        plan.amended();
+    }
 
     fn launch(plan: &Plan, unit: &Unit) -> Launch {
         let folder = PathBuf::from("/clones/rollway");
@@ -1598,7 +1683,7 @@ mod launches {
     #[test]
     fn a_unit_that_is_due_no_more() {
         type Change = fn(&mut Plan);
-        let cases: [(Change, Option<&str>); 6] = [
+        let cases: [(Change, Option<&str>); 7] = [
             (|_| {}, None),
             (
                 |plan| plan.standing.plan.units[0].state = UnitState::Dropped,
@@ -1620,23 +1705,27 @@ mod launches {
                 |plan| plan.standing.plan.units[0].state = UnitState::Started,
                 Some("the plan holds it as started"),
             ),
+            (amended_before, Some(amendments::WAITS_FOR_PLANNING)),
         ];
-        for (changes, why) in cases {
-            let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other-bolt")];
-            let mut plan = plan(bolts, vec![unit(1, Some(1), "first", &[])]);
-            let places = [1, 2].map(|n| BoltPlace {
-                bolt: id(0xb0 + n),
-                stage: BoltStage::BranchCreated,
-                head_commit: None,
-            });
-            let read = plan.standing.plan.units[0].clone();
-            changes(&mut plan);
-            let said = plan.passed_over(&read, &places);
-            match why {
-                None => assert_eq!(said, None),
-                Some(why) => assert!(said.as_ref().unwrap().starts_with(why), "{said:?}"),
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            for (changes, why) in cases {
+                let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other-bolt")];
+                let mut plan = plan(bolts, vec![unit(1, Some(1), "first", &[])]);
+                let places = [1, 2].map(|n| BoltPlace {
+                    bolt: id(0xb0 + n),
+                    stage: BoltStage::BranchCreated,
+                    head_commit: None,
+                });
+                let read = plan.standing.plan.units[0].clone();
+                changes(&mut plan);
+                let said = plan.passed_over(&host, &read, &places);
+                match why {
+                    None => assert_eq!(said, None),
+                    Some(why) => assert!(said.as_ref().unwrap().starts_with(why), "{said:?}"),
+                }
             }
-        }
+        });
     }
 
     /// The launch of a unit with no bolt names the branch that its start holds.
@@ -1895,7 +1984,7 @@ mod records {
 
 /// flume as the tests of a whole pass script it, on the drive `local`.
 #[cfg(test)]
-mod scripts {
+pub(super) mod scripts {
     use std::io;
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -1950,7 +2039,7 @@ mod scripts {
 
     /// The plan of the drive `local`'s store in `folders`, read as another
     /// command reads it, on a thread of its own.
-    pub(super) fn plan_now(folders: &Folders) -> Standing {
+    pub(in crate::commands) fn plan_now(folders: &Folders) -> Standing {
         let store = beside(folders);
         let read = std::thread::spawn(move || runtime().block_on(store.read()));
         read.join().unwrap().expect("the store is shut").0
@@ -2704,6 +2793,7 @@ mod pass {
                     "started": [{"unit": second, "repository": ROLLWAY, "name": "second", "number": 40}],
                     "not_started": [],
                     "unrecorded": [],
+                    "amendments": [],
                     "bolts": [],
                 })
             );

@@ -1,0 +1,31 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/one-behind-another-that-waits.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the signed accept of an-export-writes-each-time-in-utc@222222222222, which was not read yet"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the amendment 000000000000000000000000000000a1 before it"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a3",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "it names no planning run"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a4",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the amendment 000000000000000000000000000000a1 before it"
+  }
+]

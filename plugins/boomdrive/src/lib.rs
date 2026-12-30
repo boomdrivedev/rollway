@@ -1,6 +1,6 @@
 //! Rollway's Boomdrive plugin: the packages of its kinds, which flume reads
 //! from the plugin's kinds folder by the source `rollway`. It holds each
-//! version of the kind `rollway/plan`, `kinds/plan@1` to `kinds/plan@8`.
+//! version of the kind `rollway/plan`, `kinds/plan@1` to `kinds/plan@9`.
 //! The number 6 is not used here. The kind is a planning run whose stages
 //! climb the ladder from code to a small model to a larger model, and which from version 3 plans new work
 //! in one session of the larger model, which from version 4 asks a person its

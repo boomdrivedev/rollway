@@ -494,14 +494,62 @@ unit that did not start for another reason, with why, and the next pass
 asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`. For
+person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. For
 a unit's kind the answer gives the command as the unit's `command`.
+
+Where a claim changes while a unit's agent works, planning writes an
+amendment for that attempt, and no member's yes is asked for it. It gives the
+unit's words and what to change, or says that the work stays as it is. The
+answer of `rollway ask` names each such unit in `planned.amended`, and in
+`planned.left` each that changed while the run went on, whose rules wait for
+another run. Planning never splits, cancels or moves a unit that has started:
+where one needs that, the planning run asks the member, who ends the unit's
+place in Flume first. Where an amendment is refused for `follows`, `claims` or
+`made_by`, the claim waits again. Where it is refused for `landed` or `ended`, the
+claim does not wait for it. A unit that came back after a try with an amendment
+and is tried again then `waits for planning`, whether or not its place took the
+amendment: it starts by itself once an approved plan rests on the rule as it
+stands. Do not try it again. Its line in `rollway plan` gives the `rollway ask` that has
+planning answer, also where no intent of the rule is in progress. On a
+drive with the cloud one more run answers for the unit by itself, and after that
+a member asks. On a drive with no cloud a member's next ask answers for it: its
+brief names each refused amendment in `refused_amendments`. Where the store does
+not read, the ask names none and says why, in JSON as `refused_unread`.
+
+A pass judges each after its launches and hands a
+good one to flume, which gives it to the agent. The JSON of `rollway run` and
+of `rollway status` lists each that the place had not taken as `amendments`,
+with its `amendment_id`, `launch`, `answer`, `reason` and `words`:
+
+- `handed_over`: flume keeps it. The words say where the work is in the merge
+  queue already, and can land without it.
+- `waits`: the words name what it waits for: the unit's place, which is not
+  there before flume took the launch that the unit's start names, the accept of a
+  claim, an earlier amendment, or what did not read. The next pass judges it
+  again, and `rollway run --follow` makes one within about a minute.
+- `refused`: it never goes to the agent, for one reason of five. `landed` and
+  `ended`: the work is over. `follows`: it does not follow the last amendment
+  that the place took. `claims`: a claim of it is not in force by a member's
+  accept, or replaces no version that the unit rests on. `made_by`: no planning
+  run of the drive made it.
+- `not_kept`: flume found a fault in the amendment itself, which `reason`
+  names, and the amendments after it go on.
+- `due`, in the status alone: the next pass asks flume to keep it. One that
+  flume does not keep stays `due` there, since the status asks flume to keep
+  nothing.
+
+A drive with no cloud keeps no record of a refusal. Each pass and
+`rollway status` judge the amendment again and give the same answer while no
+record changed, also after flume removed the place. On a drive with the cloud
+the broker answers, and the status gives `amendments` as null. The broker
+judges none of the earlier ones again when a drive joins an account.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
 
 Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 `each-drive-has-one-broker-that-hands-its-work-to-its-machines`,
+`a-changed-claim-reaches-work-in-flight-as-an-amendment`,
 `a-unit-starts-in-the-plan-before-its-launch-is-asked-for`,
 `a-launch-belongs-to-the-unit-whose-start-names-its-id`,
 `flume-never-names-a-bolt`, `a-reader-keeps-its-own-position`,
@@ -510,7 +558,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@8`, as `walk` and
+are the command stages of the flume kind `rollway/plan@9`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
