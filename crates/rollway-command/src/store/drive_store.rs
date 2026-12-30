@@ -248,14 +248,25 @@ pub enum WriteError {
 /// in the time that an opening waited.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Behind {
-    /// How long the opening waited, or none where the cloud was out of
-    /// reach.
-    pub within: Option<Duration>,
+    /// What kept the copy from catching up.
+    pub cause: Cause,
     /// When the copy last held what the cloud held, in RFC 3339, or none
     /// where no opening on this host found that it did.
     pub since: Option<String>,
-    /// Why it did not catch up, in weir's words.
+    /// Why it did not catch up: in weir's words, or in those of
+    /// [`Cause::NoKey`].
     pub why: String,
+}
+
+/// What kept a host's copy from catching up with the cloud.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Cause {
+    /// The computer keeps no key for the cloud: what a person is told.
+    NoKey(String),
+    /// The cloud was out of reach.
+    Unreached,
+    /// The copy did not hold it all after an opening waited this long.
+    Within(Duration),
 }
 
 /// The act of each of `events`, none of one of [`NO_ACTS`], or why another is
@@ -465,6 +476,9 @@ pub struct DriveStore {
     /// Whether the cloud was in reach, or why not, which each clone of the
     /// store shares: a command tries that once.
     reached: Arc<OnceCell<Result<(), String>>>,
+    /// What a person is told where the computer keeps no key for the cloud,
+    /// which each clone of the store shares: a command looks for it once.
+    no_key: Arc<OnceCell<Option<String>>>,
     /// Tells a person what the command waits for, where there is one to tell.
     tells: Option<Tells>,
     /// What was told, which each clone of the store shares: each once.
@@ -1080,6 +1094,7 @@ impl DriveStore {
             needs_source: false,
             is_at_once: false,
             reached: Arc::default(),
+            no_key: Arc::default(),
             tells: None,
             told: Arc::default(),
             gives: None,
@@ -1273,23 +1288,40 @@ impl DriveStore {
         wait.await
     }
 
-    /// How this command waits for an answer of the cloud. One that only reads
-    /// first tries whether the cloud is in reach, once.
+    /// How this command waits for an answer of the cloud: not at all where the
+    /// computer keeps no key for it, which each command looks for once. One
+    /// that only reads tries beside that whether the cloud is in reach, once.
     async fn wait(&self) -> Wait {
-        if !self.is_at_once {
-            return Wait::Whole;
-        }
-        let accounts = self.accounts.as_ref();
-        let Some(attached) = accounts.and_then(|accounts| accounts.ledger_of(&self.drive)) else {
-            return Wait::Usual;
+        let usual = if self.is_at_once {
+            Wait::Usual
+        } else {
+            Wait::Whole
         };
-        let reached = self
-            .reached
-            .get_or_init(|| cloud::reach(&attached.host_toml));
-        match reached.await {
-            Ok(()) => Wait::Usual,
-            Err(_) => Wait::None,
+        let accounts = self.accounts.as_ref();
+        let Some((accounts, attached)) =
+            accounts.and_then(|accounts| Some((accounts, accounts.ledger_of(&self.drive)?)))
+        else {
+            return usual;
+        };
+        let no_key = self.no_key.get_or_init(|| accounts.no_key(&self.drive));
+        let reached = async {
+            if !self.is_at_once {
+                return true;
+            }
+            let reach = || cloud::reach(&attached.host_toml);
+            self.reached.get_or_init(reach).await.is_ok()
+        };
+        match tokio::join!(no_key, reached) {
+            (Some(_), _) => Wait::NoKey,
+            (None, true) => usual,
+            (None, false) => Wait::None,
         }
+    }
+
+    /// What a person is told where this command found that the computer keeps
+    /// no key for the cloud.
+    fn told_of_no_key(&self) -> Option<&String> {
+        self.no_key.get()?.as_ref()
     }
 
     /// The copy that this store's reads and writes went on from, where it
@@ -1513,7 +1545,8 @@ impl DriveStore {
     /// Waits up to `pull_for` for the host's copy to hold what the cloud
     /// holds, and keeps when it did; a command that only reads waits as
     /// [`DriveStore::at_once`] says, and not at all where the cloud `is_silent`,
-    /// having left the ask for the ledger's head unanswered. Where the copy
+    /// having left the ask for the ledger's head unanswered, nor where the
+    /// computer keeps no key for it. Where the copy
     /// does not catch up in time, the store is
     /// [`DriveStore::behind`], and no later opening of it waits again. A
     /// store with no backend is its own source and waits for nothing.
@@ -1542,16 +1575,14 @@ impl DriveStore {
                     .reached
                     .get()
                     .and_then(|reached| reached.as_ref().err());
-                let why = match unreached {
-                    Some(unreached) => format!("{unreached}; {not}"),
-                    None => not.to_string(),
+                let (cause, why) = match (self.told_of_no_key(), unreached) {
+                    (Some(told), _) => (Cause::NoKey(told.clone()), told.clone()),
+                    (None, Some(unreached)) => (Cause::Unreached, format!("{unreached}; {not}")),
+                    (None, None) if wait == Wait::None => (Cause::Unreached, not.to_string()),
+                    (None, None) => (Cause::Within(within), not.to_string()),
                 };
                 let mut behind = self.behind.lock().unwrap_or_else(PoisonError::into_inner);
-                *behind = Some(Behind {
-                    within: (wait != Wait::None).then_some(within),
-                    since,
-                    why,
-                });
+                *behind = Some(Behind { cause, since, why });
             }
         }
     }
@@ -1680,11 +1711,16 @@ impl DriveStore {
 
     /// Waits up to `push_for` for none of the store's events to wait on the
     /// cloud, where the store has a backend, and says whether one still does.
+    /// It waits for none where the computer keeps no key for the cloud.
     async fn wait_for_push(&self, store: &OpenStore) -> Reached {
+        let push_for = match self.told_of_no_key() {
+            Some(_) => Duration::ZERO,
+            None => self.push_for,
+        };
         let pushed = async {
             let started = Instant::now();
             while waiting(store) > 0 {
-                if started.elapsed() >= self.push_for {
+                if started.elapsed() >= push_for {
                     return Reached::Waits;
                 }
                 tokio::time::sleep(LOOKS_EVERY).await;

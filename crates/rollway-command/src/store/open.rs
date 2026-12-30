@@ -23,7 +23,7 @@ use weir_resident::store::{OpenError, OpenStore, Opening, STORES};
 use weir_resident::sync::{Attached, AttachedTokens};
 use weir_resident::tasks::Tasks;
 
-use super::{fields, materialize, spoken, STORE};
+use super::{cloud, fields, materialize, spoken, STORE};
 use crate::ledger::Ledger;
 
 /// The first word of each call that the host signs to the cloud, as
@@ -218,6 +218,18 @@ impl Accounts {
         Some(self.through(host_toml))
     }
 
+    /// What a person is told where the computer keeps no key for the account
+    /// whose drive `drive` is; none where it keeps one, and where no account
+    /// names the drive. A key store that does not answer says nothing of
+    /// whether it keeps one, and the sync says that.
+    pub async fn no_key(&self, drive: &DriveId) -> Option<String> {
+        let host_toml = self.ledger_of(drive)?.host_toml;
+        let attachment = weir_attach::read_attachment(&host_toml).ok()??;
+        let halt = Halt::default();
+        let kept = weir_attach::key_of(&host_toml, &attachment, &*self.keys, &halt).await;
+        matches!(kept, Err(KeyError::NoneKept(_))).then(|| cloud::no_key(&attachment))
+    }
+
     /// The first account's `host.toml`, in the order of their folders'
     /// names, that reads and that `is_it` takes.
     fn first(&self, is_it: impl Fn(&weir_attach::Attachment) -> bool) -> Option<PathBuf> {
@@ -380,6 +392,19 @@ pub(crate) mod tests {
 
         fn read<'a>(&'a self, _: &'a KeyName, _: &'a Halt) -> Read<'a> {
             Box::pin(async { HostKey::make().map(Some) })
+        }
+    }
+
+    /// The key store of a computer that keeps no key.
+    pub(crate) struct NoKeys;
+
+    impl KeyStore for NoKeys {
+        fn keep(&self, _: &KeyName, _: &HostKey) -> Result<(), KeyError> {
+            Ok(())
+        }
+
+        fn read<'a>(&'a self, _: &'a KeyName, _: &'a Halt) -> Read<'a> {
+            Box::pin(async { Ok(None) })
         }
     }
 

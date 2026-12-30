@@ -337,7 +337,7 @@ Where the push of a signed act has not ended once the write's wait of 30 seconds
 
 ### Requirement: An answer says from when the ledger is where it was not read just now
 
-Where the cloud gave no head of the drive's ledger just now, the words told before the signature and the answer SHALL say from when the ledger is, and that a key revoked since then still counts here. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
+Where the cloud gave no head of the drive's ledger just now, the words told before the signature and the answer SHALL say from when the ledger is, and that a key revoked since then still counts here. Where the computer keeps no key for the cloud, they SHALL give that as why the ledger is not newer. The JSON's `ledger_as_last_read` SHALL give that time as `since`, null where this host kept none, and SHALL be absent where the ledger was read just now.
 
 #### Scenario: A yes while the ledger is as last read
 

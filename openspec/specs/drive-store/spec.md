@@ -681,6 +681,15 @@ Where a command that only reads has a connection to the cloud, it SHALL wait up 
 - **WHEN** the cloud answers the pull of `rollway plan` within 2,000 milliseconds
 - **THEN** the answer holds what the cloud held, and says nothing of a last reading
 
+### Requirement: A computer with no key for the cloud says so at once
+
+On a drive with the cloud, each command SHALL look once whether the computer keeps the key that its `host.toml` signs in with. Where it keeps none, the command SHALL wait for no answer of the cloud: not for the ledger's head, the store's events or a push. Where it goes on from the copy as last read, or is refused as a planning run is, its words SHALL say that the computer has no key for the cloud, and not that the cloud can't be reached or that the copy did not catch up. They SHALL say what to do: attach the computer again with an attach code from the account's Machines page, whose address they give, by the command that the page shows (`a-wait-or-a-failure-shows-where-the-person-acted`). A key store that does not answer SHALL NOT count as one that keeps no key.
+
+#### Scenario: A computer with no key
+
+- **WHEN** an account's `host.toml` attaches the drive, the computer keeps no key for it, and `rollway plan` runs
+- **THEN** it answers from the host's copy with no wait for the cloud, and its first line says that the computer has no key for the cloud, how to attach it again and how old the copy is
+
 ### Requirement: A command that waits for the cloud says so
 
 Where a wait for the cloud's events, for its ledger's head or for a push lasts longer than 2,000 milliseconds, a command SHALL say on standard error what it waits for, each such thing once. With `--json`, and in a planning run, it SHALL say nothing of it.
