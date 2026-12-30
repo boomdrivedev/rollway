@@ -68,7 +68,7 @@ Rollway SHALL ask flume to run a unit under the unit's name and kind, in the uni
 
 ### Requirement: A launch's brief carries its unit alone
 
-The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL say how each earlier try of the unit ended, with the words of that end and those of the retry after it. It SHALL hold nothing of another unit.
+The brief of a unit's launch SHALL hold the unit's words, each claim that it makes hold by name and version, and its bolt's name, each left out where the unit has none. It SHALL say how each earlier try of the unit ended, with the words of that end and those of the retry after it. The words of the newest retry SHALL stand last in the brief, after everything else. Wherever the brief gives a retry's words, it SHALL say who wrote them, the member by their id or the agent by its place, and that nobody approved them. It SHALL ask the agent to stop short and ask where the newest words ask for more than what was approved. It SHALL hold nothing of another unit.
 
 #### Scenario: The brief of a unit
 
@@ -78,7 +78,12 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 #### Scenario: The brief of a unit tried again
 
 - **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
-- **THEN** the brief says that its place was dropped, and holds the words of the retry
+- **THEN** the brief says that its place was dropped, who wrote the words of the retry, that nobody approved them, and that the agent stops short where they ask for more than was approved, and ends with those words
+
+#### Scenario: The brief of a unit tried again twice
+
+- **WHEN** a unit came back twice, and each retry gave words
+- **THEN** the brief gives the first retry's words with the try that they answered and who wrote them, and only the second's at its end
 
 #### Scenario: The same brief from both builds
 
