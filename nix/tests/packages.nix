@@ -7,40 +7,13 @@
 # consumer takes a version as the tag it pins
 # (no-file-of-a-tree-carries-a-version); its default the same package; its
 # Claude Code plugin, the tree's plugins/claude-code, at the revision that
-# rollway carries (plugins-come-from-the-tools-flake); its two
-# WebAssembly modules, rollway-rules-wasm and rollway-brief-wasm, at the
-# revision that rollway carries, each built on its own crate by the script
-# that rules:test and brief:test build the modules with, with the
-# wasm-bindgen CLI at the version Cargo.lock locks and the wasm-opt of the
-# binaryen release devenv.nix asserts
-# (rollways-flake-gives-its-rules-as-webassembly-built-for-size;
-# a-tools-webassembly-module-has-one-recipe-built-for-size;
-# tools-at-their-pinned-versions); and packages for the three systems
-# alone. boom's nix/tests/packages.nix as boom's change
+# rollway carries (plugins-come-from-the-tools-flake); and packages for the
+# three systems alone. boom's nix/tests/packages.nix as boom's change
 # booms-flake-gives-boom-and-its-plugin-at-one-revision leaves it, for
-# Rollway's package and its plugin, with boom's cases of boom-judge-wasm
-# at boomdrivedev/boom 82fa703d for each of Rollway's WebAssembly modules:
-# its revision, its script, its wasm-bindgen and its wasm-opt.
+# Rollway's package and its plugin.
 t:
 let
   inherit (t) lib outputs systems;
-
-  # The version Cargo.lock locks for the crate wasm-bindgen.
-  wasmBindgen =
-    (lib.findFirst (locked: locked.name == "wasm-bindgen") {
-      version = "none";
-    } t.cargoLock.package).version;
-  # The binaryen release devenv.nix asserts of the flake's nixpkgs, which
-  # the shell's wasm-opt is.
-  binaryen =
-    let
-      asserted = lib.findFirst (match: match != null) [ "none" ] (
-        map (builtins.match " *assert flakePkgs\\.binaryen\\.version == \"(.*)\";") (
-          lib.splitString "\n" (builtins.readFile ../../devenv.nix)
-        )
-      );
-    in
-    builtins.head asserted;
 
   # Each system the flake gives, with its packages.
   given = lib.filter (system: outputs.packages ? ${system}) systems;
@@ -77,21 +50,6 @@ let
         carried == revision
       ) "packages.${system}.${name} gives ${carried} as its revision, not ${revision}"
     ) given;
-
-  # The crates that the flake gives as WebAssembly modules, and the name of
-  # each one's package.
-  crates = [
-    "rollway-rules"
-    "rollway-brief"
-  ];
-  module = crate: "${crate}-wasm";
-  modules = map module crates;
-
-  # What `check` gives for each system of `given` and each module: it takes
-  # the system, the module's crate and its package's name.
-  eachModule =
-    check:
-    lib.concatMap (system: lib.concatMap (crate: check system crate (module crate)) crates) given;
 in
 {
   "No package names a version" = lib.concatLists (
@@ -151,41 +109,6 @@ in
     atRollways "rollway-claude-plugin" (t.outputsAt { inherit rev; }) rev
     ++ atRollways "rollway-claude-plugin" (t.outputsAt { inherit dirtyRev; }) dirtyRev
     ++ atRollways "rollway-claude-plugin" outputs "unknown";
-
-  "Each WebAssembly module is at rollway's revision" = lib.concatMap (
-    name:
-    atRollways name (t.outputsAt { inherit rev; }) rev
-    ++ atRollways name (t.outputsAt { inherit dirtyRev; }) dirtyRev
-    ++ atRollways name outputs "unknown"
-  ) modules;
-
-  "Each WebAssembly module is built by the one script on its own crate" = eachModule (
-    system: crate: name:
-    let
-      buildPhase = (package system name).buildPhase or "none";
-    in
-    t.expect (lib.hasInfix "crates/rules/build-wasm.sh ${crate} " buildPhase) "packages.${system}.${name}'s buildPhase runs ${builtins.toJSON buildPhase}, not crates/rules/build-wasm.sh on ${crate}"
-  );
-
-  "Each WebAssembly module's wasm-bindgen is Cargo.lock's" = eachModule (
-    system: _: name:
-    let
-      cli = (package system name).wasmBindgen.version or "none";
-    in
-    t.expect (
-      cli == wasmBindgen
-    ) "packages.${system}.${name} builds with wasm-bindgen ${cli}, not Cargo.lock's ${wasmBindgen}"
-  );
-
-  "Each WebAssembly module's wasm-opt is the shell's" = eachModule (
-    system: _: name:
-    let
-      wasmOpt = (package system name).wasmOpt.version or "none";
-    in
-    t.expect (
-      wasmOpt == binaryen
-    ) "packages.${system}.${name} builds with binaryen ${wasmOpt}, not devenv.nix's ${binaryen}"
-  );
 
   "Three systems" = t.expect (
     builtins.attrNames outputs.packages == lib.sort lib.lessThan systems

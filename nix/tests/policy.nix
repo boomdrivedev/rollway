@@ -1,16 +1,19 @@
 # nix:test: timber's policy for Rollway, .config/timber.toml, read as
 # TOML, holds what the spec versioning says of Rollway's component, its
-# paths and its bump: one component, rollway, of the program's three
-# archives, each built by its task crates/rollway/dist.sh runs in, with the
-# prefix v, whose paths hold each file that a version of Rollway is made
+# paths and its bump: one component, rollway, of five archives, the
+# program's three, each built by its task crates/rollway/dist.sh runs in, and
+# the two WebAssembly modules', each built by its task
+# crates/rules/dist-wasm.sh runs in, with the prefix v, whose paths hold each file that a version of Rollway is made
 # from and no file that no host takes, and the bump that cliff.toml's
 # [bump] gave (`a-version-belongs-to-a-declared-component`), and its
 # signer main, the workflow timber on main, and its signer forge, the
 # workflow sluice on main, which the tree holds, with the acceptance of a
 # version on main's provenance and on forge's verdict of each archive, and
-# its GitHub release, which holds the three
-# (`timber-signs-in-a-ci-job-by-its-workflow-identity`). Two functions,
-# `findings` and `signing`, give a line for each break, each naming its
+# its GitHub release, which holds the five
+# (`timber-signs-in-a-ci-job-by-its-workflow-identity`). sluice's gate,
+# .config/sluice.toml, builds each output that the policy names, on GitHub's
+# machines, in each merge into main and into a bolt. Three functions,
+# `findings`, `signing` and `gating`, give a line for each break, each naming its
 # table or its key and, for a path, the file; the cases run them on the
 # tree's policy and on copies that each case breaks. timber reads the policy only
 # at a landed revision (`the-policy-is-read-from-a-landed-revision`); this
@@ -24,6 +27,7 @@ let
   inherit (t) lib;
 
   policy = builtins.fromTOML (builtins.readFile ../../.config/timber.toml);
+  gate = builtins.fromTOML (builtins.readFile ../../.config/sluice.toml);
 
   # The files that a version of Rollway is made from: what Rollway's flake
   # builds rollway and its Claude Code plugin from, with the Boomdrive
@@ -49,11 +53,25 @@ let
     "rust-toolchain.toml"
   ];
 
-  # The program's archives, each built by the task `rollway:dist-<system>`.
-  archives = map (system: {
-    file = "rollway-${system}.tar.gz";
-    task = "rollway:dist-${system}";
-  }) t.systems;
+  # The WebAssembly modules' archives, each built by its crate's task.
+  modules = [
+    {
+      file = "rollway-rules-wasm.tar.gz";
+      task = "rules:dist-wasm";
+    }
+    {
+      file = "rollway-brief-wasm.tar.gz";
+      task = "brief:dist-wasm";
+    }
+  ];
+  # The archives of a version: the program's, each built by the task
+  # `rollway:dist-<system>`, and the modules'.
+  archives =
+    map (system: {
+      file = "rollway-${system}.tar.gz";
+      task = "rollway:dist-${system}";
+    }) t.systems
+    ++ modules;
   files = map (archive: archive.file) archives;
   tasks = map (archive: archive.task) archives;
   sorted = lib.sort lib.lessThan;
@@ -98,7 +116,7 @@ let
     builtins.match ".*(^|[^A-Za-z0-9_-])${lib.escapeRegex word}([^A-Za-z0-9_-]|$).*" line != null;
 
   # A line for each break of the versioning requirements `timber's policy
-  # declares Rollway as one component of three archives`, `The component's
+  # declares Rollway as one component of five archives`, `The component's
   # paths are what a host takes of Rollway at its tag` and `timber's
   # policy gives Rollway's bump` in `policy`.
   findings =
@@ -161,15 +179,10 @@ let
       ) noHost
     )
     # Each archive is built by its own task.
-    ++
-      t.expect
-        (
-          (policy.build.outputs or { })
-          == lib.listToAttrs (map (a: lib.nameValuePair a.file { inherit (a) task; }) archives)
-        )
-        "[build.outputs] is ${
-          json (policy.build.outputs or null)
-        }, not each archive by its rollway:dist-<system>"
+    ++ t.expect (
+      (policy.build.outputs or { })
+      == lib.listToAttrs (map (a: lib.nameValuePair a.file { inherit (a) task; }) archives)
+    ) "[build.outputs] is ${json (policy.build.outputs or null)}, not each archive by its own task"
     # The version's GitHub release holds the archives.
     ++ (
       let
@@ -275,6 +288,53 @@ let
       ) (policy.acceptance.require or [ ])) "[acceptance] requires no verdict of ${task} signed by forge"
     ) tasks;
 
+  # A line for each break of the module-archives requirement "The merge gate
+  # builds the modules on GitHub's machine" in `gate`, sluice's, for the outputs
+  # that `policy`, timber's, names
+  # (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names`).
+  gating =
+    gate: policy:
+    let
+      json = builtins.toJSON;
+      built = lib.mapAttrsToList (_: output: output.task) (policy.build.outputs or { });
+      setup = gate.pools.forge.setup or null;
+    in
+    lib.concatMap
+      (
+        branch:
+        let
+          table = gate.branches.${branch} or { };
+          named = "branches.${if branch == "main" then branch else json branch}";
+        in
+        lib.concatMap (
+          task: t.expect (lib.elem task (table.require or [ ])) "[${named}] requires no ${task}"
+        ) built
+        ++ lib.concatMap (
+          { task, ... }:
+          let
+            systems = table.systems_for.${task} or null;
+          in
+          t.expect (
+            systems == [ "linux-x64" ]
+          ) "[${named}.systems_for] runs ${task} on ${json systems}, not linux-x64 alone"
+        ) modules
+      )
+      [
+        "main"
+        "bolt/*"
+      ]
+    ++ lib.concatMap (
+      task:
+      let
+        place = gate.place.${task} or null;
+      in
+      t.expect (place == [ "forge" ]) "[place] puts ${task} on ${json place}, not forge alone"
+    ) built
+    ++ t.expect (setup == "proto") "[pools.forge] setup is ${json setup}, not \"proto\"";
+
+  # A copy of the tree's gate with `changed` laid over it.
+  copyGate = changed: lib.recursiveUpdate gate changed;
+
   # A copy of the tree's policy with `changed` laid over its component
   # rollway.
   copyRollway =
@@ -337,6 +397,12 @@ in
       outputs = [ "rollway.tar.gz" ];
     })
   ) "where the component's outputs are rollway.tar.gz";
+
+  "A policy that leaves out a module" = named [ "[[component]]" "rollway" "outputs" ] (findings
+    (copyRollway {
+      outputs = lib.remove "rollway-brief-wasm.tar.gz" files;
+    })
+  ) "where the component's outputs leave out rollway-brief-wasm.tar.gz";
 
   "An archive that is no file" = named [ "[[component]]" "rollway" "projections" ] (findings
     (copyRollway {
@@ -468,4 +534,35 @@ in
     named [ "[signers.main]" ".github/workflows/timber.yml" ]
       (signing policy (lib.remove "timber.yml" treeWorkflows))
       "where the tree holds no .github/workflows/timber.yml";
+
+  "The gate has no finding" = gating gate policy;
+
+  "A bolt that requires no archive of the rules" =
+    named [ "[branches.\"bolt/*\"]" "rules:dist-wasm" ]
+      (gating (copyGate {
+        branches."bolt/*".require = lib.remove "rules:dist-wasm" gate.branches."bolt/*".require;
+      }) policy)
+      "where bolt/* requires no rules:dist-wasm";
+
+  "The brief's archive on a host" = named [ "[place]" "brief:dist-wasm" ] (gating (copyGate {
+    place."brief:dist-wasm" = [ "hosts" ];
+  }) policy) "where [place] puts brief:dist-wasm on hosts";
+
+  "A main that gives the rules' archive no system" =
+    named [ "[branches.main.systems_for]" "rules:dist-wasm" ]
+      (gating (
+        gate
+        // {
+          branches = gate.branches // {
+            main = gate.branches.main // {
+              systems_for = removeAttrs gate.branches.main.systems_for [ "rules:dist-wasm" ];
+            };
+          };
+        }
+      ) policy)
+      "where main gives rules:dist-wasm no system";
+
+  "A pool that sets up devenv" = named [ "[pools.forge]" "setup" ] (gating (copyGate {
+    pools.forge.setup = "devenv";
+  }) policy) "where the pool's setup is devenv";
 }

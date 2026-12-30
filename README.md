@@ -407,6 +407,27 @@ system's libraries alone, so each runs with nothing else installed. The
 checks of a merge build them on GitHub's machines, and the publish takes
 those files. A release follows the channel `beta`.
 
+The release holds Rollway's two WebAssembly modules too, each built for
+size with its bindings for a JavaScript host:
+
+- `rollway-rules-wasm.tar.gz`, the rules: `rollway_rules_bg.wasm`,
+  `rollway_rules.js` and the types of each, `rollway_rules_bg.wasm.d.ts`
+  and `rollway_rules.d.ts`.
+- `rollway-brief-wasm.tar.gz`, the composition and the reading of a
+  planning run's brief, with the function that says which accepted rules
+  wait for a plan: the same four files, named `rollway_brief`.
+
+The page and the cloud take each from a version, by the file's hash. The
+checks of a merge build each module once, on one of GitHub's machines,
+hold it to the machine's answers in bun, and pack the module that passed.
+To build one by hand:
+
+```sh
+sluice exec main -- moon run rules:dist-wasm   # or brief:dist-wasm
+```
+
+It is in `crates/rules/dist/`, and the brief's in `crates/brief/dist/`.
+
 A Mac builds the two Linux archives too, so you can try a version before
 GitHub builds it. No version carries an archive that you build:
 
@@ -430,14 +451,6 @@ propose, and to leave each answer to a member. The Boomdrive set takes
 both from Rollway's flake at a release tag, and carries both to each
 host.
 
-The flake gives `rollway-rules-wasm` and `rollway-brief-wasm` beside
-`rollway` and its plugin, from the same revision: Rollway's rules, and
-the composition of a planning run's brief with the function that says
-which accepted rules wait for a plan, each as a WebAssembly module and
-its bindings for a JavaScript host, built for size by the script that the
-module's test builds it with. The cloud takes each from Rollway's
-flake at its pin of Rollway, and the page loads the rules.
-
 ## Working here
 
 ```sh
@@ -447,7 +460,8 @@ sluice exec main -- moon run <project>:test           # one project's tests, by 
 
 While nobody uses Rollway, a merge checks format, lint, types and specs,
 and the tests run by hand. The gate requires `check-static`,
-`check-openspec` and the program's three archives, of a bolt as of main.
+`check-openspec`, the program's three archives and the two modules', of a
+bolt as of main. The modules' tasks alone run cases of a test.
 `check-openspec` runs plugin-openspec's program of that name over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny

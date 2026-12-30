@@ -13,7 +13,7 @@ dependsOn: ['command']
 tasks:
   format:
     command: 'cargo fmt --check -p rollway'
-    inputs: ['/crates/rollway/**/*', '!/crates/rollway/dist/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway/**/*', '!/crates/{brief,rollway,rules}/dist/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   lint:
@@ -39,7 +39,7 @@ tasks:
   # them, so no version carries an archive that another merge built.
   dist-x86_64-linux:
     command: 'sh crates/rollway/dist.sh x86_64-linux'
-    inputs: &dist ['/crates/**/*', '!/crates/rollway/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/flake.nix', '/flake.lock', '/nix/**/*']
+    inputs: &dist ['/crates/**/*', '!/crates/{brief,rollway,rules}/dist/**/*', '/plugins/**/*', '/Cargo.toml', '/Cargo.lock', '/rust-toolchain.toml', '/.prototools', '/flake.nix', '/flake.lock', '/nix/**/*']
     outputs: ['dist/rollway-x86_64-linux.tar.gz']
     env: {CARGO_TARGET_DIR: 'target/dist'}
     options: {runFromWorkspaceRoot: true}

@@ -48,6 +48,9 @@ in
     "crates/rollway-command/src/snapshots/*.snap"
     "crates/rollway-command/src/commands/snapshots/*.snap"
     "crates/rollway-command/src/commands/plan/glance/snapshots/*.snap"
+    # bun's snapshots of the answers of the scripts that build and pack the
+    # WebAssembly modules, as bun writes them.
+    "crates/rules/tests/wasm/__snapshots__/recipe.test.mjs.snap"
     # The store's events as weir's generator prints them into the rules from
     # the published schemas that devenv.yaml pins, which command:test holds byte
     # for byte to what weir writes
@@ -57,7 +60,9 @@ in
     # what crates/rollway/dist.sh answers over each case.
     "crates/rollway/dist-cases/*/said.txt"
     # Build outputs and caches.
+    "crates/brief/dist/**"
     "crates/rollway/dist/**"
+    "crates/rules/dist/**"
     "target/**"
     ".devenv/**"
     ".moon/cache/**"
@@ -87,8 +92,8 @@ in
   # its WebAssembly module, the rules' tables of cases, of the judge, of
   # what is due, of a unit's brief, of the readings and of what came in since
   # a proposal was made, and the test of their WebAssembly module, the
-  # command line's tables of cases of a planning run's answers,
-  # of a draft and of the settings, the examples of what an agent of a
+  # package.json that pins the modules' binaryen, the command line's tables
+  # of cases of a planning run's answers, of a draft and of the settings, the examples of what an agent of a
   # planning run writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
   # rules:format, rules:lint, command:format,
@@ -118,6 +123,7 @@ in
       "crates/rules/tests/signed/*.json"
       "crates/rules/tests/starts/*.json"
       "crates/rules/tests/wasm/*.mjs"
+      "crates/rules/wasm-opt/package.json"
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/drives/*.json"

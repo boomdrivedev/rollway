@@ -32,12 +32,15 @@ context: |
   Each check is a moon task tagged with its layer; CLAUDE.md names the
   layers. sluice gates every merge into a bolt and onto main on the tasks
   tagged check-static, each project's format, lint and typecheck, the one
-  tagged check-openspec, for the projects a candidate affects, and the
-  program's three archives. While nobody uses Rollway, a merge checks
+  tagged check-openspec, for the projects a candidate affects, the
+  program's three archives, and the two WebAssembly modules',
+  rules:dist-wasm and brief:dist-wasm. GitHub's machines build the five,
+  the modules' on linux-x64. While nobody uses Rollway, a merge checks
   format, lint, types and specs, and the tests, tagged check-fast alone,
-  run by hand; no slow tier is in any gate. A crate's lint task, Clippy,
-  is its type check too, so a crate has no typecheck task. An agent runs the
-  gate's layers with sluice exec. treefmt fails on a tracked file no
+  run by hand; the modules' two tasks alone run cases of a test in a
+  merge, over the module that each packs. No slow tier is in any gate. A
+  crate's lint task, Clippy, is its type check too, so a crate has no
+  typecheck task. An agent runs the gate's layers with sluice exec. treefmt fails on a tracked file no
   formatter claims and no exclude names (treefmt.nix).
 
   Commits: stage by pathspec and commit the paths you wrote, git add
