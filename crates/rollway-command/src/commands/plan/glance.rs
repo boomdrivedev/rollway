@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
-use super::super::amendments::{goes_on, WAITS_FOR_PLANNING};
+use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
 use super::super::unit::word_for;
@@ -295,6 +295,9 @@ impl Given<'_> {
                     ..Line::new(State::Next, &title, WAITS_FOR_PLANNING)
                 }
             }
+            UnitState::Queued if is_for_boom(self.standing, unit) => {
+                Line::new(State::Next, &title, WAITS_FOR_BOOM)
+            }
             UnitState::Queued => match after(plan, unit) {
                 Some(after) => Line::new(State::Next, &title, after),
                 None if has_turn => Line::next(&title, "next"),
@@ -455,7 +458,7 @@ impl Given<'_> {
         let acts = acts.map(|act| {
             let unit = act.unit.as_deref().and_then(|id| plan.unit(id)).map(title);
             let bolt = act.bolt.as_deref().and_then(|id| plan.bolt(id));
-            let on = unit.or_else(|| Some(bolt?.goal.trim().trim_end_matches('.').to_owned()));
+            let on = unit.or_else(|| Some(goal_of(bolt?)));
             let words = without_ids(plan, &act.words);
             on.map_or(words.clone(), |on| format!("{on}: {words}"))
         });

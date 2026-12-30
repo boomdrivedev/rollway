@@ -27,7 +27,7 @@ pub(super) fn dropped(n: u8, seq: u32) -> Value {
 }
 
 /// Starts the unit `n` in the place `place`.
-async fn starts(kit: &Kit, n: u8, place: &str, seq: u32) {
+pub(super) async fn starts(kit: &Kit, n: u8, place: &str, seq: u32) {
     let started = json!({
         "unit": support::id(n), "place": place, "branch": "bolt/greetings",
         "at": support::AT, "seq": seq,

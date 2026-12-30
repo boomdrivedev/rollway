@@ -493,12 +493,17 @@ A started unit's line SHALL say `held`, by whom, since when and until what, wher
 
 ### Requirement: A unit that waits for planning reads so wherever the plan is shown
 
-A queued unit SHALL say `waits for planning: a rule of it changed`, where it waits for planning before it starts again. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
+A queued unit SHALL say `waits for planning: a rule of it changed`, where it waits for planning, tried before or not. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
 
 #### Scenario: A unit that waits for planning
 
 - **WHEN** a unit whose ended try had an amendment is tried again, and planning has not answered
 - **THEN** `rollway plan` gives its line as `waits for planning: a rule of it changed`, `rollway status` and `rollway show` say so too, and none says that a run would start it
+
+#### Scenario: A unit that never started
+
+- **WHEN** a newer version of a queued unit's rule is accepted, and planning has not answered
+- **THEN** `rollway plan`, `rollway status` and `rollway show` give the unit so, and no count of what waits for a run holds it
 
 ### Requirement: A unit that waits for planning gives the command that lets it go on
 
@@ -681,7 +686,7 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives first what waits for a person
 
-`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL then give each bolt whose place was dropped or whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
 
 #### Scenario: A unit that came back
 
@@ -699,12 +704,17 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives each bolt that came back
 
-After the units that came back, `rollway status` SHALL give each bolt that the store holds as back, with how its launch ended, the words of that end, `rollway retry --bolt` and `rollway drop --bolt`. Each queued unit of such a bolt SHALL wait for the bolt first.
+After the units that came back, `rollway status` SHALL give each bolt that the store holds as back, on a drive with the cloud and with none, with how its launch ended, the words of that end, `rollway retry --bolt` and `rollway drop --bolt`, and where no lock records the bolt's kind the command that locks it first. Each queued unit of such a bolt SHALL wait for the bolt first.
 
 #### Scenario: A bolt that came back
 
 - **WHEN** the store holds the refused end of a bolt's launch, and `rollway status` is run
 - **THEN** it names the bolt with the words of the refusal and both commands, and each queued unit of the bolt as waiting for the bolt
+
+#### Scenario: A bolt whose place was dropped on a drive with no cloud
+
+- **WHEN** a pass recorded that a bolt's place was dropped, and `rollway status` is run while flume does not run
+- **THEN** it gives the bolt in one line, that its place was dropped, and both commands
 
 ### Requirement: rollway retry tries a unit again
 
@@ -749,12 +759,21 @@ The answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each bo
 
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the place of a dropped bolt, or of one that closed with the drop, still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the dropped bolt, or one that closed with the drop, had started and the place that its launch made still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 
 - **WHEN** a member drops a bolt whose place flume still holds
 - **THEN** the answer names the units that went with it and the `flume drop` of its place
+
+### Requirement: A drop names only the place of the bolt's own launch
+
+The answer of `rollway drop --bolt` SHALL name no place that another launch than the bolt's made. Where flume does not say whether the bolt's place stands, the answer SHALL give the `flume drop` with flume's words.
+
+#### Scenario: A place of the bolt's name that is not the bolt's
+
+- **WHEN** a member drops a bolt that has not started, and flume holds a place of the bolt's name that another launch made
+- **THEN** the answer names no `flume drop`
 
 ### Requirement: rollway status names each amendment that is not taken
 
@@ -892,3 +911,54 @@ Each command of Rollway's that a command prints to run next, also inside the wor
 
 - **WHEN** the store of `d1` holds a yes that cannot be judged, and a command that writes is given `--drive d1`, or a planning run's step is given a brief of `d1`
 - **THEN** the refusal says that `rollway plan --drive d1` shows the plan meanwhile
+
+### Requirement: A unit whose versions in force Boom does not give reads so
+
+A queued unit whose start only `rule-not-known` refuses SHALL say `waits for Boom: it does not say whether a rule of it changed`, wherever a unit that waits for planning says so. `rollway status`, `rollway show` and `rollway run` SHALL add Boom's words. The command SHALL still show the rest of the plan and exit as it does with Boom there. No command SHALL count the unit among what waits for a run or among what a yes starts.
+
+#### Scenario: The plan with Boom away
+
+- **WHEN** `rollway plan` is run, Boom does not run, and the plan has a queued unit with a rule and one that waits for it
+- **THEN** it exits 0, the first line says that the unit waits for Boom, and the second says after which unit it comes
+
+#### Scenario: The refused start
+
+- **WHEN** the rules refuse a start under `rule-not-known`, with `--json` and no `--drive`
+- **THEN** `next` is `rollway status` alone
+
+### Requirement: The JSON of a unit says why its versions in force are not known
+
+The JSON of a unit that gives `waits_for_planning` SHALL give `rules_unread` too: the words of why Boom did not give a version in force, for a queued unit that names one such rule, and else null. Such a unit SHALL have `waits_for_planning` as true only where another rule or an amendment has it wait.
+
+#### Scenario: A unit with Boom away and with Boom there
+
+- **WHEN** `rollway --json plan` gives a queued unit with a rule, once with Boom away and once with Boom there and the rule unchanged
+- **THEN** `rules_unread` holds Boom's words the first time and is null the second, and `waits_for_planning` is false both times
+
+### Requirement: What a yes starts counts only units on rules in force
+
+A command that says what a yes, an approval or a start brings SHALL read the versions in force for the units of the plan and for those that the yes would queue.
+
+#### Scenario: A yes to a unit on a replaced version
+
+- **WHEN** a member is asked for their key on a proposal of two units, one of which names a replaced version
+- **THEN** the words say that the yes starts the other alone
+
+### Requirement: A bolt's drop names the launch that the plan holds
+
+The drop of a bolt SHALL name the launch that brought the bolt back, else the one that its start names, else none, as the plan holds it, and SHALL ask flume for no launch to learn it. Where the plan holds an ask for the bolt's merge and no start of the bolt, the drop SHALL be refused before anything is dropped, with the `rollway run` that writes the start.
+
+#### Scenario: A drop of a bolt that has started
+
+- **WHEN** a member drops a bolt whose start the plan holds and none of whose units runs
+- **THEN** the store gains one `v1.WorkRemoved` that names the launch of that start
+
+#### Scenario: A drop of a bolt that never started
+
+- **WHEN** a member drops a bolt that no pass has started, beside a place of the bolt's name that somebody launched by hand
+- **THEN** the `v1.WorkRemoved` names no launch
+
+#### Scenario: A drop of a bolt from before its start was written
+
+- **WHEN** a member drops a bolt whose merge an older Rollway asked for, and the plan holds no start of the bolt
+- **THEN** nothing is dropped, and the refusal names `rollway run`, after which the same drop takes the ask back

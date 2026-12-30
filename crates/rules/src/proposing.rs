@@ -213,6 +213,7 @@ impl View {
                         approvals: Vec::new(),
                         came_back: false,
                         placed_by_member: false,
+                        started: false,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -1188,6 +1189,7 @@ mod tests {
             approvals: Vec::new(),
             came_back: false,
             placed_by_member: false,
+            started: false,
         });
         standing
             .plan

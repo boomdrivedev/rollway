@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-queued-unit-on-a-version-that-the-standing-alone-gives-as-replaced.json
+---
+[]

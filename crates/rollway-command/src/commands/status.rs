@@ -1,10 +1,11 @@
 //! `rollway status`: first what waits for a person, each unit and each bolt that
-//! came back with how its launch ended, and each bolt whose place was dropped or whose
-//! merge failed, with the commands that answer it
+//! came back with how its launch ended, and each bolt whose merge failed, with
+//! the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
 //! what is still to start; then each amendment that no place took
-//! ([`super::amendments`]). Rollway's store holds each end of a unit, and
-//! flume says where a bolt's place stands, on a drive with no cloud.
+//! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
+//! and of a bolt's, and flume says where a bolt's merge stands, on a drive with
+//! no cloud.
 
 use rollway_rules::records::branch;
 use rollway_rules::UnitState;
@@ -28,18 +29,17 @@ pub async fn status(host: &mut Host) -> Outcome {
         Ok((read, not_yet))
     });
     let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
-    let idle = Idle::of(host, &standing);
+    let known = amendments::known(host, &standing).await?;
+    let standing = &known.standing;
+    let idle = Idle::of(host, standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
-    let mut waiting: Vec<_> = back::units(host, &standing)
-        .into_iter()
-        .map(|(_, change)| change)
-        .collect();
-    waiting.extend(back::bolts(host, &standing));
+    let back = back::units(host, standing).into_iter();
+    let back = back.chain(back::bolts(host, standing));
+    let mut waiting: Vec<_> = back.map(|(_, change)| change).collect();
     if idle.is_some() {
-        waiting.extend(bolts::waiting(host, &standing, &runs));
+        waiting.extend(bolts::waiting(host, standing, &runs));
     }
     let mut pages = Vec::new();
     let mut waits = Vec::new();
@@ -79,8 +79,10 @@ pub async fn status(host: &mut Host) -> Outcome {
             if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
                 waits.insert(0, branch(&bolt.name));
             }
-            let why = amendments::waits_for_planning(host, &standing, unit);
-            let for_planning = why.is_some();
+            let why = known.why_waits(host, unit);
+            let for_planning = standing.waits_for_planning(unit);
+            let for_whom = if for_planning { "planning" } else { "boom" };
+            let for_whom = why.as_ref().map(|_| for_whom.to_owned());
             let of_units = waits_words(&waits);
             // Last, since it ends with a command.
             let words = match why {
@@ -90,10 +92,15 @@ pub async fn status(host: &mut Host) -> Outcome {
             };
             let line = format!("{word:<9} {}  {words}", unit.name);
             pages.push(pages::plain(line.trim_end()));
-            if for_planning {
-                waits.insert(0, "planning".to_owned());
-            }
-            json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits, "waits_for_planning": for_planning})
+            waits.splice(0..0, for_whom);
+            json!({
+                "unit": unit.id,
+                "repository": unit.repository,
+                "name": unit.name,
+                "waits": waits,
+                "waits_for_planning": for_planning,
+                "rules_unread": known.rules_unread(unit),
+            })
         });
         json[key] = Value::Array(listed.collect());
     }

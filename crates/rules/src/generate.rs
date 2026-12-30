@@ -521,11 +521,22 @@ fn last_launch(standing: &Standing, work: &Work) -> String {
     last.map_or_else(next, |last| last.launch.clone())
 }
 
-/// The start of the next try of a queued unit, from its branch, now and then
-/// with another number, launch or branch, or of a bolt.
+/// The open bolt that `at` picks: one that has started, or that has not, where
+/// `started` asks for it and there is one, and else any.
+fn bolt_by_start(standing: &Standing, started: bool, at: u8) -> Option<&Bolt> {
+    let mut bolts = open_bolts(standing);
+    if bolts.iter().any(|bolt| bolt.started == started) {
+        bolts.retain(|bolt| bolt.started == started);
+    }
+    pick(&bolts, at).copied()
+}
+
+/// The start of the next try of a queued unit from its branch, or of a bolt
+/// from its base, now and then with another number, launch or branch, or of a
+/// bolt that has started.
 fn start_try(standing: &Standing, seed: &Seed) -> Act {
-    let work = match pick(&open_bolts(standing), seed.a) {
-        Some(bolt) if seed.b % 8 == 7 => bolt_work(bolt),
+    let work = match bolt_by_start(standing, seed.b % 16 == 15, seed.a) {
+        Some(bolt) if seed.b % 4 == 3 => bolt_work(bolt),
         _ => unit_of(standing, &[UnitState::Queued], seed.a),
     };
     let next = tries_of(standing, &work).len() + 1;
@@ -549,7 +560,8 @@ fn start_try(standing: &Standing, seed: &Seed) -> Act {
 }
 
 /// The end of a launch of a unit, mostly of one that runs, or now and then of
-/// a bolt, and now and then one that the plan holds already.
+/// a bolt, one that has started where there is one, and now and then one that
+/// the plan holds already.
 fn finish_try(standing: &Standing, seed: &Seed) -> Act {
     use Outcome::{Canceled, Done, Dropped, Landed, Refused};
     let states: &[UnitState] = if seed.b.is_multiple_of(4) {
@@ -557,7 +569,7 @@ fn finish_try(standing: &Standing, seed: &Seed) -> Act {
     } else {
         &[UnitState::Started, UnitState::CameBack]
     };
-    let work = match pick(&open_bolts(standing), seed.a) {
+    let work = match bolt_by_start(standing, true, seed.a) {
         Some(bolt) if seed.b % 4 == 1 => bolt_work(bolt),
         _ => unit_of(standing, states, seed.a),
     };

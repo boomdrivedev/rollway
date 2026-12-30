@@ -1,18 +1,19 @@
 //! Which record of flume's store belongs to which unit or bolt of the plan: the
-//! unit that an end ends and how, by the id of the launch that the unit's
-//! start names (a-launch-belongs-to-the-unit-whose-start-names-its-id), and a
-//! bolt's places. It reads the plan and flume's records as its caller gives
+//! unit that an end ends and how, and where a bolt's launch stands, not held,
+//! live, landed or ended with nothing merged, so that the bolt comes back.
+//! Each is found by the id of the launch that the start in the plan names, and
+//! never by a name, a kind, a repository or a time
+//! (a-launch-belongs-to-the-unit-whose-start-names-its-id). The plan holds that
+//! start before flume is asked for the launch
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
 
 use std::collections::BTreeMap;
 
 use serde::Deserialize;
-use time::format_description::well_known::Rfc3339;
-use time::OffsetDateTime;
 
-use crate::act::WorkType;
 use crate::plan::{Bolt, Standing, Unit, UnitState};
-use crate::tries::{launch_id, TryEnd};
+use crate::tries::TryEnd;
 
 /// One launch or end, by its number in flume's store of the drive, with the
 /// place that it is of.
@@ -111,15 +112,29 @@ pub enum UnitEnd<'a> {
     Other(&'a str),
 }
 
+/// Where the launch of a bolt's start stands in flume's store.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OfLaunch<'a> {
+    /// flume's store holds no such launch.
+    NotHeld,
+    /// Its place, by its id in flume's store.
+    Live(&'a str),
+    /// It landed at this commit, by this end.
+    Landed { commit: &'a str, end: &'a End },
+    /// It ended with nothing merged, by the record of this number.
+    CameBack {
+        outcome: TryEnd,
+        number: i64,
+        end: &'a End,
+    },
+    /// It ended in a way that the plan cannot hold, by the record of this
+    /// number, and why.
+    Other { number: i64, why: String },
+}
+
 /// The branch of the bolt named `name`.
 pub fn branch(name: &str) -> String {
     format!("bolt/{name}")
-}
-
-/// The id of the launch of the bolt `bolt` of `drive` at its attempt
-/// `attempt`, from 1, as the store's events name it.
-pub fn bolt_launch(drive: &str, bolt: &str, attempt: u32) -> String {
-    launch_id(drive, WorkType::Bolt, bolt, attempt as usize)
 }
 
 /// The branch that `unit` starts from, its bolt's, or none where it has
@@ -142,14 +157,6 @@ fn is_kind(named: &str, launched: &str) -> bool {
     } else {
         launched.rsplit('/').next() == Some(named)
     }
-}
-
-/// Whether the moment `at` is before `entered`, each in RFC 3339. A moment
-/// that does not read is before none: the run that names it is then refused
-/// with words, and not passed over.
-fn is_before(at: &str, entered: &str) -> bool {
-    let read = |moment| OffsetDateTime::parse(moment, &Rfc3339).ok();
-    matches!((read(at), read(entered)), (Some(at), Some(entered)) if at < entered)
 }
 
 /// The unit of `started` that runs in `place`, with where it runs.
@@ -210,10 +217,6 @@ pub fn unread_unit<'a>(
     in_place(standing, started, places, place).map(|(unit, _)| unit)
 }
 
-/// The name of each kind whose place is a bolt's: the kind of another
-/// source serves as Rollway's own does.
-const BOLT: &str = "bolt";
-
 /// The places of a drive as flume's records give them, of which some are the
 /// bolts'.
 #[derive(Default)]
@@ -223,20 +226,12 @@ pub struct Places {
     /// The place of each launch that has an id, by that id, also where its
     /// record does not read.
     launches: BTreeMap<String, String>,
+    /// The number and the time of the own record of each launch that has an
+    /// id, by that id, or why that record does not read.
+    made: BTreeMap<String, Result<(i64, String), String>>,
     /// Each record that is no launch, in flume's order: a started unit's
     /// end that no run holds is taken again in each pass.
     ends: Vec<Record>,
-}
-
-/// The newest place of a bolt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Newest<'a> {
-    None,
-    /// Its place, by its id in flume's store.
-    Live(&'a str),
-    /// The launch and the end that close the bolt.
-    Merged(&'a Launched, &'a End),
-    Dropped,
 }
 
 /// What flume says now of the branch of a bolt whose units have ended.
@@ -268,22 +263,10 @@ pub enum Head {
     Unsaid,
 }
 
-fn units_of<'a>(standing: &'a Standing, bolt: &'a Bolt) -> impl Iterator<Item = &'a Unit> {
-    let units = standing.plan.units.iter();
-    units.filter(|unit| unit.bolt.as_ref() == Some(&bolt.bolt))
-}
-
 /// Whether a unit of `bolt` is in `state`.
 pub fn has(standing: &Standing, bolt: &Bolt, state: UnitState) -> bool {
-    units_of(standing, bolt).any(|unit| unit.state == state)
-}
-
-/// Whether `launch` made a place of a bolt of the repository and the name
-/// of `bolt`.
-fn is_of(launch: &Launched, bolt: &Bolt) -> bool {
-    launch.name == bolt.name
-        && launch.repository.as_ref() == Some(&bolt.repository)
-        && is_kind(BOLT, &launch.kind)
+    let mut units = standing.plan.units.iter();
+    units.any(|unit| unit.bolt.as_ref() == Some(&bolt.bolt) && unit.state == state)
 }
 
 impl Places {
@@ -301,6 +284,14 @@ impl Places {
             };
             if let Some(launch) = launch_id {
                 self.launches.insert(launch.clone(), record.place.clone());
+                let made = match &record.fact {
+                    Fact::Launch(launch) => Some(Ok((record.number, launch.launched_at.clone()))),
+                    Fact::Unread { why, .. } if is_launch => Some(Err(why.clone())),
+                    _ => None,
+                };
+                if let Some(made) = made {
+                    self.made.insert(launch.clone(), made);
+                }
             }
             let is_held = self.ends.iter().any(|held| held.number == record.number);
             if !is_launch && !is_held {
@@ -339,6 +330,71 @@ impl Places {
         self.launches.get(launch).map(String::as_str)
     }
 
+    /// The number and the time of the record of the launch `launch`, which made a
+    /// place; none where flume's store holds no such launch or refused it, or why
+    /// the record does not say.
+    pub fn made(&self, launch: &str) -> Result<Option<(i64, &str)>, String> {
+        let of_launch = self.of_launch(launch);
+        if let OfLaunch::NotHeld
+        | OfLaunch::CameBack {
+            outcome: TryEnd::Refused,
+            ..
+        } = of_launch
+        {
+            return Ok(None);
+        }
+        match self.made.get(launch) {
+            Some(Ok((number, at))) => Ok(Some((*number, at))),
+            Some(Err(why)) => Err(format!("flume's record of its launch does not read: {why}")),
+            None => Err("flume's store gives no record of its launch, only of its end".to_owned()),
+        }
+    }
+
+    /// Where the launch `launch` of a bolt's start stands, by its id alone: a
+    /// place of the bolt's name that another launch made is not the bolt's
+    /// (a-launch-belongs-to-the-unit-whose-start-names-its-id). The first end of
+    /// its place that reads counts, and one that does not read only where no
+    /// other is there.
+    pub fn of_launch(&self, launch: &str) -> OfLaunch<'_> {
+        let Some(place) = self.made_by(launch) else {
+            return OfLaunch::NotHeld;
+        };
+        let ends = || self.ends.iter().filter(|end| end.place == place);
+        let read = ends().find_map(|record| match &record.fact {
+            Fact::End(end) => Some((record.number, end)),
+            _ => None,
+        });
+        let Some((number, end)) = read else {
+            let unread = ends().find_map(|record| match &record.fact {
+                Fact::Unread { why, .. } => Some((record.number, why)),
+                _ => None,
+            });
+            return unread.map_or(OfLaunch::Live(place), |(number, why)| OfLaunch::Other {
+                number,
+                why: format!("flume's record of it does not read: {why}"),
+            });
+        };
+        let came_back = |outcome| OfLaunch::CameBack {
+            outcome,
+            number,
+            end,
+        };
+        match (end.outcome.as_str(), end.commit.as_deref()) {
+            ("landed", Some(commit)) => OfLaunch::Landed { commit, end },
+            ("landed", None) => OfLaunch::Other {
+                number,
+                why: "its place landed, and the end names no commit".to_owned(),
+            },
+            ("dropped", _) => came_back(TryEnd::Dropped),
+            ("refused", _) => came_back(TryEnd::Refused),
+            ("canceled", _) => came_back(TryEnd::Canceled),
+            (outcome, _) => OfLaunch::Other {
+                number,
+                why: format!("its place ended {outcome}, which is no bolt's end"),
+            },
+        }
+    }
+
     /// The ends up to the number `position` of the places in which the units
     /// of `started` run: no run of the plan holds them.
     pub fn unheld(&self, started: &BTreeMap<String, Started>, position: i64) -> Vec<Record> {
@@ -350,66 +406,6 @@ impl Places {
         ends.filter(|end| end.number <= position && runs(&end.place))
             .cloned()
             .collect()
-    }
-
-    /// The newest place of `bolt`. One that ended before the bolt was in
-    /// the plan was an earlier bolt's of the same name: `entered` says when
-    /// each unit in work entered it.
-    pub fn newest(
-        &self,
-        standing: &Standing,
-        entered: &BTreeMap<String, String>,
-        bolt: &Bolt,
-    ) -> Newest<'_> {
-        let newest = self.places.iter().rev().find(|(_, launch, end)| {
-            is_of(launch, bolt) && end.as_ref().is_none_or(|end| end.outcome != "refused")
-        });
-        let Some((place, launch, end)) = newest else {
-            return Newest::None;
-        };
-        let Some(end) = end else {
-            return Newest::Live(place);
-        };
-        let ran = [UnitState::Merged, UnitState::Started, UnitState::CameBack];
-        let has_run = ran.iter().any(|state| has(standing, bolt, *state));
-        let first = units_of(standing, bolt)
-            .filter_map(|unit| entered.get(&unit.id))
-            .reduce(|first, next| if is_before(next, first) { next } else { first });
-        let is_earlier =
-            !has_run && first.is_none_or(|first| is_before(&launch.launched_at, first));
-        match end.outcome.as_str() {
-            "landed" if has(standing, bolt, UnitState::Merged) => Newest::Merged(launch, end),
-            "dropped" if !is_earlier => Newest::Dropped,
-            _ => Newest::None,
-        }
-    }
-
-    /// Each open bolt of `standing` that has merged, with the launch and the
-    /// end that close it.
-    pub fn closes<'a>(
-        &'a self,
-        standing: &'a Standing,
-        entered: &BTreeMap<String, String>,
-    ) -> Vec<(&'a Bolt, &'a Launched, &'a End)> {
-        let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
-        open.filter_map(|bolt| match self.newest(standing, entered, bolt) {
-            Newest::Merged(launch, end) => Some((bolt, launch, end)),
-            _ => None,
-        })
-        .collect()
-    }
-
-    /// The id of the live place of `bolt` in flume's store.
-    pub fn live(
-        &self,
-        standing: &Standing,
-        entered: &BTreeMap<String, String>,
-        bolt: &Bolt,
-    ) -> Option<&str> {
-        match self.newest(standing, entered, bolt) {
-            Newest::Live(place) => Some(place),
-            _ => None,
-        }
     }
 
     /// Each place of the kind `kind`, at any version, that has not ended, by
@@ -487,22 +483,6 @@ impl Places {
         let place = self.place_of(ran)?;
         let held = self.places.iter().find(|(id, _, _)| id == place)?;
         held.1.priority
-    }
-
-    /// How many times a place of `bolt` was launched, from the moment `since`
-    /// on, when the bolt entered the plan.
-    pub fn attempts(&self, bolt: &Bolt, since: &str) -> usize {
-        let places = self.places.iter();
-        let of_it = places
-            .filter(|(_, launch, _)| is_of(launch, bolt) && !is_before(&launch.launched_at, since));
-        of_it.count()
-    }
-
-    /// The branch that the place of `bolt` was made from.
-    pub fn base(&self, bolt: &Bolt) -> Option<&str> {
-        let mut places = self.places.iter().rev();
-        let place = places.find(|(_, launch, _)| is_of(launch, bolt))?;
-        Some(&place.1.base)
     }
 }
 

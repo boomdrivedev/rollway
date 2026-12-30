@@ -16,6 +16,7 @@ use super::find::{differing, same_rule, Due, Found, Is, Read};
 use super::open::{MembersChange, OpenPlan, UnitStands};
 use super::walk::{record_name, BackPart, WholeUnit};
 use crate::boom::{self, Intent, IntentVersion};
+use crate::sheet::titled_goal;
 
 /// What Boom gives of the drive and of the due rules.
 #[derive(Clone, Debug, Default)]
@@ -43,6 +44,8 @@ pub struct Giving<'a> {
     pub members: &'a [MembersChange],
     /// Each bolt whose branch was not read, by its repository and name.
     pub unread: &'a [(String, String)],
+    /// What a person answered earlier runs on the due repositories, in words.
+    pub answered: &'a [String],
 }
 
 /// The text.
@@ -53,6 +56,7 @@ pub fn text(giving: &Giving<'_>) -> String {
     for plan in giving.plans {
         whole_plan(&mut text, giving, plan);
     }
+    answered(&mut text, giving.answered);
     purpose(&mut text, giving);
     due(&mut text, giving);
     text
@@ -84,6 +88,17 @@ fn intents_of<'a>(brief: &'a Brief, due: &'a Due) -> impl Iterator<Item = &'a st
         .filter(|claim| claim.claim == due.rule)
         .flat_map(|claim| &claim.intents)
         .map(|intent| intent.intent.as_str())
+}
+
+/// What a person answered planning before, so that no run asks it again.
+fn answered(text: &mut String, answered: &[String]) {
+    if answered.is_empty() {
+        return;
+    }
+    text.push_str("\n## What a person answered planning before\n\n");
+    for says in answered {
+        text.push_str(&format!("- {says}\n"));
+    }
 }
 
 /// Each intent that a due rule serves, whole and in Boom's own words.
@@ -223,7 +238,7 @@ fn rest(text: &mut String, giving: &Giving<'_>) {
             text.push_str(&format!(
                 "- {repository}, bolt {}: {} ({})\n",
                 bolt.name,
-                bolt.goal.trim(),
+                titled_goal(&bolt.goal).0,
                 bolt.stands.words()
             ));
         }
@@ -241,7 +256,11 @@ fn whole_plan(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
     }
     for bolt in &plan.bolts {
         text.push_str(&format!("\n### Bolt {}\n\n", bolt.name));
-        text.push_str(&format!("- goal: {}\n", bolt.goal.trim()));
+        // The lines of a goal after its title stay in the item of the list.
+        text.push_str(&format!(
+            "- goal: {}\n",
+            bolt.goal.trim().replace('\n', "\n  ")
+        ));
         text.push_str(&format!("- state: {}\n", bolt.stands.words()));
         let owner = bolt.owner.as_deref().unwrap_or("nobody");
         text.push_str(&format!("- owner: {owner}\n"));

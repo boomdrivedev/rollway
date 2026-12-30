@@ -474,7 +474,9 @@ pub fn composed(
         }
         // An event's reason is one of a few words, and only a signal's link
         // is free text.
-        let lacks = free.iter().flat_map(|work| &work.lacks);
+        let lacks = free
+            .iter()
+            .flat_map(|work| work.lacks.iter().chain(&work.answered));
         let lacks = lacks.map(|lacks| json!({"why": "signal", "link": lacks}));
         let reasons: Vec<Value> = free
             .iter()

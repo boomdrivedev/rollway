@@ -1,0 +1,48 @@
+{
+  "questions": [
+    {
+      "id": "account",
+      "text": "No file of the shop names the account.\nWhich bank account do customers pay into?",
+      "answer": "words",
+      "optional": true
+    },
+    {
+      "id": "part-payment",
+      "text": "Paying in parts needs a page that shows what is still owed.\nCan a customer pay an invoice in parts?",
+      "answer": "one",
+      "options": [
+        { "id": "whole", "label": "No", "detail": "One payment closes the invoice." },
+        {
+          "id": "parts",
+          "label": "Yes",
+          "detail": "The invoice shows what is still owed after each payment."
+        }
+      ],
+      "advice": { "option": "whole", "why": "No order of the last year was paid in parts." },
+      "optional": true
+    },
+    {
+      "id": "reminder",
+      "text": "A reminder can go out only once there is a day to count to.\nWhen does a customer get a reminder of what they owe?",
+      "answer": "one",
+      "options": [
+        {
+          "id": "week",
+          "label": "After a week",
+          "detail": "One mail, seven days after the due date."
+        },
+        {
+          "id": "builder",
+          "label": "The builder decides",
+          "detail": "A mail goes out at a usual time."
+        }
+      ],
+      "advice": {
+        "option": "builder",
+        "why": "The time is one setting, and easy to change later."
+      },
+      "only_if": { "question": "part-payment", "option": "parts" },
+      "optional": true
+    }
+  ]
+}

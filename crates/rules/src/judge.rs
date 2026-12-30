@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 use crate::act::{
     Act, AddUnit, Approve, MoveBolt, MoveTo, OwnBolt, SetPolicy, SetWaits, UnownBolt,
 };
-use crate::again::is_answered;
+use crate::again::{is_answered, is_told};
 use crate::elaborations;
 use crate::milestones;
 use crate::parts;
@@ -57,7 +57,7 @@ pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), R
 pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
     let mut next = standing.clone();
     match judge(&mut next, act) {
-        Ok(()) => Verdict::Taken(next),
+        Ok(()) => Verdict::Taken(Box::new(next)),
         Err(refusal) => Verdict::Refused(refusal),
     }
 }
@@ -67,7 +67,7 @@ pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
 pub(crate) fn verdict_at(standing: &Standing, act: &Act, number: u64) -> Verdict {
     let mut next = standing.clone();
     match judge_at(&mut next, act, number) {
-        Ok(()) => Verdict::Taken(next),
+        Ok(()) => Verdict::Taken(Box::new(next)),
         Err(refusal) => Verdict::Refused(refusal),
     }
 }
@@ -87,7 +87,10 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => {
             is_answered(standing, &on.unit)?;
-            start_unit(&mut standing.plan, &on.unit)
+            // Once it is started, the standing no longer says it of the unit.
+            let told = is_told(standing, &on.unit);
+            start_unit(&mut standing.plan, &on.unit)?;
+            told
         }
         Act::StartTry(start) => tries::start(standing, start),
         Act::MergeUnit(on) => tries::merge(standing, &on.unit),
@@ -422,6 +425,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     if let Some(closed) = plan.bolt_mut(bolt) {
         closed.state = BoltState::Closed;
         closed.came_back = false;
+        closed.started = false;
     }
     Ok(())
 }

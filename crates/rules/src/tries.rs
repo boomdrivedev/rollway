@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::act::{FinishTry, Outcome, Remove, Retry, StartTry, Work, WorkType};
-use crate::again::is_answered;
+use crate::again::{is_answered, is_told};
 use crate::judge::{
     bolt_open, bolt_words, known_unit, not_queued, start_unit, turn_has_come, unit_state_words,
     unit_words,
@@ -264,20 +264,75 @@ fn whole(unit: &Unit) -> Value {
     })
 }
 
-/// The start of a unit's try, which names its launch, its number and its
-/// branch before the launch is asked for: a unit that was moved since its
-/// maker read the plan starts from another branch. A bolt's changes nothing
+/// The start of a try of a unit or a bolt, which names its launch, its number
+/// and its branch before the launch is asked for: a unit that was moved since
+/// its maker read the plan starts from another branch
 /// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for).
 pub(crate) fn start(standing: &mut Standing, start: &StartTry) -> Result<(), Refusal> {
-    if start.work.kind == WorkType::Bolt {
-        return Ok(());
-    }
     let id = &start.work.id;
+    if start.work.kind == WorkType::Bolt {
+        return start_bolt(standing, start);
+    }
     is_answered(standing, id)?;
     let before = standing.clone();
     start_unit(&mut standing.plan, id)?;
     let unit = known_unit(&before.plan, id)?;
-    let (named, tries) = (unit_words(unit), before.tries(id));
+    let named = unit_words(unit);
+    is_next(before.tries(id), start, &named)?;
+    let from = base(&before, unit);
+    let is_from = match &from {
+        Some(from) => *from == start.branch,
+        None => !start.branch.starts_with("bolt/"),
+    };
+    if is_from {
+        return is_told(&before, id);
+    }
+    let from = from.unwrap_or_else(|| "its repository's default branch, as it has no bolt".into());
+    Err(Refusal::new(
+        Rule::WorkChangedSince,
+        format!(
+            "this starts {named} from {}, and it starts from {from}; read it again",
+            start.branch
+        ),
+    ))
+}
+
+/// The start of an open bolt's next try, which has not started and waits for
+/// no answer. A bolt starts from its repository's default branch, which flume
+/// names, so from no bolt's.
+fn start_bolt(standing: &mut Standing, start: &StartTry) -> Result<(), Refusal> {
+    let id = &start.work.id;
+    let bolt = bolt_open(&standing.plan, id)?;
+    let named = bolt_words(bolt);
+    let not_last = |words| Err(Refusal::new(Rule::LaunchNotLast, words));
+    if let Some(last) = standing.bolt_came_back(id) {
+        return not_last(format!(
+            "{named} came back from the launch {}, and a member's retry of it comes before its next start",
+            last.launch
+        ));
+    }
+    if bolt.started {
+        return not_last(format!("the next try of {named} has started already"));
+    }
+    is_next(standing.bolt_tries(id), start, &named)?;
+    if start.branch.starts_with("bolt/") {
+        return Err(Refusal::new(
+            Rule::WorkChangedSince,
+            format!(
+                "this starts {named} from {}, and it starts from its repository's default branch; read it again",
+                start.branch
+            ),
+        ));
+    }
+    if let Some(bolt) = standing.plan.bolt_mut(id) {
+        bolt.started = true;
+    }
+    Ok(())
+}
+
+/// That `start` is of the next try of the work `named`, whose tries that ended
+/// are `tries`, by a launch that none of them had.
+fn is_next(tries: &[Try], start: &StartTry, named: &str) -> Result<(), Refusal> {
     let next = tries.len() as u64 + 1;
     if start.attempt != next {
         return Err(Refusal::new(
@@ -288,23 +343,7 @@ pub(crate) fn start(standing: &mut Standing, start: &StartTry) -> Result<(), Ref
             ),
         ));
     }
-    not_held(tries, &start.launch, &named)?;
-    let from = base(&before, unit);
-    let is_from = match &from {
-        Some(from) => *from == start.branch,
-        None => !start.branch.starts_with("bolt/"),
-    };
-    if is_from {
-        return Ok(());
-    }
-    let from = from.unwrap_or_else(|| "its repository's default branch, as it has no bolt".into());
-    Err(Refusal::new(
-        Rule::WorkChangedSince,
-        format!(
-            "this starts {named} from {}, and it starts from {from}; read it again",
-            start.branch
-        ),
-    ))
+    not_held(tries, &start.launch, named)
 }
 
 /// The end of a launch. A unit whose place landed, or had nothing left to
@@ -333,7 +372,8 @@ pub(crate) fn finish(standing: &mut Standing, end: &FinishTry) -> Result<(), Ref
 
 /// The end of a bolt's launch. One that merged nothing brings the open bolt
 /// back. One that landed asks nothing, and the bolt's close says that it
-/// merged. Of a bolt that is no longer open it changes nothing.
+/// merged: the bolt stays started until then, so that nothing starts it a
+/// second time. Of a bolt that is no longer open it changes nothing.
 fn finish_bolt(standing: &mut Standing, end: &FinishTry) -> Result<(), Refusal> {
     let id = &end.work.id;
     let bolt = known_bolt(&standing.plan, id)?;
@@ -472,8 +512,9 @@ fn retry_bolt(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
 /// Work removed from the plan with each unit that goes with it. Each bolt that
 /// a unit goes from, and that this leaves with nothing to do and nothing
 /// merged, is dropped with it, as a yes drops it ([`drop_empty`]). A
-/// removal of a bolt is taken whichever launch it names, since a host that
-/// launches its bolts itself writes no end of them.
+/// removal of a bolt is taken whichever launch it names: logs hold removals
+/// that count a bolt's launches from flume's records, and one passed over
+/// would bring its bolt back into the plan.
 pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Refusal> {
     let id = &remove.work.id;
     let named = match remove.work.kind {
@@ -617,6 +658,7 @@ fn drop_bolt(plan: &mut Plan, id: &str) {
     };
     bolt.state = BoltState::Dropped;
     bolt.came_back = false;
+    bolt.started = false;
     let repository = bolt.repository.clone();
     plan.dequeue(&repository, id);
 }
@@ -627,10 +669,12 @@ fn set(plan: &mut Plan, id: &str, state: UnitState) {
     }
 }
 
-/// Has the bolt `id` wait for a member's answer, or no more.
+/// Has the bolt `id` wait for a member's answer, or no more. A bolt that waits
+/// has not started: its launch ended.
 fn set_back(plan: &mut Plan, id: &str, came_back: bool) {
     if let Some(bolt) = plan.bolt_mut(id) {
         bolt.came_back = came_back;
+        bolt.started &= !came_back;
     }
 }
 

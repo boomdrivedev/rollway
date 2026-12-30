@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/versions-in-force-with-an-entry-that-lacks-in-force.json
+---
+error: the versions in force cannot be read: missing field `in_force` at line 1 column 55

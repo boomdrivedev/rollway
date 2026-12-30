@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolts-try-started-twice.json
+---
+{
+  "refused": {
+    "rule": "launch-not-last",
+    "words": "the next try of bolt b0000000000000000000000000000001 (the-rules-judge) has started already",
+    "offer": []
+  }
+}

@@ -1,0 +1,10 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-queued-unit-that-planning-put-on-the-version-in-force.json
+---
+[
+  {
+    "start_unit": "a0000000000000000000000000000001"
+  }
+]
