@@ -71,6 +71,23 @@ function text(value) {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+/**
+ * `call`, whose refusal has no ` at line N column N` at its end, as the snapshots of
+ * the amendments and of what an attempt rests on have none.
+ */
+function withNoColumn(call) {
+  return () => {
+    try {
+      return call();
+    } catch (error) {
+      if (error instanceof Error) {
+        error.message = error.message.replace(/ at line \d+ column \d+$/, "");
+      }
+      throw error;
+    }
+  };
+}
+
 describe("the module built for size", () => {
   test("holds no custom section: no debug data, no names, no producers and no target features", () => {
     expect(customSections(bytes)).toEqual([]);
@@ -151,7 +168,11 @@ describe("the module judges the amendments of an attempt as the machine's build 
     test(file, () => {
       const { given, ledger } = JSON.parse(readFileSync(join(tests, "amendments", file), "utf8"));
       const held = snapshot(snapshots, `rules__amendments__amendments@${file}`);
-      expectHeld(() => rules.amendments(text(given), text(ledger)), held, refusal);
+      expectHeld(
+        withNoColumn(() => rules.amendments(text(given), text(ledger))),
+        held,
+        refusal,
+      );
       if (held.startsWith(refusal)) {
         return;
       }
@@ -167,7 +188,11 @@ describe("the module says what an attempt rests on as the machine's build does",
     test(file, () => {
       const { given } = JSON.parse(readFileSync(join(tests, "rests_on", file), "utf8"));
       const held = snapshot(snapshots, `rules__amendments__rests_on@${file}`);
-      expectHeld(() => rules.rests_on(text(given)), held, refusal);
+      expectHeld(
+        withNoColumn(() => rules.rests_on(text(given))),
+        held,
+        refusal,
+      );
     });
   }
 });

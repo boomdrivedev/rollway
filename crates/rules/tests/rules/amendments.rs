@@ -6,9 +6,8 @@
 //! module's `amendments` is held to the same snapshots in bun
 //! (tests/wasm/cases.test.mjs). So is its `rests_on` to the snapshots
 //! `rests_on`, which hold what the text form gives for each case of
-//! `tests/rests_on/`, `{ "given" }`. Where a snapshot names a column inside
-//! the text, the case has its fields in the order of their names, so that a build
-//! that keeps a text's order and one that sorts it name the same column.
+//! `tests/rests_on/`, `{ "given" }`. A refusal's snapshot holds no line and no
+//! column, since the order of a text's fields differs between builds.
 //!
 //! The properties begin from generated good amendments of one attempt, each of
 //! which follows the one before it (a-rule-over-every-input-is-one-property-test).
@@ -40,12 +39,26 @@ fn text(value: &Value) -> String {
     value.as_str().map_or(value.to_string(), str::to_owned)
 }
 
+/// The words of a refusal without the ` at line N column N` at their end. A build
+/// that holds serde_json's `preserve_order`, which the tests of `rollway-brief` ask
+/// for, writes a case's fields in another order than one that does not.
+fn with_no_column(words: &str) -> &str {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    match words.rsplit_once(" at line ") {
+        Some((before, at)) => match at.split_once(" column ") {
+            Some((line, column)) if is_number(line) && is_number(column) => before,
+            _ => words,
+        },
+        None => words,
+    }
+}
+
 #[test]
 fn each_case_gives_its_answer() {
     insta::glob!("../amendments", "*.json", |path| {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let given = amendments_json(&text(&case["given"]), &text(&case["ledger"]));
-        let given = given.unwrap_or_else(|words| format!("error: {words}"));
+        let given = given.unwrap_or_else(|words| format!("error: {}", with_no_column(&words)));
         insta::assert_snapshot!("amendments", given);
     });
 }
@@ -55,7 +68,7 @@ fn each_case_of_what_an_attempt_rests_on() {
     insta::glob!("../rests_on", "*.json", |path| {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let given = rests_on_json(&text(&case["given"]));
-        let given = given.unwrap_or_else(|words| format!("error: {words}"));
+        let given = given.unwrap_or_else(|words| format!("error: {}", with_no_column(&words)));
         insta::assert_snapshot!("rests_on", given);
     });
 }

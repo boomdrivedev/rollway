@@ -3,4 +3,4 @@ source: crates/rules/tests/rules/amendments.rs
 expression: given
 input_file: crates/rules/tests/rests_on/an-attempt-with-an-unknown-field.json
 ---
-error: what is given of the attempt cannot be read: unknown field `taken`, expected one of `claims`, `amendments`, `refused` at line 1 column 156
+error: what is given of the attempt cannot be read: unknown field `taken`, expected one of `claims`, `amendments`, `refused`

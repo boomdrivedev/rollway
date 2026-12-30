@@ -3,4 +3,4 @@ source: crates/rules/tests/rules/amendments.rs
 expression: given
 input_file: crates/rules/tests/rests_on/an-attempt-that-lacks-what-was-refused.json
 ---
-error: what is given of the attempt cannot be read: missing field `refused` at line 1 column 136
+error: what is given of the attempt cannot be read: missing field `refused`

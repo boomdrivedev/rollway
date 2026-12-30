@@ -3,4 +3,4 @@ source: crates/rules/tests/rules/amendments.rs
 expression: given
 input_file: crates/rules/tests/amendments/records-with-an-unknown-field.json
 ---
-error: the attempt's records cannot be read: unknown field `signed`, expected one of `attempt`, `amendments`, `planning_runs`, `versions`, `accepts` at line 1 column 2433
+error: the attempt's records cannot be read: unknown field `signed`, expected one of `attempt`, `amendments`, `planning_runs`, `versions`, `accepts`
