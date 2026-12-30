@@ -665,7 +665,8 @@ pub struct Told {
     waits: Option<Change>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
-    /// The launch after which it was last said that the unit came back.
+    /// The launch after which it was last said that the unit or the bolt came
+    /// back.
     back: Option<String>,
     /// What was last said of each of its amendments, by the amendment's id.
     amendments: BTreeMap<String, Change>,
@@ -1769,8 +1770,10 @@ pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>
         told.entry(unit.clone()).or_default().is_watched = true;
     }
     let mut back: BTreeMap<String, Change> = BTreeMap::new();
-    for (id, change) in back::units(host, &made.plan.standing) {
-        let last = made.plan.standing.came_back(&id);
+    let standing = &made.plan.standing;
+    let of_units = back::units(host, standing).into_iter();
+    for (id, change) in of_units.chain(back::bolts(host, standing)) {
+        let last = standing.came_back(&id).or(standing.bolt_came_back(&id));
         let last = last.map(|last| last.launch.clone());
         let told = told.entry(id.clone()).or_default();
         if told.back != last {
@@ -1869,19 +1872,16 @@ fn amended(answer: Became) -> What {
 }
 
 /// Whether something is due that the pass did not try: its last read freed
-/// it.
+/// it, or left the end or the close of a bolt to write.
 fn turned(made: &Made, bolts: &Bolts) -> bool {
     let named = |unit: &str| {
         let mut refused = made.pass.not_started.iter();
         let mut unrecorded = made.pass.unrecorded.iter();
         refused.any(|(each, _)| each.unit == unit) || unrecorded.any(|each| each.unit.unit == unit)
     };
-    let standing = &made.plan.standing;
-    let mut closes = bolts
-        .closes(standing, &made.plan.runs)
-        .into_iter()
-        .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt));
-    closes.next().is_some()
+    let runs = &made.plan.runs;
+    let mut started = runs.bolts.keys();
+    started.any(|bolt| !bolts.refused.contains_key(bolt) && bolts.has_ended(runs, bolt))
         || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
@@ -2152,6 +2152,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         .map(|each| format!("{}: {}", each.unit.name, each.why))
         .collect();
     let back = back::units(host, standing).into_iter();
+    let back = back.chain(back::bolts(host, standing));
     left.splice(0..0, back.map(|(_, change)| left_of(&change)));
     // A started unit whose launch flume does not have waits as a queued one
     // does, since only its launch makes a place.
@@ -2174,6 +2175,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
             None if standing.waits_for_planning(unit) => {
                 amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
             }
+            None if bolt.is_some_and(|bolt| bolt.came_back) => "its bolt came back".to_owned(),
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -3628,21 +3630,26 @@ mod tests {
         });
     }
 
-    /// A bolt whose place stands already is given no second one, and its
-    /// units start from its branch.
+    /// A place that a person launched under the bolt's name is not the bolt's:
+    /// flume refuses the bolt's own launch for it, and the follow says that the
+    /// bolt came back, with flume's words, and starts no unit of it.
     #[test]
-    fn a_bolt_whose_place_stands() {
+    fn a_bolt_whose_place_was_launched_by_hand() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             let launch = Launch {
-                kind: "bolt".into(),
+                kind: "rollway/bolt".into(),
                 name: "the-bolt".into(),
                 ..Launch::default()
             };
             flume::launch(&world, &launch).unwrap();
-            super::super::run::run(&mut host, None).await.unwrap();
-            assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+            let (said, outcome) = followed(&mut host).await;
+            let words = "its launch was refused: the place bolt--the-bolt stands already as ";
+            assert_eq!(said.matches(words).count(), 1, "{said}");
+            let left = left(outcome);
+            assert!(left.contains(&format!("bolt/the-bolt: {words}")), "{left}");
+            assert_eq!(world.launched(), ["bolt--the-bolt"]);
         });
     }
 
@@ -3831,20 +3838,29 @@ mod tests {
         });
     }
 
-    /// A bolt whose kind no lock records starts nothing: the follow ends
-    /// and names the command that locks it.
+    /// A bolt whose kind no lock records comes back and starts nothing: the
+    /// follow says so once and ends, with the command that locks the kind and
+    /// the two that answer the bolt.
     #[test]
     fn a_bolt_whose_kind_is_not_locked() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             world.0.lock().unwrap().unlocked = true;
-            let (_, outcome) = followed(&mut host).await;
-            let Err(Refused::Words(words)) = outcome else {
-                panic!("{outcome:?}");
-            };
-            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
-            assert!(words.contains(lock), "{words}");
+            let (said, outcome) = followed(&mut host).await;
+            let lock = "lock its kind first: flume kinds lock --host rollway/plan@9 rollway/bolt@1";
+            assert_eq!(said.matches(lock).count(), 1, "{said}");
+            assert!(said.starts_with("came back "), "{said}");
+            let words = left(outcome);
+            for part in [
+                lock,
+                "rollway retry --bolt the-bolt",
+                "first: its bolt came back",
+            ] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.bolt_came_back(&id(0xb1)).is_some());
             assert_eq!(world.launched(), Vec::<String>::new());
         });
     }
@@ -3919,28 +3935,45 @@ mod tests {
         });
     }
 
-    /// The command that starts a bolt's dropped place again runs in any
-    /// folder: it names the repository, the drive and the recipient.
+    /// A bolt whose place is dropped while its unit is queued: the follow says
+    /// once that it came back, however many passes it makes, and ends once
+    /// nothing runs, with the bolt first in what is left and its unit after it.
+    /// Nothing that it says has a person ask flume for the place.
     #[test]
     fn a_bolt_whose_place_was_dropped() {
-        for (given, named) in [(None, "rollway"), (Some("a/role"), "a/role")] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                one_unit(&host).await;
-                super::super::run::run(&mut host, None).await.unwrap();
-                world
-                    .0
-                    .lock()
-                    .unwrap()
-                    .end("bolt--the-bolt", "dropped", None);
-                let answer = super::super::run::run(&mut host, given).await.unwrap();
-                let command = format!(
-                    "flume launch --kind rollway/bolt --name the-bolt \
-                     --title='The goal of the-bolt' --repository /clones/rollway --drive local --recipient {named}"
-                );
-                assert_eq!(answer.json["bolts"][0]["command"], command);
-            });
-        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let units = [
+                unit(&id(0xc1), Some(&bolt), "first", &[]),
+                no_bolt(&id(0xc2), "tidy"),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            run::scripts::starts_bolt(&host, 1, 1).await;
+            let place = "bolt--the-bolt";
+            let launch = Launch {
+                kind: "rollway/bolt".into(),
+                name: "the-bolt".into(),
+                id: Some(run::scripts::launch_of_bolt(1, 1)),
+                ..Launch::default()
+            };
+            flume::launch(&world, &launch).unwrap();
+            world.0.lock().unwrap().end(place, "dropped", None);
+            world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
+            let (said, outcome) = followed(&mut host).await;
+            let named = format!("--bolt the-bolt --repository {}", support::ROLLWAY);
+            let line = format!(
+                "its place was dropped; try it again: rollway retry {named}, \
+                 or drop it: rollway drop {named}"
+            );
+            assert_eq!(said.matches(&line).count(), 1, "{said}");
+            assert_eq!(said.matches("came back").count(), 1, "{said}");
+            let words = left(outcome);
+            let left = format!("  bolt/the-bolt: {line}\n  first: its bolt came back\n");
+            assert!(words.contains(&left), "{words}");
+            assert!(!format!("{said}{words}").contains("flume launch"));
+            assert_eq!(world.launched(), [place, "chore--tidy"]);
+        });
     }
 
     /// A plan with nothing to run, beside a proposal that waits: the follow
@@ -4020,8 +4053,8 @@ mod tests {
         });
     }
 
-    /// The command that starts a bolt's dropped place again carries the
-    /// run's priority.
+    /// The launch of the second try of a bolt whose place was dropped carries the
+    /// run's priority, as that of the first does.
     #[test]
     fn a_dropped_bolt_keeps_its_priority() {
         kit::run(Setup::default(), |kit| async move {
@@ -4031,12 +4064,26 @@ mod tests {
             super::super::run::run(&mut host, None).await.unwrap();
             let dropped = "bolt--the-bolt";
             world.0.lock().unwrap().end(dropped, "dropped", None);
-            let answer = super::super::run::run(&mut host, None).await.unwrap();
-            let command = answer.json["bolts"][0]["command"].as_str().unwrap();
-            assert!(
-                command.ends_with("--recipient rollway --priority 5"),
-                "{command}"
-            );
+            super::super::run::run(&mut host, None).await.unwrap();
+            let launch = |attempt| run::scripts::launch_of_bolt(1, attempt);
+            let retry = json!({
+                "work": {"type": "bolt", "id": id(0xb1)}, "launch": launch(1),
+                "words": null, "member": "mbr-ada", "place": null,
+                "request_number": null, "at": support::NOW,
+            });
+            support::write(&host, "v1.WorkRetryRequested", retry).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let launches = world.calls("launch").into_iter();
+            let launches = launches.filter(|call| call.contains(&"the-bolt".to_owned()));
+            let given = launches.map(|call| {
+                let after = |option: &str| {
+                    let at = call.iter().position(|each| each == option).unwrap();
+                    call[at + 1].clone()
+                };
+                (after("--id"), after("--priority"))
+            });
+            let expected = [1, 2].map(|attempt| (launch(attempt), "5".to_owned()));
+            assert_eq!(given.collect::<Vec<_>>(), expected);
         });
     }
 

@@ -611,6 +611,16 @@ impl Bolts {
             || self.refused.contains_key(bolt)
     }
 
+    /// Whether flume's store holds the launch of the start of the bolt `bolt` in
+    /// `runs` ended, so that the plan is still to hold how.
+    pub(super) fn has_ended(&self, runs: &Runs, bolt: &str) -> bool {
+        let launch = OfMerge::of(runs, bolt).launch;
+        launch.is_some_and(|launch| {
+            let of_launch = self.places.of_launch(launch);
+            !matches!(of_launch, OfLaunch::NotHeld | OfLaunch::Live(_))
+        })
+    }
+
     /// The close of each open bolt of `standing` whose place landed, as the
     /// arguments of `v1.BoltClosed`, with the bolt. It landed on the branch from
     /// which its start in `runs` has it.

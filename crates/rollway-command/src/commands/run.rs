@@ -2411,7 +2411,7 @@ pub(super) mod scripts {
     }
 
     /// The id of the launch of the try `attempt` of the bolt `0xb0 + n`.
-    pub(super) fn launch_of_bolt(n: u8, attempt: usize) -> String {
+    pub(in crate::commands) fn launch_of_bolt(n: u8, attempt: usize) -> String {
         launch_id("local", WorkType::Bolt, &id(0xb0 + n), attempt)
     }
 
