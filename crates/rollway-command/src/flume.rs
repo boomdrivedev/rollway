@@ -291,6 +291,9 @@ pub struct Place {
     #[serde(deserialize_with = "or_none")]
     pub tasks: Vec<Task>,
     pub submission: Option<Submission>,
+    /// The newest take of a base place's base into its branch.
+    #[serde(deserialize_with = "or_none")]
+    pub take: Option<Take>,
     /// The move that the place waits on its caller for.
     pub waiting_on: Option<Waiting>,
     /// What somebody holds of the place, whichever move it is on.
@@ -644,6 +647,33 @@ pub struct OwnTask {
     pub description: Option<String>,
     #[serde(deserialize_with = "moment")]
     pub since: Option<OffsetDateTime>,
+}
+
+/// A take of a base place's base into its branch.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Take {
+    /// `open`, `held` while the forge refuses its landing, `landed`, or how
+    /// else it ended.
+    state: String,
+    /// The commit at which it landed.
+    commit: Option<String>,
+}
+
+impl Take {
+    pub fn is_under_way(&self) -> bool {
+        matches!(self.state.as_str(), "open" | "held")
+    }
+
+    /// Whether it ended with no word on the merge itself, as where the merge
+    /// queue withdrew it for a newer one, which flume then reads next.
+    pub fn is_left(&self) -> bool {
+        matches!(self.state.as_str(), "withdrawn" | "refused")
+    }
+
+    pub fn landed(&self) -> Option<&str> {
+        self.commit.as_deref().filter(|_| self.state == "landed")
+    }
 }
 
 /// A place's submission to the merge queue.
@@ -1062,7 +1092,12 @@ impl MergeRequest {
     /// the request, or found the branch at another commit. The place then
     /// still shows the submission before it.
     pub fn is_turned_away(&self) -> bool {
-        matches!(self.status(), Some("rejected" | "head-changed"))
+        self.status() == Some("rejected") || self.found_another_head()
+    }
+
+    /// Whether flume found the branch at another commit than it names.
+    pub fn found_another_head(&self) -> bool {
+        self.status() == Some("head-changed")
     }
 
     /// Why nothing merges by it, in flume's words, or none where the merge

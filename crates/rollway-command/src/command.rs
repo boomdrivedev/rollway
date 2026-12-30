@@ -314,7 +314,7 @@ struct Approving {
     #[arg(long)]
     bolt: Option<String>,
     /// The head that the approval lets through, by its full commit id,
-    /// else the revision at which the bolt's newest merged unit landed
+    /// else the commit at which the bolt's branch stands now
     #[arg(long, conflicts_with = "proposal", requires = "bolt")]
     artifact: Option<String>,
     /// The repository of the open bolt that the name names, as owner/name

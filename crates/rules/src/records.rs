@@ -234,6 +234,35 @@ pub struct Places {
     ends: Vec<Record>,
 }
 
+/// What flume says now of the branch of a bolt whose units have ended.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Said<'a> {
+    /// The commit at which the branch stands.
+    pub head: Option<&'a str>,
+    /// The commit at which the newest take of the branch's base landed.
+    pub taken: Option<&'a str>,
+    /// Whether a take of the base is under way, so that an earlier one is
+    /// not told any more, and the branch moves once it lands.
+    pub is_taking: bool,
+    /// The head of the newest ask for the merge, which was judged before.
+    pub asked: Option<&'a str>,
+}
+
+/// The head that a bolt's branch has now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Head {
+    /// A landing on the branch or a take of its base left it there.
+    At(String),
+    /// flume names nothing that left the branch there, so it can hold work
+    /// that the plan does not know.
+    Unknown(String),
+    /// The base is being taken into the branch, and flume names nothing that
+    /// left the branch where it stands meanwhile.
+    Taking,
+    /// flume does not say it yet.
+    Unsaid,
+}
+
 /// Whether a unit of `bolt` is in `state`.
 pub fn has(standing: &Standing, bolt: &Bolt, state: UnitState) -> bool {
     let mut units = standing.plan.units.iter();
@@ -404,18 +433,30 @@ impl Places {
         held.2.as_ref()
     }
 
-    /// The head of the branch of `bolt`: the commit of the newest landing
-    /// on it.
-    pub fn head(&self, bolt: &Bolt) -> Option<&str> {
-        let landed = self.places.iter().filter(|(_, launch, _)| {
+    /// The head that the branch of `bolt` has now, by what flume `said` of
+    /// it. The commit that flume gives counts as it is where it is a landing,
+    /// also an earlier one: the ends say when flume read them, and not in
+    /// which order the work landed. An ask at a commit that the branch has
+    /// left is turned away, and made again once flume gives the new one.
+    pub fn head(&self, bolt: &Bolt, said: &Said) -> Head {
+        let named = |head: &str| {
+            [said.taken, said.asked].contains(&Some(head)) || self.has_landing(bolt, head)
+        };
+        match said.head {
+            Some(head) if named(head) => Head::At(head.to_owned()),
+            _ if said.is_taking => Head::Taking,
+            Some(head) => Head::Unknown(head.to_owned()),
+            None => Head::Unsaid,
+        }
+    }
+
+    /// Whether a place landed on the branch of `bolt` at `commit`.
+    fn has_landing(&self, bolt: &Bolt, commit: &str) -> bool {
+        self.places.iter().any(|(_, launch, end)| {
             launch.base == branch(&bolt.name)
                 && launch.repository.as_ref() == Some(&bolt.repository)
-        });
-        landed
-            .filter_map(|(_, _, end)| end.as_ref())
-            .filter_map(|end| Some((&end.ended_at, end.commit.as_deref()?)))
-            .max()
-            .map(|(_, commit)| commit)
+                && end.as_ref().and_then(|end| end.commit.as_deref()) == Some(commit)
+        })
     }
 
     /// The end of the newest place named `name` on the branch `base` of
@@ -495,5 +536,72 @@ mod tests {
             ["live", "done", "none"].map(outcome),
             [None, Some("done"), None]
         );
+    }
+
+    /// The head of a bolt's branch by what flume says of it: a landing or a
+    /// take left it there, a copy at an earlier landing is behind the newest,
+    /// and any other commit is unknown, or not said while a take is under way.
+    #[test]
+    fn the_head_of_a_bolts_branch() {
+        let bolt: Bolt = serde_json::from_value(serde_json::json!({
+            "bolt": "b1", "name": "the-bolt", "goal": "It holds.",
+            "repository": "ada/shop", "state": "open",
+        }))
+        .unwrap();
+        let on_it = |number, place: &str, commit: &str, at: &str| {
+            let launch = Fact::Launch(Launched {
+                name: place.to_owned(),
+                kind: "flume/change@5".to_owned(),
+                repository: Some("ada/shop".to_owned()),
+                branch: None,
+                base: "bolt/the-bolt".to_owned(),
+                launched_at: "2026-12-29T10:00:00Z".to_owned(),
+                priority: None,
+                launch_id: None,
+            });
+            let end = Fact::End(End {
+                outcome: "landed".to_owned(),
+                commit: Some(commit.to_owned()),
+                ended_at: at.to_owned(),
+                reason: None,
+                head: None,
+            });
+            let place = place.to_owned();
+            let of = |number, fact| Record {
+                number,
+                place: place.clone(),
+                fact,
+            };
+            [of(number, launch), of(number + 1, end)]
+        };
+        let mut places = Places::default();
+        places.take(&on_it(1, "one", "a", "2026-12-29T11:00:00Z"));
+        places.take(&on_it(3, "two", "b", "2026-12-29T12:00:00Z"));
+        // These landed in one push, and their ends were read in one second.
+        places.take(&on_it(5, "three", "f", "2026-12-29T13:00:00Z"));
+        places.take(&on_it(7, "four", "e", "2026-12-29T13:00:00Z"));
+        let at = |head: &str| Head::At(head.to_owned());
+        let unknown = |head: &str| Head::Unknown(head.to_owned());
+        for (head, taken, is_taking, asked, expected) in [
+            (None, Some("c"), false, None, Head::Unsaid),
+            (Some("b"), None, false, None, at("b")),
+            (Some("a"), None, false, Some("a"), at("a")),
+            (Some("e"), None, false, None, at("e")),
+            (Some("f"), None, false, None, at("f")),
+            (Some("b"), None, true, None, at("b")),
+            (Some("c"), Some("c"), false, None, at("c")),
+            (Some("c"), None, false, Some("c"), at("c")),
+            (Some("c"), None, true, None, Head::Taking),
+            (None, None, true, None, Head::Taking),
+            (Some("d"), Some("c"), false, Some("b"), unknown("d")),
+        ] {
+            let said = Said {
+                head,
+                taken,
+                is_taking,
+                asked,
+            };
+            assert_eq!(places.head(&bolt, &said), expected, "{said:?}");
+        }
     }
 }
