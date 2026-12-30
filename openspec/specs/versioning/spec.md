@@ -52,12 +52,24 @@ No script, workflow or task of the tree SHALL reckon a version, write one into a
 
 ### Requirement: cliff.toml is the template of Rollway's notes
 
-`cliff.toml` SHALL hold git-cliff's `[changelog]` and `[git]` tables: a group for each of breaking changes, features, fixes, performance, refactors and documentation, in that order, conventional commits alone, every other type skipped, a `chore` among them, each `Co-Authored-By` trailer taken out, and each commit's link to Rollway's repository. It SHALL hold no `[bump]` table and no `tag_pattern`.
+`cliff.toml` SHALL hold git-cliff's `[changelog]` and `[git]` tables: a group for each of breaking changes, features, fixes, performance and documentation, in that order, conventional commits alone, each `Co-Authored-By` trailer taken out, and each commit's link to Rollway's repository. It SHALL hold no `[bump]` table and no `tag_pattern`.
+
+The notes SHALL hold one line for each landing whose first line has the type `feat`, `fix`, `perf` or `docs`, told by the trailer `Sluice-Submission` in its message, and one for each commit that marks a breaking change by `!` or by a `BREAKING CHANGE` footer, under a landing or not. They SHALL pass over every other commit, and SHALL say `No landed work is listed.` where no line is left (`a-versions-notes-hold-one-line-for-each-landed-piece-of-work@79a20d0d0fac`).
 
 #### Scenario: The notes of the unreleased commits
 
 - **WHEN** git-cliff renders the tree's unreleased commits under `cliff.toml`
 - **THEN** each line under a group names its commit's subject and its link `https://github.com/boomdrivedev/rollway/commit/<id>`, and no `chore` commit and no `Co-Authored-By` line is among them
+
+#### Scenario: A landing and the commits inside it
+
+- **WHEN** git-cliff renders a landing `fix: a friend is greeted` with the trailer `Sluice-Submission: 7`, the commits `fix: say hello` and `test: greet` inside it, and a landing `chore(bolt): friends are greeted`
+- **THEN** the notes hold the one line `A friend is greeted`, under Fixes
+
+#### Scenario: No landing with a line
+
+- **WHEN** git-cliff renders commits of which none has a line
+- **THEN** the notes say `No landed work is listed.`
 
 #### Scenario: No rule of the version in the template
 
