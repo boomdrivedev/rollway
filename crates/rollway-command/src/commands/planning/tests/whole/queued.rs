@@ -107,3 +107,61 @@ fn a_find_over_a_queued_unit_beside_one_on_the_rule() {
         });
     }
 }
+
+/// A rule whose one intent is done, and for whose plan a queued unit waits: the run
+/// that a member asked for asks of the unit, also where the rule superseded the
+/// unit's, and a run that is due for another reason leaves the rule unplanned.
+#[test]
+fn an_asked_rule_that_a_queued_unit_waits_for() {
+    for (named, rule, why) in [
+        ("a newer version", NAMES, "asked"),
+        ("a rule that superseded it", LANGUAGE, "asked"),
+        ("not asked", NAMES, "not-holding"),
+        ("not asked, and it superseded it", LANGUAGE, "not-holding"),
+    ] {
+        kit::run(Setup::default(), move |kit| async move {
+            let folder = over_a_plan(&kit, &[rule]).await.folder;
+            let boom = if rule == LANGUAGE {
+                boom_where_it_superseded(rule)
+            } else {
+                boom(&[], "none@000000000000")
+            };
+            let shows = ["intent", "show", "each-reader-feels-welcome", "--json"];
+            let (_, version) = WELCOME.split_once('@').unwrap();
+            let words = json!({"version": version, "subject": "Each reader feels welcome."});
+            let mut held = words.clone();
+            held["body"] = Value::Null;
+            let intent = json!({
+                "name": "each-reader-feels-welcome", "state": "done", "words": words,
+                "versions": [held], "claims": [],
+            });
+            boom.script("boom", &shows, gives(&intent));
+            let mut run = run_on(&kit, folder, &[rule], boom);
+            let mut brief = brief_of(vec![due(ROLLWAY, &[rule])], vec![]);
+            let repository = &mut brief["repositories"][0];
+            repository["reasons"][0]["why"] = json!(why);
+            repository["claims"][0]["intents"] =
+                json!([{"intent": WELCOME, "state": "done", "owner": null}]);
+            run.file = params(&kit, &brief);
+
+            let shown = run.finds().await;
+            let found = run_file(&run.folder, "found.json");
+            let questions = run_file(&run.folder, "questions.json");
+            let questions = questions["questions"].as_array().unwrap();
+            if why == "asked" {
+                assert_eq!(shown.exit, 5, "{named}: {shown:?}");
+                assert_eq!(found["unplanned"], json!([]), "{named}");
+                assert_eq!(questions.len(), 1, "{named}");
+                assert_eq!(questions[0]["unit"]["name"], "name-the-reader", "{named}");
+                assert_eq!(questions[0]["rules"][0]["claim"], rule, "{named}");
+            } else {
+                assert_eq!(shown.exit, 7, "{named}: {shown:?}");
+                assert_eq!(found["due"], json!([]), "{named}");
+                assert_eq!(found["unplanned"][0]["claim"], rule, "{named}");
+                let says = "its intents are all done or canceled";
+                assert_eq!(found["unplanned"][0]["why"], says, "{named}");
+                assert_eq!(questions.len(), 0, "{named}");
+            }
+        });
+    }
+}

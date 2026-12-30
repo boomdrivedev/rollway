@@ -183,7 +183,9 @@ pub type Supersedes = BTreeMap<String, Vec<String>>;
 /// Each rule of `brief` of which Boom is asked what it superseded, over `plans`
 /// as [`due`] takes them: a planned one of a repository where a unit in work
 /// names a claim of another name, whatever else it or another unit names. That
-/// claim can be the older one.
+/// claim can be the older one. Where a member asked, it is also one with no intent
+/// in progress, since what it superseded says whether a unit waits for it, and the
+/// run then plans it ([`walk::unplanned_in`]).
 pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a str> {
     let mut rules = BTreeSet::new();
     for (repository, plan) in brief.repositories.iter().zip(plans) {
@@ -194,7 +196,7 @@ pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a s
         let planned = repository.claims.iter();
         let is_planned =
             |claim: &&Claim| walk::unplanned_in(repository, &plan.awaited, claim).is_none();
-        let planned = planned.filter(is_planned);
+        let planned = planned.filter(|claim| walk::is_asked(repository) || is_planned(claim));
         rules.extend(planned.map(|claim| claim.claim.as_str()).filter(|rule| {
             in_work().any(|held| waiting::can_be_superseded(rule, &held.unit.claims))
         }));
