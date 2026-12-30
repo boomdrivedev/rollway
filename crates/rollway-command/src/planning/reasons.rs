@@ -334,8 +334,13 @@ impl Planned {
         let mut lines = Lines::new();
         for one in &self.amended {
             let unit = self.unit(&one.repository, &one.unit);
-            let rules = one.claims.iter().map(|each| each.claim.as_str());
-            let rules: Vec<&str> = rules.collect();
+            // A rule that took the place of two versions is said once.
+            let mut rules: Vec<&str> = Vec::new();
+            for each in &one.claims {
+                if !rules.contains(&each.claim.as_str()) {
+                    rules.push(&each.claim);
+                }
+            }
             lines.push((2, format!("{unit}, for {}", rules.join(" and "))));
             let words = one.words.trim();
             if one.is_kept {

@@ -151,6 +151,18 @@ pub struct ChangedRule {
     pub differs: Vec<String>,
 }
 
+/// Each rule of `rules` by its new version, once, also where it takes the place
+/// of two versions.
+pub fn newer(rules: &[ChangedRule]) -> Vec<&str> {
+    let mut newer: Vec<&str> = Vec::new();
+    for rule in rules {
+        if !newer.contains(&rule.claim.as_str()) {
+            newer.push(&rule.claim);
+        }
+    }
+    newer
+}
+
 /// A part of a waiting proposal whose send back stands: its owner, the member
 /// who sent it back where that is known, the names of its units that the
 /// question is about, and the send back's notes.

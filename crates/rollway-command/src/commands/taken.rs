@@ -12,8 +12,8 @@ use std::collections::BTreeSet;
 
 use rollway_brief::{Claim, IntentState};
 use rollway_rules::waiting::{
-    waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named, PlannedTo, Run, Stands,
-    UnitIs,
+    can_be_superseded, waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named,
+    PlannedTo, Run, Stands, UnitIs,
 };
 use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
@@ -26,7 +26,7 @@ use crate::boom;
 use crate::flume::{self, Listed};
 use crate::pages;
 use crate::planning::commit::{self, FOUND, PROPOSED};
-use crate::planning::find::{same_rule, Found};
+use crate::planning::find::Found;
 use crate::planning::started::{self, Started};
 use crate::planning::walk::{record_name, sent_back};
 
@@ -75,10 +75,10 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         });
         let of_brief = briefed.iter().find(|one| one.claim == *claim);
         let mut accepted = accepted(claim, &run.repository, of_brief.copied(), accepted_in);
-        // Asked where the find asks it too: a unit in work that does not name this
-        // claim can be on the older one, whatever another unit names.
+        // Asked where the find asks it too: a claim of another name that a unit in
+        // work names can be the older one, whatever else is named.
         let mut in_work = rests_on.iter();
-        if in_work.any(|rules| !rules.iter().any(|cited| same_rule(cited, claim))) {
+        if in_work.any(|rules| can_be_superseded(claim, rules)) {
             match boom::superseded(&*host.run, claim, host.store.drive().as_str()) {
                 Ok(older) => {
                     let names = older.iter().map(|older| record_name(older).to_owned());
@@ -468,16 +468,24 @@ mod tests {
 
     /// The ask says nothing of a claim that a started unit is behind, by the
     /// claim that it supersedes, though a run planned to the entry that accepted
-    /// it, and also where a queued unit names it. Where Boom does not say what it
-    /// supersedes, that is said.
+    /// it, and also where a queued unit or the started unit itself names it. Where
+    /// Boom does not say what it supersedes, that is said.
     #[test]
     fn a_claim_that_supersedes_the_one_of_a_started_unit() {
         const OLDER: &str = "an-older-rule@111111111111";
-        for (boom_says, is_named) in [(true, false), (true, true), (false, false), (false, true)] {
+        let cases = [true, false].into_iter().flat_map(|boom_says| {
+            let named = [(false, false), (true, false), (false, true)];
+            named.map(|(beside, by_itself)| (boom_says, beside, by_itself))
+        });
+        for (boom_says, is_named, names_both) in cases {
             kit::run(Setup::default(), move |kit| async move {
                 let mut host = support::host(&kit, "");
                 let mut unit = no_bolt(&id(0xc1), "tidy");
-                unit["claims"] = json!([OLDER]);
+                unit["claims"] = if names_both {
+                    json!([CLAIM, OLDER])
+                } else {
+                    json!([OLDER])
+                };
                 let mut beside = no_bolt(&id(0xc2), "tidy-again");
                 beside["claims"] = json!([CLAIM]);
                 let units = if is_named {

@@ -11,7 +11,7 @@ use rollway_rules::amendments::rests_on;
 use rollway_rules::{launch_id, Standing, UnitState};
 
 use super::reasons::Left;
-use super::walk::Questions;
+use super::walk::{newer, Questions};
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 
 /// A unit that has started, as its present attempt leaves it.
@@ -94,10 +94,9 @@ pub fn left(walked: &Questions, started: &[Started]) -> Vec<(u32, Left)> {
         let left = Left {
             repository: question.repository.clone(),
             unit: name.to_owned(),
-            rules: question
-                .rules
-                .iter()
-                .map(|rule| rule.claim.clone())
+            rules: newer(&question.rules)
+                .into_iter()
+                .map(str::to_owned)
                 .collect(),
             why: why.to_owned(),
         };

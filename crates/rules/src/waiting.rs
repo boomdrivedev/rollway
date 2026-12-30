@@ -636,16 +636,35 @@ fn needs_an_intent(accepted: &Accepted, repository: &str) -> bool {
     !intents.is_empty() && !intents.contains(&IntentIs::InProgress) && !has_held
 }
 
+/// Each claim of `cited`, those that a unit names, that is behind `rule`,
+/// `<name>@<version>`: another version of it, or any version of a claim of
+/// `supersedes`, each by its name, with a version or without. What else the unit
+/// names changes nothing. A planning run asks of these, one answer replaces them
+/// all, and a unit is behind the rule while there is one
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+pub fn behind<'a>(rule: &str, supersedes: &[String], cited: &'a [String]) -> Vec<&'a String> {
+    let is_superseded = |one: &str| supersedes.iter().any(|older| name(older) == name(one));
+    let is_behind = |one: &&String| *one != rule && (name(one) == name(rule) || is_superseded(one));
+    cited.iter().filter(is_behind).collect()
+}
+
+/// Whether a unit that names `cited` can be behind `rule` by a claim of another
+/// name, so that a caller has to know what the rule superseded: whether one would
+/// be [`behind`] it, had the rule superseded each of them.
+pub fn can_be_superseded(rule: &str, cited: &[String]) -> bool {
+    let behind = behind(rule, cited, cited);
+    behind.iter().any(|one| name(one) != name(rule))
+}
+
 /// The state of each unit of `repository` that names another version of
 /// `accepted`, or a claim that it supersedes.
 fn others(given: &Given, accepted: &Accepted, repository: &str) -> Vec<UnitIs> {
-    let is_other = |named: &String| {
-        let is_superseded = accepted.supersedes.iter().any(|one| one == name(named));
-        *named != accepted.rule && (name(named) == name(&accepted.rule) || is_superseded)
-    };
+    let is_behind =
+        |unit: &&Named| !behind(&accepted.rule, &accepted.supersedes, &unit.rules).is_empty();
     let units = given.units.iter();
     units
-        .filter(|unit| unit.repository == repository && unit.rules.iter().any(is_other))
+        .filter(|unit| unit.repository == repository)
+        .filter(is_behind)
         .filter_map(|unit| unit.state)
         .collect()
 }

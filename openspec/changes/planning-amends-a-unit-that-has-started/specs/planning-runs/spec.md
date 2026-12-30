@@ -93,6 +93,20 @@ Where a due rule supersedes a claim of another name, by any version of the rule 
 - **WHEN** a due rule supersedes a claim that one started unit and one queued unit name
 - **THEN** the rule is changed and not new, and a packet asks of each of the two units
 
+### Requirement: One question gives each version whose place a rule takes
+
+Where a unit names more than one version whose place a due rule takes, its own other versions and those of the claims that it supersedes, the unit's one question SHALL give the rule once for each, with that version as `names`. An answer that keeps or amends the unit SHALL replace them all.
+
+#### Scenario: A unit on the rule and on the claim that it supersedes
+
+- **WHEN** a started unit rests on an older version of a due rule and on a claim that the rule supersedes, and the answer keeps or amends it
+- **THEN** its question gives the rule with both versions as `names`, one amendment replaces both, and the next find asks nothing of the unit
+
+#### Scenario: Two superseded claims in one unit
+
+- **WHEN** a started unit rests on two claims that a due rule supersedes
+- **THEN** its question gives the rule with each of the two as `names`
+
 ### Requirement: A question says that its unit has begun
 
 A question about a started unit SHALL have `begun` as true, and SHALL give the unit's present words, the launch of its attempt and the amendments of the attempt that the find read. Its `rules` SHALL give each changed rule of the brief together, with the version rested on as `names`. It SHALL give no bolt to move to.

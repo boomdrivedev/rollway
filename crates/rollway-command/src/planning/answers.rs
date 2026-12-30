@@ -831,7 +831,12 @@ fn read_answer(question: &Question, answer: Value) -> Result<Given, String> {
 /// Each claim of `claims` that names a claim of `repository` of the brief,
 /// moved to the brief's version, each that a rule of `rules` took the place of
 /// moved to that rule, and every other as it is.
-fn moved(brief: &Brief, repository: &str, claims: &[String], rules: &[ChangedRule]) -> Vec<String> {
+pub fn moved(
+    brief: &Brief,
+    repository: &str,
+    claims: &[String],
+    rules: &[ChangedRule],
+) -> Vec<String> {
     let briefed: Vec<&String> = brief
         .repositories
         .iter()

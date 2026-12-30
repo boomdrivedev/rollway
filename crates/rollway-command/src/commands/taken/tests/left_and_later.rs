@@ -10,6 +10,7 @@ use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Un
 
 use super::*;
 use crate::events::v1::WorkAttemptAmended;
+use crate::planning::answers::moved;
 use crate::planning::find::{self, Is as Sorted, Supersedes};
 use crate::planning::open::OpenPlan;
 use crate::planning::started;
@@ -126,6 +127,25 @@ fn at_work(standing: &Standing, amended: &[WorkAttemptAmended]) -> Vec<Started> 
     started::started("local", standing, amended, &BTreeSet::new())
 }
 
+/// The amendment of the first attempt of the unit `0xc1` that puts [`NEWER`] in
+/// the place of each version of `replaces`.
+fn amended(replaces: &[&str]) -> WorkAttemptAmended {
+    let pairs = replaces.iter();
+    let pairs = pairs.map(|replaces| json!({"claim": NEWER, "replaces": replaces}));
+    let amended = json!({
+        "unit": id(0xc1), "host": null, "at": support::AT,
+        "launch": rollway_rules::launch_id(
+            "local", rollway_rules::act::WorkType::Unit, &id(0xc1), 1,
+        ),
+        "amendment": {
+            "id": id(0x61), "follows": null, "made_by": support::PLACE,
+            "claims": pairs.collect::<Vec<_>>(),
+            "words": "The new words.", "change": "What to change.",
+        },
+    });
+    serde_json::from_value(amended).unwrap()
+}
+
 /// What `waiting` says of [`NEWER`] over `standing`.
 fn by_waiting(standing: &Standing) -> Outcome {
     by_waiting_over(standing, &at_work(standing, &[]), &[])
@@ -162,9 +182,9 @@ fn by_waiting_over(standing: &Standing, started: &[Started], supersedes: &[&str]
     }
 }
 
-/// What a run's find makes of [`NEWER`] over `standing`.
-fn by_find(standing: &Standing) -> Outcome {
-    let brief = Brief {
+/// A brief of [`NEWER`], due in `ROLLWAY`.
+fn brief() -> Brief {
+    Brief {
         drive: "local".to_owned(),
         place: None,
         kinds: vec!["chore".to_owned()],
@@ -177,17 +197,37 @@ fn by_find(standing: &Standing) -> Outcome {
         }],
         intents: Vec::new(),
         refused_amendments: Vec::new(),
-    };
-    let plans = [OpenPlan::of(standing, ROLLWAY, &[])];
-    let (started, supersedes) = (at_work(standing, &[]), Supersedes::new());
-    let (due, unplanned) = find::due(&brief, &plans, &started, &supersedes);
+    }
+}
+
+/// What a run's find sorts and asks over `standing`, where the started units
+/// stand as `started` gives them and the rule supersedes the claims `superseded`.
+/// Boom is asked of that only where the find says so.
+fn finds(
+    standing: &Standing,
+    started: &[Started],
+    superseded: &[&str],
+) -> (Vec<find::Due>, walk::Questions) {
+    let brief = brief();
+    let standing = started::resting(standing, started);
+    let plans = [OpenPlan::of(&standing, ROLLWAY, &[])];
+    let older: Vec<String> = superseded.iter().map(|&one| one.to_owned()).collect();
+    let asked = find::may_supersede(&brief, &plans).into_iter();
+    let supersedes: Supersedes = asked.map(|rule| (rule.to_owned(), older.clone())).collect();
+    let (due, unplanned) = find::due(&brief, &plans, started, &supersedes);
     assert_eq!(unplanned, []);
     let sorted = find::Sorted {
         due: &due,
-        started: &started,
+        started,
         supersedes: &supersedes,
     };
-    let packets = find::packets(&brief, standing, 0, &[], &sorted);
+    let packets = find::packets(&brief, &standing, 0, &[], &sorted);
+    (due, packets)
+}
+
+/// What a run's find makes of [`NEWER`] over `standing`.
+fn by_find(standing: &Standing) -> Outcome {
+    let (due, packets) = finds(standing, &at_work(standing, &[]), &[]);
     let Some(one) = due.first() else {
         return Outcome::Taken;
     };
@@ -251,19 +291,7 @@ fn a_claim_that_a_started_unit_is_behind() {
 
     let behind = of(vec![at_work_on(OLDER), beside()]);
     assert_eq!(by_waiting(&behind), Outcome::Answered);
-    let amended = json!({
-        "unit": id(0xc1), "host": null, "at": support::AT,
-        "launch": rollway_rules::launch_id(
-            "local", rollway_rules::act::WorkType::Unit, &id(0xc1), 1,
-        ),
-        "amendment": {
-            "id": id(0x61), "follows": null, "made_by": support::PLACE,
-            "claims": [{"claim": NEWER, "replaces": OLDER}],
-            "words": "The new words.", "change": "What to change.",
-        },
-    });
-    let amended: WorkAttemptAmended = serde_json::from_value(amended).unwrap();
-    let started = at_work(&behind, &[amended]);
+    let started = at_work(&behind, &[amended(&[OLDER])]);
     assert_eq!(by_waiting_over(&behind, &started, &[]), Outcome::Taken);
 
     let on_another = of(vec![at_work_on(OTHER), beside()]);
@@ -271,6 +299,120 @@ fn a_claim_that_a_started_unit_is_behind() {
     let supersedes = |names| by_waiting_over(&on_another, &started, names);
     assert_eq!(supersedes(&[]), Outcome::Taken);
     assert_eq!(supersedes(&["a-mail-goes-once"]), Outcome::Answered);
+}
+
+/// What a unit of the table names of [`NEWER`], and how it stands.
+#[derive(Clone, Copy, Debug)]
+struct On {
+    older: bool,
+    newer: bool,
+    /// How many claims that the rule supersedes.
+    superseded: usize,
+    state: UnitState,
+    /// Whether another unit names the rule's new version.
+    beside: bool,
+}
+
+/// Each unit by each set of versions that it can name of a rule and of what the
+/// rule supersedes, started and queued, alone and beside a unit on the new
+/// version. A started unit is asked of whenever one of its claims is behind the
+/// rule, and a queued one where no unit names the new version. The question names
+/// each claim that is behind, and its one answer replaces them all: the next find
+/// asks nothing, and nothing waits.
+#[test]
+fn every_unit_on_a_rule_is_answered_once() {
+    use UnitState::{Queued, Started};
+    let on = |older, newer, superseded, state, beside| On {
+        older,
+        newer,
+        superseded,
+        state,
+        beside,
+    };
+    let mut cases = vec![
+        (
+            "a started unit on a superseded claim beside one on the rule".to_owned(),
+            on(false, false, 1, Started, true),
+        ),
+        (
+            "a started unit on the rule's old version and on a superseded claim".to_owned(),
+            on(true, false, 1, Started, false),
+        ),
+    ];
+    let both = [false, true];
+    for older in both {
+        for newer in both {
+            for superseded in 0..=2 {
+                for state in [Started, Queued] {
+                    for beside in both {
+                        let case = on(older, newer, superseded, state, beside);
+                        cases.push((format!("{case:?}"), case));
+                    }
+                }
+            }
+        }
+    }
+    for (named, case) in cases {
+        answered_once(&named, case);
+    }
+}
+
+fn answered_once(named: &str, case: On) {
+    const THIRD: &str = "a-letter-goes-once@333333333333";
+    const UNRELATED: &str = "a-key-is-used@444444444444";
+    // Boom gives another version of each than the unit names.
+    const SUPERSEDES: [&str; 2] = [
+        "a-mail-goes-once@999999999999",
+        "a-letter-goes-once@999999999999",
+    ];
+    let mut behind = Vec::new();
+    behind.extend(case.older.then_some(OLDER));
+    behind.extend(&[OTHER, THIRD][..case.superseded]);
+    let mut greet = unit(0xc1, "greet", UNRELATED, case.state);
+    greet
+        .claims
+        .extend(behind.iter().map(|&one| one.to_owned()));
+    greet.claims.extend(case.newer.then(|| NEWER.to_owned()));
+    let mut units = vec![greet];
+    if case.beside {
+        units.push(unit(0xc2, "greet-again", NEWER, UnitState::Queued));
+    }
+    let none = proposed(Does::Add, units[0].clone());
+    let mut standing = standing(units, Proposes::None, none);
+    let mut started = at_work(&standing, &[]);
+
+    let is_covered = case.newer || case.beside;
+    let is_asked = !behind.is_empty() && (case.state == UnitState::Started || !is_covered);
+    let (due, packets) = finds(&standing, &started, &SUPERSEDES);
+    let waits = by_waiting_over(&standing, &started, &SUPERSEDES);
+    assert_eq!(packets.questions.len(), usize::from(is_asked), "{named}");
+    if !is_asked {
+        // No unit has it: new work, which a session plans.
+        let is = due.first().map(|due| due.is);
+        let (new, outcome) = if is_covered {
+            (None, Outcome::Taken)
+        } else {
+            (Some(Sorted::New), Outcome::Answered)
+        };
+        assert_eq!((is, waits), (new, outcome), "{named}");
+        return;
+    }
+    assert_eq!(waits, Outcome::Answered, "{named}");
+    let rules = &packets.questions[0].rules;
+    let names: Vec<&str> = rules.iter().map(|rule| rule.names.as_str()).collect();
+    assert_eq!(names, behind, "{named}");
+    assert!(rules.iter().all(|rule| rule.claim == NEWER), "{named}");
+
+    if case.state == UnitState::Started {
+        started = at_work(&standing, &[amended(&names)]);
+    } else {
+        let claims = &standing.plan.units[0].claims;
+        standing.plan.units[0].claims = moved(&brief(), ROLLWAY, claims, rules);
+    }
+    let (due, packets) = finds(&standing, &started, &SUPERSEDES);
+    assert_eq!((due, packets.questions), (vec![], vec![]), "{named}");
+    let waits = by_waiting_over(&standing, &started, &SUPERSEDES);
+    assert_eq!(waits, Outcome::Taken, "{named}");
 }
 
 /// A unit that the proposal itself touches: one that it adds on an older

@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::{Brief, Claim};
-use rollway_rules::waiting::Until;
+use rollway_rules::waiting::{self, Until};
 use rollway_rules::{Standing, UnitState};
 use serde::{Deserialize, Serialize};
 
@@ -64,8 +64,8 @@ pub struct Due {
     /// The rule by the brief's version.
     pub rule: String,
     pub is: Is,
-    /// The units that name it at another version, and those that name it in a
-    /// part that was sent back.
+    /// The units that name it at another version, one entry for each version
+    /// whose place it takes, and those that name it in a part that was sent back.
     pub on: Vec<On>,
 }
 
@@ -181,8 +181,8 @@ pub type Supersedes = BTreeMap<String, Vec<String>>;
 
 /// Each rule of `brief` of which Boom is asked what it superseded, over `plans`
 /// as [`due`] takes them: a planned one of a repository where a unit in work
-/// does not name it by its own name, whatever another unit names. That unit can
-/// rest on the older claim.
+/// names a claim of another name, whatever else it or another unit names. That
+/// claim can be the older one.
 pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a str> {
     let mut rules = BTreeSet::new();
     for (repository, plan) in brief.repositories.iter().zip(plans) {
@@ -193,38 +193,33 @@ pub fn may_supersede<'a>(brief: &'a Brief, plans: &[OpenPlan]) -> BTreeSet<&'a s
         let planned = repository.claims.iter();
         let planned = planned.filter(|claim| walk::unplanned(claim).is_none());
         rules.extend(planned.map(|claim| claim.claim.as_str()).filter(|rule| {
-            in_work().any(|held| !held.unit.claims.iter().any(|cited| same_rule(cited, rule)))
+            in_work().any(|held| waiting::can_be_superseded(rule, &held.unit.claims))
         }));
     }
     rules
 }
 
-/// Each claim of `claims`, those of one repository of the brief, that a unit
-/// which names `cited` has at another version alone, with the version that it
-/// has: the rule's own, else one of a claim that the rule superseded, by
-/// `supersedes`. No two rules take the place of one version, since an
-/// amendment replaces a version once.
+/// Each claim of `claims`, those of one repository of the brief, with each
+/// version in `cited`, those that a unit names, that is behind it by the rules'
+/// one function ([`waiting::behind`]). So a claim is given once for each such
+/// version. Where a version is behind two rules, the one of its own name has it,
+/// else the first, since an amendment replaces a version once.
 fn behind<'a>(
     claims: &'a [Claim],
     cited: &'a [String],
     supersedes: &Supersedes,
 ) -> Vec<(&'a Claim, &'a String)> {
-    let own = |claim: &Claim| cited.iter().find(|one| same_rule(one, &claim.claim));
-    let others = || claims.iter().filter(|one| !cited.contains(&one.claim));
-    let mut behind: Vec<(&Claim, &String)> = others()
-        .filter_map(|claim| Some((claim, own(claim)?)))
-        .collect();
-    for claim in others().filter(|claim| own(claim).is_none()) {
-        let Some(older) = supersedes.get(&claim.claim) else {
-            continue;
-        };
-        let names = cited.iter().find(|one| {
-            let is_taken = behind.iter().any(|(_, names)| names == one);
-            !is_taken && older.iter().any(|older| same_rule(older, one))
-        });
-        behind.extend(names.map(|names| (claim, names)));
+    let mut each: Vec<(&Claim, &String)> = Vec::new();
+    for claim in claims {
+        let older = supersedes.get(&claim.claim).map_or(&[][..], Vec::as_slice);
+        let behind = waiting::behind(&claim.claim, older, cited);
+        each.extend(behind.into_iter().map(|names| (claim, names)));
     }
-    behind
+    // Those of a rule's own name come first.
+    each.sort_by_key(|(claim, names)| !same_rule(&claim.claim, names));
+    let mut taken = BTreeSet::new();
+    each.retain(|(_, names)| taken.insert(*names));
+    each
 }
 
 /// Each due rule of `brief` over `plans`, the plan of each due repository in
@@ -283,21 +278,25 @@ pub fn due(
                     continue;
                 }
                 let behind = behind(&repository.claims, &held.unit.claims, supersedes);
-                let mut behind = behind.into_iter().filter(|(one, _)| *one == claim);
-                let same = is_asked_here.then_some(&claim.claim);
-                let Some(names) = behind.next().map(|(_, names)| names).or(same) else {
-                    continue;
-                };
-                if is_covered && !is_asked_here && !is_started || !seen.insert(&held.unit.id) {
+                let behind = behind.into_iter().filter(|(one, _)| *one == claim);
+                let mut names: Vec<&String> = behind.map(|(_, names)| names).collect();
+                if names.is_empty() && is_asked_here {
+                    names.push(&claim.claim);
+                }
+                if names.is_empty()
+                    || is_covered && !is_asked_here && !is_started
+                    || !seen.insert(&held.unit.id)
+                {
                     continue;
                 }
                 let bolt = held.unit.bolt.as_ref();
-                on.push(On {
+                let bolt = bolt.map(|bolt| plan.bolt_name(bolt));
+                on.extend(names.into_iter().map(|names| On {
                     unit: held.unit.name.clone(),
-                    bolt: bolt.map(|bolt| plan.bolt_name(bolt)),
+                    bolt: bolt.clone(),
                     names: names.clone(),
                     started: begun(&held.unit.id),
-                });
+                }));
             }
             if is_covered && on.is_empty() {
                 continue;
@@ -469,9 +468,9 @@ pub fn compare(packets: &mut Questions, due: &[Due], read: &Read) {
             rule.differs = differing(&text(&rule.names), &text(&rule.claim));
         }
         let of = &question.repository;
-        let rules = question.rules.iter();
+        let rules = walk::newer(&question.rules).into_iter();
         let whys: Vec<String> = rules
-            .filter_map(|rule| crosses(of, &rule.claim, due, read))
+            .filter_map(|rule| crosses(of, rule, due, read))
             .collect();
         question.crosses = (!whys.is_empty()).then(|| whys.join("; "));
     }
@@ -772,6 +771,8 @@ mod tests {
     const NEWER: &str = "a-greeting-names-its-reader@222222222222";
     /// The claim that [`NEWER`] supersedes, where a case says so.
     const BEFORE: &str = "a-mail-names-its-reader@333333333333";
+    /// Another claim that it supersedes.
+    const BESIDE: &str = "a-letter-names-its-reader@666666666666";
 
     fn unit(n: u8, name: &str, claims: &[&str], state: UnitState) -> Unit {
         Unit {
@@ -834,14 +835,16 @@ mod tests {
     }
 
     /// The amendment of the first attempt of the unit `n` that puts `claim` in
-    /// the place of `replaces`.
-    fn amended(n: u8, claim: &str, replaces: &str) -> WorkAttemptAmended {
+    /// the place of each version of `replaces`.
+    fn amended(n: u8, claim: &str, replaces: &[&str]) -> WorkAttemptAmended {
+        let pairs = replaces.iter();
+        let pairs = pairs.map(|replaces| json!({"claim": claim, "replaces": replaces}));
         let amended = json!({
             "unit": id(n), "host": null, "at": AT,
             "launch": launch_id("local", WorkType::Unit, &id(n), 1),
             "amendment": {
                 "id": id(0x61), "follows": null, "made_by": PLACE,
-                "claims": [{"claim": claim, "replaces": replaces}],
+                "claims": pairs.collect::<Vec<_>>(),
                 "words": "The new words.", "change": "What to change.",
             },
         });
@@ -900,8 +903,9 @@ mod tests {
     /// A started unit behind a rule makes the rule changed, also beside a unit on
     /// the version that is due and by a claim that the rule supersedes; and only
     /// one that came back, or that waits for a proposal, stays. Each case has the
-    /// units on the rule with the version that each names, those asked of, and
-    /// until when each other one stays.
+    /// units on the rule with each version that the rule takes the place of, which
+    /// the unit's question gives too, those asked of, and until when each other one
+    /// stays.
     #[test]
     fn how_a_started_unit_sorts_a_rule() {
         use UnitState::{CameBack, Queued, Started};
@@ -918,6 +922,7 @@ mod tests {
         );
         let one = |claim, state| unit(0xc1, "greet", &[claim], state);
         let beside = |claim| unit(0xc2, "greet-again", &[claim], Queued);
+        let of = |claims: &[&str], state| unit(0xc1, "greet", claims, state);
         let older = || vec![("greet", OLDER)];
         let cases: Vec<Case<'_>> = vec![
             (
@@ -994,7 +999,7 @@ mod tests {
                 "amended to the due version",
                 vec![one(OLDER, Started)],
                 false,
-                vec![amended(0xc1, NEWER, OLDER)],
+                vec![amended(0xc1, NEWER, &[OLDER])],
                 None,
                 vec![],
                 vec![],
@@ -1004,10 +1009,80 @@ mod tests {
                 "amended to a version between",
                 vec![one(OLDEST, Started)],
                 false,
-                vec![amended(0xc1, OLDER, OLDEST)],
+                vec![amended(0xc1, OLDER, &[OLDEST])],
                 Some(Is::Changed),
                 older(),
                 vec!["greet"],
+                vec![],
+            ),
+            (
+                "on an older version and on a claim that the rule supersedes",
+                vec![of(&[OLDER, BEFORE], Started)],
+                false,
+                vec![],
+                Some(Is::Changed),
+                vec![("greet", OLDER), ("greet", BEFORE)],
+                vec!["greet"],
+                vec![],
+            ),
+            (
+                "amended from both to the due version",
+                vec![of(&[OLDER, BEFORE], Started)],
+                false,
+                vec![amended(0xc1, NEWER, &[OLDER, BEFORE])],
+                None,
+                vec![],
+                vec![],
+                vec![],
+            ),
+            (
+                "amended from the older version alone",
+                vec![of(&[OLDER, BEFORE], Started)],
+                false,
+                vec![amended(0xc1, NEWER, &[OLDER])],
+                Some(Is::Changed),
+                vec![("greet", BEFORE)],
+                vec!["greet"],
+                vec![],
+            ),
+            (
+                "on two claims that the rule supersedes",
+                vec![of(&[BEFORE, BESIDE], Started)],
+                false,
+                vec![],
+                Some(Is::Changed),
+                vec![("greet", BEFORE), ("greet", BESIDE)],
+                vec!["greet"],
+                vec![],
+            ),
+            (
+                "amended from two claims to the due version",
+                vec![of(&[BEFORE, BESIDE], Started)],
+                false,
+                vec![amended(0xc1, NEWER, &[BEFORE, BESIDE])],
+                None,
+                vec![],
+                vec![],
+                vec![],
+            ),
+            (
+                "queued on an older version and on a claim that the rule supersedes",
+                vec![of(&[OLDER, BEFORE], Queued)],
+                false,
+                vec![],
+                Some(Is::Changed),
+                vec![("greet", OLDER), ("greet", BEFORE)],
+                vec!["greet"],
+                vec![],
+            ),
+            (
+                "queued on the due version and on a claim that the rule supersedes",
+                vec![of(&[NEWER, BEFORE], Queued)],
+                false,
+                vec![],
+                None,
+                vec![],
+                vec![],
                 vec![],
             ),
             (
@@ -1022,7 +1097,7 @@ mod tests {
             ),
         ];
         for (named, units, waits, amended, is, on, asked, stays) in cases {
-            let (due, packets) = found(&standing(units, waits), &amended, &[BEFORE]);
+            let (due, packets) = found(&standing(units, waits), &amended, &[BEFORE, BESIDE]);
             assert_eq!(due.first().map(|due| due.is), is, "{named}");
             let units = due.iter().flat_map(|due| &due.on);
             let units = units.map(|on| (on.unit.as_str(), on.names.as_str()));
@@ -1030,6 +1105,14 @@ mod tests {
             let units = packets.questions.iter();
             let units = units.map(|question| question.unit.as_ref().unwrap().name.as_str());
             assert_eq!(units.collect::<Vec<_>>(), asked, "{named}");
+            for question in &packets.questions {
+                let unit = question.unit.as_ref().unwrap().name.as_str();
+                let of_unit = on.iter().filter(|(on, _)| *on == unit);
+                let of_unit: Vec<&str> = of_unit.map(|(_, names)| *names).collect();
+                let rules = question.rules.iter();
+                let rules: Vec<&str> = rules.map(|rule| rule.names.as_str()).collect();
+                assert_eq!(rules, of_unit, "{named}");
+            }
             let held = held(&due, &packets);
             let held = held.iter();
             let held = held.map(|held| (held.unit.as_str(), held.until.clone().unwrap()));
@@ -1052,7 +1135,7 @@ mod tests {
         };
         for waits in [false, true] {
             let standing = standing(units(), waits);
-            let between = [amended(0xc1, OLDER, OLDEST)];
+            let between = [amended(0xc1, OLDER, &[OLDEST])];
             let (_, packets) = found(&standing, &between, &[]);
             let asked = &packets.questions;
             assert_eq!(asked.len(), if waits { 1 } else { 2 }, "{asked:?}");
