@@ -1238,6 +1238,45 @@ mod tests {
         }
     }
 
+    proptest! {
+        /// Whatever paths a goal names and wherever they stand, the title of
+        /// its launch names none, and no part of one.
+        #[test]
+        fn a_goal_that_names_paths(
+            parts in prop::collection::vec(
+                (
+                    prop::sample::select(vec!["", "(", "`", "\"", "at:", "**"]),
+                    prop::sample::select(vec![
+                        "/Users/ada/plans", "/home/ada/plans/", "~/ada/plans.md", "~ada/plans",
+                        "/tmp/ada", "file:///home/ada/plans", "Keep", "src/cart.rs",
+                    ]),
+                    prop::sample::select(vec![" ", "\n", ". ", ", ", "` "]),
+                ),
+                1..30,
+            ),
+        ) {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = parts.iter().map(|(a, b, c)| format!("{a}{b}{c}")).collect();
+            let title = launch_title(&held);
+            prop_assert!(!weir_words::holds(&title, weir_words::Held::Path), "{title:?}");
+            prop_assert!(!title.contains("ada") && !title.contains("plans"), "{title:?}");
+        }
+    }
+
+    /// Each path in a goal gives way to `<path>`, and its other words stay.
+    #[test]
+    fn a_goal_with_a_path() {
+        for (goal, title) in [
+            ("Read /Users/ada/plans first.", "Read <path> first"),
+            ("Move ~/ada/plans.md, then stop.", "Move <path>, then stop"),
+            ("Keep src/cart.rs as it is.", "Keep src/cart.rs as it is"),
+        ] {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = goal.to_owned();
+            assert_eq!(launch_title(&held), title);
+        }
+    }
+
     /// A goal of one word longer than flume takes is cut in the word.
     #[test]
     fn a_goal_of_one_long_word() {

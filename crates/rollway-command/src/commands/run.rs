@@ -1551,8 +1551,8 @@ mod launches {
         );
     }
 
-    /// The launch of a unit gives the title that its words open with, else
-    /// its name in plain words.
+    /// The launch of a unit gives the title that its words open with, with no
+    /// path of the computer, else its name in plain words.
     #[test]
     fn the_title_of_a_units_launch() {
         let of = |words: &str| {
@@ -1564,6 +1564,8 @@ mod launches {
         assert_eq!(of("Rollway greets\n\nThe rest."), "Rollway greets");
         assert_eq!(of("fix: it greets\n\nThe rest."), "fix: it greets");
         assert_eq!(of("Words with no title."), "greet a friend");
+        let named = "Fix /Users/ada/notes.md and ~/plans/a.md\n\nThe rest.";
+        assert_eq!(of(named), "Fix <path> and <path>");
     }
 
     /// The launch of a unit names each claim of that unit once, in the
