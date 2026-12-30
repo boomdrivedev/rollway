@@ -21,7 +21,7 @@ See proposal.md for why. What stands today:
 - A waiting plan does not end by its proposer's act. A draft that would leave it with no unit is refused.
 - A person's `rollway start` does not change: `openspec/specs/unit-starts` has it refused under `repository-waits` while a plan of its repository waits.
 - A draft changes no goal of a bolt, no reason of a plan, and no queued unit of the plan.
-- The drive page's drawing of the marks is boomdrive-cloud's. What decides them is in `crates/rules`, which the page's build can take.
+- The rows of the cloud's copy and the page's drawing of the marks are boomdrive-cloud's, by the unit that "The part that this change leaves out" names. What decides the marks is in `crates/rules`, and the module gives it, by decision 15.
 
 ## Decisions
 
@@ -84,7 +84,29 @@ The marks stand on lines of their own, `Added to this plan later.` and `Changed 
 
 **13. A yes that crosses a draft** needs no code: the answer names the proposal by the hash that the member read, and the write judges it at the head. A test holds it.
 
-**14. The kinds of what a draft gives** (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`). Before the one write, `lands::check` reads from the draft's events each unit of a new proposal and each that joins or is reworded in a waiting one, for `rollway propose` and an agent's start alike. A unit that the draft leaves as it stands, or as a member made it, gives no event, so flume is not asked of it.
+**14. The kinds of what a draft gives** (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged@f3cef3380786`). Before the one write, `lands::check` reads from the draft's events each unit of a new proposal and each that joins or is reworded in a waiting one, for `rollway propose` and an agent's start alike. A unit that the draft leaves as it stands, or as a member made it, gives no event, so flume is not asked of it.
+
+**15. The module gives the marks to the cloud's copy** (`a-stores-materializers-write-what-a-view-reads@1ae076e20c17`, `rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun@b8f4430da74a`). A materializer calls `since_made` once for each event that it folds, beside `proposed` and `part_standings`, and writes what it gives as rows. The page reads the rows and runs no rule.
+
+- `since_made(standing, signed)` takes two JSON texts. The standing does not hold who made a change, so `signed` gives it: a list of `{ "proposal", "signed" }`, the numbers of the proposal's changes that carry a member's signature. The caller has them from the events that it folds.
+- It gives a list with one entry for each proposal, in the standing's order: `{ "proposal", "changes", "marks", "taken_out", "emptied_bolts" }`. `marks` is an object of `added` or `changed` by the unit's id. `taken_out` holds each unit whole, as it was before it went, since a reader needs its words for its title. `emptied_bolts` holds the id of each new bolt that taken-out units left empty. For an answered proposal the three are empty.
+- A waiting proposal that has changes and that `signed` does not name is refused with words that name its id. Read as if nobody had signed, a member's change would get a mark.
+- Which bolts are emptied is decided in `sheet.rs` today. It moves to `since.rs` as `Since::emptied_bolts`, and the sheet calls it, so the sheet and the page have one owner of it (`a-rule-two-tools-apply-has-one-owner@9141538ac2c2`).
+- One table of cases, `crates/rules/tests/since/`, holds both builds: the machine's build writes each snapshot, and bun holds the module to it.
+
+Not taken: marks in the entries of `proposed`, which would need who signed from each of its callers; and the signature in the standing, which would change the text that every caller keeps.
+
+## The part that this change leaves out
+
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned unit hold each part left out before the change lands. There is one part, of the claim `a-repository-is-in-at-most-one-waiting-proposal@f536db58d647`:
+
+- **Unit:** `the-page-marks-what-joined-a-waiting-plan`, in `boomdrivedev/boomdrive-cloud`.
+- **What it does:** the materializer of Rollway's store calls `since_made` once for each event and keeps the marks, the units taken out and the emptied bolts as rows. The page draws from those rows, in the words of the command line's sheet: `Added to this plan later.`, `Changed in this plan later.` and `Taken out of this plan later: <title>.`
+- **What binds it:** `a-repository-is-in-at-most-one-waiting-proposal@f536db58d647`, `a-stores-materializers-write-what-a-view-reads@1ae076e20c17` and `what-a-person-does-on-a-page-is-proved-in-a-browser@55d3c88face1`.
+- **What it waits for:** a version of Rollway whose module has `since_made`.
+- **Until it is done:** a person who answers on the page sees the units that joined, with no mark.
+
+The plan that this repository's work stands in covers Rollway alone, so the unit goes into the plan that covers boomdrive-cloud. No task here can put it there, and this text does not say that it stands there.
 
 ## Rules that bind the work
 
@@ -100,6 +122,7 @@ Beside those named above:
 - `names-use-the-domains-terms@16a574f08fa9`: a unit, a bolt, a proposal and a place keep those words in code, JSON and texts.
 - `a-code-comment-says-its-point-or-names-a-claim@78105795d12c`: a comment gives its point in plain words or a claim's name, never this change.
 - `no-tool-repeats-a-secret-or-a-private-name@05fee066a88b` and `public-design-names-no-client@9af78a449ba8`: a refusal gives names and never a unit's words, and no test or text names a person, a computer or a private repository.
+- `each-tracked-file-has-a-formatter@7bd720a7a6c1`: Biome formats the new folder of cases, as it does the other tables.
 - `every-build-and-test-of-an-agent-counts-in-its-hosts-room@c56ecbfe9ef5`: each check runs through `sluice exec`.
 
 The design departs from none of these claims, and proposes none: what it decides is this command's own.
