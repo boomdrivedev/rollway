@@ -10,7 +10,7 @@
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows,
 //! a-rule-over-every-input-is-one-property-test). The sequences are the
 //! rules' own generator's, elaborations' acts, bolts' policies and
-//! approvals, unit runs, owners' acts, parts sets, parts' answers and bolts
+//! approvals, the tries of units and bolts, owners' acts, parts sets, parts' answers and bolts
 //! left with no owner among them.
 //! Each commit passes weir's check of the schema, so a generated event that
 //! the schema does not take fails the test. Each case opens a store, so
@@ -453,6 +453,81 @@ fn a_bolt_set_manual_approved_and_kept_manual() {
     let bolt = &judged.standing.plan.bolts[0];
     assert_eq!(bolt.policy, Some(rollway_rules::Policy::Manual));
     assert_eq!(bolt.approvals.len(), 1, "{bolt:?}");
+    held_in_a_store(events);
+}
+
+/// A proposal and its yes, the start of the bolt's first try, a second start
+/// of the bolt, refused under `launch-not-last`, a start of its unit, and the
+/// end of the bolt's launch: the
+/// tables hold the bolt as started, and then as back, as the rules leave it
+/// after each, and the refused start is passed over by the bolt's id.
+#[test]
+fn a_bolt_started_and_a_second_start_refused() {
+    let start = |b| Seed {
+        kind: 9,
+        b,
+        d: 1,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 0,
+            c: 1,
+            ..Seed::default()
+        },
+        Seed {
+            kind: 4,
+            b: 1,
+            c: 1,
+            d: 1,
+            ..Seed::default()
+        },
+        start(3),
+        start(15),
+        start(0),
+        Seed {
+            kind: 21,
+            b: 1,
+            d: 1,
+            ..Seed::default()
+        },
+    ];
+    let events = generate::sequence(&seeds);
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ProposalMade",
+            "v1.ProposalAnswered",
+            "v1.WorkAttemptStarted",
+            "v1.WorkAttemptStarted",
+            "v1.WorkAttemptStarted",
+            "v1.WorkAttemptFinished",
+        ]
+    );
+    let mut judged = Judged::default();
+    let mut states = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+        let bolt = judged.standing.plan.bolts.first();
+        states.push(bolt.map(|bolt| (bolt.started, bolt.came_back)));
+    }
+    let (waits, works, back) = ((false, false), (true, false), (false, true));
+    assert_eq!(
+        states[1..],
+        [
+            Some(waits),
+            Some(works),
+            Some(works),
+            Some(works),
+            Some(back)
+        ]
+    );
+    assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
+    assert_eq!(judged.refused[0].number, 4);
+    assert_eq!(judged.refused[0].rule, "launch-not-last");
+    let bolt = &judged.standing.plan.bolts[0].bolt;
+    assert_eq!(judged.refused[0].bolt.as_ref(), Some(bolt));
     held_in_a_store(events);
 }
 
