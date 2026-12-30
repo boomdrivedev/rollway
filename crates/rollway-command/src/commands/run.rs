@@ -2905,6 +2905,210 @@ mod again {
     }
 }
 
+/// A run that is stopped at each point and started again.
+#[cfg(test)]
+mod stopped {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
+    use weir_bounded::Halt;
+    use weir_resident::children::{Call, Ended};
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::scripts::launch_of_unit;
+    use super::*;
+    use crate::commands::follow::world::{Step, World};
+    use crate::commands::support::{self, approved, events, id, made_bolt, unit};
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// The words by which flume refuses the launch of a unit.
+    const WHY: &str = "flume knows no kind change";
+
+    /// A point of a run: before or after its call of that number, from 1.
+    type Point = (usize, bool);
+
+    /// The world, whose caller is stopped once, at `at`: Rollway writes its
+    /// store only between two calls, so a stop at each call is one at each
+    /// point.
+    #[derive(Clone)]
+    struct Stopping {
+        world: World,
+        at: Option<Point>,
+        calls: Arc<Mutex<usize>>,
+    }
+
+    impl Run for Stopping {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            let number = {
+                let mut calls = self.calls.lock().unwrap();
+                *calls += 1;
+                *calls
+            };
+            let stops = |is_before: bool| {
+                if self.at == Some((number, is_before)) {
+                    // As a panic, with no words on the test's output.
+                    std::panic::resume_unwind(Box::new("stopped"));
+                }
+            };
+            stops(true);
+            let ended = self.world.output(call, halt);
+            stops(false);
+            ended
+        }
+    }
+
+    /// Makes one pass as a program of its own does, and says whether it was
+    /// stopped.
+    async fn passes(kit: &Kit, run_of: &Stopping) -> bool {
+        let mut host = support::host(kit, "");
+        host.run = Box::new(run_of.clone());
+        let tasks = tokio::task::LocalSet::new();
+        let pass = tasks.spawn_local(async move { run(&mut host, None).await.map(|_| ()) });
+        match tasks.run_until(pass).await {
+            Ok(outcome) => {
+                outcome.unwrap();
+                false
+            }
+            Err(error) => {
+                assert!(error.is_panic());
+                true
+            }
+        }
+    }
+
+    /// Fails where flume was asked for a unit's launch whose start the plan does
+    /// not hold. The id alone hides that from the end of a run, since flume
+    /// makes one place of it however often it is asked.
+    async fn each_ask_has_its_start(kit: &Kit, world: &World, at: Option<Point>) {
+        let log = events(kit).await.into_iter();
+        let starts = log.filter(|(name, _)| name == "v1.WorkAttemptStarted");
+        let starts: Vec<Value> = starts.map(|(_, args)| args["launch"].clone()).collect();
+        for call in world.calls("launch") {
+            if call.contains(&"change".to_owned()) {
+                let id = call.iter().position(|each| each == "--id").unwrap() + 1;
+                assert!(starts.contains(&json!(call[id])), "{at:?}: {call:?}");
+            }
+        }
+    }
+
+    /// Whether no pass takes the plan of `host` further: its bolt is closed, or
+    /// its first unit came back.
+    async fn is_left_as_it_is(host: &Host) -> bool {
+        let (standing, _) = host.store.read().await.unwrap();
+        let plan = &standing.plan;
+        !plan.bolts[0].is_open() || plan.units[0].state == UnitState::CameBack
+    }
+
+    /// Runs a bolt of two units, the second waiting for the first, to its end,
+    /// stopped once at `at`, where flume takes each launch, or refuses each of
+    /// a unit. Gives how many calls it made.
+    fn ends(at: Option<Point>, refuses: bool) -> usize {
+        let calls = Arc::new(Mutex::new(0));
+        let counted = Arc::clone(&calls);
+        kit::run(Setup::default(), move |kit| async move {
+            let world = World::default();
+            world.0.lock().unwrap().unknown = refuses.then_some("change");
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("change--second", &[Step::Lands(A)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(B)]);
+            let host = support::host(&kit, "");
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [
+                unit(&first, Some(&bolt), "first", &[]),
+                unit(&id(0xc2), Some(&bolt), "second", &[&first]),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+
+            let run_of = Stopping {
+                world: world.clone(),
+                at,
+                calls,
+            };
+            let (mut stops, mut rounds) = (0, 0);
+            // Each pass takes the plan a step further, but the one stopped, and
+            // the last finds nothing left.
+            let mut is_over = false;
+            while !std::mem::replace(&mut is_over, is_left_as_it_is(&host).await) {
+                rounds += 1;
+                assert!(rounds < 10, "{at:?} never ends");
+                if passes(&kit, &run_of).await {
+                    stops += 1;
+                    each_ask_has_its_start(&kit, &world, at).await;
+                }
+                for place in ["change--first", "change--second"] {
+                    if world.launched().contains(&place.to_owned()) {
+                        let _ = flume::status(&world, "/clones/rollway".as_ref(), place);
+                    }
+                }
+            }
+            assert_eq!(stops, usize::from(at.is_some()), "{at:?}");
+
+            let (standing, _) = host.store.read().await.unwrap();
+            let states: Vec<_> = standing.plan.units.iter().map(|unit| unit.state).collect();
+            let log = events(&kit).await;
+            let of = |name: &str| -> Vec<&Value> {
+                let named = log.iter().filter(|(each, _)| each == name);
+                named.map(|(_, args)| args).collect()
+            };
+            let starts = of("v1.WorkAttemptStarted").into_iter();
+            let starts: Vec<_> = starts.map(|args| args["launch"].clone()).collect();
+            let mut launched = world.launched();
+            launched.retain(|place| place.starts_with("change--"));
+            assert_eq!(of("v1.UnitStarted"), Vec::<&Value>::new(), "{at:?}");
+            let ends = of("v1.WorkAttemptFinished");
+            if refuses {
+                assert_eq!(states, [UnitState::CameBack, UnitState::Queued], "{at:?}");
+                assert_eq!(starts, [launch_of_unit(1, 1)], "{at:?}");
+                let [end] = ends[..] else {
+                    panic!("{at:?}: {ends:?}")
+                };
+                assert_eq!(
+                    (&end["outcome"], &end["words"]),
+                    (&json!("refused"), &json!(WHY))
+                );
+                assert_eq!(launched, Vec::<String>::new(), "{at:?}");
+            } else {
+                assert_eq!(states, [UnitState::Merged; 2], "{at:?}");
+                assert_eq!(
+                    starts,
+                    [launch_of_unit(1, 1), launch_of_unit(2, 1)],
+                    "{at:?}"
+                );
+                assert_eq!(ends, Vec::<&Value>::new(), "{at:?}");
+                assert_eq!(launched, ["change--first", "change--second"], "{at:?}");
+                let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
+                assert!(!bolt.is_open(), "{at:?}");
+            }
+        });
+        let count = *counted.lock().unwrap();
+        count
+    }
+
+    /// A run stopped before or after any one of its calls, and started again
+    /// until nothing is left, ends as one that never stopped: one start of
+    /// each unit in the plan and one launch of each in flume, or where flume
+    /// refuses the launch one end of it, with flume's words.
+    #[test]
+    fn stopped_at_each_point_and_started_again() {
+        let each = |refuses: bool| {
+            let count = ends(None, refuses);
+            assert!(count > 0);
+            for number in 1..=count {
+                for is_before in [true, false] {
+                    ends(Some((number, is_before)), refuses);
+                }
+            }
+        };
+        std::thread::scope(|threads| {
+            for refuses in [false, true] {
+                threads.spawn(move || each(refuses));
+            }
+        });
+    }
+}
+
 /// A pass that is refused, or that fails partway.
 #[cfg(test)]
 mod fails {
