@@ -383,7 +383,7 @@ impl Bolts {
                                     " --priority {priority}"
                                 )),
                             )),
-                            drop_command: Some(drops(bolt, host.named.as_ref())),
+                            drop_command: Some(drops(bolt, host.store.named())),
                             ..change_of(bolt, What::Waits).with_words(words)
                         },
                         Err(why) => {
@@ -1147,7 +1147,7 @@ pub(super) fn merge_stands(
     let (run, drive) = (&*host.run, host.store.drive().as_str());
     let read = followed(bolt, run, clones).and_then(|unit| {
         let unit = Followed {
-            drop_command: Some(drops(bolt, host.named.as_ref())),
+            drop_command: Some(drops(bolt, host.store.named())),
             ..unit
         };
         let place = flume::status(run, &unit.folder, &unit.place)?;

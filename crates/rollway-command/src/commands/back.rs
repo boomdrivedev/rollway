@@ -392,7 +392,7 @@ async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refus
 /// `words`, by which it is not known what became of the ask for the merge of
 /// `bolt`, with the command that drops the bolt and the one that keeps it.
 fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
-    let again = bolts::drops(bolt, host.named.as_ref());
+    let again = bolts::drops(bolt, host.store.named());
     let follow = next_command(host, FOLLOW);
     format!(
         "{words}; go on with: {again}; or keep the bolt, and have its merge asked for again where the ask was taken back: {follow}"

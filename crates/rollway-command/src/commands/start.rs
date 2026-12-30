@@ -908,13 +908,13 @@ mod tests {
             let store = |attached| {
                 let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
                 let d1 = DriveId::new("d1").unwrap();
-                DriveStore::new(Some(data), Some(state), d1, attached, build())
+                DriveStore::new(Some(data), Some(state), d1.clone(), attached, build())
+                    .naming(Some(d1))
                     .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
             };
             let accounts = accounts(&kit.state().join("accounts"));
             attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             host.store = store(Some(accounts));
-            host.named = Some(DriveId::new("d1").unwrap());
             let starting = starting(&kit, "chore", WORDS);
             let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert!(said.is_empty(), "{said:?}");

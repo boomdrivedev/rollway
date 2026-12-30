@@ -91,11 +91,12 @@ pub fn take(
 
 /// The drive `drive` that a planning run's brief names by its id, refused
 /// where no `host.toml` of `folder` lists it. No variable and no repository
-/// is read (a-planning-launch-reads-the-drive-only-through-its-brief).
-pub fn of_brief(folder: &Path, drive: &DriveId) -> Result<DriveId, Refused> {
+/// is read (a-planning-launch-reads-the-drive-only-through-its-brief). It is
+/// a named drive, which each command that the step prints then names.
+pub fn of_brief(folder: &Path, drive: &DriveId) -> Result<Taken, Refused> {
     let taken = take(folder, Some(drive.as_str()), None, || Ok(None))?;
     if taken.drive == *drive {
-        return Ok(taken.drive);
+        return Ok(taken);
     }
     let words = format!(
         "the brief names the drive `{}` by its id, and this computer lists the drive `{}` by that name",

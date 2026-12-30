@@ -1215,7 +1215,7 @@ pub async fn propose(planning: &mut Planning, file: &Path) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::process::Command;
     use std::rc::Rc;
 
@@ -1565,7 +1565,8 @@ mod tests {
 
     /// A brief of the drive `d9`, which no `host.toml` of the computer lists,
     /// and one that names a listed drive by its name: the step is refused
-    /// naming it, no store is made and nothing is committed.
+    /// naming it, no store is made and nothing is committed. A listed drive
+    /// of a brief is given as a named one.
     #[test]
     fn a_brief_of_a_drive_that_no_file_lists() {
         kit::run(Setup::default(), |kit| async move {
@@ -1577,7 +1578,13 @@ mod tests {
             let own = "format = \"weir-host-drives/1\"\ndefault_drive = \"d1\"\n[[drives]]\nid = \"d1\"\nname = \"work\"\n";
             std::fs::write(lists.join("host.toml"), own).unwrap();
             let stores = host.stores;
-            host.stores = Box::new(move |drive| stores(drive::of_brief(&lists, &drive)?));
+            let given = Rc::new(RefCell::new(None));
+            let named = Rc::clone(&given);
+            host.stores = Box::new(move |drive| {
+                let taken = drive::of_brief(&lists, &drive)?;
+                named.replace(taken.named().cloned());
+                stores(taken.drive)
+            });
             for named in ["d9", "work"] {
                 let mut asked = brief();
                 asked["drive"] = json!(named);
@@ -1595,6 +1602,7 @@ mod tests {
             asked["drive"] = json!("d1");
             walk(&mut host, &params(&kit, &asked)).await.unwrap();
             assert_eq!(made.get(), 1);
+            assert_eq!(given.take(), Some(DriveId::new("d1").unwrap()));
         });
     }
 

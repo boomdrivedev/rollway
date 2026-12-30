@@ -1318,7 +1318,7 @@ async fn run_under(
 ) -> Outcome {
     screen.lines = Some(Lines::of(folder));
     let outcome = passes(host, recipient, screen).await;
-    screen.keeps(&last_value(&outcome, host.named.as_ref()));
+    screen.keeps(&last_value(&outcome, host.store.named()));
     screen.lines = None;
     drop(lock);
     outcome
@@ -1910,7 +1910,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, host: &Host) -> Vec<
                 name,
                 Some(at),
                 None,
-                Some(drops(bolt, host.named.as_ref())),
+                Some(drops(bolt, host.store.named())),
             ));
         }
     }

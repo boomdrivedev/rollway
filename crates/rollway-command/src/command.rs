@@ -539,7 +539,7 @@ fn run_on(
                 commands::as_read(&host.store, outcome)
             });
         }
-        Command::GiveHead => return give_head(build, taken.drive),
+        Command::GiveHead => return give_head(build, taken),
         command => command,
     };
     let runtime = runtime()?;
@@ -551,10 +551,10 @@ fn run_on(
     outcome
 }
 
-/// Gives timber the head of the store of `drive`, in the process that a write
-/// started for it.
-fn give_head(build: Build, drive: DriveId) -> Outcome {
-    let store = DriveStore::of_host(drive, build.of_store());
+/// Gives timber the head of the store of the drive `taken`, in the process
+/// that a write started for it.
+fn give_head(build: Build, taken: Taken) -> Outcome {
+    let store = DriveStore::of_host(taken, build.of_store());
     let timber = OnHost::beside(store.state());
     let given = runtime()?.block_on(crate::heads::give(&store, &timber, commands::now));
     given.map_err(Refused::Words)?;
@@ -712,8 +712,7 @@ fn host(
     taken: Taken,
     json: bool,
 ) -> Host {
-    let named = taken.named().cloned();
-    let drive = taken.drive;
+    let drive = taken.drive.clone();
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
     let look = terminal.borrow().look();
@@ -723,7 +722,7 @@ fn host(
         plain_look()
     };
     let program = std::env::current_exe();
-    let store = DriveStore::of_host(drive.clone(), build.of_store());
+    let store = DriveStore::of_host(taken, build.of_store());
     let store = match ledger {
         Some(ledger) => store.by_ledger(ledger),
         None => store,
@@ -739,7 +738,6 @@ fn host(
     let timber = OnHost::beside(store.state());
     Host {
         store,
-        named,
         stdin: Box::new(|| {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).map(|_| text)
@@ -788,8 +786,8 @@ fn planning(build: Build, step: Step) -> Outcome {
     let mut planning = Planning {
         folder,
         stores: Box::new(move |drive| {
-            let drive = drive::of_brief(&host_folder()?, &drive)?;
-            Ok(giving(DriveStore::of_host(drive, build.of_store())).from_source())
+            let taken = drive::of_brief(&host_folder()?, &drive)?;
+            Ok(giving(DriveStore::of_host(taken, build.of_store())).from_source())
         }),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),

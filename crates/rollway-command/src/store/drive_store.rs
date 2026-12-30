@@ -62,6 +62,7 @@ use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, Propos
 use super::{fields, query, spoken, SPOKEN, STORE};
 use crate::background::Folder;
 use crate::commands::{moment, now};
+use crate::drive::Taken;
 use crate::events::{v1, Event};
 use crate::heads;
 use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
@@ -439,6 +440,10 @@ pub struct DriveStore {
     /// Rollway's data folder and state folder, or why one is unknown.
     folders: Result<Folders, String>,
     drive: DriveId,
+    /// The drive where `--drive`, `ROLLWAY_DRIVE` or a planning run's brief
+    /// named it, which each command that is printed to run next then names
+    /// too, or none where the folder or the computer's default gave it.
+    named: Option<DriveId>,
     accounts: Option<Accounts>,
     /// The drive's ledger, by which a member's act counts.
     ledger: Source,
@@ -1069,6 +1074,7 @@ impl DriveStore {
         DriveStore {
             folders,
             drive,
+            named: None,
             accounts,
             ledger: Source::none(),
             build,
@@ -1086,15 +1092,17 @@ impl DriveStore {
         }
     }
 
-    /// The store of `drive` on this host: in Rollway's data folder,
+    /// The store of the drive `taken` on this host: in Rollway's data folder,
     /// `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or its state
     /// folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`,
     /// synced through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`,
     /// else `~/.config/flume/accounts`, and opened with the build `build`.
-    pub fn of_host(drive: DriveId, build: Build) -> DriveStore {
-        DriveStore::of_vars(drive, build, |name| {
+    pub fn of_host(taken: Taken, build: Build) -> DriveStore {
+        let named = taken.named().cloned();
+        let store = DriveStore::of_vars(taken.drive, build, |name| {
             std::env::var_os(name).map(PathBuf::from)
-        })
+        });
+        store.naming(named)
     }
 
     /// The store of `drive` on the host whose variables `var` gives, as
@@ -1120,6 +1128,17 @@ impl DriveStore {
             build,
         );
         DriveStore { ledger, ..store }
+    }
+
+    /// The same store, whose command named the drive `named`, or none.
+    pub fn naming(self, named: Option<DriveId>) -> DriveStore {
+        DriveStore { named, ..self }
+    }
+
+    /// The drive where the command named it, which a command that is printed
+    /// to run next then names too, or none.
+    pub fn named(&self) -> Option<&DriveId> {
+        self.named.as_ref()
     }
 
     /// The same store, whose members' acts count by `ledger`: a test's own.

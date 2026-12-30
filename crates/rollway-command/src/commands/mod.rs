@@ -66,10 +66,6 @@ pub mod watch;
 pub struct Host {
     /// The drive's store.
     pub store: DriveStore,
-    /// The drive where `--drive` or `ROLLWAY_DRIVE` named it, which each
-    /// command that is printed to run next then names too, or none where the
-    /// folder or the computer's default gave it.
-    pub named: Option<DriveId>,
     /// Standard input, read whole.
     pub stdin: Box<dyn FnMut() -> std::io::Result<String>>,
     /// The variables that a command reads.
@@ -571,7 +567,7 @@ fn pretty(value: &Value) -> String {
 /// the drive of `host`, which it names unless the folder or the default gives
 /// it.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
-    command_on(host.named.as_ref(), command)
+    command_on(host.store.named(), command)
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,
@@ -1025,7 +1021,8 @@ mod tests {
             ] {
                 for id in ["d1", "local"] {
                     let drive = DriveId::new(id).unwrap();
-                    host.named = Taken { drive, from }.named().cloned();
+                    let named = Taken { drive, from }.named().cloned();
+                    host.store = host.store.clone().naming(named);
                     let expected = if is_named {
                         format!("{FOLLOW} --drive {id}")
                     } else {
@@ -1036,7 +1033,7 @@ mod tests {
                         words: "it is not there".into(),
                         next: vec![FOLLOW.into()],
                     });
-                    let last = last_value(&refused, host.named.as_ref());
+                    let last = last_value(&refused, host.store.named());
                     assert_eq!(last["error"]["next"], json!([expected]), "{from:?}");
                 }
             }
