@@ -825,30 +825,15 @@ pub(super) fn dropped(host: &Host, bolt: &Bolt) -> Option<String> {
     place.map(|_| unit.flume("drop", ""))
 }
 
-/// Each open bolt of `standing` whose place was dropped, whose merge failed
-/// or whose agent asks, by what flume gives now, with the commands that
-/// answer it; or why flume gives nothing.
+/// Each open bolt of `standing` whose merge failed or whose agent asks, by what
+/// flume gives now, with the commands that answer it; or why flume does not give
+/// it. A bolt that came back is the plan's to give ([`super::back::bolts`]).
 pub(super) fn waiting(host: &Host, standing: &Standing, runs: &Runs) -> Vec<Change> {
-    if !standing.plan.bolts.iter().any(Bolt::is_open) {
-        return Vec::new();
-    }
-    let (run, drive) = (&*host.run, host.store.drive().as_str());
-    let mut bolts = Bolts::default();
-    match flume::launches(run, drive, 0) {
-        Ok(read) => bolts.places.take(&read.records),
-        Err(why) => {
-            let change = Change::of("", "flume's store", What::NotRead);
-            return vec![change.with_words(why)];
-        }
-    }
-    let clones = &mut Clones::default();
-    bolts.known(host, standing, runs, clones);
-    let mut said: Vec<Change> = bolts.refused.into_values().collect();
-    let unanswered = &mut Unanswered::of(host);
-    let merges = merges(host, standing, runs, clones, unanswered);
-    let merges = merges.into_values().flat_map(|stands| stands.said);
-    said.extend(merges.filter(|change| change.change == What::Waits));
-    said
+    let (clones, unanswered) = (&mut Clones::default(), &mut Unanswered::of(host));
+    let merges = merges(host, standing, runs, clones, unanswered).into_values();
+    let said = merges.flat_map(|stands| stands.said);
+    said.filter(|change| matches!(change.change, What::Waits | What::NotRead))
+        .collect()
 }
 
 /// The state of a place whose agent stopped, where flume gives no word of it.
@@ -1205,7 +1190,8 @@ pub(super) fn merges(
     unanswered: &mut Unanswered,
 ) -> BTreeMap<String, Stands> {
     let mut merges = BTreeMap::new();
-    let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
+    let bolts = standing.plan.bolts.iter();
+    let open = bolts.filter(|bolt| bolt.is_open() && !bolt.came_back);
     for bolt in open.filter(|bolt| standing.plan.has_ended_units(&bolt.bolt)) {
         let stands = if unanswered.is_any() {
             unanswered.last_merge(bolt)

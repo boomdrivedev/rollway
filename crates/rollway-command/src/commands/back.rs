@@ -18,7 +18,7 @@ use std::path::Path;
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
 use rollway_rules::signed::made;
-use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit};
+use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Try, Unit};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
@@ -49,36 +49,42 @@ pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     back.map(|(unit, last)| {
         let named = named_as(standing, unit);
         let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
-        let mut words = last.said();
-        if let Some(command) = last.words.as_deref().and_then(flume::unlocked) {
-            words.push_str(&format!("; lock its kind first: {command}"));
-        }
         // A bolt that landed has no branch for another try.
         let takes_work = bolt.is_none_or(Bolt::is_open);
         let again = takes_work.then(|| format!("rollway retry {named}"));
         let change = Change {
             command: again.map(|again| next_command(host, &again)),
             drop_command: Some(next_command(host, &format!("rollway drop --unit {named}"))),
-            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(words)
+            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(said(last))
         };
         (unit.id.clone(), change)
     })
     .collect()
 }
 
-/// The record of each bolt of `standing` that came back, as [`units`] gives a
-/// unit's. The store holds the end of a bolt's launch only where the drive's
-/// broker launches it; else flume says it ([`bolts::waiting`]).
-pub(super) fn bolts(host: &Host, standing: &Standing) -> Vec<Change> {
+/// How the launch `last` ended, with the command that locks the kind first where
+/// flume refused it since no lock records that.
+fn said(last: &Try) -> String {
+    let mut words = last.said();
+    if let Some(command) = last.words.as_deref().and_then(flume::unlocked) {
+        words.push_str(&format!("; lock its kind first: {command}"));
+    }
+    words
+}
+
+/// Each bolt of `standing` that came back, by its id, with its record, as
+/// [`units`] gives a unit's.
+pub(super) fn bolts(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     let bolts = standing.plan.bolts.iter();
     let back = bolts.filter_map(|bolt| Some((bolt, standing.bolt_came_back(&bolt.bolt)?)));
     back.map(|(bolt, last)| {
         let named = format!("--bolt {} --repository {}", bolt.name, bolt.repository);
-        Change {
+        let change = Change {
             command: Some(next_command(host, &format!("rollway retry {named}"))),
             drop_command: Some(next_command(host, &format!("rollway drop {named}"))),
-            ..bolts::change_of(bolt, What::CameBack).with_words(last.said())
-        }
+            ..bolts::change_of(bolt, What::CameBack).with_words(said(last))
+        };
+        (bolt.bolt.clone(), change)
     })
     .collect()
 }
@@ -485,7 +491,7 @@ mod tests {
     use rollway_rules::{Rule, UnitState};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended, Run};
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
     use crate::commands::follow::follow;
@@ -742,6 +748,33 @@ mod tests {
             let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
             assert_eq!(answer.json["launch"], launch);
             assert_eq!(state(&host).await, BoltState::Dropped);
+        });
+    }
+
+    /// On a drive with no cloud, whose flume does not run, a bolt whose place was
+    /// dropped stands in the status by what the plan holds, in one line with both
+    /// commands.
+    #[test]
+    fn a_bolt_whose_place_was_dropped_with_no_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, ..) = three_units(&kit).await;
+            host.run = Box::new(Scripted::default());
+            run::scripts::starts_bolt(&host, 1, 1).await;
+            let dropped = of_first_launch(json!({
+                "outcome": "dropped", "words": null,
+                "branch": null, "revision": null, "head": null, "seq": 7,
+            }));
+            support::write(&host, "v1.WorkAttemptFinished", dropped).await;
+            let shown = status(&mut host).await.unwrap();
+            let named = format!("--bolt the-bolt --repository {}", support::ROLLWAY);
+            let line = format!(
+                "came back bolt/the-bolt its place was dropped; try it again: \
+                 rollway retry {named}, or drop it: rollway drop {named}"
+            );
+            assert!(shown.text().contains(&line), "{}", shown.text());
+            let waiting = shown.json["waiting"].as_array().unwrap();
+            let waits = waiting.iter().map(|each| each["change"].as_str().unwrap());
+            assert_eq!(waits.collect::<Vec<_>>(), ["came_back"]);
         });
     }
 

@@ -1591,13 +1591,14 @@ impl Pass {
     }
 
     /// The pass's answer over `standing`, the plan as it leaves it: each unit
-    /// that came back first, then a line for each unit and each record, and
+    /// that came back first and then each bolt that did, then a line for each unit and each record, and
     /// each as JSON in the list of its kind.
     fn answer(&self, host: &Host, standing: &Standing) -> Answer {
         let mut text = String::new();
         let mut json = json!({});
-        let back = back::units(host, standing);
-        let back = back.iter().map(|(_, change)| change.answer());
+        let back = back::units(host, standing).into_iter();
+        let back = back.chain(back::bolts(host, standing));
+        let back = back.map(|(_, change)| change.answer());
         let mut listed = Vec::new();
         let mut came_back = Vec::new();
         for answer in back {
@@ -3526,6 +3527,7 @@ mod again {
 mod of_bolts {
     use std::sync::{Arc, Mutex};
 
+    use rollway_rules::BoltState;
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::scripts::{
@@ -3533,11 +3535,9 @@ mod of_bolts {
         starts_bolt, took, Flume, Looking, Meanwhile, CLONE,
     };
     use super::*;
-    use rollway_rules::BoltState;
-
     use crate::commands::follow::world::{queued, World};
     use crate::commands::support::{
-        self, approved, events, id, made_bolt, removal, unit, CLAIM, OTHER, PLACE,
+        self, approved, events, id, made_bolt, removal, unit, CLAIM, OTHER, PLACE, ROLLWAY,
     };
     use crate::store::open::tests::folders;
 
@@ -4265,6 +4265,43 @@ mod of_bolts {
             let words = last.words.as_deref().unwrap();
             assert!(words.contains("bolt--the-bolt stands already"), "{words}");
             assert_eq!(world.launched(), [place]);
+        });
+    }
+
+    /// flume refuses the launch as no lock records the bolt's kind: the answer
+    /// gives the bolt once, with the command that locks the kind. Once a person
+    /// did, no pass asks for it by itself, and after a retry one starts the second
+    /// try.
+    #[test]
+    fn a_bolt_whose_kind_no_lock_records_and_then_does() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = of_a_world(&kit).await;
+            world.0.lock().unwrap().unlocked_kind = Some("rollway/bolt");
+            let answer = run(&mut host, None).await.unwrap();
+            let [back] = &answer.json["came_back"].as_array().unwrap()[..] else {
+                panic!("{}", answer.json)
+            };
+            let why = "the kind rollway/bolt@1 is recorded in no lock: record it";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
+            let words = format!("its launch was refused: {why}; lock its kind first: {lock}");
+            assert_eq!(
+                (&back["unit"], &back["words"]),
+                (&json!(BASE), &json!(words))
+            );
+            let named = format!("--bolt the-bolt --repository {ROLLWAY}");
+            assert_eq!(back["command"], format!("rollway retry {named}"));
+            assert_eq!(back["drop_command"], format!("rollway drop {named}"));
+            assert_eq!(answer.text().matches(lock).count(), 1, "{}", answer.text());
+            assert_eq!(answer.json["bolts"], json!([]));
+
+            world.0.lock().unwrap().unlocked_kind = None;
+            run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), Vec::<String>::new());
+            retried(&host, 1).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["came_back"], json!([]));
+            assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+            assert_eq!(starts_of(&kit).await, two_starts());
         });
     }
 
