@@ -23,9 +23,9 @@ use serde_json::{json, Map, Value};
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
     ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt, MoveTo, OnBolt,
-    OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, ReachMilestone, Read, Remove,
-    RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration, UnownBolt, Withdraw,
-    Work, WorkType,
+    OnUnit, Outcome, OwnBolt, OwnIntent, Propose, ProposeElaboration, ReachMilestone, Read,
+    ReadSignals, Remove, RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration,
+    UnownBolt, Withdraw, Work, WorkType,
 };
 use crate::elaborations::{elaboration_launch_id, first_elaboration, Cause};
 use crate::events::v1;
@@ -67,6 +67,8 @@ const HEADS: u8 = 3;
 pub const DRIVE: &str = "local";
 /// The names of the intents whose next elaborations are proposed.
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
+/// The computer that a yes now and then names.
+const HOST: &str = "hst-0123456789abcdef0123456789abcdef";
 /// The subjects of the next elaborations, one of them at the 80 characters
 /// that a subject has at most.
 const SUBJECTS: [&str; 2] = [
@@ -295,6 +297,10 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
             bolt: policy_bolt(standing, seed),
             artifact: format!("{:040x}", 0xa0 + seed.b % HEADS),
             approver: APPROVERS[usize::from(seed.d) % APPROVERS.len()].to_owned(),
+        }),
+        16 if seed.d >= 0xe0 => Act::OwnIntent(OwnIntent {
+            intent: INTENTS[usize::from(seed.a) % INTENTS.len()].to_owned(),
+            owner: (!seed.b.is_multiple_of(4)).then(|| MEMBER.to_owned()),
         }),
         16 => own_bolt(standing, seed),
         17 => set_parts(standing, seed),
@@ -948,6 +954,10 @@ fn elaboration_life(standing: &Standing, seed: &Seed) -> Act {
     };
     let intent = cited(usize::from(seed.c), usize::from(seed.d));
     match seed.b % 8 {
+        _ if seed.c >= 0xe0 => Act::ReadSignals(ReadSignals {
+            elaboration,
+            signals: signals(seed.d),
+        }),
         0..=2 => {
             let ended = held.and_then(|held| held.ended.as_ref());
             let yes = held.and_then(|held| held.yes.clone());
@@ -1007,6 +1017,15 @@ fn elaboration_life(standing: &Standing, seed: &Seed) -> Act {
     }
 }
 
+/// One to three signals, now and then the first of them twice.
+fn signals(at: u8) -> Vec<String> {
+    let mut signals: Vec<String> = (0..=at % 3).map(|n| format!("a-note#{n}")).collect();
+    if at % 16 == 15 {
+        signals.push(signals[0].clone());
+    }
+    signals
+}
+
 /// A member's answer to a next elaboration: mostly one that waits, now and
 /// then one already answered.
 fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
@@ -1033,6 +1052,11 @@ fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
         elaboration,
         answer,
         starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+        host: (seed.c % 3 == 1).then(|| HOST.to_owned()),
+        signals: match answer {
+            Answer::Approved if seed.c.is_multiple_of(2) => signals(seed.a),
+            _ => Vec::new(),
+        },
         // The reading of its event makes it.
         act: String::new(),
     })
@@ -1559,6 +1583,16 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
         ),
         Act::JoinIntent(of) => (v1::IntentJoined::NAME, read_args(of), json!({"at": at})),
         Act::LeaveIntent(of) => (v1::IntentLeft::NAME, read_args(of), json!({"at": at})),
+        Act::ReadSignals(read) => (
+            v1::ElaborationSignalsRead::NAME,
+            read_args(read),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::OwnIntent(own) => (
+            v1::IntentOwnerSet::NAME,
+            read_args(own),
+            json!({"by": MEMBER, "at": at}),
+        ),
         Act::SetPolicy(set) => (
             v1::BoltPolicySet::NAME,
             read_args(set),

@@ -164,9 +164,11 @@ fn row(
         v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
             [None, None, None, Some("/place"), None, None]
         }
-        v1::ElaborationRenamed::NAME | v1::IntentJoined::NAME | v1::IntentLeft::NAME => {
-            [None, None, None, None, Some("/by"), None]
-        }
+        v1::ElaborationRenamed::NAME
+        | v1::IntentJoined::NAME
+        | v1::IntentLeft::NAME
+        | v1::ElaborationSignalsRead::NAME
+        | v1::IntentOwnerSet::NAME => [None, None, None, None, Some("/by"), None],
         v1::ElaborationEnded::NAME | v1::MilestoneReached::NAME => {
             [None, None, None, None, None, None]
         }
@@ -257,6 +259,7 @@ fn held_in_a_store(events: Vec<generate::Event>) {
 
             let read = |sql: &str, binds: &[_]| query(&store, sql, binds);
             let standing = tables::standing(read).unwrap();
+            assert_eq!(standing.intent_owners, judged.standing.intent_owners);
             assert_eq!(
                 standing.owners, judged.standing.owners,
                 "the owners after event {number}, {}",
@@ -416,7 +419,8 @@ fn an_elaboration_answered_and_one_refused() {
 
 /// An elaboration's whole life: an intent's first starts by the intent, is
 /// renamed, closes, opens again by what a member sent and by a yes, starts by
-/// that yes, takes an intent and loses one. The tables hold after each event
+/// that yes, takes an intent and loses one, and has signals that a member left
+/// alone; and a member hands an intent on. The tables hold after each event
 /// what the rules leave.
 #[test]
 fn an_elaborations_life() {
@@ -442,6 +446,13 @@ fn an_elaborations_life() {
         on(0x80, 1, 0),
         on(0x86, 1, 0),
         on(0x87, 0, 0),
+        on(0x80, 0xe0, 2),
+        Seed {
+            kind: 16,
+            b: 1,
+            d: 0xe0,
+            ..Seed::default()
+        },
     ];
     let events = generate::sequence(&seeds);
     let mut judged = Judged::default();
@@ -463,6 +474,8 @@ fn an_elaborations_life() {
             "v1.ElaborationStarted",
             "v1.IntentJoined",
             "v1.IntentLeft",
+            "v1.ElaborationSignalsRead",
+            "v1.IntentOwnerSet",
         ]
     );
     held_in_a_store(events);

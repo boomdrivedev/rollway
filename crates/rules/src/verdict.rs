@@ -67,7 +67,8 @@ pub enum Rule {
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
     /// A proposal that names one bolt or one unit twice, or that gives one
-    /// claim two reasons for one repository or makes one milestone twice.
+    /// claim two reasons for one repository or makes one milestone twice, or an
+    /// act that names one signal twice.
     NamedTwice,
     /// A new bolt whose id names a bolt.
     BoltExists,

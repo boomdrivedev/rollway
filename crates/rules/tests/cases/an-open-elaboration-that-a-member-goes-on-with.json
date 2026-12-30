@@ -39,7 +39,9 @@
       },
       "signers_last_act": null,
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
-      "at": "2026-12-29T09:00:00Z"
+      "at": "2026-12-29T09:00:00Z",
+      "host": null,
+      "signals": []
     }
   }
 }

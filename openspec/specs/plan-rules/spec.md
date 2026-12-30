@@ -406,6 +406,20 @@ The rules SHALL take a bolt's owner set only where its bolt is an open bolt of t
 - **WHEN** any sequence of acts is judged from an empty plan, each against what the acts before it left
 - **THEN** after each act that the rules take, each owner that the standing holds names a bolt of the plan or a bolt that a proposal makes
 
+### Requirement: A member hands an intent on
+
+`v1.IntentOwnerSet` SHALL set the owner of an intent, by its name with no version: a member, or nobody. The standing SHALL give the newest under `intent_owners`, in the order of the intents' names. Whom a proposal counts for SHALL follow it in place of the member who made the intent (`work-takes-the-owner-of-the-intent-it-comes-from`, `an-item-has-one-owner-or-none`).
+
+#### Scenario: An intent that is handed on twice
+
+- **WHEN** an intent is handed to one member, and then to nobody
+- **THEN** the rules take both, and the standing gives the intent nobody as its owner
+
+#### Scenario: A plan of an intent that was handed on
+
+- **WHEN** a member made an intent, another member was handed it, and a proposal's one part serves it
+- **THEN** the proposal counts for the member who was handed it
+
 ### Requirement: A bolt is left with no owner when its owner leaves
 
 The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.

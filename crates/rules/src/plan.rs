@@ -29,6 +29,12 @@ pub struct Standing {
     /// `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<Owner>,
+    /// The owner of each intent that a member handed on, in the order of the
+    /// intents' names. Any other intent has the owner that
+    /// [`crate::owners::intent_owners`] reads from Boom. Left out of the text
+    /// of one that holds none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intent_owners: Vec<HandedOn>,
     /// The drive's milestones, in the drive's order, a dropped one too. Left
     /// out of the text of one that holds none, as `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -59,6 +65,18 @@ pub struct Owner {
     /// The intent whose owner the bolt took, or none.
     #[serde(deserialize_with = "present")]
     pub intent: Option<String>,
+}
+
+/// The owner of an intent that a member handed on, whatever version the intent
+/// is at (work-takes-the-owner-of-the-intent-it-comes-from;
+/// an-item-has-one-owner-or-none).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedOn {
+    /// The intent, by its name with no version.
+    pub intent: String,
+    /// The member, by their id, or none for nobody.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
 }
 
 /// Where a bolt's owner came from: the member whom the drive names for new
@@ -104,6 +122,14 @@ pub struct Elaboration {
     /// comes after it: what a start then rests on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub yes: Option<String>,
+    /// The computer that its newest yes named, by its id, or none where that
+    /// yes named none: where its next launch runs. A start leaves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The signals that a yes took along or a member left alone, each once, in
+    /// the store's order: their words are new no more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<String>,
     /// The launch that started it last, or none where none did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub launch: Option<String>,
@@ -604,5 +630,6 @@ impl Standing {
         self.elaborations
             .sort_by(|a, b| a.elaboration.cmp(&b.elaboration));
         self.owners.sort_by(|a, b| a.bolt.cmp(&b.bolt));
+        self.intent_owners.sort_by(|a, b| a.intent.cmp(&b.intent));
     }
 }

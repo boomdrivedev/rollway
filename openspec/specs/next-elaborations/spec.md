@@ -7,7 +7,7 @@ An elaboration as Rollway's planning object: the rules that judge its proposal, 
 
 ### Requirement: The events of an elaboration are acts that the rules judge
 
-The rules SHALL read `v1.ElaborationProposed`, `v1.ElaborationAnswered`, `v1.ElaborationStarted`, `v1.ElaborationEnded`, `v1.ElaborationRenamed`, `v1.IntentJoined` and `v1.IntentLeft` as acts, and judge each against the elaborations as they stand. A taken act SHALL leave the plan and the proposals as they stood, and a refused act SHALL leave the elaborations as they stood too (`rollway-keeps-each-elaborations-life-and-the-place-that-runs-it`).
+The rules SHALL read `v1.ElaborationProposed`, `v1.ElaborationAnswered`, `v1.ElaborationStarted`, `v1.ElaborationEnded`, `v1.ElaborationRenamed`, `v1.IntentJoined`, `v1.IntentLeft` and `v1.ElaborationSignalsRead` as acts, and judge each against the elaborations as they stand. A taken act SHALL leave the plan and the proposals as they stood, and a refused act SHALL leave the elaborations as they stood too (`rollway-keeps-each-elaborations-life-and-the-place-that-runs-it`).
 
 #### Scenario: An elaboration proposed beside a waiting proposal
 
@@ -16,7 +16,7 @@ The rules SHALL read `v1.ElaborationProposed`, `v1.ElaborationAnswered`, `v1.Ela
 
 ### Requirement: A next elaboration has a subject and covers one or more intents
 
-A next elaboration SHALL have a subject, what it is about in one line of 1 to 80 characters, and SHALL cover one or more intents, each by its version (`an-elaboration-covers-one-or-more-intents-and-curation-gathers-them`). An event of another form SHALL be refused where it is written. The standing SHALL give each by its `elaboration`, `subject`, `intents`, `kind`, `state` and `last_event`, and by `based_on`, `yes`, `launch` and `ended` where it has them.
+A next elaboration SHALL have a subject, what it is about in one line of 1 to 80 characters, and SHALL cover one or more intents, each by its version (`an-elaboration-covers-one-or-more-intents-and-curation-gathers-them`). An event of another form SHALL be refused where it is written. The standing SHALL give each by its `elaboration`, `subject`, `intents`, `kind`, `state` and `last_event`, and by `based_on`, `yes`, `host`, `signals`, `launch` and `ended` where it has them.
 
 #### Scenario: An elaboration of two intents
 
@@ -115,6 +115,29 @@ An end by the intents SHALL hold `outcome`: `done`, `canceled` or `rejected`, ho
 
 - **WHEN** an elaboration ends by its intents, with the outcome `rejected`
 - **THEN** the rules take it, and the standing gives the elaboration closed, by its intents, with that outcome
+
+### Requirement: A yes names the computer and the signals that go with it
+
+`v1.ElaborationAnswered` SHALL hold `host`, the computer that the member picked or null, and `signals`, each `<key>#<n>`. The standing SHALL give the `host` of the elaboration's newest yes, which a start leaves, and SHALL keep each signal that a yes took along, once. The rules SHALL refuse an answer that names a signal twice, and SHALL pass over a send back or a drop that names one (`an-elaboration-stays-open-until-it-is-closed@8d209592d9d0`).
+
+#### Scenario: A yes that names a computer
+
+- **WHEN** a member says yes to an elaboration, and names a computer and two signals
+- **THEN** the rules take it, and the standing gives the elaboration that computer and both signals
+
+#### Scenario: A drop that takes a signal along
+
+- **WHEN** a member drops an elaboration, and the answer names a signal
+- **THEN** the answer does not count
+
+### Requirement: A member leaves signals of an elaboration alone
+
+`v1.ElaborationSignalsRead` SHALL keep its signals with the elaboration, as those of a yes, so that their words are new no more. A signal that the elaboration holds already SHALL change nothing. The rules SHALL refuse one that names a signal twice, and one of an elaboration that was sent back or dropped, or that Rollway does not hold.
+
+#### Scenario: A yes signed before a signal was left
+
+- **WHEN** a member signs a yes, and a signal of the elaboration is left alone before that yes reaches the store
+- **THEN** the rules refuse the yes under the rule that the elaboration changed since
 
 ### Requirement: An intent joins and leaves an elaboration
 

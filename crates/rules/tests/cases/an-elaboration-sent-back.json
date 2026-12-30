@@ -43,7 +43,9 @@
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"
       },
-      "signers_last_act": null
+      "signers_last_act": null,
+      "host": null,
+      "signals": []
     }
   }
 }

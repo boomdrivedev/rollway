@@ -925,7 +925,7 @@ fn each_act_of_the_one_form() {
     });
     let answered = json!({
         "elaboration": id(0xe1), "answer": "approved", "starts": "5".repeat(64),
-        "notes": "", "at": "2026-12-10T10:10:00Z",
+        "host": null, "signals": [], "notes": "", "at": "2026-12-10T10:10:00Z",
     });
     let approved = json!({
         "bolt": id(0xb1), "artifact": "a".repeat(40), "approver": ADA,
@@ -1032,7 +1032,7 @@ fn a_bolt_moved_by_an_agent() {
 }
 
 /// A yes to an elaboration counts only where it says what it starts, a send
-/// back and a drop only where they say nothing, and each only over the
+/// back and a drop only where they say nothing and take no signal along, and each only over the
 /// elaboration as it stands.
 #[test]
 fn what_an_answer_to_an_elaboration_starts() {
@@ -1041,7 +1041,8 @@ fn what_an_answer_to_an_elaboration_starts() {
     let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
     let own = |answer: &str, starts: Value| {
         json!({
-            "elaboration": id(0xe1), "answer": answer, "starts": starts, "notes": "",
+            "elaboration": id(0xe1), "answer": answer, "starts": starts,
+            "host": null, "signals": [], "notes": "",
             "at": "2026-12-10T10:10:00Z",
         })
     };
@@ -1062,6 +1063,12 @@ fn what_an_answer_to_an_elaboration_starts() {
         let mut args = made_by(&store, &key, "ElaborationAnswered", &own(answer, starts));
         args["elaboration_hash"] = json!("0".repeat(64));
         store.passes_over(ANSWERED, &signed(&key, args), "is not as the maker");
+    }
+    for answer in ["sent-back", "dropped"] {
+        let mut takes_words = own(answer, Value::Null);
+        takes_words["signals"] = json!(["a-note#1"]);
+        let args = made_by(&store, &key, "ElaborationAnswered", &takes_words);
+        store.passes_over(ANSWERED, &args, "it takes signals along");
     }
     let sent_back = own("sent-back", Value::Null);
     let sent_back = made_by(&store, &key, "ElaborationAnswered", &sent_back);

@@ -3,7 +3,10 @@
 //! its parts take that owner
 //! (work-takes-the-owner-of-the-intent-it-comes-from;
 //! who-signed-is-read-from-the-key). It is read from Boom's log and the
-//! drive's ledger each time, and no event of Rollway holds it.
+//! drive's ledger each time. An intent that a member handed on
+//! (`v1.IntentOwnerSet`) has the owner whom they named, or nobody. The rules
+//! know no Account's members, so whoever shows an owner who left it shows
+//! nobody.
 //!
 //! An owner filters what a member sees first, and never says who can answer
 //! (an-item-has-one-owner-or-none). So where the member of a key is not
@@ -17,8 +20,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use weir_sign::signing_key;
 
+use crate::act::OwnIntent;
 use crate::counted::Holders;
-use crate::plan::Standing;
+use crate::plan::{HandedOn, Standing};
 use crate::proposal::ProposalPart;
 
 /// The namespace that a person's signature in Boom is made in.
@@ -197,7 +201,30 @@ fn part_owner(
     }
 }
 
+/// An intent handed on: the newest one says whose it is.
+pub(crate) fn hand_on(standing: &mut Standing, own: &OwnIntent) {
+    let owners = &mut standing.intent_owners;
+    owners.retain(|held| held.intent != own.intent);
+    owners.push(HandedOn {
+        intent: own.intent.clone(),
+        owner: own.owner.clone(),
+    });
+}
+
 impl Standing {
+    /// `owners`, the owner of each intent by its name as [`intent_owners`]
+    /// reads it, with the owner of each intent that a member handed on.
+    fn as_handed_on(&self, owners: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+        let mut now = owners.clone();
+        for held in &self.intent_owners {
+            match &held.owner {
+                Some(owner) => now.insert(held.intent.clone(), owner.clone()),
+                None => now.remove(&held.intent),
+            };
+        }
+        now
+    }
+
     /// Each intent that the proposal `proposal` serves at its last change, by
     /// its version and once: those of its parts, by `claims` where a part
     /// names none.
@@ -211,7 +238,7 @@ impl Standing {
 
     /// Whom the proposal `proposal` counts for at its last change, where
     /// `owners` gives the owner of each intent by its name, as
-    /// [`intent_owners`] does. None where no proposal `proposal` is made.
+    /// [`intent_owners`] does, for each that no member handed on. None where no proposal `proposal` is made.
     pub fn owners_of(
         &self,
         proposal: &str,
@@ -219,6 +246,7 @@ impl Standing {
         owners: &BTreeMap<String, String>,
     ) -> Option<ProposalOwner> {
         let last = self.proposal(proposal)?.last_change();
+        let owners = &self.as_handed_on(owners);
         let parts: Vec<PartOwner> = self
             .parts(proposal, last)?
             .iter()

@@ -26,9 +26,11 @@ pub const NAMES: &[&str] = &[
     "v1.ElaborationEnded",
     "v1.ElaborationProposed",
     "v1.ElaborationRenamed",
+    "v1.ElaborationSignalsRead",
     "v1.ElaborationStarted",
     "v1.IntentJoined",
     "v1.IntentLeft",
+    "v1.IntentOwnerSet",
     "v1.MilestoneReached",
     "v1.MilestoneTargetEnded",
     "v1.MilestonesChanged",
@@ -91,9 +93,11 @@ pub enum Event {
     ElaborationEnded(v1::ElaborationEnded),
     ElaborationProposed(v1::ElaborationProposed),
     ElaborationRenamed(v1::ElaborationRenamed),
+    ElaborationSignalsRead(v1::ElaborationSignalsRead),
     ElaborationStarted(v1::ElaborationStarted),
     IntentJoined(v1::IntentJoined),
     IntentLeft(v1::IntentLeft),
+    IntentOwnerSet(v1::IntentOwnerSet),
     MilestoneReached(v1::MilestoneReached),
     MilestoneTargetEnded(v1::MilestoneTargetEnded),
     MilestonesChanged(v1::MilestonesChanged),
@@ -184,6 +188,11 @@ impl ::std::convert::From<v1::ElaborationRenamed> for Event {
         Event::ElaborationRenamed(event)
     }
 }
+impl ::std::convert::From<v1::ElaborationSignalsRead> for Event {
+    fn from(event: v1::ElaborationSignalsRead) -> Self {
+        Event::ElaborationSignalsRead(event)
+    }
+}
 impl ::std::convert::From<v1::ElaborationStarted> for Event {
     fn from(event: v1::ElaborationStarted) -> Self {
         Event::ElaborationStarted(event)
@@ -197,6 +206,11 @@ impl ::std::convert::From<v1::IntentJoined> for Event {
 impl ::std::convert::From<v1::IntentLeft> for Event {
     fn from(event: v1::IntentLeft) -> Self {
         Event::IntentLeft(event)
+    }
+}
+impl ::std::convert::From<v1::IntentOwnerSet> for Event {
+    fn from(event: v1::IntentOwnerSet) -> Self {
+        Event::IntentOwnerSet(event)
     }
 }
 impl ::std::convert::From<v1::MilestoneReached> for Event {
@@ -315,9 +329,11 @@ impl Event {
             Event::ElaborationEnded(_) => "v1.ElaborationEnded",
             Event::ElaborationProposed(_) => "v1.ElaborationProposed",
             Event::ElaborationRenamed(_) => "v1.ElaborationRenamed",
+            Event::ElaborationSignalsRead(_) => "v1.ElaborationSignalsRead",
             Event::ElaborationStarted(_) => "v1.ElaborationStarted",
             Event::IntentJoined(_) => "v1.IntentJoined",
             Event::IntentLeft(_) => "v1.IntentLeft",
+            Event::IntentOwnerSet(_) => "v1.IntentOwnerSet",
             Event::MilestoneReached(_) => "v1.MilestoneReached",
             Event::MilestoneTargetEnded(_) => "v1.MilestoneTargetEnded",
             Event::MilestonesChanged(_) => "v1.MilestonesChanged",
@@ -356,9 +372,11 @@ impl Event {
             Event::ElaborationEnded(_) => 1,
             Event::ElaborationProposed(_) => 1,
             Event::ElaborationRenamed(_) => 1,
+            Event::ElaborationSignalsRead(_) => 1,
             Event::ElaborationStarted(_) => 1,
             Event::IntentJoined(_) => 1,
             Event::IntentLeft(_) => 1,
+            Event::IntentOwnerSet(_) => 1,
             Event::MilestoneReached(_) => 1,
             Event::MilestoneTargetEnded(_) => 1,
             Event::MilestonesChanged(_) => 1,
@@ -398,9 +416,11 @@ impl Event {
             Event::ElaborationEnded(event) => ::serde_json::to_value(event),
             Event::ElaborationProposed(event) => ::serde_json::to_value(event),
             Event::ElaborationRenamed(event) => ::serde_json::to_value(event),
+            Event::ElaborationSignalsRead(event) => ::serde_json::to_value(event),
             Event::ElaborationStarted(event) => ::serde_json::to_value(event),
             Event::IntentJoined(event) => ::serde_json::to_value(event),
             Event::IntentLeft(event) => ::serde_json::to_value(event),
+            Event::IntentOwnerSet(event) => ::serde_json::to_value(event),
             Event::MilestoneReached(event) => ::serde_json::to_value(event),
             Event::MilestoneTargetEnded(event) => ::serde_json::to_value(event),
             Event::MilestonesChanged(event) => ::serde_json::to_value(event),
@@ -534,6 +554,9 @@ impl Event {
             "v1.ElaborationRenamed" => ::serde_json::from_value(args)
                 .map(Event::ElaborationRenamed)
                 .map_err(|_| unread()),
+            "v1.ElaborationSignalsRead" => ::serde_json::from_value(args)
+                .map(Event::ElaborationSignalsRead)
+                .map_err(|_| unread()),
             "v1.ElaborationStarted" => ::serde_json::from_value(args)
                 .map(Event::ElaborationStarted)
                 .map_err(|_| unread()),
@@ -542,6 +565,9 @@ impl Event {
                 .map_err(|_| unread()),
             "v1.IntentLeft" => ::serde_json::from_value(args)
                 .map(Event::IntentLeft)
+                .map_err(|_| unread()),
+            "v1.IntentOwnerSet" => ::serde_json::from_value(args)
+                .map(Event::IntentOwnerSet)
                 .map_err(|_| unread()),
             "v1.MilestoneReached" => ::serde_json::from_value(args)
                 .map(Event::MilestoneReached)
@@ -648,9 +674,13 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ElaborationRenamed(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ElaborationSignalsRead(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::ElaborationStarted(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::IntentJoined(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::IntentLeft(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::IntentOwnerSet(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::MilestoneReached(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::MilestoneTargetEnded(event) => {
                 ::livestore_schema::EventInput::from(event.clone())

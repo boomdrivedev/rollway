@@ -19,7 +19,7 @@ use std::fmt::Display;
 use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::act::Answer;
 use rollway_rules::{
-    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, Milestone,
+    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, HandedOn, Milestone,
     MilestoneState, NumberedChange, Owner, OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy,
     Proposal, ProposalState, ProposedBolt, ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
     Wait,
@@ -210,6 +210,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("state"))
             .column(Column::integer("last_event"))
             .column(Column::text("yes").nullable())
+            .column(Column::text("host").nullable())
+            .column(Column::json("signals"))
             .column(Column::text("launch").nullable())
             .column(Column::json("ended").nullable())
             .column(Column::text("at").nullable())
@@ -229,6 +231,14 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("from"))
             .column(Column::text("intent").nullable())
             .column(Column::text("branch").nullable())
+            .column(Column::text("at").nullable()),
+        // The owner of each intent that a member handed on, by the intent's
+        // name: the member or none as the rules leave them, who handed it on
+        // and when (work-takes-the-owner-of-the-intent-it-comes-from).
+        Table::new("intent_owners")
+            .column(Column::text("intent").primary_key())
+            .column(Column::text("owner").nullable())
+            .column(Column::text("set_by").nullable())
             .column(Column::text("at").nullable()),
         // Each try of a unit that merged nothing, by its number from 1: its
         // launch, its outcome, the words of its end, the head that flume
@@ -446,7 +456,7 @@ struct Shape {
 }
 
 /// The tables that hold the standing, in the order of [`tables`].
-const SHAPES: [Shape; 16] = [
+const SHAPES: [Shape; 17] = [
     Shape {
         table: "bolts",
         keys: &["bolt"],
@@ -549,6 +559,8 @@ const SHAPES: [Shape; 16] = [
             "state",
             "last_event",
             "yes",
+            "host",
+            "signals",
             "launch",
             "ended",
         ],
@@ -572,6 +584,11 @@ const SHAPES: [Shape; 16] = [
         table: "milestones",
         keys: &["milestone"],
         columns: &["position", "name", "says", "targets", "state", "ended"],
+    },
+    Shape {
+        table: "intent_owners",
+        keys: &["intent"],
+        columns: &["owner"],
     },
 ];
 
@@ -641,8 +658,8 @@ fn claim(cited: &str) -> [SqlValue; 2] {
 }
 
 /// The rows of each table of [`SHAPES`] that `standing` gives.
-fn rows(standing: &Standing) -> [Rows; 16] {
-    let mut tables: [Rows; 16] = Default::default();
+fn rows(standing: &Standing) -> [Rows; 17] {
+    let mut tables: [Rows; 17] = Default::default();
     let plan = &standing.plan;
     let mut lines = BTreeMap::new();
     for line in plan.lines.values() {
@@ -774,6 +791,8 @@ fn rows(standing: &Standing) -> [Rows; 16] {
                 word(&elaboration.state),
                 SqlValue::Integer(number(elaboration.last_event)),
                 optional(elaboration.yes.as_deref()),
+                optional(elaboration.host.as_deref()),
+                json(&elaboration.signals),
                 optional(elaboration.launch.as_deref()),
                 elaboration.ended.as_ref().map_or(SqlValue::Null, json),
             ],
@@ -816,6 +835,12 @@ fn rows(standing: &Standing) -> [Rows; 16] {
                 word(&held.state),
                 json(&held.ended),
             ],
+        );
+    }
+    for held in &standing.intent_owners {
+        tables[16].insert(
+            vec![key(&held.intent)],
+            vec![optional(held.owner.as_deref())],
         );
     }
     tables
@@ -1278,7 +1303,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT elaboration, subject, intents, kind, based_on, state, last_event, yes, launch, ended FROM next_elaborations ORDER BY elaboration",
+        "SELECT elaboration, subject, intents, kind, based_on, state, last_event, yes, host, signals, launch, ended FROM next_elaborations ORDER BY elaboration",
     )? {
         elaborations.push(Elaboration {
             elaboration: text_of(table, &row, "elaboration")?,
@@ -1289,6 +1314,8 @@ pub fn standing<E: Display>(
             state: word_of::<ElaborationState>(table, &row, "state")?,
             last_event: event_of(table, &row, "last_event")?,
             yes: optional_of(table, &row, "yes")?,
+            host: optional_of(table, &row, "host")?,
+            signals: json_of(table, &row, "signals")?,
             launch: optional_of(table, &row, "launch")?,
             ended: match optional_of(table, &row, "ended")? {
                 Some(_) => Some(json_of(table, &row, "ended")?),
@@ -1309,6 +1336,19 @@ pub fn standing<E: Display>(
             owner: optional_of(table, &row, "owner")?,
             from: word_of::<OwnerSource>(table, &row, "from")?,
             intent: optional_of(table, &row, "intent")?,
+        });
+    }
+
+    let mut intent_owners = Vec::new();
+    let table = "intent_owners";
+    for row in read(
+        &query,
+        table,
+        "SELECT intent, owner FROM intent_owners ORDER BY intent",
+    )? {
+        intent_owners.push(HandedOn {
+            intent: text_of(table, &row, "intent")?,
+            owner: optional_of(table, &row, "owner")?,
         });
     }
 
@@ -1336,6 +1376,7 @@ pub fn standing<E: Display>(
         proposals,
         elaborations,
         owners,
+        intent_owners,
         milestones,
         tries,
         bolt_tries,
@@ -1891,6 +1932,8 @@ pub(crate) mod tests {
         if act == "ElaborationAnswered" && args.get("starts").is_none() {
             let starts = (args["answer"] == "approved").then(|| "5".repeat(64));
             args["starts"] = json!(starts);
+            args["host"] = Value::Null;
+            args["signals"] = json!([]);
         }
         if act == "ProposalPartAnswered" {
             let hash = part_hash(standing, &proposal, args["owner"].as_str());
@@ -3330,6 +3373,8 @@ pub(crate) mod tests {
                     "state": "approved",
                     "last_event": 3,
                     "yes": standing.elaborations[0].yes,
+                    "host": null,
+                    "signals": "[]",
                     "launch": null,
                     "ended": null,
                     "at": AT,

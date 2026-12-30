@@ -86,6 +86,8 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ElaborationRenamed, _>(judging(&by))
         .materialize::<v1::IntentJoined, _>(judging(&by))
         .materialize::<v1::IntentLeft, _>(judging(&by))
+        .materialize::<v1::ElaborationSignalsRead, _>(judging(&by))
+        .materialize::<v1::IntentOwnerSet, _>(judging(&by))
         .materialize::<v1::BoltPolicySet, _>(judging(&by))
         .materialize::<v1::BoltApproved, _>(judging(&by))
         .materialize::<v1::BoltOwnerSet, _>(judging(&by))
@@ -346,9 +348,11 @@ fn named_at(name: &str) -> Option<Named> {
         v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
             [None, None, None, PLACE, None, None]
         }
-        v1::ElaborationRenamed::NAME | v1::IntentJoined::NAME | v1::IntentLeft::NAME => {
-            [None, None, None, None, BY, None]
-        }
+        v1::ElaborationRenamed::NAME
+        | v1::IntentJoined::NAME
+        | v1::IntentLeft::NAME
+        | v1::ElaborationSignalsRead::NAME
+        | v1::IntentOwnerSet::NAME => [None, None, None, None, BY, None],
         v1::ElaborationAnswered::NAME
         | v1::MilestonesChanged::NAME
         | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, SIGNATURE],
@@ -657,6 +661,13 @@ fn event_columns(
                 argument(args, "signature"),
             ],
         )],
+        Act::OwnIntent(_) => vec![at(
+            "set_by = ?, at = ?",
+            "intent_owners",
+            "intent = ?",
+            &["by", "at"],
+            &["intent"],
+        )],
         Act::OwnBolt(_) | Act::UnownBolt(_) => vec![at(
             "branch = ?, at = ?",
             "bolt_owners",
@@ -702,6 +713,7 @@ fn event_columns(
         Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) | Act::RenameElaboration(_)
         | Act::JoinIntent(_)
         | Act::LeaveIntent(_)
+        | Act::ReadSignals(_)
         | Act::ChangeMilestones(_) => {
             Vec::new()
         }

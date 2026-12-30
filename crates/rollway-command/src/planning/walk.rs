@@ -1099,6 +1099,8 @@ mod tests {
             yes: None,
             launch: None,
             ended: None,
+            host: None,
+            signals: Vec::new(),
         });
         let walked = walk(&brief(Vec::new(), intents), &standing, 0, &[]);
         assert_eq!(

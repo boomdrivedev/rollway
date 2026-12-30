@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal, on the drive's
-//! milestones or on an elaboration: twenty-nine events of Rollway's store, each read with
+//! milestones or on an elaboration: thirty-one events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -64,6 +64,11 @@ pub enum Act {
     JoinIntent(IntentOf),
     /// `v1.IntentLeft`: an intent that an elaboration covers no more.
     LeaveIntent(IntentOf),
+    /// `v1.ElaborationSignalsRead`: signals of an elaboration that a member
+    /// left alone.
+    ReadSignals(ReadSignals),
+    /// `v1.IntentOwnerSet`: an intent that a member handed on.
+    OwnIntent(OwnIntent),
     /// `v1.BoltPolicySet`: a bolt's promotion policy set.
     SetPolicy(SetPolicy),
     /// `v1.BoltApproved`: one head of a bolt approved.
@@ -372,6 +377,13 @@ pub struct AnswerElaboration {
     /// any other answer.
     #[serde(deserialize_with = "present")]
     pub starts: Option<String>,
+    /// The computer that the member picked, by its id, or none where they
+    /// picked none.
+    #[serde(deserialize_with = "present")]
+    pub host: Option<String>,
+    /// The signals whose words go with a yes, each `<key>#<n>`, in the order
+    /// that the card shows them. Any other answer takes none.
+    pub signals: Vec<String>,
     /// The hash of the signed act, by which a start names a yes. It is no
     /// argument of the event: [`Act::from_event`] makes it.
     #[serde(skip)]
@@ -418,6 +430,24 @@ pub struct IntentOf {
     /// intent was rejected.
     #[serde(deserialize_with = "present")]
     pub by: Option<String>,
+}
+
+/// The arguments of `v1.ElaborationSignalsRead` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadSignals {
+    pub elaboration: String,
+    /// The signals that the member left alone, each `<key>#<n>`.
+    pub signals: Vec<String>,
+}
+
+/// The arguments of `v1.IntentOwnerSet` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnIntent {
+    /// The intent, by its name with no version.
+    pub intent: String,
+    /// The member who owns it from now on, by their id, or none for nobody.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
 }
 
 /// The arguments of `v1.BoltPolicySet` that the rules read.
@@ -543,6 +573,8 @@ impl Act {
             v1::ElaborationRenamed::NAME => Act::RenameElaboration(read(name, args)?),
             v1::IntentJoined::NAME => Act::JoinIntent(read(name, args)?),
             v1::IntentLeft::NAME => Act::LeaveIntent(read(name, args)?),
+            v1::ElaborationSignalsRead::NAME => Act::ReadSignals(read(name, args)?),
+            v1::IntentOwnerSet::NAME => Act::OwnIntent(read(name, args)?),
             v1::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),
             v1::BoltApproved::NAME => Act::Approve(read(name, args)?),
             v1::BoltOwnerSet::NAME => Act::OwnBolt(read(name, args)?),

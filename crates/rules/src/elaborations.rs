@@ -1,5 +1,5 @@
 //! An elaboration's whole life: proposed, answered, started, ended and opened
-//! again, renamed, and joined or left by an intent
+//! again, renamed, joined or left by an intent, and its signals left alone
 //! (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
 //! rollway-keeps-each-elaborations-life-and-the-place-that-runs-it;
 //! rollway-takes-each-elaboration-of-an-intent-with-its-own-answer;
@@ -9,10 +9,12 @@
 //! An elaboration starts only by what opened it last, so a computer that comes
 //! back late with an older launch starts nothing.
 
+use std::collections::BTreeSet;
+
 use serde::{Deserialize, Serialize};
 
 use crate::act::{
-    Act, Answer, AnswerElaboration, EndElaboration, IntentOf, ProposeElaboration,
+    Act, Answer, AnswerElaboration, EndElaboration, IntentOf, ProposeElaboration, ReadSignals,
     RenameElaboration, StartElaboration,
 };
 use crate::plan::{intent_name, ClosedBy, Elaboration, ElaborationState, Ended, Standing};
@@ -97,6 +99,15 @@ impl Elaboration {
             self.state,
             ElaborationState::Waiting | ElaborationState::Approved
         )
+    }
+
+    /// Keeps each of `signals` that it does not hold yet.
+    fn new_no_more(&mut self, signals: &[String]) {
+        for signal in signals {
+            if !self.signals.contains(signal) {
+                self.signals.push(signal.clone());
+            }
+        }
     }
 
     /// It by its id and its intents.
@@ -226,6 +237,8 @@ pub(crate) fn propose(
         state: ElaborationState::Waiting,
         last_event: 0,
         yes: None,
+        host: None,
+        signals: Vec::new(),
         launch: None,
         ended: None,
     });
@@ -241,6 +254,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerElaboration) -> Res
         return Err(not_waiting(held));
     }
     elaboration_unchanged(held, &answer.elaboration_hash)?;
+    each_once(held, &answer.signals)?;
     if answer.answer == Answer::Approved {
         opens(standing, &answer.elaboration)?;
     }
@@ -249,12 +263,36 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerElaboration) -> Res
         Answer::Approved => {
             held.state = ElaborationState::Approved;
             held.yes = Some(answer.act.clone());
+            held.host.clone_from(&answer.host);
+            held.new_no_more(&answer.signals);
             held.ended = None;
         }
         Answer::SentBack => held.state = ElaborationState::SentBack,
         Answer::Dropped => held.state = ElaborationState::Dropped,
     }
     Ok(())
+}
+
+/// Signals that a member left alone, whose words stay with the elaboration and
+/// are new no more. One that a yes took along or a member left before is left
+/// again with no effect.
+pub(crate) fn read_signals(standing: &mut Standing, read: &ReadSignals) -> Result<(), Refusal> {
+    let held = alive(standing, &read.elaboration)?;
+    each_once(held, &read.signals)?;
+    held.new_no_more(&read.signals);
+    Ok(())
+}
+
+/// That an act on `held` names no signal of `signals` twice.
+fn each_once(held: &Elaboration, signals: &[String]) -> Result<(), Refusal> {
+    let mut named = BTreeSet::new();
+    let twice = signals.iter().find(|signal| !named.insert(*signal));
+    twice.map_or(Ok(()), |signal| {
+        Err(Refusal::new(
+            Rule::NamedTwice,
+            format!("the act on {} names signal {signal} twice", held.words()),
+        ))
+    })
 }
 
 /// That the elaboration `id`, where it is closed, opens again under a name
@@ -420,6 +458,7 @@ pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
         Act::EndElaboration(end) => &end.elaboration,
         Act::RenameElaboration(rename) => &rename.elaboration,
         Act::JoinIntent(of) | Act::LeaveIntent(of) => &of.elaboration,
+        Act::ReadSignals(read) => &read.elaboration,
         _ => return,
     };
     if let Ok(held) = held(standing, about) {

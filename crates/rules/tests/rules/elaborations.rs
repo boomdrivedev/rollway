@@ -61,7 +61,8 @@ impl Drive {
     fn answer(&self, answer: &str) -> Value {
         let starts = (answer == "approved").then(|| "5".repeat(64));
         let own = json!({
-            "elaboration": id(FIRST), "answer": answer, "starts": starts, "notes": "",
+            "elaboration": id(FIRST), "answer": answer, "starts": starts,
+            "host": null, "signals": [], "notes": "",
         });
         act(&self.standing, "ElaborationAnswered", own)
     }
@@ -125,9 +126,9 @@ fn the_published_ids() {
         (
             "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
             Cause::Yes {
-                act: "440a1225f2bab619a07d252fd689553514ba83dd8669cac220c2d1c0ea19441c".into(),
+                act: "fe0633bc9c9564fe5f526a9dc2ae1845c218366c76f0f831871b31fa2691ea38".into(),
             },
-            "lch-95fc5f28f57ce24c2f1c27802408ebb8",
+            "lch-d042409958877c573c55b4790a7bee29",
         ),
         (
             first,
@@ -165,6 +166,8 @@ fn the_published_life() {
     assert_eq!(held.state, ElaborationState::Approved);
     assert_eq!(held.intents.len(), 2);
     assert!(held.yes.is_some());
+    assert!(held.host.is_some());
+    assert_eq!(held.signals.len(), 3);
 }
 
 /// A yes starts it once. An older yes, and one that an end came after, starts
@@ -361,4 +364,44 @@ fn an_intent_joins_and_leaves() {
     let by_intents = json!({"by": "intents", "outcome": "rejected"});
     drive.takes(END, &closed(None, &by_intents, 0));
     assert_eq!(drive.held().state, ElaborationState::Closed);
+}
+
+/// The newest yes says where the next launch runs, and a start leaves it. The
+/// signals that a yes took along and those that a member left alone are kept
+/// once each, and a yes signed before some were left is refused.
+#[test]
+fn the_computer_and_the_signals_of_an_elaboration() {
+    const HOST: &str = "hst-0123456789abcdef0123456789abcdef";
+    const LEFT: &str = "v1.ElaborationSignalsRead";
+    let left = |signals: &[&str]| json!({"elaboration": id(FIRST), "signals": signals, "by": ADA, "at": AT});
+    let yes = |drive: &Drive, host: Option<&str>, signals: &[&str]| {
+        let own = json!({
+            "elaboration": id(FIRST), "answer": "approved", "starts": "5".repeat(64),
+            "host": host, "signals": signals, "notes": "",
+        });
+        act(&drive.standing, "ElaborationAnswered", own)
+    };
+    let mut drive = Drive::new();
+    let before = yes(&drive, Some(HOST), &["a-note#1"]);
+    drive.takes(LEFT, &left(&["a-note#2"]));
+    assert_eq!(drive.refuses(YES, &before), Rule::ElaborationChangedSince);
+
+    let named = yes(&drive, Some(HOST), &["a-note#1", "a-note#2"]);
+    drive.takes(YES, &named);
+    drive.takes(
+        START,
+        &start(&json!({"type": "yes", "act": act_hash(&named)})),
+    );
+    assert_eq!(drive.held().host.as_deref(), Some(HOST));
+    assert_eq!(drive.held().signals, ["a-note#2", "a-note#1"]);
+    drive.takes(LEFT, &left(&["a-note#1", "a-note#3"]));
+    assert_eq!(drive.held().signals, ["a-note#2", "a-note#1", "a-note#3"]);
+    assert_eq!(
+        drive.refuses(LEFT, &left(&["a-note#4", "a-note#4"])),
+        Rule::NamedTwice
+    );
+
+    let elsewhere = yes(&drive, None, &[]);
+    drive.takes(YES, &elsewhere);
+    assert_eq!(drive.held().host, None);
 }

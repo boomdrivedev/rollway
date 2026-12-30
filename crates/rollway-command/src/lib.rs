@@ -148,6 +148,8 @@ mod tests {
                     Event::ElaborationStarted(_) => matches!(act, Act::StartElaboration(_)),
                     Event::IntentJoined(_) => matches!(act, Act::JoinIntent(_)),
                     Event::IntentLeft(_) => matches!(act, Act::LeaveIntent(_)),
+                    Event::ElaborationSignalsRead(_) => matches!(act, Act::ReadSignals(_)),
+                    Event::IntentOwnerSet(_) => matches!(act, Act::OwnIntent(_)),
                     Event::MilestoneReached(_) => matches!(act, Act::ReachMilestone(_)),
                     Event::MilestoneTargetEnded(_) => matches!(act, Act::EndTarget(_)),
                     Event::MilestonesChanged(_) => matches!(act, Act::ChangeMilestones(_)),
@@ -177,7 +179,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 36, "{read:?}");
+        assert_eq!(read.len(), 38, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()

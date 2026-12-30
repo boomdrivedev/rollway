@@ -1,0 +1,38 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open"
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": ["members-sign-every-act@5e6f7a8b9c0d"],
+        "kind": "elaboration",
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ElaborationSignalsRead",
+    "args": {
+      "elaboration": "cccccccccccccccccccccccccccccccc",
+      "signals": ["a-note#3"],
+      "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+      "at": "2026-12-29T10:00:00Z"
+    }
+  }
+}

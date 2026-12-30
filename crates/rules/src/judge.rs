@@ -86,6 +86,11 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::RenameElaboration(rename) => elaborations::rename(standing, rename),
         Act::JoinIntent(join) => elaborations::join(standing, join),
         Act::LeaveIntent(leave) => elaborations::leave(standing, leave),
+        Act::ReadSignals(read) => elaborations::read_signals(standing, read),
+        Act::OwnIntent(own) => {
+            crate::owners::hand_on(standing, own);
+            Ok(())
+        }
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),

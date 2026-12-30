@@ -196,6 +196,7 @@ fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> 
             | Act::RenameElaboration(_)
             | Act::JoinIntent(_)
             | Act::LeaveIntent(_)
+            | Act::ReadSignals(_)
     );
     if on_elaboration && (after.plan != before.plan || after.proposals != before.proposals) {
         return Some("an elaboration's act changed the plan or the proposals".to_owned());
@@ -684,6 +685,8 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
             elaboration_hash: elaboration_hash(standing, &first).unwrap_or_default(),
             answer,
             starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+            host: None,
+            signals: Vec::new(),
             act: "a".repeat(64),
         })
     };

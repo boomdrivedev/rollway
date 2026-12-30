@@ -246,9 +246,12 @@ pub(crate) fn elaboration_unchanged(elaboration: &Elaboration, named: &str) -> R
     ))
 }
 
-/// That `answer` names what it starts where it is a yes, and nothing where it
-/// starts nothing.
+/// That `answer` names what it starts where it is a yes, and no start and no
+/// signal where it starts nothing.
 fn names_its_start(answer: &AnswerElaboration) -> Result<(), String> {
+    if answer.answer != Answer::Approved && !answer.signals.is_empty() {
+        return Err("it starts nothing, and it takes signals along".to_owned());
+    }
     match (answer.answer, &answer.starts) {
         (Answer::Approved, None) => Err("it is a yes that does not name what it starts".to_owned()),
         (Answer::SentBack | Answer::Dropped, Some(_)) => {

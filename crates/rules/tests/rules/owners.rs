@@ -221,3 +221,20 @@ fn a_part_that_names_no_intent() {
     let entry = read(&standing, &log, &json!([]), &[ADA]);
     assert_eq!(entry["owner"], Value::Null);
 }
+
+/// An intent that a member handed on is of the member whom they named, at any
+/// version and whoever put it in progress, and of nobody where they named none.
+#[test]
+fn an_intent_that_a_member_handed_on() {
+    let made = [own(SAM, FIRST), own(SAM, SECOND)];
+    let members = [ADA, SAM];
+    let mut standing = one_part(&[FIRST]);
+    for (owner, whose) in [(json!(ADA), json!(ADA)), (Value::Null, Value::Null)] {
+        standing["intent_owners"] = json!([{"intent": FIRST, "owner": owner}]);
+        let entry = read(&standing, &made, &json!([]), &members);
+        assert_eq!(entry["owner"], whose);
+    }
+    standing["intent_owners"] = json!([{"intent": SECOND, "owner": ADA}]);
+    let entry = read(&standing, &made, &json!([]), &members);
+    assert_eq!(entry["owner"], SAM);
+}
