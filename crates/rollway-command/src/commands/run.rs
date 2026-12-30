@@ -3529,11 +3529,13 @@ mod of_bolts {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::scripts::{
-        brief_of, by_id, host, landed, launch_of_bolt, launch_of_unit, launched, refused,
+        brief_of, by_id, host, landed, launch_of_bolt, launch_of_unit, launched, refused, starts,
         starts_bolt, took, Flume, Looking, Meanwhile, CLONE,
     };
     use super::*;
-    use crate::commands::follow::world::World;
+    use rollway_rules::BoltState;
+
+    use crate::commands::follow::world::{queued, World};
     use crate::commands::support::{
         self, approved, events, id, made_bolt, removal, unit, CLAIM, OTHER, PLACE,
     };
@@ -4165,6 +4167,105 @@ mod of_bolts {
                 assert_eq!(given(&world, "--take-up"), [None, None]);
             });
         }
+    }
+
+    /// The store has the unit `first` of `the-bolt` merged.
+    async fn first_merged(host: &Host) {
+        starts(host, 1, BASE).await;
+        let merged = json!({
+            "unit": id(0xc1), "revision": ITS_END, "branch": BASE,
+            "at": support::NOW, "seq": 2,
+        });
+        support::write(host, "v1.UnitMerged", merged).await;
+    }
+
+    /// The host over a plan whose bolt a Rollway that wrote no start launched, by
+    /// the id `launch`, or a person with none; and flume, which holds its place.
+    async fn of_an_older(kit: &Kit, launch: Option<String>) -> (Host, World) {
+        let (host, world) = of_a_world(kit).await;
+        world.0.lock().unwrap().merges = true;
+        let launch = Launch {
+            kind: "rollway/bolt".into(),
+            name: "the-bolt".into(),
+            base: Some("main".into()),
+            id: launch,
+            ..Launch::default()
+        };
+        flume::launch(&world, &launch).unwrap();
+        (host, world)
+    }
+
+    /// A bolt that is under way with no start in the plan, by each way in which
+    /// flume's store can hold its place.
+    #[test]
+    fn a_bolt_from_before_its_start_was_written() {
+        let place = "bolt--the-bolt";
+        let first = || Some(launch_of_bolt(1, 1));
+        // Its place is live, and a unit of it is queued.
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = of_an_older(&kit, first()).await;
+            run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), [place, "change--first"]);
+            assert_eq!(given(&world, "--id"), [first()]);
+            assert_eq!(count_of(&kit).await, (1, 0));
+        });
+        // Each unit has merged, and its merge is asked for.
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = of_an_older(&kit, first()).await;
+            first_merged(&host).await;
+            let ask = json!({
+                "bolt": id(0xb1), "launch": first(), "request_number": 1,
+                "head": ITS_END, "at": support::NOW,
+            });
+            support::write(&host, "v1.BoltMergeRequested", ask).await;
+            flume::merge(&world, "local", &launch_of_bolt(1, 1), 1, Some(ITS_END)).unwrap();
+            world.goes(place, &[queued("1", json!("under_test"))]);
+            for _ in 0..2 {
+                run(&mut host, None).await.unwrap();
+            }
+            assert_eq!(given(&world, "--id"), [first()]);
+            assert_eq!(world.calls("merge").len(), 1);
+            assert_eq!(count_of(&kit).await, (1, 0));
+            assert!(held(&host).await.is_open());
+        });
+        // Its place ended: the next pass closes the bolt, or brings it back.
+        for outcome in ["landed", "dropped"] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_an_older(&kit, first()).await;
+                first_merged(&host).await;
+                let commit = (outcome == "landed").then_some(NEWER);
+                world.0.lock().unwrap().end(place, outcome, commit);
+                run(&mut host, None).await.unwrap();
+                assert!(held(&host).await.started);
+                run(&mut host, None).await.unwrap();
+                assert_eq!(given(&world, "--id"), [first()]);
+                let bolt = held(&host).await;
+                assert_eq!(bolt.state == BoltState::Closed, outcome == "landed");
+                assert_eq!(bolt.came_back, outcome == "dropped");
+            });
+        }
+        // Its place is live by the id of the second try: one retry finds it.
+        kit::run(Setup::default(), move |kit| async move {
+            let second = Some(launch_of_bolt(1, 2));
+            let (mut host, world) = of_an_older(&kit, second.clone()).await;
+            run(&mut host, None).await.unwrap();
+            assert!(held(&host).await.came_back);
+            retried(&host, 1).await;
+            run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), [place, "change--first"]);
+            assert_eq!(given(&world, "--id"), [second, first()]);
+            assert_eq!(starts_of(&kit).await, two_starts());
+        });
+        // A person launched its place by hand.
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = of_an_older(&kit, None).await;
+            run(&mut host, None).await.unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            let last = standing.bolt_came_back(&id(0xb1)).unwrap();
+            let words = last.words.as_deref().unwrap();
+            assert!(words.contains("bolt--the-bolt stands already"), "{words}");
+            assert_eq!(world.launched(), [place]);
+        });
     }
 
     /// The place of an earlier bolt of the same repository and name, landed or

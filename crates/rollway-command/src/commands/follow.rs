@@ -2455,6 +2455,15 @@ pub(super) mod world {
             Some((id.to_owned(), held["place"].clone()))
         }
 
+        /// The id of the live place named `place`, or none.
+        fn live(&self, place: &str) -> Option<String> {
+            let mut launches = self.records.iter().filter_map(|each| each.get("launch"));
+            let id = self.id_now(place);
+            let has_ended = |each: &Value| each["place"] == *id && each.get("end").is_some();
+            let is_made = launches.any(|launch| place_of(launch) == place);
+            (is_made && !self.records.iter().any(has_ended)).then_some(id)
+        }
+
         /// Whether this call of `act`, which is not kept yet, is stopped.
         fn is_stopped(&self, act: &str) -> bool {
             let number = 1 + self.calls.iter().filter(|call| call[0] == act).count();
@@ -2608,6 +2617,10 @@ pub(super) mod world {
                         return Err(format!(
                             "the kind {kind}@1 is recorded in no lock: record it"
                         ));
+                    }
+                    let place = flume::place_name(&kind, &after("--name").unwrap());
+                    if let Some(id) = self.live(&place) {
+                        return Err(format!("the place {place} stands already as {id}"));
                     }
                     if self.nobody && after("--recipient").is_none() {
                         return Err(
