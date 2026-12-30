@@ -1345,6 +1345,15 @@ pub(super) fn followed_unit(unit: &Unit, folder: PathBuf) -> Followed {
     }
 }
 
+/// The command by which flume drops the place of `unit`, in its repository's
+/// clone, or with no clone named where flume gives none.
+pub(super) fn drops_place(run: &dyn Run, unit: &Unit, clones: &mut Clones) -> String {
+    match clones.folder(run, &unit.repository) {
+        Ok(folder) => followed_unit(unit, folder).flume("drop", ""),
+        Err(_) => format!("flume drop {}", flume::place_name(&unit.kind, &unit.name)),
+    }
+}
+
 /// Where the place of `unit` stands. Where flume does not answer in time,
 /// which `unanswered` then says, it is what a run last knew, or none.
 ///

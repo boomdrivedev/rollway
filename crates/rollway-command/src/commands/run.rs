@@ -1512,16 +1512,16 @@ impl Plan {
 }
 
 /// A run to write: its event's name and arguments.
-struct UnitRun {
-    name: &'static str,
-    args: Value,
+pub(super) struct UnitRun {
+    pub(super) name: &'static str,
+    pub(super) args: Value,
 }
 
 /// The end `end` of the launch `launch` of the work `kind` and `id` that merged
-/// nothing, by flume's record `number`, or by a refusal that flume holds no record
-/// of. flume's words are cleaned here, so that the store takes each end and the
+/// nothing, by flume's record `number`, or by a refusal or a member's cancel, of
+/// which flume holds no record. flume's words are cleaned here, so that the store takes each end and the
 /// plan in memory says the same. A reason of no characters is no words.
-fn finished(
+pub(super) fn finished(
     (kind, id): (WorkType, &str),
     launch: &str,
     outcome: impl Into<Value>,

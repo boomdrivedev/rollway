@@ -20,24 +20,38 @@
 //! ([`super::bolts::take_ask_back`]). Where the plan changed meanwhile, the
 //! refusal says what became of the ask. On a drive with no cloud each then starts the drive's run in
 //! the background, as an approval does ([`super::watch`]).
+//!
+//! On a drive with no cloud a member also drops a started unit whose launch
+//! flume never confirmed. The drop reads flume's launches once, by the id that
+//! the unit's start names, and never asks for the launch. Where flume holds
+//! it, the drop is refused with the command that comes first. Else one write
+//! ends the launch as `canceled`, which brings the unit back, and then holds
+//! the signed drop
+//! (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged). The rules
+//! still refuse the drop of a started unit that comes alone
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for).
 
 use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
+use rollway_rules::records::{End, OfLaunch, Places, Started};
 use rollway_rules::signed::made;
-use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Try, Unit};
+use rollway_rules::{
+    judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Try, TryEnd, Unit, UnitState,
+};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
 use super::amendments;
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
+use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
     bolt_named, bolts, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host,
-    Refused, FOLLOW, STATUS,
+    Refused, FOLLOW, RUN, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -232,9 +246,96 @@ pub enum Named<'a> {
     Bolt(&'a str),
 }
 
+/// The end of a launch that a member takes back, since flume never confirmed
+/// it.
+struct Canceled {
+    /// The end, which the store takes right before the drop.
+    event: Event,
+    launch: String,
+    /// Why, as the store takes it.
+    words: String,
+    /// The plan as the end leaves it.
+    standing: Standing,
+}
+
+/// Takes back the launch of the started `unit` of `standing`, which `started`
+/// names, at the moment `at`, where flume gives no answer or holds no such
+/// launch. Where flume holds it, and where the start names a place in the
+/// launch's stead, it is `refusal`, the rules' own of the drop, with the
+/// command that comes first. It reads flume's launches once, and never asks
+/// for the launch, since that could start the work
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id).
+fn canceled(
+    host: &Host,
+    standing: &Standing,
+    unit: &Unit,
+    started: &Started,
+    at: &str,
+    refusal: Refusal,
+) -> Result<Canceled, Refused> {
+    let again = next_command(
+        host,
+        &format!("rollway drop --unit {}", named_as(standing, unit)),
+    );
+    let first = |why: &str, command: String| {
+        let words = format!(
+            "{}: {why}: {command}; once a run has recorded the end, the drop can be asked again: {again}",
+            refusal.words
+        );
+        Refused::Rules(Refusal {
+            words,
+            next: Some(command),
+            ..refusal.clone()
+        })
+    };
+    let is_held = || {
+        let command = bolts::drops_place(&*host.run, unit, &mut Clones::default());
+        first("it runs in a place of flume's, so end that first", command)
+    };
+    let Some(launch) = &started.launch else {
+        return Err(is_held());
+    };
+    let why = match flume::launches(&*host.run, host.store.drive().as_str(), 0) {
+        Err(why) => why,
+        Ok(read) => {
+            let mut places = Places::default();
+            places.take(&read.records);
+            match places.of_launch(launch) {
+                OfLaunch::NotHeld => "its store holds no such launch".to_owned(),
+                OfLaunch::Live(_) => return Err(is_held()),
+                _ => {
+                    let run = next_command(host, RUN);
+                    let why = "its place has ended, and no run has recorded that yet";
+                    return Err(first(why, run));
+                }
+            }
+        }
+    };
+    let end = End {
+        outcome: "canceled".to_owned(),
+        commit: None,
+        ended_at: at.to_owned(),
+        reason: Some(format!("Flume never confirmed the launch: {why}")),
+        head: None,
+    };
+    let work = (WorkType::Unit, unit.id.as_str());
+    let run = finished(work, launch, json!(TryEnd::Canceled), None, &end);
+    let words = run.args["words"].as_str().unwrap_or_default().to_owned();
+    let after = judged(standing, run.name, &run.args)?;
+    let event = Event::write(run.name, run.args)
+        .map_err(|refused| Refused::Words(format!("the drop is refused: {refused}")))?;
+    Ok(Canceled {
+        event,
+        launch: launch.clone(),
+        words,
+        standing: after,
+    })
+}
+
 /// Drops the work that `given` names, of `repository` where one is given,
 /// with each unit that goes with it, signed by the key `key`, else by the
-/// key that timber names.
+/// key that timber names. On a drive with no cloud a launch that flume never
+/// confirmed is taken back in the same write ([`canceled`]).
 pub async fn drop(
     host: &mut Host,
     given: Named<'_>,
@@ -274,19 +375,42 @@ pub async fn drop(
             )
         }
     };
-    let own = |at: &str| json!({"work": work, "launch": launch, "at": at});
+    let own = |launch: Option<&String>, at: &str| json!({"work": work, "launch": launch, "at": at});
     let signed_at = moment((host.clock)());
     // The rules judge it before any key is asked.
-    let act = made(standing, "WorkRemoved", own(&signed_at), &acts.maker(None));
-    let after = judged(
-        standing,
-        v1::WorkRemoved::NAME,
-        &act.map_err(Refused::Words)?,
-    )?;
+    let removed = |standing: &Standing, launch: Option<&String>| {
+        let act = made(
+            standing,
+            "WorkRemoved",
+            own(launch, &signed_at),
+            &acts.maker(None),
+        );
+        judged(
+            standing,
+            v1::WorkRemoved::NAME,
+            &act.map_err(Refused::Words)?,
+        )
+    };
+    let hangs = standing
+        .plan
+        .unit(&work.id)
+        .filter(|unit| unit.state == UnitState::Started && host.store.syncing().is_none())
+        .and_then(|unit| Some((unit, runs.started.get(&unit.id)?)));
+    let (after, back) = match (removed(standing, launch.as_ref()), hangs) {
+        (Err(Refused::Rules(refusal)), Some((unit, started))) => {
+            let back = canceled(host, standing, unit, started, &signed_at, refusal)?;
+            let after = removed(&back.standing, Some(&back.launch))?;
+            (after, Some(back))
+        }
+        (after, _) => (after?, None),
+    };
+    let standing = back.as_ref().map_or(standing, |back| &back.standing);
+    let launch = back.as_ref().map(|back| back.launch.clone()).or(launch);
 
     let signer = signing::signer(host, key, "the drop").await?;
     let maker = acts.maker(Some(signer.public_key()));
-    let args = made(standing, "WorkRemoved", own(&signed_at), &maker).map_err(Refused::Words)?;
+    let args = own(launch.as_ref(), &signed_at);
+    let args = made(standing, "WorkRemoved", args, &maker).map_err(Refused::Words)?;
     let goes = standing.dependents(&work);
     let dependents = goes.iter().filter_map(|id| standing.plan.unit(id));
     let dependents: Vec<&str> = dependents.map(|unit| unit.name.as_str()).collect();
@@ -308,15 +432,19 @@ pub async fn drop(
             bolt.name
         )
     });
-    let words = format!("This drops {named}; {with}.{last} Your key signs it now.");
+    let unconfirmed = back.as_ref().map_or("", |_| {
+        " Flume never confirmed its launch, so the launch is taken back."
+    });
+    let words = format!("This drops {named}; {with}.{last}{unconfirmed} Your key signs it now.");
     let touch = signing::asks_touch(signer.public_key());
     let told: Vec<Page> = [pages::plain(&words)].into_iter().chain(touch).collect();
     let removal = (v1::WorkRemoved::NAME, args);
+    let before: Vec<Event> = back.iter().map(|back| back.event.clone()).collect();
     let event = signing::signed(
         host,
         signer.as_ref(),
         &head,
-        &[],
+        &before,
         removal,
         &told,
         "the drop",
@@ -324,12 +452,18 @@ pub async fn drop(
     let whole = bolt.as_ref().filter(|_| work.kind == WorkType::Bolt);
     let (reached, taken) = match whole {
         Some(bolt) => bolt_removed(host, bolt, &event, signer.public_key()).await?,
-        None => (host.store.write(&event).await?, None),
+        None => {
+            let events = [&before[..], std::slice::from_ref(&event)].concat();
+            (host.store.write_all(&events).await?, None)
+        }
     };
 
     let mut args = event.args();
     args["key"] = json!(sign::fingerprint(signer.public_key()));
     signing::put_touch(&mut args, signer.public_key());
+    if let Some(back) = &back {
+        args["canceled"] = json!({"launch": back.launch, "words": back.words});
+    }
     let time = time_of_day((host.clock)(), host.offset);
     if reached == Reached::Waits {
         let act = format!("The drop of {named}, of {time},");
@@ -337,7 +471,7 @@ pub async fn drop(
         return Ok(Written::alone(waits_for_cloud(&act, next, args)));
     }
     let mut page = pages::plain(&format!(
-        "Dropped, signed at {time}: {named}; {with}.{last}"
+        "Dropped, signed at {time}: {named}; {with}.{last}{unconfirmed}"
     ));
     if let Some(taken) = taken {
         let merge = format!("Of its merge: {}.", taken.words());
