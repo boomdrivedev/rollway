@@ -151,7 +151,7 @@ A rule that two or more runs took, and that a started unit is still behind, SHAL
 
 ### Requirement: A brief names the amendments that were refused
 
-What is due and a brief SHALL be able to give `refused_amendments`, the id of each amendment that the drive's broker refused, 32 lowercase hexadecimal digits each. The composition SHALL give them as it was given them. A brief with none SHALL read as one that names none, and an id of another form SHALL be refused in words that name the field.
+What is due and a brief SHALL be able to give `refused_amendments`, the id of each amendment that was refused, 32 lowercase hexadecimal digits each. The composition SHALL give them as it was given them. A brief with none SHALL read as one that names none, and an id of another form SHALL be refused in words that name the field.
 
 #### Scenario: Two refused amendments
 

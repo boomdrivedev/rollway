@@ -67,7 +67,7 @@ Where nothing is refused and nothing clashes, `rollway planning change` SHALL wr
 
 ### Requirement: The find takes a started unit as its amendments leave it
 
-The find SHALL take a started unit to rest on what the rules' function gives for its present attempt. On a drive with no cloud, an amendment SHALL count as refused where `rollway status` gives it as refused for `follows`, `claims` or `made_by`. On a drive with the cloud, it SHALL count so where the brief's `refused_amendments` names it.
+The find SHALL take a started unit to rest on what the rules' function gives for its present attempt. An amendment SHALL count as refused where the brief's `refused_amendments` names it, and nowhere else, on a drive with the cloud and on one with none. The find SHALL read none of flume's records of amendments.
 
 #### Scenario: A unit that was amended to the due version
 
@@ -76,7 +76,7 @@ The find SHALL take a started unit to rest on what the rules' function gives for
 
 #### Scenario: A refused amendment
 
-- **WHEN** the amendment of a started unit is refused for `claims`, by the status on a drive with no cloud or by the brief on one with the cloud
+- **WHEN** the amendment of a started unit is named in the brief's `refused_amendments`
 - **THEN** a question asks of the unit again, with the version that it rested on before as `names`
 
 #### Scenario: A unit that is tried again

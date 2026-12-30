@@ -38,10 +38,16 @@ An attempt is one launch: `launch_id(drive, Unit, unit, tries + 1)`. A unit that
 
 ### 2. Who says that an amendment was refused
 
-- With no cloud, the find asks `looked()`, which `rollway status` and `rollway run` use, and takes each amendment answered `refused` for `follows`, `claims` or `made_by`. `landed` and `ended` do not count, since that work takes no other amendment. What does not read makes an amendment wait, so it counts as given.
-- With the cloud, the brief's new optional field `refused_amendments` names them by id. The composition takes it as it takes what is due. A brief without it names none.
+The brief says it: its optional field `refused_amendments` names each by id, the composition takes it as it takes what is due, and a brief without it names none. The find and the change read that list and nothing else for it, on every drive. Who composes the brief fills the field:
 
-`a-planning-launch-reads-the-drive-only-through-its-brief@ddf8c56736be` lets a run read its brief, Rollway's store and its host's Boom. On a drive with no cloud the find also reads flume's records of its own host here. This is a departure in the letter: that drive is its one host, no other program could put the refusals into the brief, and the plan still comes from the store alone. Not taken: calling the judge on a cloud drive, since it needs each host's planning runs, which only the broker holds.
+- With the cloud, the broker, which judges the amendments of the drive.
+- With no cloud, `rollway ask`, which composes that brief by the same crate. It asks `looked()`, which `rollway status` and `rollway run` use, and names each amendment of the present attempts of its repository's started units that is answered `refused` for `follows`, `claims` or `made_by`. `landed` and `ended` do not count, since that work takes no other amendment. What does not read makes an amendment wait, so it counts as given.
+
+An ask on a computer of a drive with the cloud leaves the field out, since only the broker holds each host's planning runs.
+
+So a run reads its brief, Rollway's store and its host's Boom, and nothing of flume's records, as `a-planning-launch-reads-the-drive-only-through-its-brief@ddf8c56736be` says. A refusal that comes after the ask is found by the next ask.
+
+The ask reads Rollway's store before its launch for this, and makes none where the drive has none. flume and Boom are asked only where a started unit of the repository has an amendment. A store that does not read refuses no ask: the brief names none, and the ask says why, as it does for the claims that were planned already.
 
 ### 3. The find asks of started units
 
@@ -55,9 +61,9 @@ A due rule can supersede a claim of another name. Boom's versions of the due rul
 
 A kept unit gets an amendment with the unit's present words, whose `change` says that nothing of the work changes. The present words are those of the last amendment that counts, else the plan's.
 
-The sheet's claim `a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d` says that such a unit "keeps the version that it started with". This design keeps the unit's work and words, and records that they make the new version hold. That answer is what `a-target-moves-to-its-claims-new-version-once-planning-has-answered@5437484da85b` counts, and without a record each later run would ask again. Not taken: a reason in `planned.json` alone, which no other host reads. Not taken: a new event, since the published set has none and the amendment says all of it.
+The sheet's claim `a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources@ed1aa7241d3d` says that such a unit "keeps the version that it started with". This design keeps the unit's work and words, and records that they make the new version hold. The sheet's claim, in its point 7, and `a-changed-claim-reaches-work-in-flight-as-an-amendment@a46d5061b2e4`, in its point 2, do not yet say that a keep is an amendment. The design's next signed set changes both sentences, and until then this is a departure from their letter. That answer is what `a-target-moves-to-its-claims-new-version-once-planning-has-answered@5437484da85b` counts, and without a record each later run would ask again. Not taken: a reason in `planned.json` alone, which no other host reads. Not taken: a new event, since the published set has none and the amendment says all of it.
 
-The cost is one short message to the agent.
+The cost is one short message to the agent, and in a short window a wait. An amendment that comes after the unit's last agent has ended and before its submission leaves the place waiting on its caller, for a keep too (Flume's `amendments` spec, "Work whose amendment no agent is left to take waits on its caller"). Work that is in the merge queue already lands without it. The window is short, so this is accepted, and nothing changes in Flume.
 
 ### 5. What an amendment holds
 
@@ -123,7 +129,8 @@ No rule here guides another change beyond those claims, so none is proposed to B
 ## Risks / Trade-offs
 
 - [No person reads an amendment's words before the agent does] → The claim accepts this. The run says each one, and an ask prints it.
-- [A cloud that gives no `refused_amendments` leaves a refused one counted, so the unit is not answered again] → The unit's rule is as it is today until the broker gives them. An ask from a computer on a cloud drive does not know them either.
+- [A cloud that gives no `refused_amendments` leaves a refused one counted, so the unit is not answered again] → The unit's rule is as it is today until the broker gives them. An ask from a computer on a cloud drive does not name them either.
+- [An ask with no cloud reads the store, and then flume and Boom, before it launches] → Only where a started unit of the repository has an amendment does it ask the two, and what does not answer refuses nothing.
 - [An unanswered card holds the drive's one planning run] → The same is so of a session's questions. The prompt asks only where neither a keep nor an amend is right.
 - [An older broker reads `waiting` as before] → `supersedes` is optional, and each word of the answer exists already.
 - [More runs start, since a started unit's rule no longer waits] → Each is a small model's packet, and decision 9 bounds them.

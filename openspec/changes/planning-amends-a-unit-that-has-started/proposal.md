@@ -11,7 +11,7 @@ When a member accepts a new version of a rule while a unit's agent builds on the
 - `rollway planning change` writes one `v1.WorkAttemptAmended` for each started unit that is kept or amended, however many of its rules changed. It waits for no yes, also where a proposal waits in the repository.
 - A split or a cancel of a started unit writes nothing. The larger model takes it to a member, whose answer decides.
 - The function that says which rules wait for a plan starts a run for a rule while a started unit rests on another version of it. A second refusal starts no third run by itself.
-- A brief can name the amendments that the drive's broker refused.
+- A brief can name the amendments that were refused. On a drive with the cloud the broker gives them, and with no cloud `rollway ask` does, which composes that brief. The find reads the brief alone.
 - The kind `rollway/plan@9` has the prompts that ask these questions, and an ask launches it.
 - An ask says each unit that its run amended, also where the run made no proposal.
 
@@ -30,7 +30,7 @@ None.
 - `browser-rules`: the module gives that function.
 - `planning-briefs`: a rule waits while a started unit rests on another version of it, and a brief names refused amendments.
 - `planning-kind`: the plugin holds `rollway/plan@9`.
-- `planning-asks`: an ask launches version 9, and says what its run amended.
+- `planning-asks`: an ask launches version 9, names the refused amendments in its brief, and says what its run amended.
 
 ## Impact
 
