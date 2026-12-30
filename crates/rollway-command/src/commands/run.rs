@@ -3710,6 +3710,36 @@ mod again {
         });
     }
 
+    /// flume says that its host was not reached, or broke off at the launch: that
+    /// is no refusal, so no end is written, the unit stays started and is named
+    /// with flume's words, and the next pass asks by the same id.
+    #[test]
+    fn a_launch_that_flume_did_not_answer() {
+        for why in support::NO_ANSWERS {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, flume) = planned(&kit, &[]).await;
+                answers(&flume, 1, "first", refused(why));
+                flume.holds(5, 5, &[]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["not_started"][0]["name"], "first");
+                assert_eq!(answer.json["not_started"][0]["why"], why);
+                assert_eq!(answer.json["came_back"], json!([]));
+                assert_eq!(state(&host, 1).await, UnitState::Started);
+                let written = events(&kit).await;
+                let mut names = written.iter().map(|(name, _)| name);
+                assert!(!names.any(|name| name == "v1.WorkAttemptFinished"));
+
+                let flume = next(&mut host);
+                holds_the_bolt(&flume);
+                answers(&flume, 1, "first", took(PLACE));
+                flume.holds(5, 20, &[launch_of_first()]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["started"][0]["name"], "first");
+                assert_eq!(count_of_starts(&kit).await, 2);
+            });
+        }
+    }
+
     /// A person launched a place of the unit's repository, kind and name: the
     /// unit's own launch is asked for, and refused for that place, so the unit
     /// comes back with flume's words. The place's landing is not the unit's.
@@ -4066,6 +4096,34 @@ mod of_bolts {
             assert_eq!(flume.asked()[2], "launch the-bolt");
             assert_eq!(count_of(&kit).await, (1, 0));
         });
+    }
+
+    /// flume says that its host was not reached, or broke off at the launch: no
+    /// end is written, the bolt stays started and is named with flume's words,
+    /// and the next pass asks by the same id.
+    #[test]
+    fn a_bolts_launch_that_flume_did_not_answer() {
+        for why in support::NO_ANSWERS {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, flume) = planned(&kit, &[]).await;
+                let launch = launch_of_bolt(1, 1);
+                flume.launch_bolt(("the-bolt", "main"), &launch, refused(why));
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(the_change(&answer), ("not_started", why));
+                assert_eq!(count_of(&kit).await, (1, 0));
+                assert!(held(&host).await.started);
+
+                let flume = next(&mut host);
+                flume.holds(0, 5, &[]);
+                flume.clones(Some(CLONE));
+                flume.launch_bolt(("the-bolt", "main"), &launch, took(OTHER));
+                takes_first(&flume);
+                flume.holds(5, 21, &[]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(the_change(&answer), ("started", ""));
+                assert_eq!(count_of(&kit).await, (1, 0));
+            });
+        }
     }
 
     /// The host over the plan of [`one_unit`], and a flume that goes on as its

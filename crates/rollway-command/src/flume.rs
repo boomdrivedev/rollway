@@ -135,7 +135,8 @@ pub struct Unlaunched {
     /// Whether flume itself refused it, in its own words, or knows no such
     /// option as one of the launch's. flume reads its options before it does
     /// anything, so it then made nothing. Else nobody knows what flume did: it
-    /// did not run, did not end in time or broke.
+    /// did not run, did not end in time or broke, or its host did not answer
+    /// ([`gave_no_answer`]).
     pub is_refusal: bool,
 }
 
@@ -173,6 +174,46 @@ pub fn refuses_priority(words: &str) -> Option<String> {
     let line = words.lines().find(|line| line.contains("'--priority"))?;
     let (_, line) = line.split_once("error: ").unwrap_or(("", line));
     Some(line.trim().to_owned())
+}
+
+/// How flume's words begin where its host was not reached, so that it was
+/// given nothing: its state folder or its socket is not there, or its hello
+/// did not come.
+const NOT_UP: [&str; 10] = [
+    "flume's state folder ",
+    "flume host answers on no socket at ",
+    "flume host did not take the connection within ",
+    "flume host did not take the hello within ",
+    "flume host did not give its hello within ",
+    "flume host closed the connection before its hello",
+    "flume host's hello names no version",
+    "reading its hello from flume host: ",
+    "writing to flume host: ",
+    "asking flume host: ",
+];
+
+/// How flume's words begin where its host was reached and gave no command's
+/// answer: it broke off, it ran none or its run of it broke, or it is of a
+/// version that runs none.
+const NOT_RUN: [&str; 3] = [
+    "flume host was given the command and gave no answer",
+    "flume host refused the ask: ",
+    "the flume host on ",
+];
+
+/// Whether flume says in `words`, whole and as it gave them, that its host is
+/// not up, so that it can answer the same call later.
+pub fn is_not_up(words: &str) -> bool {
+    NOT_UP.iter().any(|begins| words.starts_with(begins))
+}
+
+/// Whether flume says in `words`, whole and as it gave them, that its host was
+/// not reached, did not run the command or gave no answer to it. flume says so
+/// in the form of a refusal, and it is none: nobody knows whether the command
+/// was done, or it was not, and it is asked again by the same id
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+pub fn gave_no_answer(words: &str) -> bool {
+    is_not_up(words) || NOT_RUN.iter().any(|begins| words.starts_with(begins))
 }
 
 /// The reads of flume, each of which has a limit, as their calls name them.
@@ -1383,7 +1424,8 @@ pub(crate) fn asked_until(run: &dyn Run, call: Call, halt: &Halt) -> Result<Valu
     answered(run, call, halt).map_err(|why| why.words)
 }
 
-/// The same, with whether the program itself refused it.
+/// The same, with whether the program itself refused it: where flume says that
+/// its host gave no answer, nobody did.
 fn answered(run: &dyn Run, call: Call, halt: &Halt) -> Result<Value, Unlaunched> {
     let (what, limit) = (call.what().to_owned(), call.limit());
     let ended = run
@@ -1400,7 +1442,10 @@ fn answered(run: &dyn Run, call: Call, halt: &Halt) -> Result<Value, Unlaunched>
     }
     let answer = answer.ok();
     Err(Unlaunched {
-        is_refusal: answer.as_ref().and_then(programs::reason).is_some(),
+        is_refusal: answer
+            .as_ref()
+            .and_then(programs::reason)
+            .is_some_and(|why| !gave_no_answer(why)),
         words: refusal(&what, &ended, answer),
     })
 }
@@ -1915,6 +1960,49 @@ mod tests {
         let why = launch(&run, &a_launch()).unwrap_err();
         assert!(why.words.starts_with("flume launched the place"), "{why:?}");
         assert!(!why.is_refusal);
+    }
+
+    /// Each form in which flume says that its host gave no answer is no refusal
+    /// of a launch, and only a host that is not up is asked again by a follow's
+    /// first read. What flume says of the launch itself is a refusal, also where
+    /// it names flume's host.
+    #[test]
+    fn a_launch_that_flumes_host_did_not_answer() {
+        const SOCKET: &str = "/tmp/flume-501/host-0123456789.sock";
+        let not_up = [
+            "flume's state folder /s is not there (No such file or directory (os error 2)): flume host has never run as this user",
+            &format!("flume host answers on no socket at {SOCKET} (Connection refused (os error 61)); the host's service manager runs flume host"),
+            "flume host did not take the connection within 30s, the most a client waits on its socket",
+            "flume host did not take the hello within 30s, the most a client waits on its socket",
+            "flume host did not give its hello within 30s, the most a client waits on its socket",
+            "flume host closed the connection before its hello",
+            "flume host's hello names no version: {}",
+            "reading its hello from flume host: Connection reset by peer (os error 54)",
+            "writing to flume host: Broken pipe (os error 32)",
+            "asking flume host: Invalid argument (os error 22)",
+        ];
+        let not_run = [
+            "flume host was given the command and gave no answer, so whether it was done is not known: flume host closed the connection before its answer. Read flume status before you run it again",
+            "flume host refused the ask: the core panicked: a bug",
+            &format!("the flume host on {SOCKET} is of an earlier version, which runs no command for another process: start it again as this version"),
+        ];
+        let of_the_launch = [
+            "the base bolt/the-bolt does not stand",
+            "the place change--the-unit stands already, though flume host answers on no socket at /s",
+        ];
+        let not_up = not_up.iter().map(|why| (*why, true, false));
+        let not_run = not_run.iter().map(|why| (*why, false, false));
+        let refusals = of_the_launch.iter().map(|why| (*why, false, true));
+        for (why, not_up, is_refusal) in not_up.chain(not_run).chain(refusals) {
+            let answer = json!({"refused": {"refusal": {"reason": why}}}).to_string();
+            let run = answering(Answer::code(1).stdout(answer));
+            let words = why.to_owned();
+            assert_eq!(
+                launch(&run, &a_launch()),
+                Err(Unlaunched { words, is_refusal })
+            );
+            assert_eq!(is_not_up(why), not_up, "{why}");
+        }
     }
 
     /// The words of a refusal of the priority, by a flume that does not take

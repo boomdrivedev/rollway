@@ -36,7 +36,9 @@
 //! flume is slow with a place, [`SLOW_WORK`] says so once. Where it does not
 //! answer a pass or the read of its launches in time, that is asked again after
 //! 30 seconds, and [`Silence`] says so and ends the waiting once flume answered
-//! nothing for 30 minutes.
+//! nothing for 30 minutes. A flume whose host is not up at the first read is
+//! waited for the same way, and a launch that its host did not answer is asked
+//! for again.
 
 use std::collections::BTreeMap;
 use std::future::Future;
@@ -283,14 +285,23 @@ impl Silence {
         screen: &mut Screen,
         clock: &dyn Fn() -> OffsetDateTime,
     ) -> Waited {
+        if self.answered.elapsed() < SILENT {
+            self.says(screen, clock, slow_words(SLOW));
+        }
+        self.rests(screen, slow_line).await
+    }
+
+    /// Waits until flume is asked again, and says no record of it. Where there
+    /// is a last line, that is `line` of how long is left and how long flume
+    /// has answered nothing.
+    async fn rests(&self, screen: &mut Screen, line: fn(Duration, Duration) -> Live) -> Waited {
         if self.answered.elapsed() >= SILENT {
             return Waited::Silent;
         }
-        self.says(screen, clock, slow_words(SLOW));
         let end = Instant::now() + SLOW;
         let line = || {
             let left = end.saturating_duration_since(Instant::now());
-            Some(slow_line(left, self.answered.elapsed()))
+            Some(line(left, self.answered.elapsed()))
         };
         if screen.stopped_within(SLOW, &line).await {
             Waited::Stopped
@@ -310,6 +321,14 @@ pub(super) fn slow_words(left: Duration) -> String {
 /// is asked again once `left` is over.
 pub(super) fn slow_line(left: Duration, slow: Duration) -> Live {
     Live::new(format!("{}, slow for", slow_words(left)), slow, "")
+}
+
+/// The last line while flume's host does not answer, which it has not for
+/// `away`: that it is asked again once `left` is over.
+fn away_line(left: Duration, away: Duration) -> Live {
+    let left = left.as_secs_f64().ceil();
+    let before = format!("Flume's host does not answer; asked again in {left} s, waited for");
+    Live::new(before, away, "")
 }
 
 /// How long flume was silent when a waiting ends, in words.
@@ -1490,6 +1509,18 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     Waited::Silent => return Err(silent(host, &told)),
                 }
             }
+            // flume's host can be starting beside this follow.
+            Err(Unmade::Unread(why)) if !has_passed && flume::is_not_up(&why) => {
+                say(screen, &host.clock, &unread(&mut told, why));
+                match silence.rests(screen, away_line).await {
+                    Waited::Over => {
+                        store.has_moved(host, screen, &mut told).await;
+                        continue;
+                    }
+                    Waited::Stopped => return Ok(stopped(host)),
+                    Waited::Silent => return Err(silent(host, &told)),
+                }
+            }
             // What runs goes on while flume refuses, so a later pass is
             // made again as a look is.
             Err(Unmade::Unread(why)) if has_passed => {
@@ -1536,11 +1567,24 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         }
         let mut cursor = made.last;
         let mut amendments = made.pass.amendments.iter();
-        let has_waiting =
-            amendments.any(|each| each.answer == Became::Waits) || made.plan.waits_for_boom();
+        let is_unanswered = has_unanswered_launch(&made);
+        let has_waiting = is_unanswered
+            || amendments.any(|each| each.answer == Became::Waits)
+            || made.plan.waits_for_boom();
         let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, host);
+            if units.is_empty() && is_unanswered {
+                // Only a pass asks for the launch again.
+                match silence.rests(screen, away_line).await {
+                    Waited::Over => {
+                        store.has_moved(host, screen, &mut told).await;
+                        continue 'passes;
+                    }
+                    Waited::Stopped => return Ok(stopped(host)),
+                    Waited::Silent => return Err(silent(host, &told)),
+                }
+            }
             if units.is_empty() {
                 // The place of an answered planning run ends with the follow.
                 let is_ending = || bolts.endings.as_ref().is_some_and(Endings::is_under_way);
@@ -1746,6 +1790,18 @@ fn is_slow_pass(made: &Made) -> bool {
     pass.bolts.iter().any(|(_, _, change)| is_slow(change))
         || pass.not_started.iter().any(|(_, why)| flume::is_slow(why))
         || pass.unrecorded.iter().any(|each| flume::is_slow(&each.why))
+}
+
+/// Whether flume's host did not answer the launch of a unit or a bolt that the
+/// pass `made` asked for, so that the plan holds it as started and a later pass
+/// asks again.
+fn has_unanswered_launch(made: &Made) -> bool {
+    let pass = &made.pass;
+    let bolts = pass.bolts.iter().map(|(_, _, change)| change);
+    let mut bolts = bolts.filter(|change| change.change == What::NotStarted);
+    let mut units = pass.not_started.iter();
+    bolts.any(|change| change.words.as_deref().is_some_and(flume::gave_no_answer))
+        || units.any(|(_, why)| flume::gave_no_answer(why))
 }
 
 /// `change`, where its words are not the last that failed of the unit.
@@ -2344,6 +2400,9 @@ pub(super) mod world {
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
         pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        /// The calls that flume's host does not answer, as in `stops`, and the
+        /// words that flume says so in.
+        pub(in crate::commands) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
         /// Whether flume knows `flume merge`, and so says the id of each
         /// place's launch and keeps the requests to merge the bolt `the-bolt`.
         pub(in crate::commands) merges: bool,
@@ -2509,9 +2568,14 @@ pub(super) mod world {
 
         /// Whether this call of `act`, which is not kept yet, is stopped.
         fn is_stopped(&self, act: &str) -> bool {
-            let number = 1 + self.calls.iter().filter(|call| call[0] == act).count();
+            let number = self.number(act);
             let mut stops = self.stops.iter();
             stops.any(|(of, which)| *of == act && which.contains(&number))
+        }
+
+        /// The number of this call of `act`, which is not kept yet, from 1.
+        fn number(&self, act: &str) -> usize {
+            1 + self.calls.iter().filter(|call| call[0] == act).count()
         }
 
         /// What git prints for `arguments`, past the folder that they name.
@@ -2634,6 +2698,14 @@ pub(super) mod world {
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
+            }
+            let number = self.number(&arguments[0]);
+            let mut unanswered = self.unanswered.iter();
+            let is_this = |(of, which, _): &&(&str, Range<usize>, _)| {
+                *of == arguments[0] && which.contains(&number)
+            };
+            if let Some((_, _, why)) = unanswered.find(is_this) {
+                return Err((*why).into());
             }
             let after = |option: &str| {
                 let at = arguments.iter().position(|each| each == option)?;
@@ -5962,6 +6034,103 @@ mod tests {
             }
             let took = start.elapsed();
             assert!(took >= SILENT && took < SILENT + SLOW * 2, "{took:?}");
+        });
+    }
+
+    /// What flume says while its host is not up.
+    const NOT_UP: &str = support::NO_ANSWERS[0];
+
+    /// A follow of the unit `tidy`, whose calls of `act` in `which` flume's host
+    /// does not answer, in the words `why`.
+    async fn unanswered(
+        kit: &Kit,
+        (act, which, why): (&'static str, std::ops::Range<usize>, &'static str),
+    ) -> (String, Outcome, World) {
+        let (mut host, world) = host(kit);
+        approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[Step::Lands(A)]);
+        world.0.lock().unwrap().unanswered = vec![(act, which, why)];
+        let (said, outcome) = followed(&mut host).await;
+        (said, outcome, world)
+    }
+
+    /// A follow that begins before flume's host is up says so once, asks again
+    /// every 30 seconds, and goes on once it is up.
+    #[test]
+    fn a_flume_that_is_not_up_yet() {
+        kit::run(Setup::default(), |kit| async move {
+            let start = Instant::now();
+            let (said, outcome, _) = unanswered(&kit, ("launches", 1..4, NOT_UP)).await;
+            assert_eq!(
+                said,
+                format!(
+                    "not read  flume's store  {NOT_UP}\n\
+                     started   tidy  from main\n\
+                     landed    tidy  on main, aaaaaaa\n"
+                )
+            );
+            done(outcome);
+            assert!(start.elapsed() >= SLOW * 3, "{:?}", start.elapsed());
+        });
+    }
+
+    /// Where flume's host does not come up for 30 minutes the follow ends, as it
+    /// does where flume falls silent.
+    #[test]
+    fn a_flume_that_never_comes_up() {
+        kit::run(Setup::default(), |kit| async move {
+            let start = Instant::now();
+            let never = ("launches", 1..usize::MAX, NOT_UP);
+            let (said, outcome, _) = unanswered(&kit, never).await;
+            assert_eq!(said, format!("not read  flume's store  {NOT_UP}\n"));
+            let words = left(outcome);
+            assert!(words.contains("rollway run --follow"), "{words}");
+            let took = start.elapsed();
+            assert!(took >= SILENT && took < SILENT + SLOW * 2, "{took:?}");
+        });
+    }
+
+    /// A launch that flume's host did not answer leaves the unit started, and the
+    /// follow asks for it again by the same id, with nothing else at work.
+    #[test]
+    fn a_launch_that_flume_does_not_answer_a_follow() {
+        for why in support::NO_ANSWERS {
+            kit::run(Setup::default(), move |kit| async move {
+                let (said, outcome, world) = unanswered(&kit, ("launch", 1..3, why)).await;
+                assert_eq!(
+                    said,
+                    format!(
+                        "not started tidy  {why}\n\
+                         started   tidy  from main\n\
+                         landed    tidy  on main, aaaaaaa\n"
+                    )
+                );
+                done(outcome);
+                let launches = world.calls("launch");
+                assert_eq!(launches.len(), 3);
+                assert!(launches.iter().all(|call| *call == launches[0]));
+            });
+        }
+    }
+
+    /// The same of a bolt's launch, whose units wait for its branch.
+    #[test]
+    fn a_bolts_launch_that_flume_does_not_answer_a_follow() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[Step::Lands(A)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            world.0.lock().unwrap().unanswered = vec![("launch", 1..2, NOT_UP)];
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(said.matches(NOT_UP).count(), 1, "{said}");
+            assert!(
+                said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
+                "{said}"
+            );
+            done(outcome);
+            let launches = world.calls("launch");
+            assert_eq!(launches[0], launches[1]);
         });
     }
 
