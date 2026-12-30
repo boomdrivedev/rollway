@@ -1,14 +1,15 @@
 # nix:test: timber's policy for Rollway, .config/timber.toml, read as
 # TOML, holds what the spec versioning says of Rollway's component, its
-# paths and its bump: one component, rollway, of the program's three
-# archives, each built by its task crates/rollway/dist.sh runs in, with the
-# prefix v, whose paths hold each file that a version of Rollway is made
+# paths and its bump: one component, rollway, of five archives, the
+# program's three, each built by its task crates/rollway/dist.sh runs in, and
+# the two WebAssembly modules', each built by its task
+# crates/rules/dist-wasm.sh runs in, with the prefix v, whose paths hold each file that a version of Rollway is made
 # from and no file that no host takes, and the bump that cliff.toml's
 # [bump] gave (`a-version-belongs-to-a-declared-component`), and its
 # signer main, the workflow timber on main, and its signer forge, the
 # workflow sluice on main, which the tree holds, with the acceptance of a
 # version on main's provenance and on forge's verdict of each archive, and
-# its GitHub release, which holds the three
+# its GitHub release, which holds the five
 # (`timber-signs-in-a-ci-job-by-its-workflow-identity`). Two functions,
 # `findings` and `signing`, give a line for each break, each naming its
 # table or its key and, for a path, the file; the cases run them on the
@@ -49,11 +50,25 @@ let
     "rust-toolchain.toml"
   ];
 
-  # The program's archives, each built by the task `rollway:dist-<system>`.
-  archives = map (system: {
-    file = "rollway-${system}.tar.gz";
-    task = "rollway:dist-${system}";
-  }) t.systems;
+  # The WebAssembly modules' archives, each built by its crate's task.
+  modules = [
+    {
+      file = "rollway-rules-wasm.tar.gz";
+      task = "rules:dist-wasm";
+    }
+    {
+      file = "rollway-brief-wasm.tar.gz";
+      task = "brief:dist-wasm";
+    }
+  ];
+  # The archives of a version: the program's, each built by the task
+  # `rollway:dist-<system>`, and the modules'.
+  archives =
+    map (system: {
+      file = "rollway-${system}.tar.gz";
+      task = "rollway:dist-${system}";
+    }) t.systems
+    ++ modules;
   files = map (archive: archive.file) archives;
   tasks = map (archive: archive.task) archives;
   sorted = lib.sort lib.lessThan;
@@ -98,7 +113,7 @@ let
     builtins.match ".*(^|[^A-Za-z0-9_-])${lib.escapeRegex word}([^A-Za-z0-9_-]|$).*" line != null;
 
   # A line for each break of the versioning requirements `timber's policy
-  # declares Rollway as one component of three archives`, `The component's
+  # declares Rollway as one component of five archives`, `The component's
   # paths are what a host takes of Rollway at its tag` and `timber's
   # policy gives Rollway's bump` in `policy`.
   findings =
@@ -169,7 +184,7 @@ let
         )
         "[build.outputs] is ${
           json (policy.build.outputs or null)
-        }, not each archive by its rollway:dist-<system>"
+        }, not each archive by its own task"
     # The version's GitHub release holds the archives.
     ++ (
       let
@@ -337,6 +352,12 @@ in
       outputs = [ "rollway.tar.gz" ];
     })
   ) "where the component's outputs are rollway.tar.gz";
+
+  "A policy that leaves out a module" = named [ "[[component]]" "rollway" "outputs" ] (findings
+    (copyRollway {
+      outputs = lib.remove "rollway-brief-wasm.tar.gz" files;
+    })
+  ) "where the component's outputs leave out rollway-brief-wasm.tar.gz";
 
   "An archive that is no file" = named [ "[[component]]" "rollway" "projections" ] (findings
     (copyRollway {
