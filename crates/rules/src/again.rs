@@ -195,3 +195,22 @@ pub(crate) fn is_answered(standing: &Standing, id: &str) -> Result<(), Refusal> 
         _ => Ok(()),
     }
 }
+
+/// That the host of `standing` told which version is in force in the place of each
+/// that the unit `id` names, where it gives such a list: no start rests on a guess.
+/// Each caller asks it after every other check of the start.
+pub(crate) fn is_told(standing: &Standing, id: &str) -> Result<(), Refusal> {
+    let unit = standing.plan.unit(id);
+    let missing = unit.map(|unit| (unit, standing.not_known(unit)));
+    match missing {
+        Some((unit, missing)) if !missing.is_empty() => Err(Refusal::new(
+            Rule::RuleNotKnown,
+            format!(
+                "{} does not start, since nothing says which version is in force in the place of {}",
+                unit_words(unit),
+                missing.join(" and ")
+            ),
+        )),
+        _ => Ok(()),
+    }
+}

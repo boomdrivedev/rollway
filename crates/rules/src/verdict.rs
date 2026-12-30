@@ -134,6 +134,11 @@ pub enum Rule {
     /// or an ended try of it had an amendment, and planning has not answered for
     /// that in the plan. The unit can be one that was never tried.
     UnitWaitsForPlanning,
+    /// A start of a unit with a version of a rule of which the host's versions in
+    /// force say nothing, so that nobody knows whether the rule changed
+    /// (a-figure-a-tool-cannot-measure-is-absent-with-its-reason). Any other
+    /// refusal of the start comes first.
+    RuleNotKnown,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
     /// A next elaboration that covers an intent, by its name, whose next
@@ -175,7 +180,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 48] = [
+    pub const ALL: [Rule; 49] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -210,6 +215,7 @@ impl Rule {
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
         Rule::UnitWaitsForPlanning,
+        Rule::RuleNotKnown,
         Rule::ElaborationExists,
         Rule::IntentWaits,
         Rule::ElaborationUnknown,

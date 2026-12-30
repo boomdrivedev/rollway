@@ -802,6 +802,55 @@ fn a_queued_unit_on_a_replaced_rule_has_no_start() {
     }
 }
 
+/// A start whose rule the host's list says nothing of is refused, by a rule of its
+/// own and after each other check, in words that name each such version.
+#[test]
+fn a_start_whose_rule_nothing_told_of() {
+    let refused = |standing: &Standing, named: &str| {
+        starts_of_first().map(|(event, args)| {
+            let refused = refusal(standing, event, args);
+            assert_eq!(refused.rule, Rule::RuleNotKnown, "{named}");
+            assert_eq!(refused.next, None, "{named}");
+            refused.words
+        })
+    };
+    let empty = on_rules(&[GREETING_1], &[]);
+    for words in refused(&empty, "an empty list") {
+        assert!(words.contains(GREETING_1), "{words}");
+    }
+    assert!(turns(&empty).is_empty());
+
+    let told = (GREETING_1, Some(GREETING_1));
+    for words in refused(&on_rules(&[GREETING_1, WELCOME_4], &[told]), "one of two") {
+        assert!(words.contains(WELCOME_4), "{words}");
+        assert!(!words.contains(GREETING_1), "{words}");
+    }
+
+    let mut no_list = on_rules(&[GREETING_1], &[]);
+    no_list.newest = None;
+    for standing in [on_rules(&[], &[]), no_list] {
+        assert_eq!(turns(&standing)[0].id, id(FIRST));
+        for (event, args) in starts_of_first() {
+            takes(&mut standing.clone(), event, args);
+        }
+    }
+
+    // Each other refusal comes first.
+    let mut waits = empty.clone();
+    waits.plan.units[1].claims = vec![GREETING_1.to_owned()];
+    let by_unit = json!({"unit": id(SECOND)});
+    let not_merged = Rule::WaitNotMerged;
+    assert_eq!(refuses(&waits, "v1.UnitStarted", by_unit), not_merged);
+    let of_second = start_of(SECOND, 1, OF_BOLT);
+    assert_eq!(refuses(&waits, STARTED, of_second), not_merged);
+    let elsewhere = start_of(FIRST, 1, "bolt/farewell");
+    assert_eq!(refuses(&empty, STARTED, elsewhere), Rule::WorkChangedSince);
+    let replaced = on_rules(&[GREETING_1, WELCOME_4], &[(GREETING_1, Some(GREETING_2))]);
+    for (event, args) in starts_of_first() {
+        assert_eq!(refuses(&replaced, event, args), Rule::UnitWaitsForPlanning);
+    }
+}
+
 /// The plan holds nothing of a bolt's start, whatever its number.
 #[test]
 fn a_bolts_start_changes_nothing() {
