@@ -25,6 +25,20 @@ Rollway SHALL give each new bolt and unit an id of 32 lowercase hexadecimal digi
 - **WHEN** a draft gives the units A and B of one repository, B waiting for A by A's name, and a unit C that waits for a queued unit of the plan by its name
 - **THEN** B waits for A's new id, and C for the queued unit's id
 
+### Requirement: A proposal whose unit names a kind that lands nothing is refused
+
+Before it writes, `rollway propose` SHALL ask flume which kinds land in each repository for which the draft makes a proposal's units, or adds or rewords a unit of a waiting one, once for each repository. Where flume says that such a unit's kind lands nothing there, Rollway SHALL refuse the draft as `invalid_input` with nothing written, naming each such unit, its kind and its repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
+
+#### Scenario: A kind that lands nothing
+
+- **WHEN** a draft gives a unit of a kind that flume says lands nothing in the unit's repository
+- **THEN** it is refused naming the unit, the kind and the repository, and the store holds the events that it held before
+
+#### Scenario: A unit that joins a waiting proposal
+
+- **WHEN** a draft for a repository whose proposal waits gives a new unit of a kind that lands nothing there, or gives such a kind to a unit that the same proposer put in
+- **THEN** it is refused naming the unit, the kind and the repository, and the store holds the events that it held before
+
 ## ADDED Requirements
 
 ### Requirement: A draft joins the proposal that waits for its repository

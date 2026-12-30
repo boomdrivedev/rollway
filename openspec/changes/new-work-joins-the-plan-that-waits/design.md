@@ -84,6 +84,8 @@ The marks stand on lines of their own, `Added to this plan later.` and `Changed 
 
 **13. A yes that crosses a draft** needs no code: the answer names the proposal by the hash that the member read, and the write judges it at the head. A test holds it.
 
+**14. The kinds of what a draft gives** (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`). Before the one write, `lands::check` reads from the draft's events each unit of a new proposal and each that joins or is reworded in a waiting one, for `rollway propose` and an agent's start alike. A unit that the draft leaves as it stands, or as a member made it, gives no event, so flume is not asked of it.
+
 ## Rules that bind the work
 
 Beside those named above:

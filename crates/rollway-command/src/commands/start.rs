@@ -979,7 +979,9 @@ mod tests {
 
     /// In a repository that a waiting proposal covers, the unit is a change of
     /// that proposal by the place, no second proposal is made, and the answer
-    /// gives its approval, with no key at hand and flume asked nothing.
+    /// gives its approval, with no key at hand and flume asked to launch
+    /// nothing. A kind that lands nothing is refused there, and one that flume
+    /// does not know is named.
     #[test]
     fn an_agents_start_joins_the_plan_that_waits() {
         kit::run(Setup::default(), |kit| async move {
@@ -993,9 +995,23 @@ mod tests {
             };
             let session = Session::Place(Some(PLACE.to_owned()));
             let (mut screen, _) = screen(pending());
+            let nothing = Starting {
+                kind: "flume/research".to_owned(),
+                ..given.clone()
+            };
+            let refused = start(&mut host, &session, &nothing, &mut screen).await;
+            assert_eq!(support::kind(refused).0, "invalid_input");
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+
+            let given = Starting {
+                kind: "acme/polsh".to_owned(),
+                ..given
+            };
             let answer = start(&mut host, &session, &given, &mut screen).await;
             let answer = answer.unwrap();
             assert_eq!(answer.json["proposal"], json!(waiting));
+            let unread = answer.json["kinds_not_read"][0].as_str().unwrap();
+            assert!(unread.contains("acme/polsh"), "{unread}");
             let approve = format!("rollway approve {waiting}");
             assert_eq!(answer.json["next"], json!([approve]));
             assert!(answer.text().contains(&flat(WORDS)), "{}", answer.text());
@@ -1015,7 +1031,7 @@ mod tests {
             let units = standing.proposed(&waiting, 1).unwrap().units;
             assert!(units.iter().any(|unit| unit.words == WORDS));
             assert!(standing.plan.units.is_empty());
-            assert_eq!(world.0.lock().unwrap().calls, Vec::<Vec<String>>::new());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }
 
