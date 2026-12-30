@@ -731,16 +731,25 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway drop takes work out of the plan
 
-`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and each bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
 
 #### Scenario: A drop with a unit that waits
 
 - **WHEN** a member drops a unit that came back, and a queued unit waits for it
 - **THEN** the words before the signature name the queued unit, and the store gains one `v1.WorkRemoved` that names it
 
+### Requirement: The answer of a drop names each bolt that closed with it
+
+The answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each bolt that closed with the work, since the drop left nothing of it. Its JSON SHALL hold them as `closed_bolts`, each with its id, repository and name.
+
+#### Scenario: A drop that leaves nothing of another bolt
+
+- **WHEN** a member drops a bolt, and the one unit of another bolt goes with it
+- **THEN** the words before the signature and the answer name the other bolt as dropped too
+
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where a dropped bolt's place still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the place of a dropped bolt, or of one that closed with the drop, still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 

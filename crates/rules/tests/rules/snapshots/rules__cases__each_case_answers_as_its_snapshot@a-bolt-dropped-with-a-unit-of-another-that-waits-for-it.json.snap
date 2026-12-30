@@ -19,7 +19,7 @@ input_file: crates/rules/tests/cases/a-bolt-dropped-with-a-unit-of-another-that-
           "repository": "acme/globe",
           "name": "the-page",
           "goal": "The goal of the-page.",
-          "state": "open"
+          "state": "dropped"
         }
       ],
       "units": [
@@ -69,12 +69,15 @@ input_file: crates/rules/tests/cases/a-bolt-dropped-with-a-unit-of-another-that-
           "state": "dropped"
         }
       ],
-      "lines": {
-        "acme/globe": [
-          "000000000000000000000000000000b2"
-        ]
-      }
+      "lines": {}
     },
     "proposals": []
-  }
+  },
+  "closed_bolts": [
+    {
+      "bolt": "000000000000000000000000000000b2",
+      "repository": "acme/globe",
+      "name": "the-page"
+    }
+  ]
 }

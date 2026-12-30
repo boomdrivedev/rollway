@@ -288,12 +288,17 @@ A removal SHALL count only where it is an act of the form `rollway-act/1` that a
 
 ### Requirement: A removal can drop a bolt
 
-A removal of a bolt SHALL take each of its units that is queued or came back, and SHALL be refused while one runs. An open bolt that a unit's removal leaves with nothing to do and nothing merged SHALL be dropped.
+A removal of a bolt SHALL take each of its units that is queued or came back, and SHALL be refused while one runs. An open bolt that a unit's removal leaves with nothing to do and nothing merged SHALL be dropped, and so SHALL each other open bolt that a removal of a unit or of a bolt leaves so. A bolt that holds a unit that is queued, runs, merged or came back SHALL stay open.
 
 #### Scenario: A bolt with nothing left
 
 - **WHEN** a removal takes the last unit of a bolt of which nothing merged
 - **THEN** the bolt is dropped and leaves its repository's line
+
+#### Scenario: Another bolt with nothing left
+
+- **WHEN** a member drops a bolt, and the one unit of another bolt waits for its work
+- **THEN** the unit and both bolts are dropped, and neither bolt stands in its repository's line
 
 ### Requirement: An open bolt and a unit in work each have their own name in their repository
 

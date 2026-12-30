@@ -9,7 +9,10 @@ use wasm_bindgen::prelude::*;
 
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
-/// proposals, and gives the verdict's JSON text. It knows no drive, so it takes
+/// proposals, and gives the verdict's JSON text. Beside its `taken`, a removal
+/// that left nothing of other bolts has `closed_bolts`, a list of `{ "bolt",
+/// "repository", "name" }`, each bolt that closed with it, for a page to name,
+/// and any other verdict has none. It knows no drive, so it takes
 /// the start of an elaboration by the accept of an intent as that of the
 /// intent's first. It reads no signature, so a
 /// page asks it what an act would do, and `judge_event` judges the events of

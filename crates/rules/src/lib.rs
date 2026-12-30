@@ -87,7 +87,7 @@ pub use proposal::{
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use reasons::{LookedAt, NoWork};
-pub use tries::{launch_id, Try, TryEnd};
+pub use tries::{closed_with, launch_id, ClosedBolt, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};
 pub use withdrawing::{ClaimThere, Withdrawn};

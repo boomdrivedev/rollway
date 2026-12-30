@@ -7,7 +7,12 @@ Rollway's rules built for the browser: the WebAssembly module that the page and 
 
 ### Requirement: The rules build as a WebAssembly module that speaks JSON text
 
-Rollway's rules SHALL build from the same source for the machine and as a WebAssembly module for a JavaScript host. The module's `judge` SHALL take the plan and its proposals as they stand, and one act, each as JSON text, and SHALL give its verdict as JSON text, in the form that the machine's build gives.
+Rollway's rules SHALL build from the same source for the machine and as a WebAssembly module for a JavaScript host. The module's `judge` SHALL take the plan and its proposals as they stand, and one act, each as JSON text, and SHALL give its verdict as JSON text, in the form that the machine's build gives. Beside the plan that a removal leaves, the verdict SHALL name in `closed_bolts` each bolt that closed with it, by its id, repository and name, and SHALL leave the field out where none did.
+
+#### Scenario: The module names a bolt that a removal closed
+
+- **WHEN** a JavaScript host gives `judge` the removal of a bolt with which the one unit of another bolt goes
+- **THEN** the verdict's `closed_bolts` names the other bolt and not the removed one
 
 #### Scenario: The module judges an act
 
