@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/no-repository.json
+---
+d2 from Default

@@ -280,13 +280,7 @@ pub(super) async fn pass(
         }
     }
 
-    let mut places = bolts.known(
-        &*host.run,
-        &plan.standing,
-        &plan.runs,
-        (&drive, recipient, host.priority),
-        clones,
-    );
+    let mut places = bolts.known(host, &plan.standing, &plan.runs, recipient, clones);
     let mut any = false;
     for next in plan.due(&places) {
         let Due::StartBolt(id) = next else { continue };

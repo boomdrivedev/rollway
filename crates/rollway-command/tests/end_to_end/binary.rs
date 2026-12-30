@@ -46,9 +46,30 @@ pub fn example(name: &str) -> PathBuf {
     program
 }
 
+/// A scratch home, whose `host.toml` lists the drives `local`, the default,
+/// and `d1`, so no test reads a file of the computer's home
+/// (a-test-reads-no-file-of-its-hosts-home).
+pub fn scratch() -> tempfile::TempDir {
+    let home = tempfile::TempDir::new().unwrap();
+    lists(
+        home.path(),
+        "default_drive = \"local\"\n[[drives]]\nid = \"local\"\n[[drives]]\nid = \"d1\"\n",
+    );
+    home
+}
+
+/// Writes `drives` as the `host.toml` of the scratch folder `home`.
+fn lists(home: &Path, drives: &str) {
+    let folder = home.join("config/flume");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = format!("format = \"weir-host-drives/1\"\n{drives}");
+    std::fs::write(folder.join("host.toml"), text).unwrap();
+}
+
 /// Runs `rollway` with `arguments`, `stdin` on standard input, and the
 /// variables of the scratch folder `home`, on the drive `local`. Its `PATH`
-/// is the folder `bin` there alone, so it asks no `flume` of the computer.
+/// is the folder `bin` there alone, so it asks no `flume` of the computer,
+/// and holds no git, so `ROLLWAY_DRIVE` names the drive.
 pub fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(program())
         .args(arguments)
@@ -57,7 +78,7 @@ pub fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_STATE_HOME", home.join("state"))
         .env("XDG_CONFIG_HOME", home.join("config"))
-        .env_remove("ROLLWAY_DRIVE")
+        .env("ROLLWAY_DRIVE", "local")
         .env_remove("FLUME_PLACE_ID")
         .env_remove("FLUME_PLACE")
         .stdin(Stdio::piped())
@@ -104,7 +125,7 @@ pub fn draft(bolt: &str) -> String {
 
 #[test]
 fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
 
     let made = rollway(home, &["--json", "propose"], &draft("a-drive-plans"));
@@ -138,7 +159,7 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
     let error = &refusal["error"];
     assert_eq!(error["kind"], "refused");
     assert_eq!(error["rule"], "wait-across-bolts");
-    assert_eq!(error["next"], json!(["rollway plan"]));
+    assert_eq!(error["next"], json!(["rollway plan --drive local"]));
     assert!(
         error["message"]
             .as_str()
@@ -165,7 +186,7 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 /// command that shows the proposals of the drive that `--drive` named.
 #[test]
 fn errors_of_a_command_line() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
 
     let usage = rollway(home, &["--json", "plan", "--no-such-option"], "");
@@ -206,6 +227,56 @@ fn run_in(home: &Path, folder: &Path, program: &str, arguments: &[&str]) -> Outp
         .unwrap_or_else(|error| panic!("{program} does not run: {error}"))
 }
 
+/// The drive `d1` keeps `example/crew`, and `d2` is the default. A command
+/// that names no drive reaches `d1` in a clone of that repository, whatever
+/// the case of its letters, and `d2` in a folder of no repository; and
+/// `--drive d9`, which no file lists, is refused. Each makes the store of its
+/// own drive alone, and the last none.
+#[test]
+fn a_command_takes_the_drive_of_its_folder() {
+    let home = scratch();
+    let home = home.path();
+    lists(
+        home,
+        "default_drive = \"d2\"\n[[drives]]\nid = \"d1\"\nrepositories = [\"example/crew\"]\n[[drives]]\nid = \"d2\"\n",
+    );
+    let clone = worktree(home);
+    let origin = "git@github.com:Example/Crew.git";
+    git(home, &clone, &["remote", "add", "origin", origin]);
+    let elsewhere = home.join("elsewhere");
+    std::fs::create_dir(&elsewhere).unwrap();
+    let file = home.join("draft.json");
+    std::fs::write(&file, draft("a-drive-plans")).unwrap();
+    let (binary, file) = (program(), file.to_str().unwrap().to_owned());
+    let binary = binary.to_str().unwrap();
+    // The stores that stand once `rollway propose` ran in `folder`.
+    let proposes = |folder: &Path, options: &[&str]| {
+        let arguments = [&["--json"], options, &["propose", &file]].concat();
+        let proposed = run_in(home, folder, binary, &arguments);
+        let mut stores = Vec::new();
+        for tools in ["data", "state"] {
+            let made = std::fs::read_dir(home.join(tools).join("rollway/stores"));
+            let made = made.into_iter().flatten();
+            stores.extend(made.map(|store| store.unwrap().file_name().into_string().unwrap()));
+        }
+        stores.sort();
+        (proposed, stores)
+    };
+
+    let (refused, stores) = proposes(&clone, &["--drive", "d9"]);
+    assert_eq!(refused.status.code(), Some(1), "{refused:?}");
+    assert_eq!(printed(&refused)["error"]["kind"], "not_found");
+    assert_eq!(stores, [""; 0]);
+
+    let (of_repository, stores) = proposes(&clone, &[]);
+    assert_eq!(of_repository.status.code(), Some(0), "{of_repository:?}");
+    assert_eq!(stores, ["rollway_d1"]);
+
+    let (by_default, stores) = proposes(&elsewhere, &[]);
+    assert_eq!(by_default.status.code(), Some(0), "{by_default:?}");
+    assert_eq!(stores, ["rollway_d1", "rollway_d2"]);
+}
+
 /// Runs `git` with `arguments` in `folder`, and gives what it printed.
 fn git(home: &Path, folder: &Path, arguments: &[&str]) -> String {
     let output = run_in(home, folder, "git", arguments);
@@ -241,7 +312,7 @@ fn worktree(home: &Path) -> PathBuf {
 /// the brief's drive lists one proposal waiting.
 #[test]
 fn a_planning_run_end_to_end() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
     let place = worktree(home);
 
@@ -361,7 +432,7 @@ pub fn stand_in(bin: &Path, name: &str, script: &str) {
 /// and the walk asks one question, of the claim asked.
 #[test]
 fn an_ask_end_to_end() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
     let place = worktree(home);
     let name = "members-sign-every-act";
@@ -612,7 +683,7 @@ fn runtime() -> tokio::runtime::Runtime {
 /// `rollway plan` gives the unit started.
 #[test]
 fn a_pass_with_a_stand_in_flume() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
     approved_plan(home);
     let bin = home.join("bin");
@@ -676,7 +747,7 @@ fn a_pass_with_a_stand_in_flume() {
 /// was asked to launch nothing.
 #[test]
 fn an_agents_start_only_proposes() {
-    let home = tempfile::TempDir::new().unwrap();
+    let home = scratch();
     let home = home.path();
     let bin = home.join("bin");
     std::fs::create_dir_all(&bin).unwrap();
@@ -719,7 +790,7 @@ fn an_agents_start_only_proposes() {
 /// the library, and no version where no installer wrote one beside it.
 #[test]
 fn the_version_names_the_tree_and_the_build() {
-    let home = tempfile::tempdir().unwrap();
+    let home = scratch();
     for flag in ["--version", "-V"] {
         let asked = rollway(home.path(), &[flag], "");
         assert_eq!(asked.status.code(), Some(0), "{asked:?}");

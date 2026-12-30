@@ -74,18 +74,24 @@ fn tools_folder(xdg_home: Option<&Path>, home: Option<&Path>, under: &str) -> Op
         .map(|tools| tools.join(STORE))
 }
 
-/// The accounts folder of flume's configuration: `flume/accounts/` under
-/// `xdg_config_home`, else under `home`'s `.config`. weir-attach's
-/// `HostFolder` does not form it: that one lies under `weir/`, where flume
-/// writes no `host.toml`, and passes over a relative path, which this takes.
-/// So this departs from
+/// Flume's configuration folder, which holds the `host.toml` files of the
+/// host: `flume/` under `xdg_config_home`, else under `home`'s `.config`.
+/// weir-attach's `HostFolder` does not form it: that one lies under `weir/`,
+/// where flume writes no `host.toml`, and passes over a relative path, which
+/// this takes. So this departs from
 /// a-hosts-attachment-lies-in-flumes-configuration-folder.
-pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+pub fn host_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
     let config = xdg_config_home
         .filter(|path| !path.as_os_str().is_empty())
         .map(Path::to_path_buf)
         .or_else(|| home.map(|home| home.join(".config")))?;
-    Some(config.join("flume").join(ACCOUNTS))
+    Some(config.join("flume"))
+}
+
+/// The accounts folder of flume's configuration, `accounts/` of
+/// [`host_folder`].
+pub fn accounts_folder(xdg_config_home: Option<&Path>, home: Option<&Path>) -> Option<PathBuf> {
+    host_folder(xdg_config_home, home).map(|folder| folder.join(ACCOUNTS))
 }
 
 /// The host's credential store, reached at each ask for a sync token and
@@ -499,6 +505,14 @@ pub(crate) mod tests {
         assert_eq!(
             folder(Path::new("/s/rollway"), &local()),
             Path::new("/s/rollway/stores/rollway_local")
+        );
+        assert_eq!(
+            host_folder(Some(Path::new("/c")), Some(Path::new("/h"))),
+            Some(PathBuf::from("/c/flume"))
+        );
+        assert_eq!(
+            host_folder(None, Some(Path::new("/h"))),
+            Some(PathBuf::from("/h/.config/flume"))
         );
         assert_eq!(
             accounts_folder(Some(Path::new("/c")), Some(Path::new("/h"))),

@@ -19,13 +19,20 @@ A proposal changes the plan: it adds bolts and units, and it waits on a
 member until the member answers it.
 
 Each drive has its own store on the host. Each command takes its drive
-from `--drive`, else from the variable `ROLLWAY_DRIVE`, else it takes
-the drive `local`. Rollway refuses a drive name of the wrong form
-before it opens a store.
+from `--drive`, else from the variable `ROLLWAY_DRIVE`, each by the
+drive's id or its name. Where neither names one, it takes the drive that
+keeps the repository of the folder that it runs in, else the computer's
+default drive.
+
+The computer's `host.toml` files list its drives. Rollway refuses a drive
+that none of them lists before it opens a store, and the refusal gives the
+file to write and its lines. Give the person that file and those lines as
+they stand, and write no `host.toml` yourself. The file says which drives
+the computer keeps, and that is the person's choice.
 
 Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 `each-tool-keeps-its-own-store-for-each-drive`,
-`rollway-takes-its-drive-from-drive-rollway-drive-or-local`.
+`rollway-takes-the-named-drive-else-its-repositorys-else-the-default`.
 
 ## How to read
 
