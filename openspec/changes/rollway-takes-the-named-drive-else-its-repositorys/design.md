@@ -48,14 +48,18 @@ Not taken: the fallback to `local` where no file is there, which headwater keeps
 
 | git | gives |
 |---|---|
-| exit 0 | `<owner>/<name>`, or none where the address has no two parts |
+| exit 0 | `<owner>/<name>`, or none where the address names no repository of a host |
 | exit 2, no such remote | none |
 | exit 128 with `not a git repository` | none |
 | anything else, no start or no end in time | refused as `failed`: git's words, and to name the drive with `--drive` |
 
 The last row matters: a folder that another user owns fails so, and the default drive in its place would take acts meant for the repository's drive.
 
-The address is read as headwater reads it, so the two tools agree: the path after the host of a URL, or after the `:` of an scp-like address, without a trailing `/` and `.git`, and its last two parts. Weir compares names in any case and by a repository's earlier names (`a-repository-keeps-its-drive-through-a-move-on-github@8b5e01f8422a`), so Rollway changes no letter. No crate of Weir reads an address today.
+The address is read by flume's code (`a-rule-two-tools-apply-has-one-owner@9141538ac2c2`). flume owns that reading: its `of_origin` gives a clone's address `<owner>/<name>`, by which flume records a place's repository and the host's configuration names one. `crates/rollway-command/src/address.rs` is a copy of it, taken whole from `crates/flume-core/src/address.rs` of `boomdrivedev/flume` at `d99298fa78246e08059862ba26811357af8c24e3`: `SCHEMES`, `of_origin`, `scp_like`, `without_port` and `is_segment`, no line changed, with flume's two tests of them. The file's first comment names the owner, the path and that revision, and says that a change of the reading is made in flume and taken here whole again. flume's `recorded` stays out: it answers what flume's stores hold, which Rollway never asks. `drive.rs` calls `address::of_origin` and reads no address itself.
+
+So a path on the computer, a `file://` URL, and a path of one part or of three or more give no repository. None of them can be the `<owner>/<name>` that a `host.toml` lists. Weir compares names in any case and by a repository's earlier names (`a-repository-keeps-its-drive-through-a-move-on-github@8b5e01f8422a`), so Rollway changes no letter.
+
+Not taken: a dependency on the crate `flume-core`, which is flume's whole engine and brings a second revision of Weir's crates into the build; and headwater's reading, which lowercases the address and takes the last two parts of any path, a folder's too.
 
 **4. Each refusal has the kind that `plan-commands` already defines.**
 
@@ -94,11 +98,21 @@ repositories = ["example/crew"]
 
 `local` is the id to offer because it is the drive that Rollway and the family's other tools took until now, so a plan that a person has already lies there, and a drive keeps its id for life (`a-drive-keeps-the-id-it-was-made-with-for-life@1e0c9793abe5`). No command of the family makes a drive yet. Not taken: to look in Rollway's data folder for stores and offer their ids, which would make a second list of drives.
 
-**6. A printed command names the drive unless the folder gave it.** `Host` gets `named: Option<DriveId>`: the taken drive where `from` is `Named` or `Variable`, else none. `next_command`, `command_on`, `last_value`, `drops` and the draft's refusal take that value and never compare an id with `local`. `printed_on` gets the same value, so an error's `next` holds the id and not the typed name, which can hold a space. So `run` in `command.rs` hands the taken drive back beside its outcome, and none where the drive was refused. A person in a repository's folder reads `rollway approve`; an agent whose place sets `ROLLWAY_DRIVE` reads `rollway approve --drive <id>`, which runs in any folder. A run in the background is started with `--drive`, so what it writes names the drive.
+**6. A printed command names the drive unless the folder gave it.** `Taken::named` gives the taken drive where `from` is `Named` or `Variable`, else none. The drive's store holds that value, and it alone: `DriveStore::of_host` takes the `Taken`, so no store of the program is made without it, a builder `naming(Option<DriveId>)` beside `by_ledger` sets it for a test, and `DriveStore::named()` gives it. `Host` has no field for it, so the commands and the store can't differ. `next_command`, `command_on`, `last_value`, `drops` and the draft's refusal take that value and never compare an id with `local`. `printed_on` gets the same value, so an error's `next` holds the id and not the typed name, which can hold a space. So `run` in `command.rs` hands the taken drive back beside its outcome, and none where the drive was refused. A person in a repository's folder reads `rollway approve`; an agent whose place sets `ROLLWAY_DRIVE` reads `rollway approve --drive <id>`, which runs in any folder. A run in the background is started with `--drive`, so what it writes names the drive.
+
+Three refusals hold a command inside their words, and each forms it with `command_on` too:
+
+| Words | Made in | Takes the value from |
+|---|---|---|
+| no proposal waits: `rollway ask` asks for one | `one_waiting`, `commands/mod.rs` | its callers in `answer.rs` and `show.rs`, as an argument |
+| See how things stand with `rollway show` | `has_counted`, `store/drive_store.rs` | the store that writes, as an argument |
+| `rollway plan` shows the plan meanwhile | `refusal`, `not_judged.rs` | `Reading`, which holds it beside its drive |
+
+The words stay as they are but for the option, so `--drive d1` gives "See how things stand with `rollway show --drive d1`". The spec `member-answers` asks for `rollway show` there, so the store can't leave its command out. The store holds the value because its refusals are plain text by the time that a command gets them, and nothing may search a text for a command to change. "The next `rollway run` asks again", in `answer.rs`, tells what a later run does and asks nobody to run it, so it stays.
 
 Not taken: to name the drive always, which puts a long id in each line that a person reads.
 
-**7. A planning run's step refuses an unlisted drive too.** `Planning::stores` gives a `Result<DriveStore, Refused>`. In `command.rs` it asks `drive::take` with the brief's drive as the named one. The drive still comes from the brief alone (`a-planning-launch-reads-the-drive-only-through-its-brief@ddf8c56736be`): neither `ROLLWAY_DRIVE` nor git is read. The brief names an id, so where Weir gives another drive by that name, the step is refused.
+**7. A planning run's step refuses an unlisted drive too.** `Planning::stores` gives a `Result<DriveStore, Refused>`. In `command.rs` it asks `drive::of_brief`, which calls `take` with the brief's drive as the named one and gives the `Taken`. So the step's store holds the drive as a named one, and a command in its refusals names it (decision 6). The drive still comes from the brief alone (`a-planning-launch-reads-the-drive-only-through-its-brief@ddf8c56736be`): neither `ROLLWAY_DRIVE` nor git is read. The brief names an id, so where Weir gives another drive by that name, the step is refused.
 
 **8. Tests** (`logic-is-tested-as-units-and-few-tests-run-the-binary@9ba7a748b86b`). The choice and its refusals are one table of cases (`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`), and git's answers are unit tests on a stand-in for `Run`. One test runs the program, for what only a process has: its folder, its variables and a real git. The tests that run the program today name no drive, or `local` or `d1`, on a computer with no list. Each gets a list in its scratch folder.
 
@@ -107,4 +121,5 @@ Not taken: to name the drive always, which puts a long id in each line that a pe
 - [A computer that uses `local` with no list is refused at its first command with this version] → The refusal gives the lines, and the plan stays in its store. The brief asks for exactly this.
 - [An approval starts a run and a giving of the head, each of which reads the list again, and the file can change in between] → Each is refused in its own record, and the next run takes up the work, as after any start that fails.
 - [A read of git before each command that names no drive] → One short local call; an agent's place names its drive and pays nothing.
-- [Another copy of the reading of an address, beside headwater's] → It gives the same answer for the same address, held by the same forms in the test. Its owner would be Weir, once it offers one.
+- [flume changes its reading, and the copy stays at its revision] → The copy names the revision and passes flume's cases of it, as the rule allows, and a later change takes the file whole again.
+- [headwater, sluice, timber, boom and millpond each read an address in code of their own] → Rollway adds no reading to theirs. Which of them take flume's is for their own work.

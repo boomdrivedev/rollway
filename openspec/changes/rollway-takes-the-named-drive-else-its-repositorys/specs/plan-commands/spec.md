@@ -83,12 +83,17 @@ A command SHALL take its drive from the drives that the computer's own `host.tom
 
 ### Requirement: The repository of a folder is the one that its origin names
 
-The repository of the folder that a command runs in SHALL be the last two parts of the address of git's remote `origin` there, `<owner>/<name>`, without `.git`, in any case of its letters. A folder of no git repository, and one with no `origin`, SHALL be of no repository. Where git doesn't run or fails in another way, the command SHALL be refused with git's words, saying to name the drive. A command that names a drive SHALL ask git nothing.
+The repository of a command's folder SHALL be the path of the address of git's remote `origin` there, `<owner>/<name>`, without `.git`, in any case of its letters. A folder of no git repository, with no `origin`, or whose `origin` names no host or has a path of other than two parts, SHALL be of no repository. Where git doesn't run or fails in another way, the command SHALL be refused with git's words, saying to name the drive. A command that names a drive SHALL ask git nothing.
 
 #### Scenario: Three forms of an address
 
 - **WHEN** the `origin` of a folder is `git@github.com:Example/Crew.git`, `https://github.com/example/crew` or `ssh://git@github.com/example/crew.git`, and the drive `d1` keeps `example/crew`
 - **THEN** a command that names no drive reaches `d1` in each
+
+#### Scenario: An address that names no repository of a host
+
+- **WHEN** the `origin` of a folder is `/srv/git/example/crew.git` or `https://git.example.org/group/example/crew.git`, the drive `d1` keeps `example/crew`, and the default drive is `d2`
+- **THEN** a command that names no drive reaches `d2` in each
 
 #### Scenario: A folder that git will not read
 
@@ -130,7 +135,7 @@ A command that names no drive SHALL be refused where two listed drives keep its 
 
 ### Requirement: A printed command names its drive unless the folder gives it
 
-Each command of Rollway's that a command prints to run next SHALL name the drive by its id with `--drive`, except where the command took its drive from its folder's repository or from the computer's default, which the next command takes too. No drive's id SHALL be an exception.
+Each command of Rollway's that a command prints to run next, also inside the words of a refusal, SHALL name the drive by its id with `--drive`, except where the command took its drive from its folder's repository or from the computer's default, which the next command takes too. No drive's id SHALL be an exception. A planning run's step SHALL name the drive of its brief so.
 
 #### Scenario: The drive local by its name
 
@@ -141,3 +146,18 @@ Each command of Rollway's that a command prints to run next SHALL name the drive
 
 - **WHEN** a command that names no drive takes the drive `d1` from its folder's repository, and prints a command to run next
 - **THEN** the printed command names no drive
+
+#### Scenario: No proposal waits on a named drive
+
+- **WHEN** `rollway --drive d1 approve` is run, and no proposal waits on `d1`
+- **THEN** the refusal says that `rollway ask --drive d1` asks for one
+
+#### Scenario: An answer passed over on a named drive
+
+- **WHEN** a member approves a proposal with `--drive d1`, and a change of the proposal reaches the cloud before the answer does
+- **THEN** the refusal says to see how things stand with `rollway show --drive d1`
+
+#### Scenario: An act that cannot be judged on a named drive
+
+- **WHEN** the store of `d1` holds a yes that cannot be judged, and a command that writes is given `--drive d1`, or a planning run's step is given a brief of `d1`
+- **THEN** the refusal says that `rollway plan --drive d1` shows the plan meanwhile
