@@ -347,8 +347,8 @@ fn four_rules_four_ways() {
         let shown = run.changes(Some(&four_ways())).await;
         assert_eq!(shown.exit, 0, "{shown:?}");
         for says in [
-            "\n   A buyer sees what they pay.\n     new: No open bolt is of prices.\n     show the tax: It belongs there.\n",
-            "\n   The goal of mails.\n     send again: It belongs there.\n",
+            "\n   A buyer sees what they pay\n     new: No open bolt is of prices.\n     show the tax: It belongs there.\n",
+            "\n   The goal of mails\n     send again: It belongs there.\n",
             "\n     a-greeting-is-stored-once, by name the reader: It stores the greeting.\n",
             "whose agent is not told:\n   send a mail: Where a mail's address stands.\n",
         ] {

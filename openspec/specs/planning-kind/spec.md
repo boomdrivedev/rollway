@@ -309,9 +309,18 @@ Version 10 SHALL be version 9 with a title on each unit and each goal that an ag
 
 ### Requirement: In version 10 each unit and each goal opens with a title
 
-In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent open each unit's words and each new bolt's goal with a title: one line of at most 72 characters, in sentence case, with no full stop at its end, then an empty line, then the words. The title SHALL say by itself what the work is, and hold no name of a rule, no file, no id, no secret and no private name. It SHALL stand after a unit's lines `Missing: ` and count toward the 400 characters. An agent that writes new words for a unit SHALL keep the title that the unit has, unless its work is another now.
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent open each unit's words and each new bolt's goal with a title: one line of at most 72 characters, in sentence case, with no full stop at its end, then an empty line, then the words. The title SHALL say by itself what the work is, and hold no name of a rule, no file, no id, no secret and no private name.
 
 #### Scenario: What the prompts show
 
 - **WHEN** the example plan and the example answers of version 10's prompts are read
 - **THEN** each unit's words and each goal in them open with a line of at most 72 characters with no full stop, an empty line, and words under it
+
+### Requirement: In version 10 a title stands with the unit's words
+
+In version 10, the title of a unit SHALL stand after its lines `Missing: ` and count toward the 400 characters of its words. An agent that writes new words for a unit SHALL keep the title that the unit has, unless its work is another now.
+
+#### Scenario: What the prompts say of a unit's title
+
+- **WHEN** version 10's prompts of `answer` and `settle` are read
+- **THEN** each says that the title stands after the lines `Missing: `, and when a unit keeps its title
