@@ -412,11 +412,11 @@ flume. One call is one pass:
 6. It asks for the merge of each bolt whose units have ended, and reads
    flume's store again.
 
-So a unit can read as started while flume has no launch of it yet, as
-where flume did not run or no lock records the unit's kind. The answer
-names it as not started, with why, and each later pass asks for the same
-launch again. A place that somebody launched by hand under a unit's name
-is not the unit's.
+So a unit can read as started while flume has no launch of it yet, but
+only where flume did not run or gave no answer. The answer names it as
+not started, with why, and each later pass asks for the same launch
+again. A unit whose launch flume refuses comes back. A place that
+somebody launched by hand under a unit's name is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
@@ -494,8 +494,10 @@ unit that did not start for another reason, with why, and the next pass
 asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`. For
-a unit's kind the answer gives the command as the unit's `command`.
+person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`. A
+unit whose own kind no lock records comes back, with the command that locks
+the kind in its words. No pass starts it by itself after that: once a person
+has locked the kind, `rollway retry <unit>` starts it again.
 
 Rollway refuses `rollway run` on a drive with the cloud, where the
 cloud's broker runs the units. A planning run never runs it.
