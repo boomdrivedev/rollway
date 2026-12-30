@@ -60,7 +60,9 @@ in
     # what crates/rollway/dist.sh answers over each case.
     "crates/rollway/dist-cases/*/said.txt"
     # Build outputs and caches.
+    "crates/brief/dist/**"
     "crates/rollway/dist/**"
+    "crates/rules/dist/**"
     "target/**"
     ".devenv/**"
     ".moon/cache/**"

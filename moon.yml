@@ -27,7 +27,9 @@ tasks:
       - '!/result/**'
       - '!/**/.DS_Store'
       - '!/target/**'
+      - '!/crates/brief/dist/**'
       - '!/crates/rollway/dist/**'
+      - '!/crates/rules/dist/**'
       - '/devenv.nix'
       - '/devenv.lock'
     tags: [check-fast, check-static]
