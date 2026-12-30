@@ -768,8 +768,10 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             waiting(&host).await;
-            let mut cases = support::refused_words().to_vec();
-            cases.push(("a ".repeat(4001), "/notes"));
+            let cases = [
+                (support::with_a_secret(), "secret"),
+                ("a ".repeat(4001), "/notes"),
+            ];
             for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
                 for (notes, why) in &cases {
                     let key = Some(&*path);
@@ -782,6 +784,23 @@ mod tests {
                 }
             }
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+        });
+    }
+
+    /// Notes that name a file and a folder of a computer are signed and kept
+    /// as they were written.
+    #[test]
+    fn notes_that_name_a_path() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let proposal = waiting(&host).await;
+            let notes = Some(support::WITH_PATHS);
+            let given = Answering::SendBack;
+            answer(&mut host, given, None, None, notes, Some(&path), false)
+                .await
+                .unwrap();
+            let args = answered(&host, &proposal).await.unwrap();
+            assert_eq!(args["notes"], support::WITH_PATHS);
         });
     }
 
