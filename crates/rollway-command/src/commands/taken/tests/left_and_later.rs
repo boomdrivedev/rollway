@@ -331,8 +331,8 @@ fn a_claim_that_a_started_unit_is_behind() {
 /// for the rule and its find asks of the unit, also where another unit names the
 /// rule, but while a proposal waits. The question gives what the
 /// amendment said. Once the plan has an answer, the unit waits for nothing, and
-/// where the amendment was refused it is as any queued one. It makes no difference
-/// how the try ended.
+/// where the amendment was refused it waits as any queued one does whose rule was
+/// replaced. It makes no difference how the try ended.
 #[test]
 fn a_unit_that_waits_for_planning() {
     let again = |claim, is_beside: bool, proposes, outcome, refused: &BTreeSet<String>| {
@@ -399,7 +399,11 @@ fn a_unit_that_waits_for_planning() {
     let refused = BTreeSet::from([amended(&[OLDER]).amendment.id]);
     let standing = again(OLDER, true, Proposes::None, dropped, &refused);
     assert!(!standing.waits_for_planning(&standing.plan.units[0]));
-    assert_eq!(by_waiting(&standing), Outcome::Taken);
+    assert_eq!(by_waiting(&standing), Outcome::Answered);
+    assert_eq!(by_find(&standing), Outcome::Answered);
+    let (_, packets) = finds(&standing, &[], &[]);
+    assert_eq!(packets.questions.len(), 1);
+    assert_eq!(packets.questions[0].amended_before, []);
 }
 
 /// A unit that came back on an older version, beside another unit that names the
@@ -567,20 +571,22 @@ fn answered_once(named: &str, case: On) {
 
 /// A unit that the proposal itself touches: one that it adds on an older
 /// version, and a queued one of the plan that it changes to the rule's
-/// version, moves or drops. A part sent back starts its own run, which asks
-/// what becomes of each unit of the part, so the rule is later for every other.
+/// version, moves or drops. The unit of the plan waits until a member answered for
+/// the proposal, also where that puts it on the rule's version. A part sent back
+/// starts its own run, which asks what becomes of each unit of the part, so the rule
+/// is later for every other.
 #[test]
 fn a_unit_that_the_proposal_touches() {
     const LATER: Outcome = Outcome::Left(Until::AWaitingProposalHasEnded);
     let queued = |rule| unit(0xc1, "greet", rule, UnitState::Queued);
-    for (does, rule, waits, sent_back) in [
-        (Does::Add, OLDER, LATER, Outcome::Answered),
-        (Does::Change, NEWER, Outcome::Taken, LATER),
-        (Does::Move, OLDER, LATER, LATER),
-        (Does::Drop, OLDER, LATER, LATER),
+    for (does, rule, sent_back) in [
+        (Does::Add, OLDER, Outcome::Answered),
+        (Does::Change, NEWER, LATER),
+        (Does::Move, OLDER, LATER),
+        (Does::Drop, OLDER, LATER),
     ] {
         for (proposes, outcome, found) in [
-            (Proposes::Waits, waits.clone(), waits),
+            (Proposes::Waits, LATER, LATER),
             (Proposes::PartSentBack, sent_back, Outcome::Answered),
         ] {
             let of_plan = if does == Does::Add {

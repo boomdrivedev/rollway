@@ -527,7 +527,10 @@ mod tests {
                     "decided_in": 4725, "supersedes": {"claim": older, "version": at},
                 });
                 let (name, at) = CLAIM.split_once('@').unwrap();
-                let versions = json!({"versions": [{"version": at, "base": null}]});
+                let versions = json!({
+                    "accepted": at, "versions": [{"version": at, "base": null}],
+                    "superseded_by": [],
+                });
                 let says = |asked: &str, answer: &Value| {
                     let said = Said::code(0).stdout(answer.to_string());
                     programs.script("boom", &["show", asked, "--json"], said);
