@@ -525,6 +525,16 @@ a member asks. On a drive with no cloud a member's next ask answers for it: its
 brief names each refused amendment in `refused_amendments`. Where the store does
 not read, the ask names none and says why, in JSON as `refused_unread`.
 
+Each queued unit `waits for planning` in the same way once another version took the
+place of one that it names, also where it never started and where another rule
+superseded its own: `waits_for_planning` is true in the JSON of `rollway plan`,
+`status` and `show`. Nobody tries such a unit again. Its line gives the
+`rollway ask`, which a member gives, and it starts by itself once an approved plan
+rests on the rule as it stands. No unit with a rule starts while Boom on this
+computer does not say which version is in force: its line says that it
+`waits for Boom`, and `rules_unread` beside `waits_for_planning` holds Boom's words, else null.
+See to it that `boom show <rule>` answers. The next pass then starts the unit.
+
 A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and
 of `rollway status` lists each that the place had not taken as `amendments`,
