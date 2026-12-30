@@ -61,6 +61,16 @@ pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
     }
 }
 
+/// The verdict on `act`, the event numbered `number` in the store's order,
+/// against `standing`, as [`judge_at`] judges it.
+pub(crate) fn verdict_at(standing: &Standing, act: &Act, number: u64) -> Verdict {
+    let mut next = standing.clone();
+    match judge_at(&mut next, act, number) {
+        Ok(()) => Verdict::Taken(next),
+        Err(refusal) => Verdict::Refused(refusal),
+    }
+}
+
 /// Takes `act` into `standing`, or refuses it. A refusal may leave
 /// `standing` part changed, so `judge` takes each act on a copy. A refused
 /// move or drop computes its offer only where `offering` holds.

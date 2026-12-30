@@ -18,7 +18,7 @@ use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
 use crate::elaborations::elaboration_launch_id;
-use crate::judge::verdict;
+use crate::judge::{verdict, verdict_at};
 use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, ProposalState, Proposed};
@@ -79,15 +79,49 @@ impl<'a> Answered<'a> {
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
 /// "offer" } }`, or the words that say why a text cannot be read. The standing
 /// that it leaves keeps the words of people that `standing` holds, and takes
-/// none of the act's, which nothing says a person wrote.
+/// none of the act's, which nothing says a person wrote. It keeps no event's
+/// number, so whoever folds a store's events calls [`judge_at_json`].
 pub fn judge_json(standing: &str, act: &str) -> Result<String, String> {
+    judged_json(standing, act, None)
+}
+
+/// Judges the act whose text is `act`, the event numbered `number` in the
+/// store's order, against the standing whose text is `standing`, and gives the
+/// verdict's text as [`judge_json`] does. The standing that it leaves keeps the
+/// number where a later act is held to it, as [`crate::judge_at`] says.
+/// `number` is a JavaScript host's, so one that is no whole number from 1 to
+/// [`LAST_NUMBER`] is refused with words that say so.
+pub fn judge_at_json(standing: &str, act: &str, number: f64) -> Result<String, String> {
+    judged_json(standing, act, Some(event_number(number)?))
+}
+
+/// The largest whole number that a JavaScript host holds with each before it.
+const LAST_NUMBER: u64 = 9_007_199_254_740_991;
+
+/// The number of an event that a JavaScript host gives. A whole number is
+/// written with its digits alone, so any other does not read as one.
+fn event_number(number: f64) -> Result<u64, String> {
+    let written = number.to_string();
+    match written.parse() {
+        Ok(whole @ 1..=LAST_NUMBER) => Ok(whole),
+        _ => Err(format!(
+            "the event's number is a whole number from 1 to {LAST_NUMBER}, and {written} is none"
+        )),
+    }
+}
+
+/// The verdict's text on `act`, at `number` where its caller gives one.
+fn judged_json(standing: &str, act: &str, number: Option<u64>) -> Result<String, String> {
     let (standing, written) = read_kept(standing)?;
     let event: Event = serde_json::from_str(act).map_err(|error| unread("the act", &error))?;
     let act =
         Act::from_event(&event.name, event.args).map_err(|unreadable| unreadable.to_string())?;
     // The verdict holds only strings, numbers, lists and maps keyed by
     // strings, which serde_json always writes.
-    let verdict = verdict(&standing, &act);
+    let verdict = match number {
+        Some(number) => verdict_at(&standing, &act, number),
+        None => verdict(&standing, &act),
+    };
     Ok(
         serde_json::to_string_pretty(&Answered::of(&verdict, &written))
             .expect("a verdict is always written as JSON"),

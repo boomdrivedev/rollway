@@ -64,8 +64,9 @@ pub use changes::{
 };
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, elaboration_launch_json, judge_event_json, judge_json, made_act_json,
-    milestones_json, owners_json, part_standings_json, proposed_json, starts_json, unit_brief_json,
+    check_act_json, due_json, elaboration_launch_json, judge_at_json, judge_event_json, judge_json,
+    made_act_json, milestones_json, owners_json, part_standings_json, proposed_json, starts_json,
+    unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use milestones::{

@@ -202,6 +202,56 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
   ]);
 });
 
+test("the module folds a store's events by their numbers, and takes an answer over what it leaves", () => {
+  const drive = "local";
+  const head = "0".repeat(64);
+  const fold = (standing, act, number) =>
+    JSON.parse(rules.judge_at(JSON.stringify(standing), JSON.stringify(act), number));
+  /** The signed act `name` of a member who read `standing`, left by event `number`. */
+  const made = (standing, name, own, number) => {
+    const maker = { drive, read_up_to: { number, head }, signers_last_act: null };
+    const texts = [JSON.stringify(own), JSON.stringify(maker)];
+    const { args } = JSON.parse(rules.made_act(JSON.stringify(standing), name, ...texts));
+    return { name: `v1.${name}`, args: { ...args, signature: "signed" } };
+  };
+  const { act: proposed } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const { standing: planned } = read("waits-set-on-a-unit-of-its-own-bolt-to-run.json");
+  const { elaboration } = proposed.args;
+  const unit = planned.plan.units[2].id;
+  const at = "2026-12-29T09:00:00Z";
+
+  const looked = fold(planned, proposed, 7).taken;
+  expect(looked.elaborations[0].last_event).toBe(7);
+  const own = { elaboration, answer: "dropped", starts: null, host: null, signals: [] };
+  const answer = made(looked, "ElaborationAnswered", { ...own, notes: "", at }, 7);
+  const answered = fold(looked, answer, 8).taken;
+  expect(answered.elaborations[0]).toMatchObject({ state: "dropped", last_event: 8 });
+
+  const asked = JSON.parse(rules.judge(JSON.stringify(planned), JSON.stringify(proposed))).taken;
+  expect(asked.elaborations[0]).not.toHaveProperty("last_event");
+  expect(fold(asked, answer, 8).refused.rule).toBe("elaboration-changed-since");
+
+  const waits = made(answered, "UnitWaitsSet", { unit, waits: [], at }, 8);
+  const set = fold(answered, waits, 9).taken;
+  expect(set.plan.units.find(({ id }) => id === unit).waits_set).toBe(9);
+});
+
+test("the module throws an Error for an event's number that is none", () => {
+  const { standing, act } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const texts = [JSON.stringify(standing), JSON.stringify(act)];
+  const last = Number.MAX_SAFE_INTEGER;
+  for (const number of [0, -1, 1.5, last + 1, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    const error = thrown(() => rules.judge_at(...texts, number));
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toStartWith(
+      `the event's number is a whole number from 1 to ${last}, and `,
+    );
+  }
+  for (const number of [1, last]) {
+    expect(thrown(() => rules.judge_at(...texts, number))).toBeUndefined();
+  }
+});
+
 test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
   const { standing, act } = read("the-first-of-two-yeses.json");
   expect(act.name).toBe("v1.ProposalPartAnswered");

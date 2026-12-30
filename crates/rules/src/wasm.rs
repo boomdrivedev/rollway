@@ -13,11 +13,27 @@ use wasm_bindgen::prelude::*;
 /// the start of an elaboration by the accept of an intent as that of the
 /// intent's first. It reads no signature, so a
 /// page asks it what an act would do, and `judge_event` judges the events of
-/// a store. Throws an `Error` whose
+/// a store. It keeps no event's number, so whoever folds a store's events
+/// calls `judge_at`: over a standing that `judge` left, no answer to an
+/// elaboration names what the store holds. Throws an `Error` whose
 /// words say why where a text cannot be read.
 #[wasm_bindgen]
 pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
     crate::judge_json(standing, act).map_err(|words| JsError::new(&words))
+}
+
+/// Judges the act whose JSON text is `act`, the event numbered `number` in its
+/// store's order, as `judge` does, and gives the same verdict's JSON text.
+/// Whoever folds a store's events calls it for each. The standing that it
+/// leaves holds the number where a later act is held to it: in `last_event` of
+/// the elaboration that the event is about, in `waits_set` of the unit whose
+/// waits it sets, and in `must_read` of a proposal. It reads no signature, and
+/// `judge_event` keeps the number too. Throws an `Error` whose words say why
+/// where a text cannot be read, and where `number` is no whole number from 1 to
+/// 9007199254740991.
+#[wasm_bindgen]
+pub fn judge_at(standing: &str, act: &str, number: f64) -> Result<String, JsError> {
+    crate::judge_at_json(standing, act, number).map_err(|words| JsError::new(&words))
 }
 
 /// Judges the event of a store whose JSON text is `event`, with its

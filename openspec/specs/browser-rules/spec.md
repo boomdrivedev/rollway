@@ -14,6 +14,20 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 - **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a move of that bolt to the head of its line
 - **THEN** `judge` gives JSON text whose verdict takes the move, with the bolt first in the line of the plan that it gives
 
+### Requirement: The module folds a store's events by their numbers
+
+The module's `judge_at` SHALL judge an act as `judge` does, given its number in the store's order, and the standing that it leaves SHALL keep that number where a later act is held to it: an elaboration's `last_event`, a unit's `waits_set` and a proposal's `must_read`. Whoever folds a store's events SHALL call it, and `judge` SHALL say so. A number that is no whole number from 1 to 9007199254740991 SHALL be thrown as an `Error` that says so.
+
+#### Scenario: An answer over a folded standing
+
+- **WHEN** a JavaScript host folds an elaboration's proposal with `judge_at` as event 7, and a member's answer is made over the standing that it leaves
+- **THEN** that standing gives the elaboration `last_event` 7, and `judge_at` takes the answer as event 8
+
+#### Scenario: A number that is none
+
+- **WHEN** `judge_at` is given 0, 1.5 or no number
+- **THEN** it throws an `Error` that names the numbers that it takes
+
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
 The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge, a proposal's hash among them. The module's `judge` SHALL judge an event alike whatever the others hold, such as its notes and time. It SHALL check no signature, and SHALL read only of a bolt's move whether it has one.
