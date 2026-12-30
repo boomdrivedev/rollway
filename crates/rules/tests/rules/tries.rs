@@ -502,6 +502,64 @@ fn a_bolt_dropped_with_units_of_other_bolts() {
     assert_eq!(left.state, UnitState::Queued);
 }
 
+/// A removal closes each bolt that it leaves empty, of the bolt that it is of
+/// or another, and names those that closed with it. A bolt stays open where a
+/// unit of it is queued, runs, merged or came back.
+#[test]
+fn a_removal_that_empties_other_bolts() {
+    let globe = |n: u8, name: &str, bolt: u8, waits: Value, state: &str| {
+        json!({
+            "id": id(n), "repository": "acme/globe", "bolt": id(bolt), "name": name,
+            "kind": "change", "words": format!("Do {name}."), "points": 1, "claims": [],
+            "waits": waits, "state": state,
+        })
+    };
+    let runs = json!([{
+        "type": "installation", "unit": id(FIRST), "repository": "acme/atlas",
+        "component": "atlas", "installation": "production", "soak_seconds": null,
+    }]);
+    for left in [
+        None,
+        Some("queued"),
+        Some("started"),
+        Some("merged"),
+        Some("came-back"),
+    ] {
+        for work in [bolt(), unit(FIRST)] {
+            let mut standing = planned();
+            standing.plan.bolts.push(
+                serde_json::from_value(json!({
+                    "bolt": id(OTHER), "repository": "acme/globe", "name": "other",
+                    "goal": "The rest is done.", "state": "open",
+                }))
+                .unwrap(),
+            );
+            let line = vec![id(OTHER)];
+            standing.plan.lines.insert("acme/globe".into(), line);
+            let mut units = vec![globe(0xd1, "calls-it", OTHER, runs.clone(), "queued")];
+            units.extend(left.map(|state| globe(0xd2, "stays", OTHER, json!([]), state)));
+            for unit in units {
+                standing
+                    .plan
+                    .units
+                    .push(serde_json::from_value(unit).unwrap());
+            }
+            let before = standing.clone();
+            let args = removal(&standing, &work, None);
+            takes(&mut standing, "v1.WorkRemoved", args);
+            let state = standing.plan.bolt(&id(OTHER)).unwrap().state;
+            let closed = rollway_rules::closed_with(&before, &standing, &work);
+            let closed: Vec<&str> = closed.iter().map(|bolt| bolt.bolt.as_str()).collect();
+            let is_closed = closed.contains(&id(OTHER).as_str());
+            assert_eq!(is_closed, left.is_none(), "{left:?}");
+            assert_eq!(state == BoltState::Dropped, is_closed, "{left:?}");
+            assert_eq!(standing.plan.lines.contains_key("acme/globe"), !is_closed);
+            // The bolt that the removal is of is not one that closed with it.
+            assert!(work.kind == WorkType::Unit || !closed.contains(&id(BOLT).as_str()));
+        }
+    }
+}
+
 /// A bolt dropped takes each unit of it that is queued or came back, and
 /// none that merged; one with a unit that runs is not dropped.
 #[test]

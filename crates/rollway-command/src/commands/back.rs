@@ -18,7 +18,9 @@ use std::path::Path;
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
 use rollway_rules::signed::made;
-use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit};
+use rollway_rules::{
+    closed_with, judge, launch_id, Act, Bolt, BoltState, ClosedBolt, Refusal, Standing, Unit,
+};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
@@ -284,19 +286,16 @@ pub async fn drop(
         (names, WorkType::Unit) => {
             format!("these wait for it and go with it: {}", names.join(", "))
         }
-        (names, WorkType::Bolt) => format!("these units of it go with it: {}", names.join(", ")),
+        (names, WorkType::Bolt) => format!("these units go with it: {}", names.join(", ")),
     };
-    let ends = |bolt: &Bolt| {
-        let held = after.plan.bolt(&bolt.bolt);
-        work.kind == WorkType::Unit && held.is_some_and(|held| held.state == BoltState::Dropped)
-    };
-    let last = bolt.as_ref().filter(|bolt| ends(bolt));
-    let last = last.map_or_else(String::new, |bolt| {
+    let closed = closed_with(standing, &after, &work);
+    let last = |bolt: &ClosedBolt| {
         format!(
-            " Nothing of bolt {} is left, so it is dropped too.",
-            bolt.name
+            " Nothing of bolt {} of {} is left, so it is dropped too.",
+            bolt.name, bolt.repository
         )
-    });
+    };
+    let last: String = closed.iter().map(last).collect();
     let words = format!("This drops {named}; {with}.{last} Your key signs it now.");
     let touch = signing::asks_touch(signer.public_key());
     let told: Vec<Page> = [pages::plain(&words)].into_iter().chain(touch).collect();
@@ -333,18 +332,31 @@ pub async fn drop(
         page.push(Words::new(Weight::Plain, merge));
         args["merge"] = taken.json();
     }
+    args["closed_bolts"] = json!(closed);
     let is_over = |bolt: &&Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
         held.is_some_and(|held| held.state == BoltState::Dropped)
     };
+    // The place of each is flume's, and holds what no plan asks for any more.
     if let Some(bolt) = bolt.as_ref().filter(is_over) {
-        // Its place is flume's, and holds what no plan asks for any more.
         if let Some(command) = bolts::dropped(host, bolt) {
             page.push(pages::command(
                 "Its place still stands; give it up: ",
                 &command,
             ));
             args["give_up"] = json!(command);
+        }
+    }
+    for (index, other) in closed.iter().enumerate() {
+        let is_named = bolt.as_ref().is_some_and(|bolt| bolt.bolt == other.bolt);
+        let held = after.plan.bolt(&other.bolt).filter(|_| !is_named);
+        if let Some(command) = held.and_then(|held| bolts::dropped(host, held)) {
+            let still = format!(
+                "The place of bolt {} of {} still stands; give it up: ",
+                other.name, other.repository
+            );
+            page.push(pages::command(&still, &command));
+            args["closed_bolts"][index]["give_up"] = json!(command);
         }
     }
     Ok(goes_on(host, Answer::new(page, args)).await)
@@ -1257,6 +1269,52 @@ mod tests {
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, "");
             assert!(outcome.unwrap().starts_with("done: "));
+        });
+    }
+
+    /// A bolt dropped takes the one unit of another bolt that waits for its
+    /// work to run, and the answer names the other bolt as closed with it.
+    #[test]
+    fn a_bolt_dropped_that_leaves_nothing_of_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(World::default());
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys);
+            let (bolt, other, first) = (id(0xb1), id(0xb2), id(0xc1));
+            let mut waits = unit(&id(0xc2), Some(&other), "second", &[]);
+            waits["waits"] = json!([{
+                "type": "installation", "unit": first, "repository": support::ROLLWAY,
+                "component": "rollway", "installation": "production", "soak_seconds": null,
+            }]);
+            let units = [unit(&first, Some(&bolt), "first", &[]), waits];
+            let bolts = [
+                made_bolt(&bolt, "the-bolt"),
+                made_bolt(&other, "other-bolt"),
+            ];
+            approved(&host, id(0xa1), &bolts, &units).await;
+            let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned();
+            let named = format!(
+                "Nothing of bolt other-bolt of {} is left, so it is dropped too.",
+                support::ROLLWAY
+            );
+            let said = flat(&answer.text());
+            assert!(said.contains(&named), "{said}");
+            let closed = answer.json["closed_bolts"].as_array().unwrap();
+            let [closed] = &closed[..] else {
+                panic!("{closed:?}")
+            };
+            assert_eq!(closed["bolt"], other);
+            assert_eq!(closed["name"], "other-bolt");
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing
+                .plan
+                .bolts
+                .iter()
+                .all(|bolt| bolt.state == BoltState::Dropped));
         });
     }
 }
