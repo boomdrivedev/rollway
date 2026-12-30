@@ -22,6 +22,7 @@ use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, U
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
 use super::start::Session;
@@ -156,6 +157,7 @@ pub async fn retry(
             (work, format!("bolt {}", bolt.name), last)
         }
     };
+    let (work_of, work_id) = (work.kind, work.id.clone());
     let words = words.map(str::trim).filter(|words| !words.is_empty());
     let next = launch_id(host.store.drive().as_str(), work.kind, &work.id, 1);
     let mut args = json!({
@@ -183,8 +185,23 @@ pub async fn retry(
     let event = Event::write(v1::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
-    let answer = Answer::new(pages::plain(&format!("{name} is tried again.")), args);
+    let waits = match work_of {
+        WorkType::Unit => planning_awaited(host, &work_id).await?,
+        WorkType::Bolt => None,
+    };
+    let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
+    let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
     Ok(goes_on(host, answer).await)
+}
+
+/// Why the unit `id`, which is now tried again, waits for planning before it
+/// starts, or none where it does not.
+async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
+    let read = host.store.reading(|reading| reading.standing());
+    let standing = read.await.map_err(Refused::Words)?;
+    let standing = amendments::known(host, &standing).await?;
+    let unit = standing.plan.unit(id);
+    Ok(unit.and_then(|unit| amendments::waits_for_planning(host, &standing, unit)))
 }
 
 /// The work of the plan that a retry or a drop is of, as its command names it.

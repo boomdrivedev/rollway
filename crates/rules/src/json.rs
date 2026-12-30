@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
+use crate::again::AmendedTry;
 use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
@@ -365,10 +366,18 @@ pub fn owners_json(
 /// `{ "bolt", "stage", "head_commit" }`. It gives the text of a list, each
 /// `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge":
 /// <id> }` or `{ "cancel_merge": <id> }`, or the words that say why a text cannot be read.
-pub fn due_json(standing: &str, places: &str) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+/// The text `amended` is a list of the amendments of ended tries, each
+/// `{ "launch", "amendment" }`, which takes the place of the standing's own; with
+/// none given, the standing's own `amended` stands.
+pub fn due_json(standing: &str, places: &str, amended: Option<&str>) -> Result<String, String> {
+    let mut standing = read_standing(standing)?;
     let places: Vec<BoltPlace> =
         serde_json::from_str(places).map_err(|error| unread("the bolts' places", &error))?;
+    if let Some(amended) = amended {
+        let amended: Vec<AmendedTry> = serde_json::from_str(amended)
+            .map_err(|error| unread("the amendments of ended tries", &error))?;
+        standing.amended = amended;
+    }
     Ok(written(&due(&standing, &places)))
 }
 
@@ -484,12 +493,12 @@ fn read_kept(standing: &str) -> Result<(Standing, Written), String> {
 /// The pretty text of a reading's entries. They hold only strings,
 /// numbers, booleans, nulls, lists and maps keyed by strings, which
 /// serde_json always writes.
-fn written<T: Serialize>(entries: &[T]) -> String {
+pub(crate) fn written<T: Serialize>(entries: &[T]) -> String {
     serde_json::to_string_pretty(entries).expect("a reading is always written as JSON")
 }
 
 /// Why the text of `what` cannot be read.
-fn unread(what: &str, error: &serde_json::Error) -> String {
+pub(crate) fn unread(what: &str, error: &serde_json::Error) -> String {
     match error.classify() {
         Category::Data => format!("{what} cannot be read: {error}"),
         Category::Io | Category::Syntax | Category::Eof => format!("{what} is not JSON: {error}"),

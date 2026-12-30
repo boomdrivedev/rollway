@@ -32,14 +32,14 @@ its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you with the points and why, the intents that the work serves, then each repository's bolts by their goals and their units by number, each with what is missing, two lines of its words, what else the proposal changes of it, its rules by name and the units that it comes after, what goes to main by itself, what agents added, changed or took out since the plan was made, with several owners each part and its answer, and last how to approve it, send it back or drop it. `--full` gives every word, those of before a change too, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its agent asks, or the hold on it with the whole reason and the command that lets it go |
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it; its end says what the touch of the key gives, and that Ctrl-C changes nothing. On a drive with no cloud, the answer that approves the proposal starts its work in the background |
-| `rollway status` | What needs a person first: each unit and each bolt that came back, with how it ended and the two commands that answer it, and each bolt whose place was dropped or whose merge failed; then what runs and what is queued |
+| `rollway status` | What needs a person first: each unit and each bolt that came back, with how it ended and the two commands that answer it, and each bolt whose place was dropped or whose merge failed; then what runs and what is queued; then each amendment that no place took, with its answer |
 | `rollway retry <unit>`, `retry --bolt <bolt>` | Tries a unit again that came back, by a member, or by an agent with `--place`, or a bolt that came back, by a member alone; `--words` says something for the next try |
 | `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it, signed by a member's own key. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. A unit that has started is not dropped, also while flume takes its launch: `flume drop` ends its place, and the unit then comes back |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's newest merged unit landed; on a drive with no cloud, it starts the bolt's merge in the background |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with what changes of each unit: in a terminal with color under the unit's title, with the time of day, else each change begins with one word of what happened and wraps at the width; `--json` gives one on each line. Where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@8`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote and proposes it. `walk` and `propose` are those of the versions before it |
+| `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@9`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote, proposes it, and writes an amendment for each unit that has started and that a changed rule left behind. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they
@@ -94,13 +94,13 @@ the drive has none:
 $ rollway ask --no-wait boomdrivedev/trial-repo the-greeting-names-its-reader
 asked for work in boomdrivedev/trial-repo, to make hold:
   the-greeting-names-its-reader@3a91c0d2e8f4
-launched rollway/plan@8 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
+launched rollway/plan@9 at /home/ada/.local/share/flume/places/16cfdf387d4e/plan--ask-7c1e09b4, place 5e0b7a4c1d92f8365e0b7a4c1d92f836
 ```
 
 flume launches the kind at the version that the repository's lock or the
 host's records. Where neither does, the ask is refused and gives the
 command that locks it and the kind of a bolt's place,
-`flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
+`flume kinds lock --host rollway/plan@9 rollway/bolt@1`.
 
 **From an ask to main, by hand.** On a drive with no cloud, two commands
 take an ask to main, with no id to copy:
@@ -165,6 +165,42 @@ you, with a line such as
 and the command `rollway run --follow`, and that command goes on from there. That run is the command's own, so
 Ctrl-C ends it. The run's lock and its lines are in `runs/rollway_<drive>/`
 in Rollway's state folder.
+
+**An amendment.** Where a claim changes while a unit's agent works, planning
+writes an amendment for that attempt: the claim's new version, the version that
+it replaces, the unit's words, and what to change. No amendment waits for a
+yes. The ask or the run says each unit that was amended, with its new words, or
+that its work stays as it is. A split or a cancel of such a unit comes to you as
+a question of the planning run, since only you end running work: end its place in
+Flume first. Where an amendment is refused for `follows`, `claims` or `made_by`,
+the claim waits again. Where the work was over first, `landed` or `ended`, that
+amendment is done with, and the claim does not wait for it: a unit that came back
+and is tried again waits for planning, and starts by itself once an approved plan
+rests on the rule as it stands. Its line gives the `rollway ask` for that plan, which
+plans the rule also where no intent of it is in progress. On a drive with
+the cloud, one more run answers for the unit, and after that only your ask starts
+one. On a drive with no cloud, your next ask does, and names the refused
+amendments to its run.
+
+On a drive with no cloud, each pass of
+`rollway run` judges it, after its launches, and hands a good one to flume,
+which gives it to the agent. The answer lists each as `amendments`, with
+`answer`, `reason` and `words`:
+
+| `answer` | Meaning |
+|---|---|
+| `handed_over` | flume keeps it for the agent. Work that is in the merge queue already can land without it, and the words say so |
+| `waits` | Something is not there yet, and the words name it: the unit's place, which is not there before flume took the launch that the unit's start names, the accept of a claim, an earlier amendment, or what did not read. The next pass judges it again, and `--follow` makes one within about a minute |
+| `refused` | It never goes to the agent. `reason` is `landed` or `ended` where the work is over, `follows` where it does not follow the last amendment that the place took, `claims` where a claim is not in force by a member's accept or replaces no version that the unit rests on, and `made_by` where no planning run of the drive made it |
+| `not_kept` | flume found a fault in the amendment itself: `secret_in_words`, `secret_in_change`, `path_in_words`, `path_in_change`, `no_agent`, `follows` or `other`. It stops none after it |
+
+`rollway status` gives the same list and hands nothing over, so one that the
+next pass hands over is `due` there, and so is one that flume would not keep.
+Rollway writes no record of a refusal. Each pass and `rollway status` judge the
+amendment again from the same records and give the same answer, also after flume
+removed the unit's place. On a drive with the cloud the broker answers, and
+`amendments` is null in the status. When a drive joins an account, the broker
+judges none of the amendments that came before.
 
 **A start.** `rollway start` brings one unit from words to its
 landing with one command, on a drive with no cloud:

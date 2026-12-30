@@ -1,0 +1,22 @@
+---
+source: crates/brief/tests/brief/briefs.rs
+expression: answer(&case)
+input_file: crates/brief/tests/briefs/an-empty-list-of-refused-amendments.json
+---
+{
+  "drive": "local",
+  "place": null,
+  "kinds": [
+    "change",
+    "chore"
+  ],
+  "repositories": [],
+  "intents": [
+    {
+      "intent": "a-drive-trusts-its-acts@5e6f7a8b9c0d",
+      "state": "in-progress",
+      "kind": "research",
+      "subject": "What an intent asks for"
+    }
+  ]
+}

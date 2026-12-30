@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/one-that-no-run-made-before-a-good-one.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "it names no planning run"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  }
+]

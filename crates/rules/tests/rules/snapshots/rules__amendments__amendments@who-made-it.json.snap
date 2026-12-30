@@ -1,0 +1,31 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/who-made-it.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "it names no planning run"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "the host hst-0123456789abcdef0123456789abcdef, which wrote it, has no planning run 7d3a1c5e9f2b4d6a8c0e1f3a5b7c9d0e"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a3",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "the host hst-0123456789abcdef0123456789abcdef, which wrote it, has no planning run 00f067aa0ba902b7a3ce929d0e0e4736"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a4",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  }
+]

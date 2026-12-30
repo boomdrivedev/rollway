@@ -54,6 +54,7 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 use weir_terminal::{LiveLine, Page};
 
+use super::amendments::{self, Became};
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
 use super::idle::Idle;
@@ -81,6 +82,10 @@ const LATE: Duration = Duration::from_secs(10);
 
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
+
+/// How long after a pass the next one is made where an amendment waits: what it
+/// waits for, such as an accept in Boom, is in no store that a look reads.
+const AGAIN: Duration = Duration::from_secs(60);
 
 /// That flume is slow while nothing waits for it.
 pub(super) const SLOW_WORK: &str = "Flume is slow to answer; the work goes on";
@@ -378,6 +383,12 @@ pub enum What {
     NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
+    /// flume keeps an amendment for its agent, as `amendment` says which.
+    Amended,
+    AmendmentWaits,
+    AmendmentRefused,
+    /// flume does not keep it, for a fault of its own.
+    AmendmentNotKept,
 }
 
 /// What a launch gave an agent, as a record says it.
@@ -388,6 +399,18 @@ pub struct GivenOf {
     pub words: bool,
     /// The claims, each `<name>@<version>`.
     pub claims: Vec<String>,
+}
+
+/// The amendment that a record is of.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AmendmentOf {
+    pub id: String,
+    /// The launch of the attempt that it is for.
+    pub launch: String,
+    /// The published word of why it is refused, or flume's of why it does not
+    /// keep it.
+    pub reason: Option<String>,
 }
 
 /// A hold on the move that a place waits for.
@@ -470,6 +493,8 @@ pub struct Change {
     pub finished_at: Option<String>,
     /// When a slow flume is asked again.
     pub asks_again_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub amendment: Option<AmendmentOf>,
     /// Since when it is known, where a slow flume does not say how it stands
     /// now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -500,6 +525,7 @@ impl Change {
             started_at: None,
             finished_at: None,
             asks_again_at: None,
+            amendment: None,
             known_since_at: None,
             shown: Shown::default(),
         }
@@ -642,6 +668,8 @@ pub struct Told {
     failed: Option<String>,
     /// The launch after which it was last said that the unit came back.
     back: Option<String>,
+    /// What was last said of each of its amendments, by the amendment's id.
+    amendments: BTreeMap<String, Change>,
     /// The launch by which it was last said that the unit started: flume can
     /// take one launch from two passes.
     started: Option<String>,
@@ -1506,6 +1534,9 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             continue;
         }
         let mut cursor = made.last;
+        let mut amendments = made.pass.amendments.iter();
+        let has_waiting = amendments.any(|each| each.answer == Became::Waits);
+        let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, &*host.run);
             if units.is_empty() {
@@ -1578,6 +1609,11 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             // Before flume's store, so that the file names a yes before what
             // comes of it.
             if store.has_moved(host, screen, &mut told).await {
+                break;
+            }
+            // A wait ends by itself once what it names comes
+            // (each-wait-names-whom-or-what-it-waits-on).
+            if has_waiting && passed_at.elapsed() >= AGAIN {
                 break;
             }
             match flume::launches(&*host.run, &drive, cursor) {
@@ -1722,7 +1758,7 @@ fn once(told: &mut Told, change: Change) -> Vec<Change> {
 /// The changes that a pass made, with what flume refused, said once. What
 /// flume did not answer in time is no change. What came back before the pass
 /// is first.
-fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
+pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Change> {
     let mut said = Vec::new();
     let units = &made.plan.standing.plan;
     let titled = |unit: &Named, change: What| {
@@ -1807,7 +1843,33 @@ fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>) -> Vec<Ch
         };
         said.extend(once(told.entry(id.clone()).or_default(), change));
     }
+    for each in &made.pass.amendments {
+        let change = Change {
+            amendment: Some(AmendmentOf {
+                id: each.id.clone(),
+                launch: each.launch.clone(),
+                reason: each.reason.clone(),
+            }),
+            ..titled(&each.unit, amended(each.answer)).with_words(each.told())
+        };
+        let told = told.entry(each.unit.unit.clone()).or_default();
+        let last = told.amendments.insert(each.id.clone(), change.clone());
+        if last.as_ref() != Some(&change) {
+            said.push(change);
+        }
+    }
     said
+}
+
+/// The change that the answer `answer` to an amendment is. A pass hands over
+/// what is due, so it leaves none so.
+fn amended(answer: Became) -> What {
+    match answer {
+        Became::HandedOver => What::Amended,
+        Became::Waits | Became::Due => What::AmendmentWaits,
+        Became::Refused => What::AmendmentRefused,
+        Became::NotKept => What::AmendmentNotKept,
+    }
 }
 
 /// Whether something is due that the pass did not try: its last read freed
@@ -2106,6 +2168,9 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 None => why.clone(),
             },
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
+            None if standing.waits_for_planning(unit) => {
+                amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
+            }
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -3761,7 +3826,7 @@ mod tests {
             let Err(Refused::Words(words)) = outcome else {
                 panic!("{outcome:?}");
             };
-            let lock = "flume kinds lock --host rollway/plan@8 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
             assert!(words.contains(lock), "{words}");
             assert_eq!(world.launched(), Vec::<String>::new());
         });

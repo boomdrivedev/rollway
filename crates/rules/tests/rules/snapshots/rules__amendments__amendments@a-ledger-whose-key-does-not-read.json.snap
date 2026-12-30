@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/a-ledger-whose-key-does-not-read.json
+---
+error: the ledger's key of mbr-ada does not read: length invalid
