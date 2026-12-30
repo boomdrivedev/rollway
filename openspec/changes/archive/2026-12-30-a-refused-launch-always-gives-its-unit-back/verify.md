@@ -1,13 +1,13 @@
 # Verify report
 
-The work holds. The head that was checked is `8c59aa3c`.
+The work holds. The head that was checked is `1d450e9f`, which holds the bolt at `b7b3591c`.
 
 ## Checks
 
-- `sluice exec bolt/units-come-back-builds-return`, run once: passed, 16 tasks, recorded for `8c59aa3`. These are the static and the OpenSpec layers. No gate of this repository runs tests.
-- `openspec instructions apply --change a-refused-launch-always-gives-its-unit-back --json`: 12 of 12 tasks done.
+- `sluice exec bolt/units-come-back-builds-return`, run once: passed, 16 tasks, recorded for `1d450e9`. These are the static and the OpenSpec layers. No gate of this repository runs tests.
+- `openspec instructions apply --change a-refused-launch-always-gives-its-unit-back --json`: 13 of 13 tasks done.
 - `openspec validate a-refused-launch-always-gives-its-unit-back --strict`: valid.
-- The tests that prove the scenarios below, run by name with `sluice exec main -- moon run command:test-files -- <name>`: all 10 pass. The command's whole suite did not run.
+- The tests that prove the scenarios below, run by name with `sluice exec main -- moon run command:test-files -- <name>`: all 10 pass on the merged code. `a_pass_as_json`, which task 3.7 names too, passes. The command's whole suite did not run.
 
 ## Requirements and scenarios
 
@@ -23,6 +23,13 @@ The work holds. The head that was checked is `8c59aa3c`.
 | | A flume that did not run | `a_flume_that_did_not_run` |
 | A unit's launch is never asked for without its id | A flume that gives the ids itself | `Unlaunched::is_refusal`; `the_id_of_a_launch` |
 | | A flume that knows no id | `flume::knows_no_option`; `a_flume_that_knows_no_id` |
+
+## The bolt taken in
+
+- `weir-words` stands once in `Cargo.toml` and once in `crates/rollway-command/Cargo.toml`, each with both uses in its comment.
+- `Cargo.lock` and `nix/` are the same as the bolt's.
+- `SKILL.md` names `rollway/plan@9` and says that a unit whose own kind no lock records comes back. No conflict marker is left in the tree.
+- The specs under `openspec/specs/` are the bolt's until this change's archive.
 
 ## Rules
 
@@ -42,4 +49,3 @@ None of these stops the change.
 
 1. A launch that failed with no refusal leaves the unit started, and the answer's `not_started` gives flume's words uncleaned, as before this change. A secret in them would be repeated, against `no-tool-repeats-a-secret-or-a-private-name`. The design leaves these words out by name, and the brief asks only for the words that are written.
 2. The scenario "A pass as JSON" of `unit-runs` says that a refused unit stands in `not_started`. It stands in `came_back`, and did before this change.
-3. The bolt moved to `3b5e054` since this branch was cut. A trial merge conflicts in `plugins/claude-code/skills/using-rollway/SKILL.md` alone, where the bolt names `rollway/plan@9` beside the lines on a unit's own kind. The merged text needs `rollway/plan@9` and this change's sentences. The two requirements that this change modifies are the same on the bolt.
