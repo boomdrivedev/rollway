@@ -3,8 +3,9 @@
 //! plan, of a proposal or its parts, of an intent's next elaboration or of
 //! a bolt's owner, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
-//! and its rows are what the rules leave. The ask for a bolt's merge and its
-//! cancel are no acts and change nothing of the plan: a pass reads them from the log.
+//! and its rows are what the rules leave. The ask for a bolt's merge, its
+//! cancel and the record that a launch made a bolt's branch are no acts and
+//! change nothing of the plan: a pass reads them from the log.
 //! So is the event of which repositories a planning run planned, which an ask
 //! reads there, and an amendment of the plan's work, which a pass judges from there.
 //! Nor is each event that Rollway reads nowhere yet. The store's tree grows

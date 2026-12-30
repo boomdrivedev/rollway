@@ -124,10 +124,12 @@ const MERGE_ASKS: [&str; 2] = [
 ];
 
 /// The names of the events that a write commits as they are, since they are
-/// no acts: [`MERGE_ASKS`], which repositories a planning run planned, and an
-/// amendment of a unit's attempt, which the drive's judge answers after it
+/// no acts: that a bolt's branch was made, [`MERGE_ASKS`], which repositories a
+/// planning run planned, and an amendment of a unit's attempt, which the
+/// drive's judge answers after it
 /// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
-const NO_ACTS: [&str; 4] = [
+const NO_ACTS: [&str; 5] = [
+    v1::BoltBranchCreated::NAME,
     v1::BoltMergeRequested::NAME,
     v1::BoltMergeCancelRequested::NAME,
     v1::RepositoriesPlanned::NAME,
@@ -160,6 +162,9 @@ pub struct Runs {
     pub earlier: Vec<(String, Started)>,
     /// The newest ask for the merge of each bolt, by its id.
     pub merge_asks: BTreeMap<String, MergeAsk>,
+    /// The launches of bolts of which the store holds that each made its bolt's
+    /// branch.
+    pub branches: BTreeSet<String>,
     /// Each amendment of a unit's attempt, in the store's order
     /// ([`Reading::amendments`]).
     pub amended: Vec<v1::WorkAttemptAmended>,
@@ -960,6 +965,7 @@ impl Reading<'_> {
     pub fn runs(&self) -> Result<Runs, String> {
         let mut runs = Runs {
             merge_asks: self.merge_asks()?,
+            branches: self.branches()?,
             amended: self.amendments()?,
             ..Runs::default()
         };
@@ -1072,6 +1078,14 @@ impl Reading<'_> {
             asks.insert(bolt.to_owned(), ask);
         }
         Ok(asks)
+    }
+
+    /// The launch of each `v1.BoltBranchCreated` of the store's log.
+    fn branches(&self) -> Result<BTreeSet<String>, String> {
+        let written = self.store.events(&[v1::BoltBranchCreated::NAME]);
+        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let launches = written.filter_map(|event| Some(event.args["launch"].as_str()?.to_owned()));
+        Ok(launches.collect())
     }
 
     /// Each bolt that merged, by its close, the newest last.
@@ -2917,6 +2931,74 @@ mod tests {
                 let bolt = format!("holds the bolt {} started by no launch", id(0xb2));
                 assert!(why.contains(&bolt), "{why}");
             }
+        });
+    }
+
+    /// The record that a launch made its bolt's branch, of none, one and two
+    /// launches of one bolt: a read gives each launch, and the plan and the
+    /// position in flume's store stay, though the record gives a number past it.
+    #[test]
+    fn the_branches_that_the_store_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            store.write(&proposal(1, ROLLWAY)).await.unwrap();
+            let yes = json!({
+                "proposal": id(0xa1), "answer": "approved", "changes": 0,
+                "units": [{"unit": id(0xc1), "claims": [CLAIM]}],
+                "notes": "", "signature": SIGNATURE, "at": AT,
+            });
+            let launch = |attempt| launch_id("local", WorkType::Bolt, &id(0xb1), attempt);
+            let work = json!({"type": "bolt", "id": id(0xb1)});
+            let start = |attempt: usize| {
+                json!({
+                    "work": work, "launch": launch(attempt), "attempt": attempt,
+                    "branch": "main", "at": AT,
+                })
+            };
+            let end = json!({
+                "work": work, "launch": launch(1), "outcome": "dropped",
+                "words": null, "head": null, "branch": null, "revision": null,
+                "seq": 91, "at": AT,
+            });
+            let retry = json!({
+                "work": work, "launch": launch(1), "words": null,
+                "member": "mbr-ada", "place": null, "request_number": null, "at": AT,
+            });
+            let before = [
+                vec![
+                    ("v1.ProposalAnswered", yes),
+                    ("v1.WorkAttemptStarted", start(1)),
+                ],
+                vec![
+                    ("v1.WorkAttemptFinished", end),
+                    ("v1.WorkRetryRequested", retry),
+                    ("v1.WorkAttemptStarted", start(2)),
+                ],
+            ];
+            let read = || {
+                store.reading(|reading| {
+                    let (standing, runs) = reading.plan()?;
+                    Ok((standing, reading.position()?, runs.branches))
+                })
+            };
+            let mut held = BTreeSet::new();
+            for (acts, attempt) in before.into_iter().zip(1..) {
+                for (name, args) in acts {
+                    let event = filled(&store, name, args).await;
+                    store.write(&event).await.unwrap();
+                }
+                let (standing, position, branches) = read().await.unwrap();
+                assert_eq!((position, &branches), (0, &held));
+                let made = json!({
+                    "bolt": id(0xb1), "launch": launch(attempt), "branch": "bolt/one",
+                    "seq": 90 + attempt, "at": AT,
+                });
+                let made = Event::write(v1::BoltBranchCreated::NAME, made).unwrap();
+                store.write(&made).await.unwrap();
+                held.insert(launch(attempt));
+                assert_eq!(read().await, Ok((standing, 0, held.clone())));
+            }
+            assert_eq!(held.len(), 2);
         });
     }
 
