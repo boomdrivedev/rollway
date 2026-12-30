@@ -909,7 +909,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     }
     let last = View::of(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&last, &standing.plan);
-    let mut takes_from = BTreeSet::new();
+    let mut applies = None;
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -919,8 +919,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             );
             units_agree(&view.staying().collect::<Vec<_>>(), &answer.units, &at)?;
             check(&standing.plan, &view, &proposal.repositories)?;
-            takes_from = view.takes_from(&standing.plan);
-            standing.plan = view.leaves(&standing.plan);
+            applies = Some(view);
             ProposalState::Approved
         }
         Answer::SentBack | Answer::Dropped => {
@@ -942,8 +941,22 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     };
     standing.proposals[index].state = state;
     standing.proposals[index].found = Some(found);
-    drop_empty(standing, &takes_from);
+    if let Some(view) = applies {
+        apply(standing, index, &view);
+    }
     Ok(())
+}
+
+/// Approves the proposal at `index` of `standing` as `view` holds it: the plan
+/// is as the view leaves it, but for each bolt that this leaves empty, which is
+/// dropped. Gives the ids of those bolts, in their order. Each yes that changes
+/// the plan does so here, and so does [`Standing::closes`] on a copy, so what a
+/// person reads before their yes is what it does.
+pub(crate) fn apply(standing: &mut Standing, index: usize, view: &View) -> Vec<String> {
+    let takes_from = view.takes_from(&standing.plan);
+    standing.plan = view.leaves(&standing.plan);
+    standing.proposals[index].state = ProposalState::Approved;
+    drop_empty(standing, takes_from)
 }
 
 /// That a yes names each unit of `staying`, the units that the proposal or

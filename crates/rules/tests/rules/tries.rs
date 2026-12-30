@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use rollway_rules::act::{Work, WorkType};
+use rollway_rules::act::{Answer, Work, WorkType};
 use rollway_rules::records::{
     ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
 };
@@ -371,7 +371,8 @@ fn touched(does: &str, n: u8, bolt: u8) -> Value {
 }
 
 /// The plan once a yes to a later plan of `bolts` and `units`, whole or by
-/// its one part, is taken.
+/// its one part, is taken. What the rules say before it that it closes is what
+/// it then closes.
 fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: bool) -> Standing {
     let proposal = id(0xa1);
     takes(
@@ -394,7 +395,12 @@ fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: 
         "ProposalAnswered"
     };
     let yes = made(&standing, act, own, &maker()).unwrap();
+    let said =
+        [None, Some((Answer::Approved, None))].map(|answered| standing.closes(&proposal, answered));
     takes(&mut standing, &format!("v1.{act}"), yes);
+    let closed = standing.plan.bolts[0].state == BoltState::Dropped;
+    let closed: Vec<String> = closed.then(|| id(BOLT)).into_iter().collect();
+    assert_eq!(said, [closed.clone(), closed]);
     standing
 }
 

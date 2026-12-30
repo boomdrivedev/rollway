@@ -10,16 +10,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, SetParts};
+use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, Read, SetParts};
 use crate::changes;
 use crate::plan::{Plan, Standing};
 use crate::proposal::{
     Does, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart,
     ProposalState, ProposedBolt, ProposedUnit,
 };
-use crate::proposing::{check, not_waiting, read_change, units_agree, unknown, View};
-use crate::signed::{counts_always, has_read_each_no, hash_of, part_unchanged, unchanged};
-use crate::tries::drop_empty;
+use crate::proposing::{apply, check, not_waiting, read_change, units_agree, unknown, View};
+use crate::signed::{
+    counts_always, has_read_each_no, hash_of, part_hash, part_unchanged, proposal_hash, unchanged,
+};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -185,6 +186,86 @@ impl Standing {
                 })
                 .collect(),
         )
+    }
+
+    /// The ids of the open bolts that an answer to the waiting proposal
+    /// `proposal`, as its last change leaves it, closes, since it leaves nothing
+    /// of them to do and nothing of them merged; none where no such proposal
+    /// waits.
+    ///
+    /// `answered` is the answer and the owner of its part. One that ends the
+    /// proposal closes what the rules close at it. A yes to a part beside which
+    /// others still wait changes no plan yet, and closes each bolt that its part
+    /// takes a unit out of, where nothing is left of it once this part and those
+    /// approved are applied, and no part that waits puts work in it. With none
+    /// given, it is a yes to each part that is not dropped.
+    pub fn closes(&self, proposal: &str, answered: Option<(Answer, Option<&str>)>) -> Vec<String> {
+        let mut proposals = self.proposals.iter();
+        let index = proposals.position(|each| each.proposal == proposal && each.waits());
+        let Some(index) = index else {
+            return Vec::new();
+        };
+        let held = &self.proposals[index];
+        let last = held.last_change();
+        if let Some((answer, owner)) = answered {
+            let mut after = self.clone();
+            let act = AnswerPart {
+                proposal: proposal.to_owned(),
+                proposal_hash: proposal_hash(self, proposal).unwrap_or_default(),
+                part_hash: part_hash(self, proposal, owner).unwrap_or_default(),
+                owner: owner.map(str::to_owned),
+                answer,
+                changes: last,
+                units: match answer {
+                    Answer::Approved => self.part_yes_units(proposal, owner, last),
+                    Answer::SentBack | Answer::Dropped => None,
+                }
+                .unwrap_or_default(),
+                read_up_to: Read { number: u64::MAX },
+            };
+            let closed = answer_part(&mut after, &act).unwrap_or_default();
+            if answer != Answer::Approved || !after.proposals[index].waits() {
+                return closed;
+            }
+        }
+
+        let view = View::of(held, &self.plan, last);
+        let (mut taken, mut dropped, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
+        let mut own = BTreeSet::new();
+        for part in self.part_standings(proposal, last).unwrap_or_default() {
+            let is_answered =
+                answered.is_some_and(|(_, owner)| part.part.owner.as_deref() == owner);
+            let units = part.part.units;
+            if is_answered {
+                own.extend(units.iter().map(|unit| unit.id.clone()));
+            }
+            match part.state {
+                _ if is_answered => taken.extend(units),
+                PartState::Dropped => dropped.extend(units),
+                PartState::Approved => taken.extend(units),
+                PartState::Waiting | PartState::SentBack if answered.is_none() => {
+                    taken.extend(units);
+                }
+                PartState::Waiting | PartState::SentBack => waiting.extend(units),
+            }
+        }
+        let is_in = |units: &[ProposedUnit], id: &str| units.iter().any(|unit| unit.id == id);
+        let units = view.units.keys().map(String::as_str);
+        let out = units.filter(|id| is_in(&dropped, id) || !is_in(&taken, id));
+        let kept = without(&view, &out.collect());
+        let mut after = self.clone();
+        let mut closed = apply(&mut after, index, &kept);
+        if answered.is_some() {
+            let mut of_part = kept;
+            of_part.units.retain(|id, _| own.contains(id));
+            let takes_from = of_part.takes_from(&self.plan);
+            let gets_work = |bolt: &str| {
+                let mut stays = waiting.iter().filter(|unit| unit.does != Does::Drop);
+                stays.any(|unit| unit.bolt.as_deref() == Some(bolt))
+            };
+            closed.retain(|bolt| takes_from.contains(bolt) && !gets_work(bolt));
+        }
+        closed
     }
 }
 
@@ -402,7 +483,12 @@ pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
 /// that stands applies the proposal as that change leaves it without the
 /// dropped parts' work, all or none, or ends it dropped where each part is
 /// dropped. Any other answer changes no plan and checks none.
-pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Result<(), Refusal> {
+///
+/// Gives the ids of the bolts that it leaves empty, and so drops.
+pub(crate) fn answer_part(
+    standing: &mut Standing,
+    answer: &AnswerPart,
+) -> Result<Vec<String>, Refusal> {
     let Some(index) = standing
         .proposals
         .iter()
@@ -496,7 +582,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         Answer::SentBack => true,
         Answer::Dropped => !stays_at_a_drop(yes),
     });
-    let mut takes_from = BTreeSet::new();
+    let mut applies = None;
     if answer.answer != Answer::SentBack {
         let standings: Vec<PartStanding> = parts
             .into_iter()
@@ -521,15 +607,12 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             } else {
                 let kept = without(&view, &dropped);
                 check(plan, &kept, &proposal.repositories)?;
-                takes_from = kept.takes_from(plan);
-                standing.plan = kept.leaves(plan);
-                next.state = ProposalState::Approved;
+                applies = Some(kept);
             }
         }
     }
     standing.proposals[index] = next;
-    drop_empty(standing, &takes_from);
-    Ok(())
+    Ok(applies.map_or_else(Vec::new, |kept| apply(standing, index, &kept)))
 }
 
 /// The proposal as `view` holds it without each unit of `dropped`, and
