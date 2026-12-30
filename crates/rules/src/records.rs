@@ -1,9 +1,10 @@
 //! Which record of flume's store belongs to which unit or bolt of the plan: the
-//! unit that a launch starts, the unit that an end ends and how, and a
+//! unit that an end ends and how, by the id of the launch that the unit's
+//! start names (a-launch-belongs-to-the-unit-whose-start-names-its-id), and a
 //! bolt's places. It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::Deserialize;
 use time::format_description::well_known::Rfc3339;
@@ -29,11 +30,13 @@ pub struct Record {
 pub enum Fact {
     Launch(Launched),
     End(End),
-    /// A record of a form that Rollway does not read, with the name that a
-    /// launch gives and why.
+    /// A record of a form that Rollway does not read, and why.
     #[serde(skip)]
     Unread {
-        name: Option<String>,
+        /// The id of the launch that it is of, where it gives one.
+        launch_id: Option<String>,
+        /// Whether it is a launch, and no end.
+        is_launch: bool,
         why: String,
     },
 }
@@ -58,6 +61,10 @@ pub struct Launched {
     /// where it gave none.
     #[serde(default)]
     pub priority: Option<i64>,
+    /// The id that its caller gave the launch, or none where it gave none or
+    /// the record is older than the ids.
+    #[serde(default)]
+    pub launch_id: Option<String>,
 }
 
 /// A place's end, as flume's store holds it.
@@ -77,11 +84,14 @@ pub struct End {
     pub head: Option<String>,
 }
 
-/// Where a unit runs or ran, as its start names it.
+/// Where a unit runs or ran, as its start names it: by its launch, or by its
+/// place where a `v1.UnitStarted` started it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Started {
+    /// The launch, by its id.
+    pub launch: Option<String>,
     /// flume's place, by its id.
-    pub place: String,
+    pub place: Option<String>,
     /// The branch that it started from.
     pub branch: String,
 }
@@ -113,7 +123,7 @@ pub fn bolt_launch(drive: &str, bolt: &str, attempt: u32) -> String {
 }
 
 /// The branch that `unit` starts from, its bolt's, or none where it has
-/// no bolt: flume starts it from its repository's default branch.
+/// no bolt: it starts from its repository's default branch, which flume names.
 pub fn base(standing: &Standing, unit: &Unit) -> Option<String> {
     let bolt = standing.plan.bolt(unit.bolt.as_deref()?)?;
     Some(branch(&bolt.name))
@@ -142,52 +152,21 @@ fn is_before(at: &str, entered: &str) -> bool {
     matches!((read(at), read(entered)), (Some(at), Some(entered)) if at < entered)
 }
 
-/// The places that `records`, those of one read, end as refused, so that
-/// their launches made none.
-pub fn refused(records: &[Record]) -> BTreeSet<&str> {
-    let refused = records
-        .iter()
-        .filter(|record| matches!(&record.fact, Fact::End(end) if end.outcome == "refused"));
-    refused.map(|record| record.place.as_str()).collect()
-}
-
-/// The queued unit whose launch `launch` is, by what Rollway asks of flume:
-/// its repository, its name, its kind at any version and its bolt's branch.
-/// A launch from before the unit entered the plan is an earlier unit's of
-/// the same name, and one from before it was last queued again an earlier
-/// try's: `entered` says when each unit entered it, and `retried` when each
-/// that was tried again was asked for.
-pub fn launched_unit<'a>(
-    standing: &'a Standing,
-    entered: &BTreeMap<String, String>,
-    retried: &BTreeMap<String, String>,
-    launch: &Launched,
-) -> Option<&'a Unit> {
-    standing.plan.units.iter().find(|unit| {
-        unit.state == UnitState::Queued
-            && launch.repository.as_ref() == Some(&unit.repository)
-            && unit.name == launch.name
-            && is_kind(&unit.kind, &launch.kind)
-            && base(standing, unit).is_none_or(|base| base == launch.base)
-            && !retried
-                .get(&unit.id)
-                .or_else(|| entered.get(&unit.id))
-                .is_some_and(|entered| is_before(&launch.launched_at, entered))
-    })
-}
-
 /// The unit of `started` that runs in `place`, with where it runs.
 fn in_place<'a>(
     standing: &'a Standing,
     started: &'a BTreeMap<String, Started>,
+    places: &Places,
     place: &str,
 ) -> Option<(&'a Unit, &'a Started)> {
-    let (id, started) = started.iter().find(|(_, started)| started.place == place)?;
+    let mut runs = started.iter();
+    let (id, started) = runs.find(|(_, started)| places.place_of(started) == Some(place))?;
     Some((standing.plan.unit(id)?, started))
 }
 
 /// The unit of `started` that `end`, the end of `place`, ends, and how; none
-/// where no unit runs in the place. A landing also merges a unit that came
+/// where no unit runs in the place. `places` says which place a launch made,
+/// so it holds the launches of the read that gives the end. A landing also merges a unit that came
 /// back since, or that runs in a later try: `earlier` holds where each try
 /// that ended ran, with its unit's id
 /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
@@ -195,11 +174,13 @@ pub fn ended_unit<'a>(
     standing: &'a Standing,
     started: &'a BTreeMap<String, Started>,
     earlier: &'a [(String, Started)],
+    places: &Places,
     place: &str,
     end: &'a End,
 ) -> Option<(&'a Unit, UnitEnd<'a>)> {
-    let (unit, started) = in_place(standing, started, place).or_else(|| {
-        let (id, ran) = earlier.iter().find(|(_, ran)| ran.place == place)?;
+    let (unit, started) = in_place(standing, started, places, place).or_else(|| {
+        let mut tries = earlier.iter();
+        let (id, ran) = tries.find(|(_, ran)| places.place_of(ran) == Some(place))?;
         let unit = standing.plan.unit(id).filter(|unit| unit.in_work())?;
         (end.outcome == "landed").then_some((unit, ran))
     })?;
@@ -218,20 +199,15 @@ pub fn ended_unit<'a>(
     Some((unit, how))
 }
 
-/// The unit that a record of `place` that does not read can be of: the one
-/// of `started` that runs in the place, or the queued one of the name `name`
-/// that its launch gives. Any other record is another place's.
+/// The unit of `started` that a record of `place` that does not read is of:
+/// the one that runs in the place. Any other record is another place's.
 pub fn unread_unit<'a>(
     standing: &'a Standing,
     started: &'a BTreeMap<String, Started>,
+    places: &Places,
     place: &str,
-    name: Option<&str>,
 ) -> Option<&'a Unit> {
-    if started.values().any(|started| started.place == place) {
-        return in_place(standing, started, place).map(|(unit, _)| unit);
-    }
-    let mut units = standing.plan.units.iter();
-    units.find(|unit| unit.state == UnitState::Queued && Some(&*unit.name) == name)
+    in_place(standing, started, places, place).map(|(unit, _)| unit)
 }
 
 /// The name of each kind whose place is a bolt's: the kind of another
@@ -244,6 +220,9 @@ const BOLT: &str = "bolt";
 pub struct Places {
     /// Each launch with its end, in flume's order.
     places: Vec<(String, Launched, Option<End>)>,
+    /// The place of each launch that has an id, by that id, also where its
+    /// record does not read.
+    launches: BTreeMap<String, String>,
     /// Each record that is no launch, in flume's order: a started unit's
     /// end that no run holds is taken again in each pass.
     ends: Vec<Record>,
@@ -282,7 +261,18 @@ impl Places {
     /// Takes `records`, each once, however often it is read.
     pub fn take(&mut self, records: &[Record]) {
         for record in records {
-            let is_launch = matches!(record.fact, Fact::Launch(_));
+            let (launch_id, is_launch) = match &record.fact {
+                Fact::Launch(launch) => (launch.launch_id.as_ref(), true),
+                Fact::End(_) => (None, false),
+                Fact::Unread {
+                    launch_id,
+                    is_launch,
+                    ..
+                } => (launch_id.as_ref(), *is_launch),
+            };
+            if let Some(launch) = launch_id {
+                self.launches.insert(launch.clone(), record.place.clone());
+            }
             let is_held = self.ends.iter().any(|held| held.number == record.number);
             if !is_launch && !is_held {
                 self.ends.push(record.clone());
@@ -301,10 +291,26 @@ impl Places {
         }
     }
 
+    /// Whether flume's store holds the launch `launch`, by its id.
+    pub fn holds(&self, launch: &str) -> bool {
+        self.launches.contains_key(launch)
+    }
+
+    /// The place, by its id in flume's store, that `ran` ran in: the one that
+    /// it names, or that of its launch, or none where flume's store holds no
+    /// such launch.
+    pub fn place_of<'a>(&'a self, ran: &'a Started) -> Option<&'a str> {
+        let of_launch = || self.launches.get(ran.launch.as_ref()?);
+        ran.place.as_ref().or_else(of_launch).map(String::as_str)
+    }
+
     /// The ends up to the number `position` of the places in which the units
     /// of `started` run: no run of the plan holds them.
     pub fn unheld(&self, started: &BTreeMap<String, Started>, position: i64) -> Vec<Record> {
-        let runs = |place: &str| started.values().any(|started| started.place == place);
+        let runs = |place: &str| {
+            let mut runs = started.values();
+            runs.any(|started| self.place_of(started) == Some(place))
+        };
         let ends = self.ends.iter();
         ends.filter(|end| end.number <= position && runs(&end.place))
             .cloned()
@@ -404,8 +410,9 @@ impl Places {
         newest.2.as_ref()
     }
 
-    /// The branch that the place `place` made, where flume gives it.
-    pub fn branch_of(&self, place: &str) -> Option<&str> {
+    /// The branch that the place that `ran` ran in made, where flume gives it.
+    pub fn branch_of(&self, ran: &Started) -> Option<&str> {
+        let place = self.place_of(ran)?;
         let held = self.places.iter().find(|(id, _, _)| id == place)?;
         held.1.branch.as_deref()
     }
