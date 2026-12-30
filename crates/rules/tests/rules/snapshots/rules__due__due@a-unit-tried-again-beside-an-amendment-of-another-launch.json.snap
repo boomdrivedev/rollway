@@ -1,0 +1,10 @@
+---
+source: crates/rules/tests/rules/due.rs
+expression: given
+input_file: crates/rules/tests/due/a-unit-tried-again-beside-an-amendment-of-another-launch.json
+---
+[
+  {
+    "start_unit": "a0000000000000000000000000000001"
+  }
+]

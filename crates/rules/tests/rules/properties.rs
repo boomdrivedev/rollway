@@ -21,9 +21,11 @@ use rollway_rules::act::{
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
-    Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    judge, turns, Act, AmendedTry, BoltState, Change, ElaborationState, OwnerSource, Part,
+    PartState, Policy, Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit,
+    UnitState,
 };
+use serde_json::json;
 
 /// The act of `event`, which every generated event is.
 fn read(event: &Event) -> Act {
@@ -323,15 +325,44 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
     None
 }
 
+/// `standing` where each ended try of each unit had an amendment that replaced each
+/// version which the unit names.
+fn each_try_amended(standing: &Standing) -> Standing {
+    let units = standing.plan.units.iter();
+    let amended = units.flat_map(|unit| {
+        let claims = unit.claims.iter();
+        let claims =
+            claims.map(|claim| json!({"claim": "a-newer@222222222222", "replaces": claim}));
+        let amendment = json!({
+            "id": "61".repeat(16), "follows": null, "made_by": null,
+            "claims": claims.collect::<Vec<_>>(), "words": "New.", "change": "What.",
+        });
+        let tries = standing.tries(&unit.id).iter();
+        tries.map(move |each| AmendedTry {
+            launch: each.launch.clone(),
+            amendment: serde_json::from_value(amendment.clone()).unwrap(),
+        })
+    });
+    standing.with_amended(&amended.collect::<Vec<_>>())
+}
+
 proptest! {
     /// After each act, the units whose turn has come are those whose start
-    /// the rules take and whose bolt is neither held nor back, each once and in order.
+    /// the rules take and whose bolt is neither held nor back, each once and in
+    /// order, also where each ended try had an amendment that planning has not
+    /// answered for: then no unit with such a try has its turn.
     #[test]
     fn turns_are_the_starts_the_rules_take_outside_held_bolts(events in generate::sequences()) {
         drive(&events, |_, act, _, after| {
             if let Some(why) = turns_out_of_shape(after) {
                 panic!("after {act:?}, {why}");
             }
+            let amended = each_try_amended(after);
+            if let Some(why) = turns_out_of_shape(&amended) {
+                panic!("after {act:?}, with each ended try amended, {why}");
+            }
+            let mut given = turns(&amended).into_iter();
+            assert!(given.all(|unit| unit.claims.is_empty() || after.tries(&unit.id).is_empty()));
         });
     }
 

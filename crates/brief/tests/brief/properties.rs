@@ -23,7 +23,7 @@ type Entry = (usize, Vec<Value>, Vec<(usize, bool)>);
 
 /// What is due: what each repository's owner is and what each claim says,
 /// the same at each of its places, the entries that choose among them, the
-/// due intents and the kinds.
+/// due intents, the kinds and the amendments that were refused.
 #[derive(Clone, Debug)]
 struct Due {
     owners: Vec<Option<String>>,
@@ -31,6 +31,7 @@ struct Due {
     entries: Vec<Entry>,
     intents: Vec<Value>,
     kinds: Vec<String>,
+    refused: Vec<String>,
 }
 
 fn state() -> impl Strategy<Value = &'static str> {
@@ -95,11 +96,12 @@ fn due() -> impl Strategy<Value = Due> {
         vec(entry, 0..6),
         intents,
         vec("[^@]{1,10}", 1..3),
+        vec("[0-9a-f]{32}", 0..3),
     )
-        .prop_filter("something is due", |(_, _, entries, intents, _)| {
+        .prop_filter("something is due", |(_, _, entries, intents, _, _)| {
             !entries.is_empty() || !intents.is_empty()
         })
-        .prop_map(|(owners, claims, entries, intents, kinds)| Due {
+        .prop_map(|(owners, claims, entries, intents, kinds, refused)| Due {
             owners,
             claims,
             entries,
@@ -116,6 +118,7 @@ fn due() -> impl Strategy<Value = Due> {
                 })
                 .collect(),
             kinds,
+            refused,
         })
 }
 
@@ -166,6 +169,7 @@ impl Due {
             "kinds": self.kinds,
             "repositories": repositories,
             "intents": self.intents,
+            "refused_amendments": self.refused,
         })
         .to_string()
     }
@@ -187,13 +191,18 @@ impl Due {
                 self.repository(repository, &reasons, &claims)
             })
             .collect();
-        json!({
+        let mut brief = json!({
             "drive": "local",
             "place": null,
             "kinds": self.kinds,
             "repositories": repositories,
             "intents": self.intents,
-        })
+        });
+        // A brief with no refused amendment does not name the field.
+        if !self.refused.is_empty() {
+            brief["refused_amendments"] = json!(self.refused);
+        }
+        brief
     }
 }
 

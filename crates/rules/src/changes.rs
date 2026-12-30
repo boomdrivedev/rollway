@@ -252,7 +252,7 @@ fn unit_change(
 }
 
 /// The name of `claim`, `<name>@<version>`, without its version.
-fn claim_name(claim: &str) -> &str {
+pub(crate) fn claim_name(claim: &str) -> &str {
     claim.rsplit_once('@').map_or(claim, |(name, _)| name)
 }
 

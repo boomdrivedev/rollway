@@ -300,8 +300,14 @@ impl Places {
     /// it names, or that of its launch, or none where flume's store holds no
     /// such launch.
     pub fn place_of<'a>(&'a self, ran: &'a Started) -> Option<&'a str> {
-        let of_launch = || self.launches.get(ran.launch.as_ref()?);
-        ran.place.as_ref().or_else(of_launch).map(String::as_str)
+        let of_launch = || self.made_by(ran.launch.as_deref()?);
+        ran.place.as_deref().or_else(of_launch)
+    }
+
+    /// The place, by its id in flume's store, that the launch `launch` made, or
+    /// none where flume's store holds no such launch.
+    pub fn made_by(&self, launch: &str) -> Option<&str> {
+        self.launches.get(launch).map(String::as_str)
     }
 
     /// The ends up to the number `position` of the places in which the units
@@ -385,6 +391,23 @@ impl Places {
             .map(|(place, launch, _)| (place.as_str(), launch))
     }
 
+    /// Each place of the kind `kind`, at any version, live or ended, by its id
+    /// in flume's store. A launch that was refused made none.
+    pub fn all_of<'a>(&'a self, kind: &'a str) -> impl Iterator<Item = &'a str> {
+        let made = self.places.iter().filter(move |(_, launch, end)| {
+            let is_refused = end.as_ref().is_some_and(|end| end.outcome == "refused");
+            is_kind(kind, &launch.kind) && !is_refused
+        });
+        made.map(|(place, _, _)| place.as_str())
+    }
+
+    /// The end of the place `place`, by its id in flume's store, or none while
+    /// it is live. flume's records keep it once the place is removed.
+    pub fn end_of(&self, place: &str) -> Option<&End> {
+        let held = self.places.iter().find(|(held, _, _)| held == place)?;
+        held.2.as_ref()
+    }
+
     /// The head of the branch of `bolt`: the commit of the newest landing
     /// on it.
     pub fn head(&self, bolt: &Bolt) -> Option<&str> {
@@ -439,5 +462,58 @@ impl Places {
         let mut places = self.places.iter().rev();
         let place = places.find(|(_, launch, _)| is_of(launch, bolt))?;
         Some(&place.1.base)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The planning runs of the drive: at each version of the kind, live or
+    /// ended, and no place of another kind or that flume refused.
+    #[test]
+    fn the_planning_runs_of_the_records() {
+        let launch = |number, place: &str, kind: &str| Record {
+            number,
+            place: place.to_owned(),
+            fact: Fact::Launch(Launched {
+                name: place.to_owned(),
+                kind: kind.to_owned(),
+                repository: None,
+                branch: None,
+                base: "main".to_owned(),
+                launched_at: "2026-12-29T10:00:00Z".to_owned(),
+                priority: None,
+                launch_id: None,
+            }),
+        };
+        let end = |number, place: &str, outcome: &str| Record {
+            number,
+            place: place.to_owned(),
+            fact: Fact::End(End {
+                outcome: outcome.to_owned(),
+                commit: None,
+                ended_at: "2026-12-29T11:00:00Z".to_owned(),
+                reason: None,
+                head: None,
+            }),
+        };
+        let mut places = Places::default();
+        places.take(&[
+            launch(1, "live", "rollway/plan@8"),
+            launch(2, "done", "rollway/plan@7"),
+            launch(3, "unit", "flume/change@5"),
+            launch(4, "other", "another/plan@8"),
+            launch(5, "refused", "rollway/plan@8"),
+            end(6, "done", "done"),
+            end(7, "refused", "refused"),
+        ]);
+        let runs: Vec<&str> = places.all_of("rollway/plan").collect();
+        assert_eq!(runs, ["live", "done"]);
+        let outcome = |place| places.end_of(place).map(|end| end.outcome.as_str());
+        assert_eq!(
+            ["live", "done", "none"].map(outcome),
+            [None, Some("done"), None]
+        );
     }
 }

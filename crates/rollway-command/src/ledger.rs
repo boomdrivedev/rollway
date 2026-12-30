@@ -39,7 +39,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
-use weir_attach::HeadWords;
+use weir_attach::{Attachment, HeadWords};
 use weir_ledger::{At, HeadAt, HeadWriter, Held, Known, LogEntry, Principal, Words};
 use weir_resident::ledger_head::{HeadError, HeadTake};
 use weir_resident::store::{Build, DriveId, Folders, OpenError, OpenStore};
@@ -48,7 +48,7 @@ use weir_tree::TreeHash;
 
 use crate::commands::now;
 use crate::sign::PublicKey;
-use crate::store::cloud::Wait;
+use crate::store::cloud::{self, Wait};
 use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
@@ -211,6 +211,9 @@ pub struct AsLastRead {
     /// When the cloud last gave this host a head of it, in RFC 3339, or none
     /// where no read kept that.
     pub since: Option<String>,
+    /// Whether the computer keeps no key for the cloud, by which it could ask
+    /// for a newer one.
+    pub has_no_key: bool,
 }
 
 impl AsLastRead {
@@ -219,8 +222,13 @@ impl AsLastRead {
             || "at a time that this computer did not keep".to_owned(),
             |since| format!("at {since}"),
         );
+        let why = if self.has_no_key {
+            "this computer has no key for the cloud"
+        } else {
+            "it could not be read from the cloud just now"
+        };
         format!(
-            "The ledger of the members' keys is as last read {since}, as it could not be read from the cloud just now: a key that was revoked since then still counts here."
+            "The ledger of the members' keys is as last read {since}, as {why}: a key that was revoked since then still counts here."
         )
     }
 }
@@ -718,7 +726,7 @@ async fn of_account(
     };
     let read = match opened {
         Ok(copy) => {
-            let read = read_copy(&copy, store, &attachment.host_id, words, &folders.state).await;
+            let read = read_copy(&copy, store, &attachment, words, &folders.state).await;
             // A lock still held at the end goes with the process, and what
             // was read stands.
             let _ = copy.shut().await;
@@ -793,12 +801,12 @@ fn kept_domain<'a>(file: &Path, text: &'a str) -> Result<&'a str, String> {
 }
 
 /// The ledger that `copy` holds up to the newest head that it can take, for
-/// `store` on the host `host`, whose state folder `state` keeps when the cloud
-/// last gave a head.
+/// `store` on the host that `attachment` attaches, whose state folder `state`
+/// keeps when the cloud last gave a head.
 async fn read_copy(
     copy: &OpenStore,
     store: Store<'_>,
-    host: &str,
+    attachment: &Attachment,
     words: &Words,
     state: &Path,
 ) -> Result<AsRead, String> {
@@ -807,6 +815,7 @@ async fn read_copy(
     // the copy's says that the two do not agree, and then nothing says which
     // of them holds the members' keys.
     let since = last_read(state, copy.id());
+    let has_no_key = store.wait == Wait::NoKey;
     let within = store.wait.bound(WITHIN, since.is_some());
     let take = copy.take_ledger_head(words.head(), within);
     // weir bounds the wait for the copy by `within`, and its calls by a limit
@@ -832,10 +841,11 @@ async fn read_copy(
             let _ = keep_read(state, copy.id(), now());
             None
         }
-        Ok(HeadTake::NoSnapshot) | Err(_) => Some(AsLastRead { since }),
+        Ok(HeadTake::NoSnapshot) | Err(_) => Some(AsLastRead { since, has_no_key }),
     };
     let is_unanswered = matches!(taken, Err(HeadError::AtLimit { .. }));
     let ledger = weir_ledger::Ledger::read(copy, words).map_err(|unread| match &taken {
+        Err(_) if has_no_key => format!("{unread}: {}", cloud::no_key(attachment)),
         Err(error) => format!("{unread}: {error}"),
         Ok(_) => unread.to_string(),
     })?;
@@ -850,7 +860,7 @@ async fn read_copy(
     let writer = if store.is_synced {
         HeadWriter::Cloud
     } else {
-        HeadWriter::Host(host.to_owned())
+        HeadWriter::Host(attachment.host_id.clone())
     };
     let is_ours = |head: &&weir_ledger::StoreHead| {
         head.store == STORE && head.drive == store.drive.as_str() && head.writer == writer
@@ -1692,10 +1702,33 @@ pub(crate) mod tests {
                 let kept = last_read(&folders.state, "ledger_acct-1");
                 assert!(kept.is_some());
                 let told = Told::of(&ledger);
-                let old = (!gives_a_head).then_some(AsLastRead { since: kept });
+                let old = (!gives_a_head).then_some(AsLastRead {
+                    since: kept,
+                    has_no_key: false,
+                });
                 assert_eq!(told.as_last_read, old);
                 assert_eq!(told.lines().len(), usize::from(!gives_a_head));
             }
+
+            // With no key it says that, both from the last head that it took
+            // and where the copy never took one.
+            let store = Store {
+                wait: Wait::NoKey,
+                ..store
+            };
+            let attached = || cloud.attached(&host, "acct-1");
+            let read_in = |folders, attached| {
+                of_account(folders, store, &build, attached, &words, Duration::ZERO)
+            };
+            let ledger = read_in(&folders, attached()).await;
+            let told = Told::of(&ledger.unwrap_or_else(|why| panic!("{why}"))).lines();
+            assert!(told[0].contains("has no key for the cloud"), "{told:?}");
+            let new = Folders {
+                data: folders.data.join("new"),
+                state: folders.state.join("new"),
+            };
+            let refused = read_in(&new, attached()).await.err().unwrap();
+            assert!(refused.contains("has no key for the cloud"), "{refused}");
 
             let file = folders.data.join(DOMAINS).join(store_id(&drive));
             let kept = std::fs::read_to_string(&file).unwrap();

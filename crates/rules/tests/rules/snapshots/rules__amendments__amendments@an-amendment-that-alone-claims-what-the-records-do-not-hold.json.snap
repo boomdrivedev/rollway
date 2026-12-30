@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/an-amendment-that-alone-claims-what-the-records-do-not-hold.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "refuse",
+    "reason": "made_by",
+    "words": "the drive has no planning run 4bf92f3577b34da6a3ce929d0e0e4736"
+  }
+]

@@ -70,6 +70,75 @@ pub fn judge_event(
     crate::judge_event_json(standing, event, place, ledger).map_err(|words| JsError::new(&words))
 }
 
+/// Judges the amendments of one attempt of a unit, and gives the JSON text of
+/// a list with one answer for each, in the store's order: `{ "amendment_id",
+/// "answer", "reason", "words" }`, whose `answer` is `hand_over`, `wait` or
+/// `refuse`. `reason` is null, or why it is refused, by the word of the
+/// published answer: `landed`, `ended`, `follows`, `claims` or `made_by`.
+/// `words` say what it waits for or why it is refused, and are null for one
+/// that is handed over. An amendment whose id the attempt took gets no answer.
+///
+/// `given` is the JSON text of `{ "attempt": { "stands", "claims", "taken" },
+/// "amendments": [{ "host", "amendment" }], "planning_runs": [{ "place",
+/// "host" }], "versions": [{ "claim", "status", "base", "supersedes" }],
+/// "accepts" }`. `stands` is `no_place`, `open`, `landed` or `ended`, `taken`
+/// each amendment that the place holds, whole, and `accepts` the entries of
+/// Boom's log that accept a claim, each `{ "counted", "signed", "signature"
+/// }`. `ledger` is that of the drive, as [`judge_event`] takes it.
+///
+/// An amendment proves nothing of itself, so the answer is as good as what the
+/// caller proves of the rest:
+///
+/// - each record comes from the drive's own stores, and none from an
+///   amendment;
+/// - `planning_runs` are those that the caller itself gave to a host, each
+///   with that host;
+/// - `versions` are as Boom's own judge gives them, on to each version that
+///   they replaced;
+/// - an amendment that was answered before is left out, whether the caller
+///   answered it or the drive did before it joined an account.
+///
+/// The caller hands over in the order of the answers, and stops at the first
+/// that its host does not keep, since the answers after it count on it. Where
+/// the host answers `not_kept`, which is final for that id, the caller asks
+/// again for the rest, without that amendment and with those that were kept in
+/// `taken`.
+///
+/// Throws an `Error` whose words name the text that cannot be read
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+#[wasm_bindgen]
+pub fn amendments(given: &str, ledger: &str) -> Result<String, JsError> {
+    crate::amendments_json(given, ledger).map_err(|words| JsError::new(&words))
+}
+
+/// Says what one attempt of a unit rests on, from the JSON text `given` of
+/// `{ "claims", "amendments", "refused" }`: the unit's claims in the plan, each
+/// `<name>@<version>`; each amendment of the attempt, whole, in the store's
+/// order; and the ids of those that were refused. It gives the JSON text of
+/// `{ "claims", "last" }`: the versions that the attempt rests on, and the id
+/// of the last amendment that counts, or null. The next amendment of the
+/// attempt follows that one.
+///
+/// The caller gives in `refused` each amendment that was refused for
+/// `follows`, `claims` or `made_by`, by [`amendments`] or by an earlier answer
+/// of the drive. One that waits is not refused, and counts, since planning has
+/// answered for the unit. One that a host answered `not_kept` is no refusal
+/// either: its text has a fault, which planning does not answer again by
+/// itself. An attempt is one launch, so an amendment of another launch of the
+/// unit is left out.
+///
+/// A host gives these versions as the rules of a started unit to the
+/// `waiting` of the brief's module, and the refused ids of the drive as the
+/// `refused_amendments` of what is due.
+///
+/// Throws an `Error` whose words name the text that cannot be read
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment;
+/// a-rule-two-tools-apply-has-one-owner).
+#[wasm_bindgen]
+pub fn rests_on(given: &str) -> Result<String, JsError> {
+    crate::rests_on_json(given).map_err(|words| JsError::new(&words))
+}
+
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
@@ -175,11 +244,22 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
 /// `{ "request_merge": <id> }` or
 /// `{ "cancel_merge": <id> }`, in the order in which each is done
-/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
+/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
+///
+/// `amended` is the JSON text of a list of the amendments that ended tries had,
+/// each `{ "launch", "amendment" }` with the event's whole `amendment`, whether or
+/// not a place took it. A unit that is tried again after such a try is not due
+/// until planning has answered for it: until its plan names no version that the
+/// amendment replaced. The caller leaves out each that it refused for `follows`,
+/// `claims` or `made_by`, and gives each other for as long as the unit is in work.
+/// It gives the unit to `waiting` as `waits-for-planning` meanwhile. The same list
+/// as `amended` in a standing has `judge` and `judge_event` refuse the unit's start
+/// under `unit-waits-for-planning`, and stands here where this one is left out.
+/// With neither, the unit starts on words that its branch can be past. Throws an
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
-pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
-    crate::due_json(standing, places).map_err(|words| JsError::new(&words))
+pub fn due(standing: &str, places: &str, amended: Option<String>) -> Result<String, JsError> {
+    crate::due_json(standing, places, amended.as_deref()).map_err(|words| JsError::new(&words))
 }
 
 /// Gives the brief of the launch on `drive`, by its id, of the unit whose id

@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 use rollway_rules::Standing;
 use serde_json::json;
 
+use super::amendments;
 use super::proposals::own;
 use super::{names, next_command, one_waiting, unit, Host, Outcome, Refused, PROPOSALS};
 use crate::ledger::Told;
@@ -55,7 +56,11 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         .map_err(Refused::Words)?;
     let (standing, id, columns, acts, read) = match read {
         Ok(proposal) => proposal,
-        Err((standing, found)) => return found.map(|found| unit::shown(host, &standing, &found)),
+        Err((standing, found)) => {
+            let found = found?;
+            let standing = amendments::known(host, &standing).await?;
+            return Ok(unit::shown(host, &standing, &found));
+        }
     };
     let (over, client, ledger, not_yet) = read;
     let told = Told {

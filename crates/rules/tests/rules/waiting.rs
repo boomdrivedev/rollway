@@ -44,6 +44,7 @@ fn starts_within_a_minute(signed: &[u8], unanswered: &[bool]) -> Result<(), Test
         rule: one.rule.clone(),
         binds: one.binds.clone(),
         accepted_in: None,
+        supersedes: Vec::new(),
         intents: Vec::new(),
         held_in: Vec::new(),
         judged: Vec::new(),

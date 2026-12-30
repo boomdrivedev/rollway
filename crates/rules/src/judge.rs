@@ -9,6 +9,7 @@ use crate::act::{
     Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration,
     SetPolicy, UnownBolt,
 };
+use crate::again::is_answered;
 use crate::parts;
 use crate::plan::{
     on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, Owner, OwnerSource, Plan,
@@ -60,7 +61,10 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::AddUnit(add) => add_unit(standing, add),
         Act::MoveBolt(moved) => reorder(standing, moved),
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
-        Act::StartUnit(on) => start_unit(&mut standing.plan, &on.unit),
+        Act::StartUnit(on) => {
+            is_answered(standing, &on.unit)?;
+            start_unit(&mut standing.plan, &on.unit)
+        }
         Act::StartTry(start) => tries::start(standing, start),
         Act::MergeUnit(on) => tries::merge(standing, &on.unit),
         Act::FinishTry(end) => tries::finish(standing, end),

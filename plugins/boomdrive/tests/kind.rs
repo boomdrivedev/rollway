@@ -1,11 +1,11 @@
 //! The packages of the kind `rollway/plan`, one for each version, read as
 //! flume reads them from the source `rollway`, and their statechart: where
 //! each end of each stage takes the run, and what each agent stage sets;
-//! and the package of `rollway/bolt`, a bolt's base place. No
-//! test reads a prompt for its words (no-task-reads-markdown): each is
-//! found by its path, and held to its bytes where a drive has taken it. What
-//! a prompt shows as an example is a file of `tests/examples/`, which the
-//! prompt's writers keep equal to it.
+//! and the package of `rollway/bolt`, a bolt's base place. No test reads a
+//! prompt for its words (no-task-reads-markdown): each is found by its path,
+//! and held to its bytes where a drive has taken it. What a prompt shows as an
+//! example is a file of `tests/examples/`, which the prompt's writers keep
+//! equal to it.
 
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
@@ -17,7 +17,7 @@ use weir_kinds::{read_package_dir, Identity};
 const VERSIONS: [u32; 2] = [1, 2];
 /// The versions that plan new work by reasoning and changed work by
 /// packets.
-const REASONS: [u32; 5] = [3, 4, 5, 7, 8];
+const REASONS: [u32; 6] = [3, 4, 5, 7, 8, 9];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -204,7 +204,7 @@ fn each_package_is_read() {
     assert_eq!(held, kinds);
 }
 
-/// Versions 3 to 8 read through weir's kinds crate: each one statechart kind
+/// Versions 3 to 9 read through weir's kinds crate: each one statechart kind
 /// at its version that does not land, with its seven states.
 #[test]
 fn the_versions_that_reason_read_as_flume_reads_them() {
@@ -236,7 +236,7 @@ fn the_versions_that_reason_read_as_flume_reads_them() {
     }
 }
 
-/// The two commands of versions 3 to 8: the walk's exit takes the run to the model
+/// The two commands of versions 3 to 9: the walk's exit takes the run to the model
 /// that what is due needs, and each refusal of `propose` to the session
 /// that wrote what it refuses. No transition reads another failure.
 #[test]
@@ -265,7 +265,7 @@ fn the_commands_of_the_versions_that_reason() {
     }
 }
 
-/// The agent stages of versions 3 to 8: each its model, its window, its prompt inside
+/// The agent stages of versions 3 to 9: each its model, its window, its prompt inside
 /// the package, its deliverable and where its pass goes.
 #[test]
 fn the_agents_of_the_versions_that_reason() {
@@ -299,12 +299,12 @@ fn the_agents_of_the_versions_that_reason() {
     }
 }
 
-/// Versions 4 to 8 run as version 3 does, state for state: their session
+/// Versions 4 to 9 run as version 3 does, state for state: their session
 /// stops short for an answer inside `plan`, which moves no state and counts
 /// against no bound.
 #[test]
 fn the_versions_that_ask_change_no_state_of_the_chart() {
-    for version in [4, 5, 7, 8] {
+    for version in [4, 5, 7, 8, 9] {
         assert_eq!(states(version), states(3), "version {version}");
     }
 }
@@ -448,6 +448,44 @@ fn what_version_4_writes_is_read_by_the_rollway_of_version_3() {
         let of = |version| std::fs::read(package(version).join(prompt)).unwrap();
         assert!(of(4) == of(3), "{prompt} is that of version 3");
     }
+}
+
+/// Each example answer of version 9's two prompts that answer packets holds no
+/// field but those of the versions before and `change`; one of each prompt is an
+/// amend of a started unit with its words and its change; and `settle` is told of
+/// the clash of a started unit.
+#[test]
+fn what_version_9_says_of_a_started_unit() {
+    let read = |file: &str| -> serde_json::Value {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+        serde_json::from_str(&std::fs::read_to_string(path.join(file)).unwrap()).unwrap()
+    };
+    let known = [
+        "answers[].bolt",
+        "answers[].goal",
+        "answers[].why",
+        "answers[].change",
+    ];
+    for file in ["plan@9-answers.json", "plan@9-settled.json"] {
+        let shown = read(file);
+        let mut found = BTreeSet::new();
+        fields(&shown, "", &mut found);
+        let is_known = |field: &&String| {
+            known.contains(&field.as_str()) || ANSWER_FIELDS.contains(&field.as_str())
+        };
+        let unknown: Vec<_> = found.iter().filter(|field| !is_known(field)).collect();
+        assert!(unknown.is_empty(), "{file} holds {unknown:?}");
+        let answers = shown["answers"].as_array().unwrap().iter();
+        let changes: Vec<_> = answers
+            .filter(|answer| answer.get("change").is_some())
+            .collect();
+        assert_eq!(changes.len(), 1, "{file}");
+        assert_eq!(changes[0]["answer"], "amend", "{file}");
+        assert!(changes[0]["words"].is_string(), "{file}");
+    }
+    let clashes = read("plan@9-clashes.json");
+    let clashes = clashes.as_array().unwrap();
+    assert!(clashes.iter().any(|kind| kind == "unit-started"));
 }
 
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its

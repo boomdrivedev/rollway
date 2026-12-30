@@ -1,7 +1,7 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
 //! clone, the kinds that can run there, the launch of a place and the end of
-//! one, and a place's status:
+//! one, the hand-over of an amendment, and a place's status:
 //! its stages, the head of its branch, its tasks, what its agent does, and
 //! the hold or the role that its next move waits for.
 //! Each is the program `flume` of the
@@ -11,7 +11,7 @@
 //! (a-reader-keeps-its-own-position).
 //!
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
-//! good (a-call-that-can-wait-never-holds-a-queue): a read or a done at the
+//! good (a-call-that-can-wait-never-holds-a-queue): a read, a done or an amendment at the
 //! family's limit for a try, a launch at [`LAUNCH_FOR`], the ask for a bolt's merge,
 //! or its cancel, at [`SUBMIT_FOR`], and a follow's read of a place, which holds
 //! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
@@ -23,6 +23,8 @@
 //! (a-launch-belongs-to-the-unit-whose-start-names-its-id), so the pass finds
 //! that place there, or asks for the same launch again.
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -36,6 +38,7 @@ use time::OffsetDateTime;
 use weir_bounded::{Halt, Stopped, TRY_FOR};
 use weir_resident::children::{Call, Ended, Run};
 
+use crate::events::v1::UnitAmendment;
 use crate::programs;
 
 /// The program.
@@ -129,8 +132,10 @@ pub struct Launch {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Unlaunched {
     pub words: String,
-    /// Whether flume itself refused it, in its own words. Else nobody knows
-    /// what flume did: it did not run, did not end in time or broke.
+    /// Whether flume itself refused it, in its own words, or knows no such
+    /// option as one of the launch's. flume reads its options before it does
+    /// anything, so it then made nothing. Else nobody knows what flume did: it
+    /// did not run, did not end in time or broke.
     pub is_refusal: bool,
 }
 
@@ -161,6 +166,13 @@ pub fn takes_no_id(words: &str) -> bool {
         || words.contains("whose launches with an id come as its offers")
 }
 
+/// Whether flume says in `words` that it knows no such option as one that it
+/// was given.
+fn knows_no_option(words: &str) -> bool {
+    let mut lines = words.lines();
+    lines.any(|line| line.starts_with("error: unexpected argument '"))
+}
+
 /// flume's own line where it refused a launch in `words` because of the
 /// launch's priority: a number that it does not take, or a flume that takes
 /// none. It then made nothing. The quote tells the option from a place's
@@ -172,7 +184,8 @@ pub fn refuses_priority(words: &str) -> Option<String> {
 }
 
 /// The reads of flume, each of which has a limit, as their calls name them.
-const READS: [&str; 6] = [LAUNCHES, CLONE, STATUS, LINE, LIST, STORE];
+const READS: [&str; 7] = [LAUNCHES, CLONE, STATUS, LINE, LIST, STORE, AMEND];
+const AMEND: &str = "flume amend";
 const LAUNCHES: &str = "flume launches";
 const CLONE: &str = "flume clone";
 const STATUS: &str = "flume status";
@@ -206,8 +219,25 @@ pub fn plainly(words: &str) -> String {
     })
 }
 
+/// The most characters of flume's words that the plan keeps of an end.
+const RECORDED: usize = 4_000;
+
+/// flume's `words` for the end of a launch as Rollway's store takes them: with
+/// a stand-in for each path of the computer and each secret, as weir finds
+/// them (a-rule-two-tools-apply-has-one-owner), and cut to [`RECORDED`]
+/// characters, the last of which is then `…`. The cut comes last, since no
+/// beginning of cleaned words holds a path or a secret.
+pub fn recorded(words: &str) -> String {
+    let cleaned = weir_words::clean(words, &weir_words::Known::default()).words;
+    if cleaned.chars().count() <= RECORDED {
+        return cleaned;
+    }
+    let kept = cleaned.chars().take(RECORDED - 1);
+    kept.chain(['…']).collect()
+}
+
 /// The kinds of Rollway's own plugin that it launches.
-const KINDS: [&str; 2] = ["rollway/plan@8", "rollway/bolt@1"];
+const KINDS: [&str; 2] = ["rollway/plan@9", "rollway/bolt@1"];
 
 /// The command that locks the kind that flume refused a launch of in
 /// `words`, because neither the repository nor the host locks it, and with
@@ -276,6 +306,11 @@ pub struct Place {
     pub holds: Vec<Held>,
     /// The run of a kind with a statechart.
     pub statechart: Option<Chart>,
+    /// Each amendment that the place holds, whole, in the order kept, also once
+    /// the place is over. A flume that takes none gives none of them, and that
+    /// is not the same as an empty list.
+    #[serde(deserialize_with = "or_none")]
+    amendments: Option<Vec<Value>>,
     /// The fixes that flume launched for a base place, each live or ended.
     pub fixes: Vec<Fix>,
     /// The checks that sluice says failed the submission. flume gives none of
@@ -468,6 +503,16 @@ impl Place {
         let is_live = |fix: &Fix| fix.ended == "live";
         let waits = self.waiting_on.as_ref();
         waits.is_some_and(Waiting::is_for_a_request) && !self.fixes.iter().any(is_live)
+    }
+
+    /// Each amendment that the place holds, whole, in the order kept, or why
+    /// that is not known.
+    pub fn amendments(&self) -> Result<Vec<UnitAmendment>, String> {
+        let held = self.amendments.as_deref();
+        held.map_or_else(
+            || Err(TAKES_NONE.to_owned()),
+            |held| each_amendment(STATUS, held),
+        )
     }
 
     /// The hold on the move that the place waits for now, or none. A hold on
@@ -1058,6 +1103,122 @@ pub fn merge_requests(run: &dyn Run, drive: &str) -> Result<Option<Vec<MergeRequ
     Ok(store.merge_requests)
 }
 
+/// Why an amendment waits where flume's status of a place names none, not even
+/// that there is none.
+const TAKES_NONE: &str =
+    "this flume takes no amendments: its status of the place does not say which it holds";
+
+/// The amendments `held` that the answer of `what` gives.
+fn each_amendment(what: &str, held: &[Value]) -> Result<Vec<UnitAmendment>, String> {
+    let each = held.iter().map(|one| read(what, one.clone()));
+    each.collect()
+}
+
+/// The amendments of each place that flume's store of `drive` holds, by the
+/// place's id there, or why those of a place are not known. The store keeps a
+/// place after flume removed it
+/// (flumes-store-keeps-each-place-after-its-document-goes).
+pub type Kept = BTreeMap<String, Result<Vec<UnitAmendment>, String>>;
+
+/// Reads the [`Kept`] amendments of `drive`.
+pub fn kept_places(run: &dyn Run, drive: &str) -> Result<Kept, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        stores: Vec<Store>,
+    }
+    #[derive(Deserialize)]
+    struct Store {
+        drive: String,
+        #[serde(default)]
+        places: Vec<Value>,
+    }
+    let mut command = Command::new(FLUME);
+    command.args(["store", "--json"]);
+    let answer = asked(run, Call::new(STORE, command, TRY_FOR))?;
+    let stores = read::<Answer>(STORE, answer)?.stores;
+    let store = stores.into_iter().find(|store| store.drive == drive);
+    let store = store.ok_or_else(|| format!("flume gives no open store of the drive {drive}"))?;
+    let places = store.places.into_iter().filter_map(|place| {
+        let held = place["amendments"].as_array();
+        let held = held.map_or_else(
+            || Err("flume's store does not say which amendments the place took".to_owned()),
+            |held| each_amendment(STORE, held),
+        );
+        Some((place["id"].as_str()?.to_owned(), held))
+    });
+    Ok(places.collect())
+}
+
+/// flume's answer to an amendment, in the published form.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "answer", rename_all = "snake_case")]
+pub enum Amended {
+    /// The place holds it. Where the place's work is in the merge queue, that
+    /// work can land without it.
+    Kept { queued: bool },
+    /// The place's work is over.
+    Refused { reason: Over },
+    /// The fault is the amendment's own. It is final for the amendment's id,
+    /// and the amendments after it go on.
+    NotKept { reason: Fault },
+}
+
+/// How the work ended that takes no amendment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Over {
+    Landed,
+    Ended,
+}
+
+/// Why flume does not keep an amendment.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Fault {
+    SecretInWords,
+    SecretInChange,
+    PathInWords,
+    PathInChange,
+    NoAgent,
+    Follows,
+    Other,
+}
+
+/// Asks flume to keep `amendment` with the place at the location `place`,
+/// whole and as it was written. flume answers the same id with the same
+/// answer again. Its answer is read whatever its exit code, and any other than
+/// the published ones is why nobody knows what became of the amendment.
+pub fn amend(run: &dyn Run, place: &Path, amendment: &UnitAmendment) -> Result<Amended, String> {
+    let unwritten =
+        |error: std::io::Error| format!("the amendment is not written for flume to read: {error}");
+    let mut file = tempfile::Builder::new()
+        .prefix("rollway-amendment-")
+        .suffix(".json")
+        .tempfile()
+        .map_err(unwritten)?;
+    serde_json::to_writer(&mut file, amendment).map_err(|error| unwritten(error.into()))?;
+    file.flush().map_err(unwritten)?;
+    let mut command = Command::new(FLUME);
+    command
+        .arg("amend")
+        .arg(place)
+        .arg("--amendment")
+        .arg(file.path())
+        .arg("--json");
+    let call = Call::new(AMEND, command, TRY_FOR);
+    let ended = run
+        .output(call, &Halt::default())
+        .map_err(|error| format!("{AMEND} did not run: {error}"))?;
+    if ended.stopped.is_some() {
+        return Err(weir_bounded::stopped(AMEND, HOST, TRY_FOR));
+    }
+    let answer = serde_json::from_slice::<Value>(&ended.stdout).ok();
+    let read = answer
+        .clone()
+        .and_then(|answer| serde_json::from_value(answer).ok());
+    read.ok_or_else(|| refusal(AMEND, &ended, answer))
+}
+
 /// Asks flume, by the request `number`, to merge the base place of `launch`
 /// at the commit `head`, or takes that request back where `head` is none,
 /// and gives the request as flume's store then holds it. The same number
@@ -1164,7 +1325,11 @@ fn launched(run: &dyn Run, launch: &Launch) -> Result<Made, Unlaunched> {
         run,
         Call::new("flume launch", command, LAUNCH_FOR),
         &Halt::default(),
-    )?;
+    )
+    .map_err(|why| Unlaunched {
+        is_refusal: why.is_refusal || knows_no_option(&why.words),
+        ..why
+    })?;
     // An earlier ask of the same launch got no answer, and made the place.
     if let Some(place) = answer["already_launched"]["place"].as_str() {
         return Ok(Made {
@@ -1354,9 +1519,9 @@ mod tests {
             let answer = json!({"refused": {"refusal": {"reason": reason}}});
             Answer::code(1).stdout(answer.to_string())
         };
-        for (refused, is_refusal) in [
-            (Answer::code(2).stderr("error: unexpected argument '--id' found"), false),
-            (refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"), true),
+        for refused in [
+            Answer::code(2).stderr("error: unexpected argument '--id' found"),
+            refusal("the launch gives the id lch-1 on the attached drive d1, whose launches with an id come as its offers: give no id, or name no drive"),
         ] {
             struct Refusing(Mutex<Vec<bool>>, Answer);
             impl Run for Refusing {
@@ -1368,7 +1533,7 @@ mod tests {
             let run = Refusing(Mutex::default(), refused);
             let why = launch(&run, &named).unwrap_err();
             assert!(takes_no_id(&why.words), "{why:?}");
-            assert_eq!(why.is_refusal, is_refusal);
+            assert!(why.is_refusal, "{why:?}");
             assert_eq!(*run.0.lock().unwrap(), [true]);
         }
         let answer =
@@ -1378,6 +1543,135 @@ mod tests {
             launch(&run, &named).unwrap().store_id.as_deref(),
             Some(PLACE)
         );
+    }
+
+    /// An amendment that follows `follows`, whole.
+    fn an_amendment(follows: Option<&str>) -> Value {
+        json!({
+            "id": "6e1b9d3f5a7c4e2b8d0f6a1c3e5b7d92",
+            "follows": follows,
+            "made_by": PLACE,
+            "claims": [{"claim": "a-rule@ba9876543210", "replaces": "a-rule@0123456789ab"}],
+            "words": "The new words.",
+            "change": "What to change.",
+        })
+    }
+
+    /// The amendments `held` as JSON, or the words of why they are not known.
+    fn as_json(held: Result<Vec<UnitAmendment>, String>) -> Result<Vec<Value>, String> {
+        let json = |one| serde_json::to_value(one).unwrap();
+        held.map(|held| held.into_iter().map(json).collect())
+    }
+
+    /// The amendments of a place's status, by an example of the answer that is
+    /// made after flume's plan `a-places-agent-gets-each-amendment` at its
+    /// commit e90a2acead: none, two whole and in their order, and a status
+    /// that lacks the field, or gives it in another form.
+    #[test]
+    fn the_amendments_of_a_place_by_flumes_plan() {
+        let two = [an_amendment(None), an_amendment(Some(PLACE))];
+        let cases = [
+            (json!({"amendments": []}), Ok(Vec::new())),
+            (json!({"amendments": two}), Ok(two.to_vec())),
+            (json!({}), Err(TAKES_NONE)),
+            (json!({"amendments": "none"}), Err(TAKES_NONE)),
+        ];
+        for (mut place, expected) in cases {
+            place["store_id"] = json!(PLACE);
+            let answer = json!({"status": {"places": [place]}});
+            let run = answering(Answer::code(0).stdout(answer.to_string()));
+            let held = status(&run, Path::new("/clones/rollway"), "change--first");
+            let held = held.unwrap().unwrap();
+            assert_eq!(held.store_id.as_deref(), Some(PLACE));
+            assert_eq!(as_json(held.amendments()), expected.map_err(str::to_owned));
+        }
+        let answer = json!({"status": {"places": [{"amendments": [{"id": PLACE}]}]}});
+        let run = answering(Answer::code(0).stdout(answer.to_string()));
+        let held = status(&run, Path::new("/clones/rollway"), "change--first");
+        let why = held.unwrap().unwrap().amendments().unwrap_err();
+        assert!(why.contains("missing field"), "{why}");
+    }
+
+    /// The amendments of each place of a drive's store, a removed one too, by
+    /// an example made after the same plan of flume's; and a store that does
+    /// not say which a place took.
+    #[test]
+    fn the_amendments_of_a_removed_place_by_flumes_plan() {
+        let two = [an_amendment(None), an_amendment(Some(PLACE))];
+        let answer = json!({"stores": [
+            {"store": "flume_d2", "drive": "d2", "places": [{"id": PLACE, "amendments": []}]},
+            {"store": "flume_d1", "drive": "d1", "places": [
+                {"id": PLACE, "ended": {"outcome": "landed"}, "amendments": two},
+                {"id": "none", "amendments": []},
+                {"id": "older"},
+            ]},
+        ], "closed": []});
+        let run = answering(Answer::code(0).stdout(answer.to_string()));
+        let mut kept = kept_places(&run, "d1").unwrap();
+        assert_eq!(as_json(kept.remove(PLACE).unwrap()), Ok(two.to_vec()));
+        assert_eq!(as_json(kept.remove("none").unwrap()), Ok(Vec::new()));
+        let why = kept.remove("older").unwrap().unwrap_err();
+        assert!(why.contains("does not say which amendments"), "{why}");
+        assert!(kept.is_empty());
+        let why = kept_places(&run, "d3").unwrap_err();
+        assert!(why.contains("no open store of the drive d3"), "{why}");
+    }
+
+    /// Each published answer to an amendment, whatever the exit code, and each
+    /// other as its words, by examples made after the same plan of flume's.
+    /// The file holds the amendment as it was written.
+    #[test]
+    fn each_answer_to_an_amendment_by_flumes_plan() {
+        struct Reading(Answer, Mutex<Vec<Value>>);
+        impl Run for Reading {
+            fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                let arguments: Vec<_> = call.command().get_args().collect();
+                let file = std::fs::read(arguments[3])?;
+                self.1.lock().unwrap().push(serde_json::from_slice(&file)?);
+                answering(self.0.clone()).output(call, halt)
+            }
+        }
+        let given = an_amendment(Some(PLACE));
+        let amendment: UnitAmendment = serde_json::from_value(given.clone()).unwrap();
+        let answered = |code, stdout: String| {
+            let run = Reading(Answer::code(code).stdout(stdout), Mutex::default());
+            let answer = amend(&run, Path::new("/places/first"), &amendment);
+            assert_eq!(*run.1.lock().unwrap(), std::slice::from_ref(&given));
+            answer
+        };
+        for queued in [false, true] {
+            let kept = json!({"answer": "kept", "queued": queued});
+            assert_eq!(answered(0, kept.to_string()), Ok(Amended::Kept { queued }));
+        }
+        for (word, reason) in [("landed", Over::Landed), ("ended", Over::Ended)] {
+            let refused = json!({"answer": "refused", "reason": word});
+            let expected = Ok(Amended::Refused { reason });
+            assert_eq!(answered(1, refused.to_string()), expected);
+        }
+        for (word, reason) in [
+            ("secret_in_words", Fault::SecretInWords),
+            ("secret_in_change", Fault::SecretInChange),
+            ("path_in_words", Fault::PathInWords),
+            ("path_in_change", Fault::PathInChange),
+            ("no_agent", Fault::NoAgent),
+            ("follows", Fault::Follows),
+            ("other", Fault::Other),
+        ] {
+            let not_kept = json!({"answer": "not_kept", "reason": word});
+            let expected = Ok(Amended::NotKept { reason });
+            assert_eq!(answered(1, not_kept.to_string()), expected);
+        }
+        let behind = json!({"refused": {"reason": "the store of d1 is behind"}});
+        let unknown = json!({"answer": "not_kept", "reason": "too_long"});
+        for (code, stdout, words) in [
+            (1, behind.to_string(), "the store of d1 is behind"),
+            (1, unknown.to_string(), "too_long"),
+            (0, json!({"answer": "kept"}).to_string(), "kept"),
+            (2, String::new(), "said nothing"),
+        ] {
+            let why = answered(code, stdout).unwrap_err();
+            assert!(why.contains(words), "{why}");
+        }
     }
 
     /// The arguments of each call, as flume's command line takes them: a
@@ -1400,6 +1694,8 @@ mod tests {
             ..a_launch()
         };
         launch(&script, &plain).unwrap_err();
+        let amendment = serde_json::from_value(an_amendment(None)).unwrap();
+        amend(&script, Path::new("/places/first"), &amendment).unwrap_err();
         let calls = script.calls();
         assert!(calls.iter().all(|call| call.program == "flume"));
         assert!(calls.iter().all(|call| call.input.is_none()));
@@ -1407,6 +1703,12 @@ mod tests {
             .iter()
             .map(|call| call.arguments.iter().map(String::as_str).collect())
             .collect();
+        // The file is another at each call, and is gone after it.
+        let file = arguments[4][3];
+        assert!(
+            file.ends_with(".json") && !Path::new(file).exists(),
+            "{file}"
+        );
         let start = [
             "launch",
             "--json",
@@ -1442,6 +1744,7 @@ mod tests {
                 vec!["clone", "--json", "boomdrivedev/rollway"],
                 [&start[..], &whole].concat(),
                 [&start[..], &["--brief=--The words."]].concat(),
+                vec!["amend", "/places/first", "--amendment", file, "--json"],
             ]
         );
     }
