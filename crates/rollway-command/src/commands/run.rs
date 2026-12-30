@@ -88,6 +88,9 @@ fn unwritten(why: &str) -> String {
 /// yet.
 const NEXT: &str = "; the next pass reads it again and records it";
 
+/// The same of a refusal, of which flume's store need hold no record.
+const ASKS_AGAIN: &str = "; the next pass asks flume for the launch again";
+
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
 ///
@@ -1275,7 +1278,7 @@ impl Pass {
             .extend(taken.moved.into_iter().map(|run| Unrecorded {
                 unit: run.unit,
                 number: run.number,
-                why: format!("{why}{NEXT}"),
+                why: format!("{why}{}", run.number.map_or(ASKS_AGAIN, |_| NEXT)),
                 is_end: false,
             }));
     }
@@ -3286,6 +3289,36 @@ mod fails {
             let starts = starts.filter(|name| name == "v1.WorkAttemptStarted");
             assert_eq!(starts.count(), 1);
         });
+    }
+
+    /// Ends that the store did not take: the next pass reads one of flume's
+    /// store again, and asks flume again where it refused the launch.
+    #[test]
+    fn ends_that_the_store_does_not_take() {
+        let moved = [("read", Some(31)), ("refused", None)].map(|(name, number)| Moved {
+            unit: Named {
+                unit: id(0xc1),
+                repository: "acme/atlas".into(),
+                name: name.into(),
+            },
+            state: UnitState::CameBack,
+            number,
+            branch: None,
+            commit: None,
+            launch: None,
+        });
+        let taken = Taken {
+            moved: moved.to_vec(),
+            ..Taken::default()
+        };
+        let mut pass = Pass::default();
+        pass.lost(taken, "the store is held");
+        let why: Vec<&str> = pass.unrecorded.iter().map(|each| &*each.why).collect();
+        let expected = [
+            "the store is held; the next pass reads it again and records it",
+            "the store is held; the next pass asks flume for the launch again",
+        ];
+        assert_eq!(why, expected);
     }
 
     #[test]
