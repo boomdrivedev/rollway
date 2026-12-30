@@ -252,7 +252,9 @@ has `as_last_read`. A command that only reads, `rollway plan`, `show`,
 `proposals` or `status`, answers from that copy at once where no connection
 to the cloud can be made, and waits 2 seconds for each answer of a cloud
 that it reaches. Any other command says after 2 seconds that it waits. A planning run's commands are refused there instead,
-since the run acts on what it reads.
+since the run acts on what it reads. On a computer that keeps no key for
+the cloud, no command waits for it: the first line, or the refusal, says so
+at once, and how to attach the computer again.
 
 **The member's key.** A command that needs the member's key takes the
 file that `--key` names, else asks timber, which keeps the name of the

@@ -84,6 +84,7 @@ pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
     let mut ledger = Given::members();
     ledger.as_last_read = Some(AsLastRead {
         since: Some(since.to_owned()),
+        has_no_key: false,
     });
     host.store = host.store.clone().by_ledger(Arc::new(ledger));
     since
@@ -230,14 +231,29 @@ pub(crate) fn last_ran(host: &Host, at: &str) {
 pub(crate) fn with_a_silent_cloud(kit: &Kit, host: &mut Host) {
     let accounts = open::tests::accounts(&kit.state().join("accounts"));
     open::tests::attach(accounts.folder(), "a", &[("local", open::tests::ROLLWAYS)]);
-    host.store = DriveStore::new(
+    host.store = through(kit, accounts);
+}
+
+/// The drive `local`'s store on a computer that keeps no key for the cloud at
+/// `origin`, which its account `a` names.
+pub(crate) fn with_no_key(kit: &Kit, origin: &str) -> DriveStore {
+    let folder = kit.state().join("accounts");
+    let rollways = [("local", open::tests::ROLLWAYS)];
+    open::tests::attach_at(origin, &folder, "a", &rollways);
+    let keys = Arc::new(open::tests::NoKeys);
+    through(kit, open::Accounts::with_keys(&folder, keys))
+}
+
+/// The drive `local`'s store of `kit`, attached through `accounts`.
+fn through(kit: &Kit, accounts: open::Accounts) -> DriveStore {
+    DriveStore::new(
         Some(kit.data().to_path_buf()),
         Some(kit.state().to_path_buf()),
         local(),
         Some(accounts),
         build(),
     )
-    .by_ledger(Arc::new(Given::members()));
+    .by_ledger(Arc::new(Given::members()))
 }
 
 /// Attaches the drive `local` of `host` to a stand-in for the cloud that

@@ -978,8 +978,8 @@ mod tests {
     use super::*;
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, no_bolt, AT, PLACE};
-    use crate::store::cloud::REACHED_IN;
-    use crate::store::drive_store::{ASKS, PULL_FOR};
+    use crate::store::cloud::{REACHED_IN, USUALLY_IN};
+    use crate::store::drive_store::{Reached, ASKS, PULL_FOR};
     use crate::store::open::tests::{attach, ROLLWAYS};
 
     /// The `v1.UnitStarted` of the unit `unit`, as the cloud's broker writes
@@ -1117,6 +1117,51 @@ mod tests {
             let why = plan.json["as_last_read"]["why"].as_str().unwrap();
             assert!(why.starts_with("no connection to 127.0.0.1:9"), "{why}");
         });
+    }
+
+    /// A computer that keeps no key for the cloud: a read and a write each say
+    /// so with what to do and wait for nothing, whether the cloud answers or
+    /// is out of reach, and a planning run's read is refused in the same words
+    /// (drive-store, "A computer with no key").
+    #[test]
+    fn a_computer_with_no_key() {
+        for is_in_reach in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let (store, cloud) = support::synced(&kit).await;
+                host.store = store;
+                let units = [no_bolt(&id(0xc1), "tidy")];
+                support::approved(&host, id(0xa1), &[], &units).await;
+                let origin = if is_in_reach {
+                    cloud.origin.as_str()
+                } else {
+                    "http://127.0.0.1:9"
+                };
+                let words = format!(
+                    "this computer has no key for the cloud, so it can't sign in there. Attach \
+                     it again: take an attach code at {origin}/a/a/machines, and run the \
+                     command that the page shows with it"
+                );
+
+                let begun = Instant::now();
+                host.store = support::with_no_key(&kit, origin);
+                let plan = looked(&mut host, None).await;
+                let line = format!("As last read: {words}. It last held all");
+                assert!(plan.text().starts_with(&line), "{}", plan.text());
+                assert!(plan.text().contains("tidy"), "{}", plan.text());
+                assert_eq!(plan.json["as_last_read"]["why"], words);
+
+                let store = support::with_no_key(&kit, origin);
+                let queued = started(&id(0xc1), 1);
+                let event = crate::events::Event::read("v1.UnitStarted", queued).unwrap();
+                assert_eq!(store.write(&event).await.unwrap(), Reached::Waits);
+
+                let store = support::with_no_key(&kit, origin).from_source();
+                let refused = store.reading(|reading| reading.count()).await;
+                assert_eq!(refused.unwrap_err(), words);
+                assert!(begun.elapsed() < USUALLY_IN, "{:?}", begun.elapsed());
+            });
+        }
     }
 
     /// A command that writes waits its whole bound for the cloud, and says so

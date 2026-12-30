@@ -26,7 +26,7 @@ use weir_terminal::{Look, Page};
 use crate::not_judged;
 use crate::pages;
 use crate::sign::Keys;
-use crate::store::drive_store::WriteError;
+use crate::store::drive_store::{Cause, WriteError};
 use crate::store::DriveStore;
 use crate::timber::Ask;
 
@@ -257,15 +257,14 @@ fn as_last_read(store: &DriveStore, outcome: Outcome) -> Outcome {
             format!("It last held all that the cloud holds at {since}{old}")
         },
     );
-    let why = behind.within.map_or_else(
-        || "the cloud can't be reached now".to_owned(),
-        |within| {
-            format!(
-                "this host's copy of the plan did not catch up with the cloud within {} seconds",
-                within.as_secs()
-            )
-        },
-    );
+    let why = match &behind.cause {
+        Cause::NoKey(told) => told.clone(),
+        Cause::Unreached => "the cloud can't be reached now".to_owned(),
+        Cause::Within(within) => format!(
+            "this host's copy of the plan did not catch up with the cloud within {} seconds",
+            within.as_secs()
+        ),
+    };
     let line = format!("As last read: {why}. {last}.");
     let mut refused = match outcome {
         Ok(mut answer) => {

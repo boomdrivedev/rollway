@@ -377,7 +377,10 @@ mod tests {
             );
 
             let old = Given {
-                as_last_read: Some(AsLastRead { since: None }),
+                as_last_read: Some(AsLastRead {
+                    since: None,
+                    has_no_key: false,
+                }),
                 ..Given::default()
             };
             host.store = host.store.clone().by_ledger(Arc::new(old));
