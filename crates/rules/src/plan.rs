@@ -143,6 +143,12 @@ pub struct Bolt {
     /// text where it did not, as `policy` is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub came_back: bool,
+    /// Whether its try has started, from the start that names the try's launch
+    /// until that launch ends with nothing merged
+    /// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). Left out of
+    /// the text where it has not, as `came_back` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub started: bool,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks

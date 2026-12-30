@@ -452,6 +452,7 @@ fn close(plan: &mut Plan, bolt: &str) -> Result<(), Refusal> {
     if let Some(closed) = plan.bolt_mut(bolt) {
         closed.state = BoltState::Closed;
         closed.came_back = false;
+        closed.started = false;
     }
     Ok(())
 }

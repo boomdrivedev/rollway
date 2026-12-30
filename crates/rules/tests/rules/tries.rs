@@ -726,17 +726,84 @@ fn a_unit_that_waits_for_planning_has_no_start() {
     }
 }
 
-/// The plan holds nothing of a bolt's start, whatever its number.
+/// The start of the try number `attempt` of the bolt, from `branch`.
+fn bolt_start(attempt: usize, branch: &str) -> Value {
+    let mut start = start_of(BOLT, attempt, branch);
+    start["work"] = json!(bolt());
+    start["launch"] = json!(launch_id(DRIVE, WorkType::Bolt, &id(BOLT), attempt));
+    start
+}
+
+/// A bolt's start is of its next try, by a launch that no try had, from no
+/// bolt's branch, once for each try, and only while the bolt is open and waits
+/// for no answer. It changes nothing but that the bolt has started.
 #[test]
-fn a_bolts_start_changes_nothing() {
+fn a_bolts_start_names_its_launch_and_its_number() {
     let mut standing = planned();
-    let before = standing.clone();
-    for attempt in [1, 7] {
-        let mut started = start_of(BOLT, attempt, "main");
-        started["work"] = json!(bolt());
-        takes(&mut standing, STARTED, started);
-        assert_eq!(standing, before);
+    let refused = |standing: &Standing, start| refuses(standing, STARTED, start);
+    let text = serde_json::to_string(&standing).unwrap();
+    assert!(!text.contains("started"), "{text}");
+    assert_eq!(serde_json::from_str::<Standing>(&text).unwrap(), standing);
+
+    assert_eq!(
+        refused(&standing, bolt_start(2, "main")),
+        Rule::LaunchNotLast
+    );
+    assert_eq!(
+        refused(&standing, bolt_start(1, "bolt/another")),
+        Rule::WorkChangedSince
+    );
+    let mut expected = standing.clone();
+    expected.plan.bolts[0].started = true;
+    let hash = standing.bolt_hash(&id(BOLT));
+    takes(&mut standing, STARTED, bolt_start(1, "main"));
+    assert_eq!(standing, expected);
+    assert_eq!(standing.bolt_hash(&id(BOLT)), hash);
+    for attempt in [1, 2] {
+        assert_eq!(
+            refused(&standing, bolt_start(attempt, "main")),
+            Rule::LaunchNotLast
+        );
     }
+
+    // A landed end leaves it started, until its close.
+    let mut landed = standing.clone();
+    takes(&mut landed, ENDED, bolt_end(1, "landed"));
+    assert_eq!(landed, standing);
+    takes(&mut landed, "v1.BoltClosed", json!({"bolt": id(BOLT)}));
+    assert!(!landed.plan.bolts[0].started);
+    assert_eq!(refused(&landed, bolt_start(1, "main")), Rule::BoltNotOpen);
+
+    let mut dropped = standing.clone();
+    let whole = removal(&dropped, &bolt(), None);
+    takes(&mut dropped, "v1.WorkRemoved", whole);
+    assert!(!dropped.plan.bolts[0].started);
+    assert_eq!(refused(&dropped, bolt_start(1, "main")), Rule::BoltNotOpen);
+
+    // A bolt that came back waits for its answer first.
+    takes(&mut standing, ENDED, bolt_end(1, "dropped"));
+    assert!(!standing.plan.bolts[0].started);
+    for attempt in [1, 2] {
+        assert_eq!(
+            refused(&standing, bolt_start(attempt, "main")),
+            Rule::LaunchNotLast
+        );
+    }
+    assert!(standing.bolt_came_back(&id(BOLT)).is_some());
+    takes(&mut standing, RETRY, bolt_retry(1));
+    assert_eq!(
+        refused(&standing, bolt_start(1, "main")),
+        Rule::LaunchNotLast
+    );
+    let mut ended = bolt_start(2, "main");
+    ended["launch"] = bolt_start(1, "main")["launch"].clone();
+    assert_eq!(refused(&standing, ended), Rule::LaunchNotLast);
+    takes(&mut standing, STARTED, bolt_start(2, "main"));
+    assert!(standing.plan.bolts[0].started);
+
+    let mut unknown = bolt_start(1, "main");
+    unknown["work"]["id"] = json!(id(0xb2));
+    assert_eq!(refused(&standing, unknown), Rule::BoltNotOpen);
 }
 
 /// The record of a launch of `first` from the bolt's branch in the place
