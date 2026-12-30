@@ -6,7 +6,9 @@
 //! module's `amendments` is held to the same snapshots in bun
 //! (tests/wasm/cases.test.mjs). So is its `rests_on` to the snapshots
 //! `rests_on`, which hold what the text form gives for each case of
-//! `tests/rests_on/`, `{ "given" }`.
+//! `tests/rests_on/`, `{ "given" }`. Where a snapshot names a column inside
+//! the text, the case has its fields in the order of their names, so that a build
+//! that keeps a text's order and one that sorts it name the same column.
 //!
 //! The properties begin from generated good amendments of one attempt, each of
 //! which follows the one before it (a-rule-over-every-input-is-one-property-test).
