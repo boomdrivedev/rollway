@@ -227,6 +227,7 @@ mod tests {
                 policy: Some(Policy::Manual),
                 approvals: Vec::new(),
                 came_back: false,
+                placed_by_member: false,
             }],
             ..Plan::default()
         }

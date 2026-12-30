@@ -930,7 +930,7 @@ mod tests {
                 json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
             support::write(&host, "v1.UnitStarted", started).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
-            waits["waits"] = json!([first]);
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
@@ -1277,11 +1277,12 @@ mod tests {
         assert_eq!(held.answers, []);
     }
 
-    /// A proposal whose second unit names the first twice among its waits:
-    /// each answer to it counts, as the tables give the waits that the log
-    /// gives, and so the same hash; and the plan keeps both.
+    /// A proposal whose second unit waits for the first to run on a channel and
+    /// on an installation, listed in another order than the hash's: each
+    /// answer to it counts, as the tables give the waits that the log gives,
+    /// and so the same hash; and the plan keeps both.
     #[test]
-    fn an_answer_to_a_unit_that_names_a_wait_twice() {
+    fn an_answer_to_a_unit_that_waits_for_where_work_runs() {
         for (answering, state) in [
             (Answering::Approve, ProposalState::Approved),
             (Answering::SendBack, ProposalState::Waiting),
@@ -1290,10 +1291,15 @@ mod tests {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, _, path) = host_with_key(&kit);
                 let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
-                let units = [
-                    unit(&first, Some(&bolt), "first", &[]),
-                    unit(&id(0xc2), Some(&bolt), "second", &[&first, &first]),
-                ];
+                let runs = json!([
+                    {"type": "installation", "unit": first, "repository": "boomdrivedev/rollway",
+                     "component": "api", "installation": "production", "soak_seconds": null},
+                    {"type": "channel", "unit": first, "repository": "boomdrivedev/rollway",
+                     "component": "api", "channel": "stable"},
+                ]);
+                let mut second = unit(&id(0xc2), None, "second", &[]);
+                second["waits"] = runs.clone();
+                let units = [unit(&first, Some(&bolt), "first", &[]), second];
                 support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
                 let given = Some(&*proposal);
                 let notes = Some("As it is.");
@@ -1307,9 +1313,9 @@ mod tests {
                 assert_eq!(tables, log);
                 let held = tables.proposal(&proposal).unwrap();
                 assert_eq!(held.state, state);
-                assert_eq!(held.units[1].waits, [first.clone(), first.clone()]);
+                assert_eq!(json!(held.units[1].waits), runs);
                 if state == ProposalState::Approved {
-                    assert_eq!(tables.plan.units[1].waits, [first.clone(), first]);
+                    assert_eq!(json!(tables.plan.units[1].waits), runs);
                 }
             });
         }

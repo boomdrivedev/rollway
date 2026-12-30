@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-start-of-a-unit-that-waits-for-where-work-runs.json
+---
+{
+  "refused": {
+    "rule": "wait-not-running",
+    "words": "unit 000000000000000000000000000000c2 (show-it) waits for unit 000000000000000000000000000000c1 (serve-it) to run on the channel stable of api of acme/atlas, and nothing says yet that it does",
+    "offer": []
+  }
+}

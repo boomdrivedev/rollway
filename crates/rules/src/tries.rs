@@ -28,7 +28,7 @@ use crate::judge::{
 use crate::plan::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposing::View;
 use crate::records::base;
-use crate::signed::{canonical, sha256};
+use crate::signed::{canonical, sha256, waits_of};
 use crate::verdict::{Refusal, Rule};
 
 /// A launch of a unit or a bolt that ended with nothing merged.
@@ -112,33 +112,37 @@ impl Standing {
     /// Each unit that a removal of `work` takes with it, by its id, in
     /// their order: for a unit each queued unit that waits for it, directly
     /// or through others, and for a bolt each of its units that is queued or
-    /// came back.
+    /// came back, with each queued unit outside it that waits for one of its
+    /// units, directly or through others.
     pub fn dependents(&self, work: &Work) -> Vec<String> {
         let units = &self.plan.units;
-        let mut found = BTreeSet::new();
-        match work.kind {
+        let mut found: BTreeSet<&str> = BTreeSet::new();
+        let mut from: Vec<&str> = match work.kind {
+            WorkType::Unit => vec![&work.id],
             WorkType::Bolt => {
-                let of_it = units.iter().filter(|unit| {
-                    unit.bolt.as_ref() == Some(&work.id)
-                        && matches!(unit.state, UnitState::Queued | UnitState::CameBack)
-                });
-                found.extend(of_it.map(|unit| unit.id.clone()));
+                let of_it = || {
+                    let mut all = units.iter();
+                    std::iter::from_fn(move || {
+                        all.find(|unit| unit.bolt.as_ref() == Some(&work.id))
+                    })
+                };
+                let goes =
+                    |unit: &&Unit| matches!(unit.state, UnitState::Queued | UnitState::CameBack);
+                found.extend(of_it().filter(goes).map(|unit| unit.id.as_str()));
+                of_it().map(|unit| unit.id.as_str()).collect()
             }
-            WorkType::Unit => {
-                let mut from = vec![&work.id];
-                while let Some(waited) = from.pop() {
-                    let waits = units.iter().filter(|unit| {
-                        unit.state == UnitState::Queued && unit.waits.contains(waited)
-                    });
-                    for unit in waits {
-                        if unit.id != work.id && found.insert(unit.id.clone()) {
-                            from.push(&unit.id);
-                        }
-                    }
+        };
+        while let Some(waited) = from.pop() {
+            let waits = units
+                .iter()
+                .filter(|unit| unit.state == UnitState::Queued && unit.waits_for(waited));
+            for unit in waits {
+                if unit.id != work.id && found.insert(&unit.id) {
+                    from.push(&unit.id);
                 }
             }
         }
-        found.into_iter().collect()
+        found.into_iter().map(str::to_owned).collect()
     }
 
     /// The hash of the bolt `id` as the plan holds it, by which a move of it
@@ -147,6 +151,14 @@ impl Standing {
     /// unit with it. None where the plan holds no such bolt.
     pub fn bolt_hash(&self, id: &str) -> Option<String> {
         self.plan.bolt(id).map(hash_of_bolt)
+    }
+
+    /// The hash of the unit `id` as the plan holds it, by which an act that
+    /// sets its waits names what its maker read: that of
+    /// [`Standing::work_hash`] with no dependents, since the act takes no unit
+    /// with it. None where the plan holds no such unit.
+    pub fn unit_hash(&self, id: &str) -> Option<String> {
+        self.plan.unit(id).map(hash_of_unit)
     }
 
     /// The hash of `work` as the plan holds it, with each unit that a
@@ -178,6 +190,11 @@ fn hash_of_bolt(bolt: &Bolt) -> String {
     hash(WorkType::Bolt, whole_bolt(bolt), Vec::new())
 }
 
+/// The hash of `unit` with no dependents.
+fn hash_of_unit(unit: &Unit) -> String {
+    hash(WorkType::Unit, whole(unit), Vec::new())
+}
+
 /// `bolt` as the hash of an act on it holds it.
 fn whole_bolt(bolt: &Bolt) -> Value {
     json!({
@@ -192,6 +209,13 @@ fn whole_bolt(bolt: &Bolt) -> Value {
 /// the plan holds it.
 pub(crate) fn bolt_unchanged(bolt: &Bolt, named: &str) -> Result<(), Refusal> {
     changed_since(&bolt_words(bolt), named, &hash_of_bolt(bolt))
+}
+
+/// That the maker of an act that names the unit `id` by the hash `named` read
+/// it as the plan holds it.
+pub(crate) fn unit_unchanged(standing: &Standing, id: &str, named: &str) -> Result<(), Refusal> {
+    let unit = known_unit(&standing.plan, id)?;
+    changed_since(&unit_words(unit), named, &hash_of_unit(unit))
 }
 
 /// That the work `words`, which an act names by the hash `named`, still has
@@ -210,11 +234,8 @@ fn changed_since(words: &str, named: &str, held: &str) -> Result<(), Refusal> {
 
 /// `unit` as the hash of a removal holds it.
 fn whole(unit: &Unit) -> Value {
-    let sorted = |texts: &[String]| {
-        let mut texts = texts.to_vec();
-        texts.sort();
-        texts
-    };
+    let mut claims = unit.claims.clone();
+    claims.sort();
     json!({
         "id": unit.id,
         "repository": unit.repository,
@@ -223,8 +244,8 @@ fn whole(unit: &Unit) -> Value {
         "kind": unit.kind,
         "words": unit.words,
         "points": unit.points,
-        "claims": sorted(&unit.claims),
-        "waits": sorted(&unit.waits),
+        "claims": claims,
+        "waits": waits_of(&unit.waits),
     })
 }
 

@@ -1,0 +1,30 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-closed-elaboration-opened-by-a-yes.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "state": "approved",
+        "last_event": 12,
+        "yes": "17cac6ab8af3f2f9edefdf7aac618ef9d5a3af9e346cd4d2485cdea4e8e6be26",
+        "launch": "lch-11111111111111111111111111111111"
+      }
+    ]
+  }
+}

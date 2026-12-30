@@ -526,7 +526,7 @@ fn made(draft: &Draft, repositories: &[&str], against: &mut Against<'_>) -> Resu
                     )
                 })?,
             };
-            waits.push(id);
+            waits.push(json!({"type": "merged", "unit": id}));
         }
         units.push(json!({
             "does": "add",
@@ -551,6 +551,8 @@ fn made(draft: &Draft, repositories: &[&str], against: &mut Against<'_>) -> Resu
         "repositories": repositories,
         "place": against.place,
         "point": against.maker.read_up_to.number,
+        "no_work": [],
+        "milestones": {"new": [], "places": []},
         "reasons": reasons,
         "bolts": bolts,
         "units": units,

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/waits-set-on-a-unit-that-changed-since.json
+---
+{
+  "refused": {
+    "rule": "work-changed-since",
+    "words": "unit 000000000000000000000000000000c2 (show-it) is not as the maker of this act read it: the act names it by the hash 0000000000000000000000000000000000000000000000000000000000000000, and its hash is 7b53930f788413c2014089e0e8b72d3a5c7c9f5e0f7009c776db9b8dac5cd63a; read it again",
+    "offer": []
+  }
+}

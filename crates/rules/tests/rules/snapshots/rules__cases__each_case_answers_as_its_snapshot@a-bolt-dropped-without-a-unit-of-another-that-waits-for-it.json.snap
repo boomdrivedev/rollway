@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-dropped-without-a-unit-of-another-that-waits-for-it.json
+---
+{
+  "refused": {
+    "rule": "dependents-differ",
+    "words": "a removal of bolt 000000000000000000000000000000b1 (the-api) takes unit 000000000000000000000000000000c1 (serve-it), unit 000000000000000000000000000000c2 (show-it), unit 000000000000000000000000000000c3 (log-it) with it, and this one does not name just that",
+    "offer": []
+  }
+}

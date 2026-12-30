@@ -21,6 +21,11 @@ input_file: crates/rollway-command/tests/drafts/a-wait-by-name.json
       "repository": "boomdrivedev/rollway"
     }
   ],
+  "milestones": {
+    "new": [],
+    "places": []
+  },
+  "no_work": [],
   "place": null,
   "point": 2,
   "proposal": "00000000000000000000000000000005",
@@ -51,7 +56,10 @@ input_file: crates/rollway-command/tests/drafts/a-wait-by-name.json
       "points": 3,
       "repository": "boomdrivedev/rollway",
       "waits": [
-        "00000000000000000000000000000002"
+        {
+          "type": "merged",
+          "unit": "00000000000000000000000000000002"
+        }
       ],
       "words": "The words of unit-b."
     },
@@ -65,7 +73,10 @@ input_file: crates/rollway-command/tests/drafts/a-wait-by-name.json
       "points": 3,
       "repository": "boomdrivedev/rollway",
       "waits": [
-        "cccccccccccccccccccccccccccccccc"
+        {
+          "type": "merged",
+          "unit": "cccccccccccccccccccccccccccccccc"
+        }
       ],
       "words": "The words of unit-c."
     }

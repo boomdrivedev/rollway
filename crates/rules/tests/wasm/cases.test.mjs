@@ -12,12 +12,13 @@
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown,
 // and each of crates/rules/tests/since by its `since_made`.
+// Each case of crates/rules/tests/milestones is read by its `milestones`.
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, amendments.rs, due.rs, brief.rs and since.rs).
+// readings.rs, amendments.rs, due.rs, brief.rs, since.rs and milestones.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -144,6 +145,19 @@ describe("the module says what is due as the machine's build does", () => {
   }
 });
 
+describe("the module says what is left of each milestone as the machine's build does", () => {
+  for (const file of table("milestones")) {
+    test(file, () => {
+      const { standing, met } = JSON.parse(readFileSync(join(tests, "milestones", file), "utf8"));
+      expectHeld(
+        () => rules.milestones(text(standing), text(met)),
+        snapshot(snapshots, `rules__milestones__milestones@${file}`),
+        refusal,
+      );
+    });
+  }
+});
+
 describe("the module gives a unit's brief as the machine's build does", () => {
   for (const file of table("briefs")) {
     test(file, () => {
@@ -254,6 +268,56 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
   ]);
 });
 
+test("the module folds a store's events by their numbers, and takes an answer over what it leaves", () => {
+  const drive = "local";
+  const head = "0".repeat(64);
+  const fold = (standing, act, number) =>
+    JSON.parse(rules.judge_at(JSON.stringify(standing), JSON.stringify(act), number));
+  /** The signed act `name` of a member who read `standing`, left by event `number`. */
+  const made = (standing, name, own, number) => {
+    const maker = { drive, read_up_to: { number, head }, signers_last_act: null };
+    const texts = [JSON.stringify(own), JSON.stringify(maker)];
+    const { args } = JSON.parse(rules.made_act(JSON.stringify(standing), name, ...texts));
+    return { name: `v1.${name}`, args: { ...args, signature: "signed" } };
+  };
+  const { act: proposed } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const { standing: planned } = read("waits-set-on-a-unit-of-its-own-bolt-to-run.json");
+  const { elaboration } = proposed.args;
+  const unit = planned.plan.units[2].id;
+  const at = "2026-12-29T09:00:00Z";
+
+  const looked = fold(planned, proposed, 7).taken;
+  expect(looked.elaborations[0].last_event).toBe(7);
+  const own = { elaboration, answer: "dropped", starts: null, host: null, signals: [] };
+  const answer = made(looked, "ElaborationAnswered", { ...own, notes: "", at }, 7);
+  const answered = fold(looked, answer, 8).taken;
+  expect(answered.elaborations[0]).toMatchObject({ state: "dropped", last_event: 8 });
+
+  const asked = JSON.parse(rules.judge(JSON.stringify(planned), JSON.stringify(proposed))).taken;
+  expect(asked.elaborations[0]).not.toHaveProperty("last_event");
+  expect(fold(asked, answer, 8).refused.rule).toBe("elaboration-changed-since");
+
+  const waits = made(answered, "UnitWaitsSet", { unit, waits: [], at }, 8);
+  const set = fold(answered, waits, 9).taken;
+  expect(set.plan.units.find(({ id }) => id === unit).waits_set).toBe(9);
+});
+
+test("the module throws an Error for an event's number that is none", () => {
+  const { standing, act } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const texts = [JSON.stringify(standing), JSON.stringify(act)];
+  const last = Number.MAX_SAFE_INTEGER;
+  for (const number of [0, -1, 1.5, last + 1, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    const error = thrown(() => rules.judge_at(...texts, number));
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toStartWith(
+      `the event's number is a whole number from 1 to ${last}, and `,
+    );
+  }
+  for (const number of [1, last]) {
+    expect(thrown(() => rules.judge_at(...texts, number))).toBeUndefined();
+  }
+});
+
 test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
   const { standing, act } = read("the-first-of-two-yeses.json");
   expect(act.name).toBe("v1.ProposalPartAnswered");
@@ -317,6 +381,17 @@ test("the module gives what each yes starts, and the intents whose accept it wai
   const accepted = { intent: first, starts: digest };
   expect(startsOf(started, [accepted]).waits_for).toEqual([second]);
   expect(startsOf(started, [accepted, { intent: second, starts: digest }]).waits_for).toEqual([]);
+});
+
+test("the module gives an intent's first elaboration, and one launch for one act", () => {
+  const drive = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const intent = "refunds-reach-the-buyer@51f7d3e8a2c6";
+  const first = "9c978ff430463f2084c97610d0463ce5";
+  expect(rules.first_elaboration(drive, intent)).toBe(first);
+  const launch = (cause) => rules.elaboration_launch(drive, first, JSON.stringify(cause));
+  expect(launch({ type: "intent", intent })).toBe("lch-e6ba5e5a62452ca753d075e043efb54d");
+  expect(launch({ type: "send", entry: 10555 })).toBe("lch-cf7779aa1b6e28f0a6ef0367ef0c7fdf");
+  expect(thrown(() => launch({ type: "send" })).message).toContain("the cause cannot be read");
 });
 
 test("the module reads a changed proposal, with its unit under its new name", () => {

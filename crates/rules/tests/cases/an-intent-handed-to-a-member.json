@@ -1,0 +1,19 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.IntentOwnerSet",
+    "args": {
+      "intent": "refunds-reach-the-buyer",
+      "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+      "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+      "at": "2026-12-29T10:00:00Z"
+    }
+  }
+}

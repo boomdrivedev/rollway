@@ -325,7 +325,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
         "words": format!("The words of {name}."),
         "points": 3,
         "claims": [CLAIM],
-        "waits": waits,
+        "waits": waits.iter().map(|unit| json!({"type": "merged", "unit": unit})).collect::<Vec<_>>(),
     })
 }
 
@@ -362,6 +362,8 @@ pub(crate) fn proposal_made(proposal: &str, bolts: &[Value], units: &[Value]) ->
         "repositories": repositories,
         "place": PLACE,
         "point": 7,
+        "no_work": [],
+        "milestones": {"new": [], "places": []},
         "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
         "bolts": bolts,
         "units": units,

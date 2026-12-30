@@ -1,0 +1,26 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/the-last-intent-of-an-elaboration-rejected.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [],
+        "kind": "ruling",
+        "state": "approved",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111"
+      }
+    ]
+  }
+}

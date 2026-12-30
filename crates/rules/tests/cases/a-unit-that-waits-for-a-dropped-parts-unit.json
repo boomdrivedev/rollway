@@ -52,7 +52,12 @@
             "words": "Make draw the sheet hold.",
             "points": 3,
             "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-            "waits": ["a0000000000000000000000000000008"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "a0000000000000000000000000000008"
+              }
+            ]
           },
           {
             "does": "add",
@@ -93,7 +98,7 @@
             "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "answer": "approved",
             "changes": 0,
-            "part_hash": "d55ed5e55b51192bd24083958e26d91720891e03f7a06b3db9bedaa5f6a3537b"
+            "part_hash": "23678307cb35a089dbc2544416f8b54608d0fd22662db8fb9c3dc506341464b2"
           }
         ]
       }
@@ -106,8 +111,8 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "f04f2997fefb5d4167d60507659ad8750ef97cbf3b1e3037035b99eec1aace19",
-      "part_hash": "e31478361e2f87ed40998ee7d2b1018df6ee92eb44aabd91deb09cd492ccbd78",
+      "proposal_hash": "457152a057e01d8eff322bc66d5fdc5eca3b5d2c52fde02ec909ce4d9f987c55",
+      "part_hash": "7e06ca03d4a08770a9e28ada81d7f5aec9dc21334a512a4cfabc745f7da02fc0",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

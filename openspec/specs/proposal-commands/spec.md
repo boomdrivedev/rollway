@@ -539,6 +539,20 @@ A unit of a draft that has the name of a unit that the waiting proposal adds SHA
 - **WHEN** a draft with one place gives other words for a unit that a draft with another place, or with none, put in
 - **THEN** it is refused naming the unit, and nothing is written
 
+### Requirement: New words keep what a draft cannot say
+
+A draft names a unit that it waits for by its name alone, and names no milestone. So where a draft gives a unit of the waiting proposal anew, a wait that this unit has for a unit that the draft names SHALL stay whole, with the channel or the installation that it asks for. Each place that the proposal offers a claim in an open milestone SHALL stay while a unit of the proposal names that claim.
+
+#### Scenario: New words for a unit that waits for where work runs
+
+- **WHEN** a unit of the waiting proposal waits for another unit's work to run on a channel, and its proposer's draft gives it other words and names that other unit in `waits`
+- **THEN** the unit has the new words, and still waits for the work to run on that channel
+
+#### Scenario: New words for a unit whose claim has a place
+
+- **WHEN** the proposal offers a unit's claim a place in an open milestone, and its proposer's draft gives that unit other words and the same claim
+- **THEN** the proposal still offers the claim that place
+
 ### Requirement: A proposer takes out their own unit by name
 
 A draft MAY hold `take_out`, a list of units, each by its repository and its name. Each SHALL leave the waiting proposal of its repository where the same proposer put it in last and no member changed it. A draft SHALL be refused, with nothing written, where such a name is no unit that a waiting proposal adds, is a unit of another proposer, or is among the draft's own units too.

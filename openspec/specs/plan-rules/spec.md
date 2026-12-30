@@ -7,7 +7,7 @@ Rollway's rules judge each act on a drive's plan against the plan and its propos
 
 ### Requirement: The rules judge each act against the plan and its proposals as they stand
 
-Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting proposal, against the plan and its proposals as they stand. The rules SHALL take an act whole and give the plan and the proposals as the act leaves them, or refuse the act. A refusal SHALL name its rule and give its reason in words, and SHALL leave the plan and the proposals as they stood.
+Rollway's rules SHALL judge one act at a time on a drive's plan, on its milestones or on a waiting proposal, against the plan and its proposals as they stand. The rules SHALL take an act whole and give the plan and the proposals as the act leaves them, or refuse the act. A refusal SHALL name its rule and give its reason in words, and SHALL leave the plan and the proposals as they stood.
 
 #### Scenario: A refused act changes nothing
 
@@ -21,7 +21,7 @@ Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting 
 
 ### Requirement: The plan keeps its shape after each taken act
 
-After each act that the rules take, each unit in a bolt SHALL be of the bolt's repository, and no unit SHALL wait for itself through the units that it waits for. Each open bolt SHALL stand once in its repository's line and a closed bolt in none. Each repository SHALL be in at most one waiting proposal.
+After each act that the rules take, each unit in a bolt SHALL be of the bolt's repository, and no unit SHALL wait for itself through the units that it waits for, where a wait for where a unit's work runs is one for each unit of that unit's bolt. Each open bolt SHALL stand once in its repository's line and a closed bolt in none. Each repository SHALL be in at most one waiting proposal.
 
 #### Scenario: Any sequence of taken acts
 
@@ -30,21 +30,67 @@ After each act that the rules take, each unit in a bolt SHALL be of the bolt's r
 
 ### Requirement: A queued unit waits only for work that its base will hold
 
-Each queued unit SHALL wait only for units in its own bolt, for units whose work has landed, or, where it has no bolt, for units of its repository with no bolt. The work of a unit has landed once it merged and its bolt closed, or once it merged where it has no bolt. The rules SHALL refuse each act that would leave another wait.
+Each queued unit SHALL wait to merge only for units in its own bolt, for units whose work has landed, or, where it has no bolt, for units of its repository with no bolt. The work of a unit has landed once it merged and its bolt closed, or once it merged where it has no bolt. The rules SHALL refuse each act that would leave another wait.
 
-#### Scenario: A chore that waits for a chore that has not merged
+#### Scenario: A unit in no bolt that waits for one that has not merged
 
 - **WHEN** a proposal adds a unit with no bolt that waits for a queued or started unit of its repository with no bolt
 - **THEN** the rules take it
 
-#### Scenario: A unit of a bolt that waits for a chore that has not merged
+#### Scenario: A unit of a bolt that waits for one in no bolt that has not merged
 
 - **WHEN** a proposal adds a unit in a bolt that waits for a queued or started unit with no bolt
 - **THEN** the rules refuse it under the rule that a wait is across bolts, and take it once that unit has merged
 
+### Requirement: A wait has one of three shapes
+
+A unit's wait SHALL name one unit, and that it merged, that a channel holds its work, or that an installation runs it, with the seconds that the installation must have run it where the wait gives them. A wait on a channel or an installation SHALL name the repository whose policy declares it and the component (`a-unit-can-wait-for-where-another-units-work-runs@c53c924d0ac1`).
+
+#### Scenario: A wait for a channel
+
+- **WHEN** a member sets a unit to wait for a channel to hold the work of a unit of another bolt
+- **THEN** the unit's wait names that unit, the channel, its component and the repository that declares it
+
+### Requirement: A hash holds each wait whole
+
+Each hash that holds a unit SHALL hold its waits whole, in the order of the bytes of each one's own RFC 8785 JSON.
+
+#### Scenario: Two waits in another order
+
+- **WHEN** two units differ only in the order of their waits
+- **THEN** their hashes are the same
+
+### Requirement: The rules refuse a wait that can never end
+
+The rules SHALL refuse two equal waits of one unit, a wait on a channel or an installation for a unit of the same bolt or for work that was dropped, and each act that would close a circle of waits.
+
+#### Scenario: A wait for a unit of the same bolt to run
+
+- **WHEN** a member sets a unit to wait for a channel to hold the work of a unit of its own bolt
+- **THEN** the rules refuse it under the rule that a wait is within a bolt
+
+#### Scenario: A circle through two bolts
+
+- **WHEN** a unit of the first bolt waits for the work of the second to run, and a unit of the second is set to wait for the work of another unit of the first to run
+- **THEN** the rules refuse it under the rule that waits make a circle
+
+### Requirement: A member sets what a queued unit waits for
+
+The rules SHALL take a member's `v1.UnitWaitsSet` only for a queued unit that no waiting proposal touches, and only where its `work_hash` names the unit as the plan holds it, with no dependents. The unit SHALL then wait for the act's list alone. The rules SHALL refuse a proposal that changes or moves a unit whose waits were set by an event after the proposal's `point`.
+
+#### Scenario: Waits set on a unit that a waiting proposal touches
+
+- **WHEN** a waiting proposal changes a queued unit, and a member sets that unit's waits
+- **THEN** the rules refuse it under the rule that the unit is in a proposal
+
+#### Scenario: A proposal made before the waits were set
+
+- **WHEN** a member set a unit's waits by event 9, and a proposal made after event 8 changes the unit
+- **THEN** the rules refuse the proposal under the rule that the waits were set since, and take it where its `point` is 9
+
 ### Requirement: A member adds a unit to an open bolt
 
-The rules SHALL take a unit that a member adds to a bolt only where the bolt is open in the plan and of the unit's repository, the unit's id names no unit of the plan, and each unit that it waits for is in that bolt or its work has landed. The unit SHALL then stand queued in that bolt. The rules SHALL not ask whether a waiting proposal covers the bolt's repository.
+The rules SHALL take a unit that a member adds to a bolt only where the bolt is open in the plan and of the unit's repository, the unit's id names no unit of the plan, and each unit that it waits for to merge is in that bolt or its work has landed. The unit SHALL then stand queued in that bolt. The rules SHALL not ask whether a waiting proposal covers the bolt's repository.
 
 #### Scenario: A unit added to an open bolt
 
@@ -77,7 +123,7 @@ A move of a bolt and a unit added to one SHALL each name the bolt by `bolt_hash`
 
 ### Requirement: An open bolt moves in its repository's line
 
-The rules SHALL move an open bolt to the head of its repository's line, or to the place after another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
+The rules SHALL move an open bolt `to` the head of its repository's line, `first`, or to the place `after` another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
 
 #### Scenario: A bolt moved after another
 
@@ -88,6 +134,15 @@ The rules SHALL move an open bolt to the head of its repository's line, or to th
 
 - **WHEN** an open bolt is moved after an open bolt of another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: A bolt that a member moved is theirs until they give it back
+
+The standing SHALL mark a bolt that a member moved, `first` or `after` another, as placed by a member, until a member moves it `to` the order of the `milestones`. That move SHALL leave the line as it is. A move with no signature is an agent's, and SHALL leave the mark as it is (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves`).
+
+#### Scenario: A bolt given back
+
+- **WHEN** a member moved a bolt to the head of its line, and a member then moves it to the order of the milestones
+- **THEN** the rules take it, the line is as it was, and no member placed the bolt
 
 ### Requirement: A bolt closes once none of its units runs
 
@@ -126,10 +181,19 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 - **WHEN** a standing holds a queued unit that waits for a unit merged into another bolt, and that bolt is open or dropped
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the open bolt has closed
 
-#### Scenario: A chore that waits for a chore
+#### Scenario: A unit in no bolt that waits for another
 
 - **WHEN** a queued unit with no bolt waits for a unit of its repository with no bolt, which is started and then merges
 - **THEN** the rules refuse its start under the rule that a wait has not merged, and take it once the other has merged
+
+### Requirement: A unit that waits for where work runs stays queued
+
+The rules hold no reading of where work runs, so a unit that waits for a channel or an installation SHALL stay queued, and the refusal of its start SHALL say what it waits for.
+
+#### Scenario: A unit that waits for where work runs
+
+- **WHEN** the start of a queued unit is judged, and the unit waits for a channel to hold another unit's work
+- **THEN** the rules refuse it under the rule that a wait is not running, and name the channel, its component and its repository
 
 ### Requirement: No unit that waits for planning starts
 
@@ -185,6 +249,15 @@ A retry SHALL queue a unit that came back, and SHALL name the unit's last launch
 
 - **WHEN** a removal of a unit names no unit, and a queued unit waits for it
 - **THEN** the rules refuse it under the rule that the dependents differ
+
+### Requirement: A removed bolt takes what waits for its units along
+
+A removal of a bolt SHALL drop each of its units that is queued or came back, with each queued unit of any other bolt that waits for one of its units, directly or through others.
+
+#### Scenario: A bolt dropped that a unit of another bolt waits for
+
+- **WHEN** a member drops a bolt, and a queued unit of another bolt waits for the work of one of its units to run
+- **THEN** the unit goes with the bolt, and the rules refuse a removal that does not name it
 
 ### Requirement: A bolt that came back is tried again or dropped by a member
 
@@ -342,6 +415,20 @@ The rules SHALL take a bolt's owner set only where its bolt is an open bolt of t
 - **WHEN** any sequence of acts is judged from an empty plan, each against what the acts before it left
 - **THEN** after each act that the rules take, each owner that the standing holds names a bolt of the plan or a bolt that a proposal makes
 
+### Requirement: A member hands an intent on
+
+`v1.IntentOwnerSet` SHALL set the owner of an intent, by its name with no version: a member, or nobody. The standing SHALL give the newest under `intent_owners`, in the order of the intents' names. Whom a proposal counts for SHALL follow it in place of the member who made the intent (`work-takes-the-owner-of-the-intent-it-comes-from`, `an-item-has-one-owner-or-none`).
+
+#### Scenario: An intent that is handed on twice
+
+- **WHEN** an intent is handed to one member, and then to nobody
+- **THEN** the rules take both, and the standing gives the intent nobody as its owner
+
+#### Scenario: A plan of an intent that was handed on
+
+- **WHEN** a member made an intent, another member was handed it, and a proposal's one part serves it
+- **THEN** the proposal counts for the member who was handed it
+
 ### Requirement: A bolt is left with no owner when its owner leaves
 
 The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only where its bolt is an open bolt of the plan, or a bolt that a waiting proposal makes, and where the bolt is of the event's repository. The standing SHALL then hold no owner for the bolt, from `left`, with no intent, in place of any owner before.
@@ -360,6 +447,52 @@ The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only wher
 
 - **WHEN** an open bolt of one repository is left with no owner by an event that names another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: A member changes the drive's milestones
+
+The standing SHALL hold the drive's milestones in the drive's order. `v1.MilestonesChanged` SHALL make, describe, move or drop a milestone, or give one a target or take one off it, in the order of its list, all of them or none. Each milestone SHALL be left with one target or more, no two with one id, and a dropped one's id SHALL stay taken (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once`).
+
+#### Scenario: A milestone left with no target
+
+- **WHEN** a member takes the only target off a milestone
+- **THEN** the rules refuse it under the rule that a milestone has a target
+
+#### Scenario: Several changes at once
+
+- **WHEN** a member describes one milestone, moves another first and drops a third in one act
+- **THEN** the rules take the act, and the order holds the first two alone
+
+### Requirement: An act on the milestones names them by their hash
+
+The hash of the form `rollway-milestones/1` SHALL hold each milestone that is not dropped, in the drive's order, with `milestone`, `name`, `says`, `reached`, and its targets by their ids as the events that set them have them. The rules SHALL refuse a change of the milestones, and the end of a target, that names another hash.
+
+#### Scenario: Milestones that changed since
+
+- **WHEN** a member drops a milestone, naming the milestones by the hash that they had before a move
+- **THEN** the rules refuse it under the rule that the milestones changed since
+
+### Requirement: A target in words ends by its member's word
+
+`v1.MilestoneTargetEnded` SHALL end a target in words of an open milestone, once, and only where the member that the target names signed it. It SHALL end no target that names a claim (`a-target-in-words-ends-by-the-word-of-the-member-it-names`).
+
+#### Scenario: The word of another member
+
+- **WHEN** a target in words names member B, and member A signs its end
+- **THEN** the act does not count, and the target has not ended
+
+### Requirement: A milestone is reached once
+
+The rules SHALL take `v1.MilestoneReached` of an open milestone only where it names exactly the targets that the milestone has, each with the same claim by name and the same place, and where each target in words has ended. The claim's version may be another. A reached milestone SHALL stay reached, and SHALL gain and lose no target.
+
+#### Scenario: Reached with a newer version
+
+- **WHEN** a milestone's one target names a claim, and the milestone is reached with a newer version of the claim at the same place
+- **THEN** the rules take it, and the milestone keeps the target as it was set
+
+#### Scenario: A word that is owed
+
+- **WHEN** a milestone is said to be reached while a target in words has not ended
+- **THEN** the rules refuse it under the rule that a target is not met
 
 ### Requirement: The start of a unit's try names its launch and its number
 

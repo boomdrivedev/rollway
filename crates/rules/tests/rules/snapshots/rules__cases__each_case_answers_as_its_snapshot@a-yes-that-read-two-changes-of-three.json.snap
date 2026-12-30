@@ -6,7 +6,7 @@ input_file: crates/rules/tests/cases/a-yes-that-read-two-changes-of-three.json
 {
   "refused": {
     "rule": "proposal-changed-since",
-    "words": "proposal e0000000000000000000000000000001 is not as the maker of this act read it: the act names it by the hash ed433087351c80426f665763cf2c46ff4c522dbba2ae8288f8051963b9e94beb, and as its last change, 3, leaves it its hash is f7939dcca1e702ab1808906a76fb8dd4636e299e66a114d90af8bd42df86abc0; read it again",
+    "words": "proposal e0000000000000000000000000000001 is not as the maker of this act read it: the act names it by the hash e43ac5c792e73dac842866d0de62bb438fca7b49e30dfea4216feaccfc3f3e13, and as its last change, 3, leaves it its hash is 0bbc8069af0112b6a82de129443fb4e9d97761b15b828554bdf0c9b4ede89bf6; read it again",
     "offer": []
   }
 }

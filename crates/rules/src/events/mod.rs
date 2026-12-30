@@ -17,16 +17,28 @@ pub const NAMES: &[&str] = &[
     "v1.BoltOwnerSet",
     "v1.BoltPolicySet",
     "v1.ElaborationAnswered",
+    "v1.ElaborationEnded",
     "v1.ElaborationProposed",
+    "v1.ElaborationRenamed",
+    "v1.ElaborationSignalsRead",
+    "v1.ElaborationStarted",
+    "v1.IntentJoined",
+    "v1.IntentLeft",
+    "v1.IntentOwnerSet",
+    "v1.MilestoneReached",
+    "v1.MilestoneTargetEnded",
+    "v1.MilestonesChanged",
     "v1.ProposalAnswered",
     "v1.ProposalChanged",
     "v1.ProposalMade",
     "v1.ProposalPartAnswered",
     "v1.ProposalPartsSet",
+    "v1.ProposalWithdrawn",
     "v1.RepositoriesPlanned",
     "v1.UnitAdded",
     "v1.UnitMerged",
     "v1.UnitStarted",
+    "v1.UnitWaitsSet",
     "v1.WorkAttemptAmended",
     "v1.WorkAttemptFinished",
     "v1.WorkAttemptStarted",
@@ -72,16 +84,28 @@ pub enum Event {
     BoltOwnerSet(v1::BoltOwnerSet),
     BoltPolicySet(v1::BoltPolicySet),
     ElaborationAnswered(v1::ElaborationAnswered),
+    ElaborationEnded(v1::ElaborationEnded),
     ElaborationProposed(v1::ElaborationProposed),
+    ElaborationRenamed(v1::ElaborationRenamed),
+    ElaborationSignalsRead(v1::ElaborationSignalsRead),
+    ElaborationStarted(v1::ElaborationStarted),
+    IntentJoined(v1::IntentJoined),
+    IntentLeft(v1::IntentLeft),
+    IntentOwnerSet(v1::IntentOwnerSet),
+    MilestoneReached(v1::MilestoneReached),
+    MilestoneTargetEnded(v1::MilestoneTargetEnded),
+    MilestonesChanged(v1::MilestonesChanged),
     ProposalAnswered(v1::ProposalAnswered),
     ProposalChanged(v1::ProposalChanged),
     ProposalMade(v1::ProposalMade),
     ProposalPartAnswered(v1::ProposalPartAnswered),
     ProposalPartsSet(v1::ProposalPartsSet),
+    ProposalWithdrawn(v1::ProposalWithdrawn),
     RepositoriesPlanned(v1::RepositoriesPlanned),
     UnitAdded(v1::UnitAdded),
     UnitMerged(v1::UnitMerged),
     UnitStarted(v1::UnitStarted),
+    UnitWaitsSet(v1::UnitWaitsSet),
     WorkAttemptAmended(v1::WorkAttemptAmended),
     WorkAttemptFinished(v1::WorkAttemptFinished),
     WorkAttemptStarted(v1::WorkAttemptStarted),
@@ -143,9 +167,59 @@ impl ::std::convert::From<v1::ElaborationAnswered> for Event {
         Event::ElaborationAnswered(event)
     }
 }
+impl ::std::convert::From<v1::ElaborationEnded> for Event {
+    fn from(event: v1::ElaborationEnded) -> Self {
+        Event::ElaborationEnded(event)
+    }
+}
 impl ::std::convert::From<v1::ElaborationProposed> for Event {
     fn from(event: v1::ElaborationProposed) -> Self {
         Event::ElaborationProposed(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationRenamed> for Event {
+    fn from(event: v1::ElaborationRenamed) -> Self {
+        Event::ElaborationRenamed(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationSignalsRead> for Event {
+    fn from(event: v1::ElaborationSignalsRead) -> Self {
+        Event::ElaborationSignalsRead(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationStarted> for Event {
+    fn from(event: v1::ElaborationStarted) -> Self {
+        Event::ElaborationStarted(event)
+    }
+}
+impl ::std::convert::From<v1::IntentJoined> for Event {
+    fn from(event: v1::IntentJoined) -> Self {
+        Event::IntentJoined(event)
+    }
+}
+impl ::std::convert::From<v1::IntentLeft> for Event {
+    fn from(event: v1::IntentLeft) -> Self {
+        Event::IntentLeft(event)
+    }
+}
+impl ::std::convert::From<v1::IntentOwnerSet> for Event {
+    fn from(event: v1::IntentOwnerSet) -> Self {
+        Event::IntentOwnerSet(event)
+    }
+}
+impl ::std::convert::From<v1::MilestoneReached> for Event {
+    fn from(event: v1::MilestoneReached) -> Self {
+        Event::MilestoneReached(event)
+    }
+}
+impl ::std::convert::From<v1::MilestoneTargetEnded> for Event {
+    fn from(event: v1::MilestoneTargetEnded) -> Self {
+        Event::MilestoneTargetEnded(event)
+    }
+}
+impl ::std::convert::From<v1::MilestonesChanged> for Event {
+    fn from(event: v1::MilestonesChanged) -> Self {
+        Event::MilestonesChanged(event)
     }
 }
 impl ::std::convert::From<v1::ProposalAnswered> for Event {
@@ -173,6 +247,11 @@ impl ::std::convert::From<v1::ProposalPartsSet> for Event {
         Event::ProposalPartsSet(event)
     }
 }
+impl ::std::convert::From<v1::ProposalWithdrawn> for Event {
+    fn from(event: v1::ProposalWithdrawn) -> Self {
+        Event::ProposalWithdrawn(event)
+    }
+}
 impl ::std::convert::From<v1::RepositoriesPlanned> for Event {
     fn from(event: v1::RepositoriesPlanned) -> Self {
         Event::RepositoriesPlanned(event)
@@ -191,6 +270,11 @@ impl ::std::convert::From<v1::UnitMerged> for Event {
 impl ::std::convert::From<v1::UnitStarted> for Event {
     fn from(event: v1::UnitStarted) -> Self {
         Event::UnitStarted(event)
+    }
+}
+impl ::std::convert::From<v1::UnitWaitsSet> for Event {
+    fn from(event: v1::UnitWaitsSet) -> Self {
+        Event::UnitWaitsSet(event)
     }
 }
 impl ::std::convert::From<v1::WorkAttemptAmended> for Event {
@@ -236,16 +320,28 @@ impl Event {
             Event::BoltOwnerSet(_) => "v1.BoltOwnerSet",
             Event::BoltPolicySet(_) => "v1.BoltPolicySet",
             Event::ElaborationAnswered(_) => "v1.ElaborationAnswered",
+            Event::ElaborationEnded(_) => "v1.ElaborationEnded",
             Event::ElaborationProposed(_) => "v1.ElaborationProposed",
+            Event::ElaborationRenamed(_) => "v1.ElaborationRenamed",
+            Event::ElaborationSignalsRead(_) => "v1.ElaborationSignalsRead",
+            Event::ElaborationStarted(_) => "v1.ElaborationStarted",
+            Event::IntentJoined(_) => "v1.IntentJoined",
+            Event::IntentLeft(_) => "v1.IntentLeft",
+            Event::IntentOwnerSet(_) => "v1.IntentOwnerSet",
+            Event::MilestoneReached(_) => "v1.MilestoneReached",
+            Event::MilestoneTargetEnded(_) => "v1.MilestoneTargetEnded",
+            Event::MilestonesChanged(_) => "v1.MilestonesChanged",
             Event::ProposalAnswered(_) => "v1.ProposalAnswered",
             Event::ProposalChanged(_) => "v1.ProposalChanged",
             Event::ProposalMade(_) => "v1.ProposalMade",
             Event::ProposalPartAnswered(_) => "v1.ProposalPartAnswered",
             Event::ProposalPartsSet(_) => "v1.ProposalPartsSet",
+            Event::ProposalWithdrawn(_) => "v1.ProposalWithdrawn",
             Event::RepositoriesPlanned(_) => "v1.RepositoriesPlanned",
             Event::UnitAdded(_) => "v1.UnitAdded",
             Event::UnitMerged(_) => "v1.UnitMerged",
             Event::UnitStarted(_) => "v1.UnitStarted",
+            Event::UnitWaitsSet(_) => "v1.UnitWaitsSet",
             Event::WorkAttemptAmended(_) => "v1.WorkAttemptAmended",
             Event::WorkAttemptFinished(_) => "v1.WorkAttemptFinished",
             Event::WorkAttemptStarted(_) => "v1.WorkAttemptStarted",
@@ -267,16 +363,28 @@ impl Event {
             Event::BoltOwnerSet(_) => 1,
             Event::BoltPolicySet(_) => 1,
             Event::ElaborationAnswered(_) => 1,
+            Event::ElaborationEnded(_) => 1,
             Event::ElaborationProposed(_) => 1,
+            Event::ElaborationRenamed(_) => 1,
+            Event::ElaborationSignalsRead(_) => 1,
+            Event::ElaborationStarted(_) => 1,
+            Event::IntentJoined(_) => 1,
+            Event::IntentLeft(_) => 1,
+            Event::IntentOwnerSet(_) => 1,
+            Event::MilestoneReached(_) => 1,
+            Event::MilestoneTargetEnded(_) => 1,
+            Event::MilestonesChanged(_) => 1,
             Event::ProposalAnswered(_) => 1,
             Event::ProposalChanged(_) => 1,
             Event::ProposalMade(_) => 1,
             Event::ProposalPartAnswered(_) => 1,
             Event::ProposalPartsSet(_) => 1,
+            Event::ProposalWithdrawn(_) => 1,
             Event::RepositoriesPlanned(_) => 1,
             Event::UnitAdded(_) => 1,
             Event::UnitMerged(_) => 1,
             Event::UnitStarted(_) => 1,
+            Event::UnitWaitsSet(_) => 1,
             Event::WorkAttemptAmended(_) => 1,
             Event::WorkAttemptFinished(_) => 1,
             Event::WorkAttemptStarted(_) => 1,
@@ -299,16 +407,28 @@ impl Event {
             Event::BoltOwnerSet(event) => ::serde_json::to_value(event),
             Event::BoltPolicySet(event) => ::serde_json::to_value(event),
             Event::ElaborationAnswered(event) => ::serde_json::to_value(event),
+            Event::ElaborationEnded(event) => ::serde_json::to_value(event),
             Event::ElaborationProposed(event) => ::serde_json::to_value(event),
+            Event::ElaborationRenamed(event) => ::serde_json::to_value(event),
+            Event::ElaborationSignalsRead(event) => ::serde_json::to_value(event),
+            Event::ElaborationStarted(event) => ::serde_json::to_value(event),
+            Event::IntentJoined(event) => ::serde_json::to_value(event),
+            Event::IntentLeft(event) => ::serde_json::to_value(event),
+            Event::IntentOwnerSet(event) => ::serde_json::to_value(event),
+            Event::MilestoneReached(event) => ::serde_json::to_value(event),
+            Event::MilestoneTargetEnded(event) => ::serde_json::to_value(event),
+            Event::MilestonesChanged(event) => ::serde_json::to_value(event),
             Event::ProposalAnswered(event) => ::serde_json::to_value(event),
             Event::ProposalChanged(event) => ::serde_json::to_value(event),
             Event::ProposalMade(event) => ::serde_json::to_value(event),
             Event::ProposalPartAnswered(event) => ::serde_json::to_value(event),
             Event::ProposalPartsSet(event) => ::serde_json::to_value(event),
+            Event::ProposalWithdrawn(event) => ::serde_json::to_value(event),
             Event::RepositoriesPlanned(event) => ::serde_json::to_value(event),
             Event::UnitAdded(event) => ::serde_json::to_value(event),
             Event::UnitMerged(event) => ::serde_json::to_value(event),
             Event::UnitStarted(event) => ::serde_json::to_value(event),
+            Event::UnitWaitsSet(event) => ::serde_json::to_value(event),
             Event::WorkAttemptAmended(event) => ::serde_json::to_value(event),
             Event::WorkAttemptFinished(event) => ::serde_json::to_value(event),
             Event::WorkAttemptStarted(event) => ::serde_json::to_value(event),
@@ -441,9 +561,59 @@ impl Event {
                     .map(Event::ElaborationAnswered)
                     .map_err(|_| unread())
             }
+            "v1.ElaborationEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationEnded)
+                    .map_err(|_| unread())
+            }
             "v1.ElaborationProposed" => {
                 ::serde_json::from_value(args)
                     .map(Event::ElaborationProposed)
+                    .map_err(|_| unread())
+            }
+            "v1.ElaborationRenamed" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationRenamed)
+                    .map_err(|_| unread())
+            }
+            "v1.ElaborationSignalsRead" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationSignalsRead)
+                    .map_err(|_| unread())
+            }
+            "v1.ElaborationStarted" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ElaborationStarted)
+                    .map_err(|_| unread())
+            }
+            "v1.IntentJoined" => {
+                ::serde_json::from_value(args)
+                    .map(Event::IntentJoined)
+                    .map_err(|_| unread())
+            }
+            "v1.IntentLeft" => {
+                ::serde_json::from_value(args)
+                    .map(Event::IntentLeft)
+                    .map_err(|_| unread())
+            }
+            "v1.IntentOwnerSet" => {
+                ::serde_json::from_value(args)
+                    .map(Event::IntentOwnerSet)
+                    .map_err(|_| unread())
+            }
+            "v1.MilestoneReached" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestoneReached)
+                    .map_err(|_| unread())
+            }
+            "v1.MilestoneTargetEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestoneTargetEnded)
+                    .map_err(|_| unread())
+            }
+            "v1.MilestonesChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestonesChanged)
                     .map_err(|_| unread())
             }
             "v1.ProposalAnswered" => {
@@ -471,6 +641,11 @@ impl Event {
                     .map(Event::ProposalPartsSet)
                     .map_err(|_| unread())
             }
+            "v1.ProposalWithdrawn" => {
+                ::serde_json::from_value(args)
+                    .map(Event::ProposalWithdrawn)
+                    .map_err(|_| unread())
+            }
             "v1.RepositoriesPlanned" => {
                 ::serde_json::from_value(args)
                     .map(Event::RepositoriesPlanned)
@@ -489,6 +664,11 @@ impl Event {
             "v1.UnitStarted" => {
                 ::serde_json::from_value(args)
                     .map(Event::UnitStarted)
+                    .map_err(|_| unread())
+            }
+            "v1.UnitWaitsSet" => {
+                ::serde_json::from_value(args)
+                    .map(Event::UnitWaitsSet)
                     .map_err(|_| unread())
             }
             "v1.WorkAttemptAmended" => {
@@ -583,7 +763,37 @@ impl Event {
             Event::ElaborationAnswered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
+            Event::ElaborationEnded(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::ElaborationProposed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ElaborationRenamed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ElaborationSignalsRead(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::ElaborationStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::IntentJoined(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::IntentLeft(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::IntentOwnerSet(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestoneReached(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestoneTargetEnded(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestonesChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ProposalAnswered(event) => {
@@ -601,6 +811,9 @@ impl Event {
             Event::ProposalPartsSet(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
+            Event::ProposalWithdrawn(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
             Event::RepositoriesPlanned(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
@@ -611,6 +824,9 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::UnitStarted(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::UnitWaitsSet(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::WorkAttemptAmended(event) => {

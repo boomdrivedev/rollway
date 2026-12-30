@@ -1,0 +1,46 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "based_on": [],
+        "state": "closed",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111",
+        "ended": {
+          "closed_by": {
+            "by": "member",
+            "member": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+          },
+          "boom_entry": 10554
+        }
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ElaborationStarted",
+    "args": {
+      "elaboration": "000000000000000000000000000000e1",
+      "cause": {
+        "type": "send",
+        "entry": 10555
+      },
+      "launch": "lch-c209d7bf4adddf4314769be1fe738087",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "at": "2026-12-29T09:00:00Z",
+      "seq": 41
+    }
+  }
+}

@@ -257,6 +257,8 @@ fn second_yes(home: &Path) {
         "repositories": [ROLLWAY],
         "place": null,
         "point": 0,
+        "no_work": [],
+        "milestones": {"new": [], "places": []},
         "reasons": [{"why": "asked", "link": null}],
         "bolts": [],
         "units": [{

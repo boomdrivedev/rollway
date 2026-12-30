@@ -292,7 +292,10 @@ fn units(text: &mut String, plan: &OpenPlan, bolt: Option<&str>) {
         text.push_str(&format!("- state: {}\n", held.stands.words()));
         text.push_str(&format!("- kind: {}, points: {}\n", unit.kind, unit.points));
         text.push_str(&format!("- rules: {}\n", listed(&unit.claims)));
-        let waits: Vec<String> = unit.waits.iter().map(|id| plan.unit_name(id)).collect();
+        let waits = unit.waits.iter();
+        let waits: Vec<String> = waits
+            .map(|wait| wait.words(&plan.unit_name(wait.unit())))
+            .collect();
         text.push_str(&format!("- waits for: {}\n", listed(&waits)));
     }
 }
@@ -360,7 +363,10 @@ fn unit_of(change: &Change) -> Option<&String> {
         | Change::Waits { unit, .. }
         | Change::Drop { unit } => Some(unit),
         Change::Add { unit } => Some(&unit.id),
-        Change::NewBolt { .. } | Change::RenameBolt { .. } => None,
+        Change::NewBolt { .. }
+        | Change::RenameBolt { .. }
+        | Change::NoWork { .. }
+        | Change::Milestones { .. } => None,
     }
 }
 
@@ -450,11 +456,40 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
         Change::Kind { unit: id, kind } => format!("gave {} the kind {kind}", unit(id)),
         Change::Points { unit: id, points } => format!("gave {} {points} points", unit(id)),
         Change::Waits { unit: id, waits } => {
-            let waits: Vec<String> = waits.iter().map(|id| unit(id)).collect();
+            let waits = waits.iter().map(|wait| wait.words(&unit(wait.unit())));
+            let waits: Vec<String> = waits.collect();
             format!("made {} wait for {}", unit(id), listed(&waits))
         }
         Change::Drop { unit: id } => format!("dropped {}", unit(id)),
         Change::Add { unit } => format!("added {}", unit.name),
+        Change::NoWork { no_work } if no_work.is_empty() => {
+            "took away each reason that a rule needs no work".to_owned()
+        }
+        Change::NoWork { no_work } => {
+            let claims: Vec<String> = no_work.iter().map(|each| each.claim.clone()).collect();
+            format!("said why these need no work: {}", listed(&claims))
+        }
+        Change::Milestones { milestones } => {
+            // A new milestone goes by its name, and one of the drive's by the
+            // name that the drive gives it.
+            let name = |id: &str| {
+                let mut new = milestones.new.iter();
+                let new = new.find(|new| new.milestone == id).map(|new| &new.name);
+                let held = || standing.milestone(id).map(|held| &held.name);
+                new.or_else(held).map_or(id, |name| name).to_owned()
+            };
+            let places = milestones.places.iter().map(|place| {
+                let milestone = place.milestone();
+                let milestone = milestone.map_or_else(|| "no milestone".to_owned(), name);
+                format!("{} to {milestone}", place.claim())
+            });
+            let places: Vec<String> = places.collect();
+            if places.is_empty() {
+                "took away each place in a milestone".to_owned()
+            } else {
+                format!("gave these their places in milestones: {}", listed(&places))
+            }
+        }
     }
 }
 

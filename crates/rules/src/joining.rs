@@ -12,7 +12,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::plan::{NewUnit, Plan, Standing};
+use crate::milestones::kept_offer;
+use crate::plan::{NewUnit, Plan, Standing, Wait};
 use crate::proposal::{Change, Does, Proposal, ProposedUnit};
 use crate::proposing::View;
 
@@ -160,7 +161,10 @@ fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
             | Change::Points { unit, .. }
             | Change::Waits { unit, .. }
             | Change::Drop { unit } => unit,
-            Change::NewBolt { .. } | Change::RenameBolt { .. } => continue,
+            Change::NewBolt { .. }
+            | Change::RenameBolt { .. }
+            | Change::NoWork { .. }
+            | Change::Milestones { .. } => continue,
         };
         if let Some(put) = puts.iter_mut().find(|put| put.unit.id == *id) {
             put.is_members |= signed;
@@ -242,7 +246,24 @@ fn is_as(held: &ProposedUnit, given: &NewUnit) -> bool {
         && held.words == given.words
         && held.points == given.points
         && set(&held.claims) == set(&given.claims)
-        && set(&held.waits) == set(&given.waits)
+        && held.waits.iter().collect::<BTreeSet<_>>() == given.waits.iter().collect()
+}
+
+/// The waits for `units`, by their ids, of a unit that a draft gives and that
+/// the proposal holds as `held` or not. A draft names a unit alone, so a wait
+/// that `held` has for that unit stays whole, with where its work must run, and
+/// any other ends once the unit merged.
+fn waits_for(units: &[String], held: Option<&ProposedUnit>) -> Vec<Wait> {
+    let waits_of = |unit: &String| {
+        let had = held.into_iter().flat_map(|held| &held.waits);
+        let had: Vec<Wait> = had.filter(|wait| wait.unit() == unit).cloned().collect();
+        if had.is_empty() {
+            vec![Wait::merged(unit)]
+        } else {
+            had
+        }
+    };
+    units.iter().flat_map(waits_of).collect()
 }
 
 /// What a draft's names are resolved against.
@@ -336,7 +357,8 @@ fn of_another(repository: &str, name: &str) -> String {
 /// again under its id, by which it keeps its part and each wait on it. The
 /// changes come in the order in which the rules take each: the new bolts, the
 /// waits on a unit that is dropped here and added again taken off, the drops,
-/// the adds, and those waits put back.
+/// the adds, those waits put back, and the places in the milestones that
+/// the drops took from claims that the proposal still holds.
 pub fn joined(
     standing: &Standing,
     proposal: &str,
@@ -412,6 +434,7 @@ pub fn joined(
             .map(|wait| names.wait_of(unit, wait))
             .collect();
         let put = found(&puts, repository, name).map(|at| &puts[at]);
+        let held = put.filter(|put| put.is_held).map(|put| &put.unit);
         let given = NewUnit {
             id: put.map_or(&unit.id, |put| &put.unit.id).clone(),
             repository: unit.repository.clone(),
@@ -421,7 +444,7 @@ pub fn joined(
             words: unit.words.clone(),
             points: unit.points,
             claims: unit.claims.clone(),
-            waits: waits?,
+            waits: waits_for(&waits?, held),
         };
         let Some(put) = put else {
             joining.added += 1;
@@ -487,6 +510,13 @@ pub fn joined(
         }));
     joining.changes.extend(added(&adds));
     joining.changes.extend(on);
+    let mut left = view.clone();
+    for change in &joining.changes {
+        left.apply(plan, change);
+    }
+    let kept = kept_offer(standing, &view.milestones, &left.milestones, left.staying());
+    let kept = kept.map(|milestones| Change::Milestones { milestones });
+    joining.changes.extend(kept);
     Ok(joining)
 }
 
@@ -494,12 +524,15 @@ pub fn joined(
 /// `adds` off each unit of `view` that stays, and those that put them back.
 fn around(view: &View, drops: &[&ProposedUnit], adds: &[NewUnit]) -> (Vec<Change>, Vec<Change>) {
     let is_dropped = |id: &str| drops.iter().any(|unit| unit.id == id);
-    let is_again = |id: &String| is_dropped(id) && adds.iter().any(|unit| unit.id == *id);
+    let is_again = |wait: &Wait| {
+        let id = wait.unit();
+        is_dropped(id) && adds.iter().any(|unit| unit.id == id)
+    };
     view.staying()
         .filter(|unit| !is_dropped(&unit.id) && unit.waits.iter().any(is_again))
         .map(|unit| {
             let rest = unit.waits.iter().filter(|wait| !is_again(wait));
-            let waits = |waits: Vec<String>| Change::Waits {
+            let waits = |waits: Vec<Wait>| Change::Waits {
                 unit: unit.id.clone(),
                 waits,
             };
@@ -518,8 +551,8 @@ fn added(adds: &[NewUnit]) -> Vec<Change> {
     let mut later: BTreeSet<&str> = adds.iter().map(|unit| unit.id.as_str()).collect();
     for at in in_order(adds, |unit| (&unit.id, &unit.waits)) {
         let unit = &adds[at];
-        let is_there = |wait: &&String| !later.contains(wait.as_str());
-        let waits: Vec<String> = unit.waits.iter().filter(is_there).cloned().collect();
+        let is_there = |wait: &&Wait| !later.contains(wait.unit());
+        let waits: Vec<Wait> = unit.waits.iter().filter(is_there).cloned().collect();
         if waits.len() < unit.waits.len() {
             circle.push(Change::Waits {
                 unit: unit.id.clone(),
@@ -540,7 +573,7 @@ fn added(adds: &[NewUnit]) -> Vec<Change> {
 
 /// The places in `units`, each with its id and its waits by `of`, in their
 /// order, but each unit after those of them that it waits for.
-fn in_order<T>(units: &[T], of: impl Fn(&T) -> (&String, &Vec<String>)) -> Vec<usize> {
+fn in_order<T>(units: &[T], of: impl Fn(&T) -> (&String, &Vec<Wait>)) -> Vec<usize> {
     fn visit(at: usize, waits: &[Vec<usize>], seen: &mut [bool], order: &mut Vec<usize>) {
         if std::mem::replace(&mut seen[at], true) {
             return;
@@ -550,7 +583,7 @@ fn in_order<T>(units: &[T], of: impl Fn(&T) -> (&String, &Vec<String>)) -> Vec<u
         }
         order.push(at);
     }
-    let place = |id: &String| units.iter().position(|unit| of(unit).0 == id);
+    let place = |wait: &Wait| units.iter().position(|unit| of(unit).0 == wait.unit());
     let waits: Vec<Vec<usize>> = units
         .iter()
         .map(|unit| of(unit).1.iter().filter_map(place).collect())

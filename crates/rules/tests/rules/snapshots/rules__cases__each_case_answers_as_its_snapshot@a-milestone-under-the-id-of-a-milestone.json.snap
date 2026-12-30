@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-under-the-id-of-a-milestone.json
+---
+{
+  "refused": {
+    "rule": "milestone-exists",
+    "words": "milestone 000000000000000000000000000000d1 (pages-found) names milestone 000000000000000000000000000000d1 (pages-named), which the drive holds",
+    "offer": []
+  }
+}

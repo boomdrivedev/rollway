@@ -1,0 +1,666 @@
+{
+  "milestones": [
+    {
+      "name": "v1.MilestonesChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "MilestonesChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "milestones_hash": "15ba5b0a7b6e9aa000da030ee7ae4e5b1cedf429caf2159f81f47735c0ae7fed",
+        "changes": [
+          {
+            "act": "make",
+            "milestone": {
+              "milestone": "b10491eacae080e350872a78c41be5b5",
+              "name": "sign-in-with-a-code",
+              "says": "A person can use a code.",
+              "targets": [
+                {
+                  "type": "channel",
+                  "id": "02312da9f253379e153b7b6b4e010e65",
+                  "claim": "a-person-signs-in-with-a-code@1f0c2b3a4d5e",
+                  "repository": "acme/client",
+                  "component": "client",
+                  "channel": "stable"
+                },
+                {
+                  "type": "installation",
+                  "id": "30f7c794fd62023d5d329e870c38523a",
+                  "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
+                  "repository": "acme/api",
+                  "component": "api",
+                  "installation": "production"
+                },
+                {
+                  "type": "words",
+                  "id": "6043d162c5152d48a587961a93fbc5ff",
+                  "words": "The sender's address is confirmed.",
+                  "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+                }
+              ]
+            },
+            "after": null
+          },
+          {
+            "act": "make",
+            "milestone": {
+              "milestone": "25b02783336ec4650a5810abcb7ec641",
+              "name": "receipts-at-once",
+              "says": "A receipt comes at once.",
+              "targets": [
+                {
+                  "type": "installation",
+                  "id": "76353e148dd455a08f2d1fed6f0f36ca",
+                  "claim": "a-receipt-comes-within-a-minute@3c4d5e6f7a8b",
+                  "repository": "acme/api",
+                  "component": "api",
+                  "installation": "production"
+                }
+              ]
+            },
+            "after": "b10491eacae080e350872a78c41be5b5"
+          },
+          {
+            "act": "make",
+            "milestone": {
+              "milestone": "905e8932a3a2bceee105fad78d40e5bf",
+              "name": "titles-on-each-screen",
+              "says": "Each screen says what it is.",
+              "targets": [
+                {
+                  "type": "channel",
+                  "id": "c14f101e379d267e64889aee85248c20",
+                  "claim": "each-screen-has-a-title@0a1b2c3d4e5f",
+                  "repository": "acme/client",
+                  "component": "client",
+                  "channel": "beta"
+                }
+              ]
+            },
+            "after": "25b02783336ec4650a5810abcb7ec641"
+          }
+        ],
+        "read_up_to": {
+          "number": 21,
+          "head": "c67c50ed106d3fb250ed539784ef8e7e5762f44e6e3fb53a1859c39724bf7478"
+        },
+        "signers_last_act": "d7413fd8869f5e58e273c9ad99d9b9c8046faa1afbf7d6baed8f05454e550d8a",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBQdO2Tx6uyaQMHT6ud7fiomJ1FToLwlL+918Bv2sZ2ZifuRXoGJUoHazvMI5\no4zZi46yJADKyO8VheHnFdjPgK\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-13T09:00:00Z"
+      }
+    },
+    {
+      "name": "v1.MilestonesChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "MilestonesChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "milestones_hash": "dabb9c9725f41cf114a015519b123cf2c0e0eb282507d1fceaef2663b134f647",
+        "changes": [
+          {
+            "act": "describe",
+            "milestone": "b10491eacae080e350872a78c41be5b5",
+            "name": "sign-in-by-code",
+            "says": "A person signs in with a code."
+          },
+          {
+            "act": "add-target",
+            "milestone": "905e8932a3a2bceee105fad78d40e5bf",
+            "target": {
+              "type": "installation",
+              "id": "0aeabda8bbfb5b845a2a303a15022a36",
+              "claim": "each-screen-has-a-title@0a1b2c3d4e5f",
+              "repository": "acme/client",
+              "component": "client",
+              "installation": "app-store"
+            }
+          },
+          {
+            "act": "remove-target",
+            "milestone": "b10491eacae080e350872a78c41be5b5",
+            "target": "30f7c794fd62023d5d329e870c38523a"
+          },
+          {
+            "act": "move",
+            "milestone": "905e8932a3a2bceee105fad78d40e5bf",
+            "after": null
+          },
+          {
+            "act": "drop",
+            "milestone": "25b02783336ec4650a5810abcb7ec641"
+          }
+        ],
+        "read_up_to": {
+          "number": 22,
+          "head": "dc673845561c3356b5a8ab93fa5e137ca890cf5e9023823285dd8d02b5c1ed08"
+        },
+        "signers_last_act": "d6281db3f92fbd247c2f0d5a659d8f1452b718e32d7df14eda0cc06417f090a6",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEATaD52yHbJO83CPbSR3GGBWutcfF93cVTEpQ7yI+gcyzssIurtlug42TwtHQ\nb5/yQewI0FIkaL3TeCUM8TFVkN\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-13T09:10:00Z"
+      }
+    },
+    {
+      "name": "v1.MilestoneTargetEnded",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "MilestoneTargetEnded",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "milestone": "b10491eacae080e350872a78c41be5b5",
+        "target": "6043d162c5152d48a587961a93fbc5ff",
+        "milestones_hash": "2a60da8718f47848e2c1baa7298a4f810bc2166749914bf05447402dfd815f89",
+        "words": "",
+        "read_up_to": {
+          "number": 23,
+          "head": "156633f9c929cfdfa9ddce68726f0da40635df22a7cde9d8221a9cfecc411cf7"
+        },
+        "signers_last_act": "a9fb2764daad7edb3724412d90a474129ac8b7142f603e56e6c4983bc384a20b",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEB+oLpvwaXRZ35cuZ+zCzlU37iSoVhPO6rYr1yVxLl5Ig2jfp9f8ggc7VERoq\nQFP9yel3cI9V9WAFXhF6oCia4M\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-14T09:00:00Z"
+      }
+    },
+    {
+      "name": "v1.MilestoneReached",
+      "args": {
+        "milestone": "905e8932a3a2bceee105fad78d40e5bf",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "c14f101e379d267e64889aee85248c20",
+            "claim": "each-screen-has-a-title@9f8e7d6c5b4a",
+            "repository": "acme/client",
+            "component": "client",
+            "channel": "beta"
+          },
+          {
+            "type": "installation",
+            "id": "0aeabda8bbfb5b845a2a303a15022a36",
+            "claim": "each-screen-has-a-title@9f8e7d6c5b4a",
+            "repository": "acme/client",
+            "component": "client",
+            "installation": "app-store"
+          }
+        ],
+        "at": "2026-12-15T09:00:00Z"
+      }
+    },
+    {
+      "name": "v1.MilestonesChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "MilestonesChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "milestones_hash": "3bb053e02cf15ccb847462ae87846303b58bfa46e8f9b8933ecabdc7d2ca3d4c",
+        "changes": [
+          {
+            "act": "move",
+            "milestone": "b10491eacae080e350872a78c41be5b5",
+            "after": null
+          }
+        ],
+        "read_up_to": {
+          "number": 25,
+          "head": "6445b784e08b42c1d4fa7fa4b6500e7fbeb416a84d7280aa9a984441051d61e1"
+        },
+        "signers_last_act": "28b799010c8c449e73deac27d4b5a5595514466ca2ba57c885907e52574a1c7f",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAZUzmOt8p5FCQXKIlGGCDy49PJJdHDQmpj5r6PVJVVJAKscRAUtb54vdCnHz\nhqaJwCfHDwyRuBnAwgWjakGxIN\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-15T10:00:00Z"
+      }
+    }
+  ],
+  "proposal": [
+    {
+      "name": "v1.ProposalMade",
+      "args": {
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "repositories": ["acme/api", "acme/client"],
+        "place": "aceb977ec82994ff5343cef7f3b69cd2",
+        "point": 59,
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b"
+          },
+          {
+            "why": "milestone",
+            "link": "b10491eacae080e350872a78c41be5b5"
+          }
+        ],
+        "bolts": [
+          {
+            "bolt": "720769f60507535218cfec20b822a5aa",
+            "repository": "acme/api",
+            "name": "codes-are-sent",
+            "goal": "The server sends a code to sign in with.",
+            "new": true
+          },
+          {
+            "bolt": "4932d7dd30cbdcc2ac6985093e1718db",
+            "repository": "acme/client",
+            "name": "sign-in-by-code",
+            "goal": "A person signs in with a code.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "ff6876beda40a049a95688115890ae75",
+            "repository": "acme/api",
+            "bolt": "720769f60507535218cfec20b822a5aa",
+            "name": "send-the-code",
+            "kind": "change",
+            "words": "Send a code of six digits to the address.",
+            "points": 3,
+            "claims": ["a-code-is-sent-within-a-minute@5d0c1e2f3a4b"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "71ae6715148aeb8b7325e9144fe673d2",
+            "repository": "acme/client",
+            "bolt": "4932d7dd30cbdcc2ac6985093e1718db",
+            "name": "the-client-signs-in-by-code",
+            "kind": "change",
+            "words": "Ask for the code, and sign the person in with it.",
+            "points": 3,
+            "claims": ["a-person-signs-in-with-a-code@1f0c2b3a4d5e"],
+            "waits": [
+              {
+                "type": "installation",
+                "unit": "ff6876beda40a049a95688115890ae75",
+                "repository": "acme/api",
+                "component": "api",
+                "installation": "production",
+                "soak_seconds": 86400
+              }
+            ]
+          },
+          {
+            "does": "add",
+            "id": "c78c4796f3b90d320817e299aa9aa3b8",
+            "repository": "acme/client",
+            "bolt": "4932d7dd30cbdcc2ac6985093e1718db",
+            "name": "say-that-a-code-is-wrong",
+            "kind": "change",
+            "words": "Say that the code is wrong, and offer a new one.",
+            "points": 1,
+            "claims": ["a-wrong-code-says-what-to-do@7a8b9c0d1e2f"],
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "71ae6715148aeb8b7325e9144fe673d2"
+              },
+              {
+                "type": "channel",
+                "unit": "ff6876beda40a049a95688115890ae75",
+                "repository": "acme/api",
+                "component": "api",
+                "channel": "stable"
+              }
+            ]
+          }
+        ],
+        "no_work": [
+          {
+            "repository": "acme/api",
+            "claim": "a-receipt-comes-within-a-minute@3c4d5e6f7a8b",
+            "why": "The queue already sends each receipt at once.",
+            "looked_at": {
+              "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+              "paths": ["src/mail/queue.ts"]
+            }
+          }
+        ],
+        "milestones": {
+          "new": [
+            {
+              "milestone": "b10491eacae080e350872a78c41be5b5",
+              "name": "sign-in-by-code",
+              "says": "A person signs in with a code."
+            }
+          ],
+          "places": [
+            {
+              "type": "installation",
+              "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
+              "milestone": "b10491eacae080e350872a78c41be5b5",
+              "target": "3eb54ccacdbfeaed8cddf43a78d3d24e",
+              "repository": "acme/api",
+              "component": "api",
+              "installation": "production"
+            },
+            {
+              "type": "channel",
+              "claim": "a-person-signs-in-with-a-code@1f0c2b3a4d5e",
+              "milestone": "b10491eacae080e350872a78c41be5b5",
+              "target": "a5a0980a82d25180c5c27179a6128bf4",
+              "repository": "acme/client",
+              "component": "client",
+              "channel": "stable"
+            },
+            {
+              "type": "none",
+              "claim": "a-wrong-code-says-what-to-do@7a8b9c0d1e2f",
+              "why": "It holds for all work on the screen."
+            }
+          ]
+        },
+        "at": "2026-12-29T09:00:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ProposalChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "proposal_hash": "89ddd302a484d136023d59a87ac398ab6063def10ce15eae95b6f4bd8e73d90f",
+        "number": 1,
+        "change": {
+          "act": "waits",
+          "unit": "71ae6715148aeb8b7325e9144fe673d2",
+          "waits": [
+            {
+              "type": "installation",
+              "unit": "ff6876beda40a049a95688115890ae75",
+              "repository": "acme/api",
+              "component": "api",
+              "installation": "production",
+              "soak_seconds": null
+            }
+          ]
+        },
+        "place": "aceb977ec82994ff5343cef7f3b69cd2",
+        "read_up_to": {
+          "number": 60,
+          "head": "b6497014f465676f17e6fb35f491234354cebc4ec854157634d225926936abab"
+        },
+        "signers_last_act": null,
+        "signature": null,
+        "at": "2026-12-29T09:05:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ProposalChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "proposal_hash": "157d9782e7175f7e9b0953cb9cb6e18deb901e967a840cb30df23634cfba5cda",
+        "number": 2,
+        "change": {
+          "act": "no-work",
+          "no_work": [
+            {
+              "repository": "acme/api",
+              "claim": "a-receipt-comes-within-a-minute@3c4d5e6f7a8b",
+              "why": "The queue already sends each receipt at once.",
+              "looked_at": {
+                "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+                "paths": ["src/mail/queue.ts"]
+              }
+            },
+            {
+              "repository": "acme/client",
+              "claim": "each-screen-has-a-title@0a1b2c3d4e5f",
+              "why": "The client has no screen without a title.",
+              "looked_at": {
+                "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
+                "paths": ["src/screens/index.ts", "src/screens/title.ts"]
+              }
+            }
+          ]
+        },
+        "place": "aceb977ec82994ff5343cef7f3b69cd2",
+        "read_up_to": {
+          "number": 61,
+          "head": "2d40a8cbba72597a2d36aeabdc41fd96836065c8b43005c08fd140a843ec8f41"
+        },
+        "signers_last_act": null,
+        "signature": null,
+        "at": "2026-12-29T09:06:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalChanged",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ProposalChanged",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "proposal_hash": "93bddbfa4e9c56e946d4e93f6433928d1c9cba53446ae52b68e5e84c433cb7c3",
+        "number": 3,
+        "change": {
+          "act": "milestones",
+          "milestones": {
+            "new": [
+              {
+                "milestone": "d27c6a0f4b8e1c3a5f7092b4d6e8fa1c",
+                "name": "codes-are-sent",
+                "says": "The server sends each code within a minute."
+              },
+              {
+                "milestone": "b10491eacae080e350872a78c41be5b5",
+                "name": "sign-in-by-code",
+                "says": "A person signs in with a code."
+              }
+            ],
+            "places": [
+              {
+                "type": "installation",
+                "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
+                "milestone": "d27c6a0f4b8e1c3a5f7092b4d6e8fa1c",
+                "target": "3eb54ccacdbfeaed8cddf43a78d3d24e",
+                "repository": "acme/api",
+                "component": "api",
+                "installation": "production"
+              },
+              {
+                "type": "channel",
+                "claim": "a-person-signs-in-with-a-code@1f0c2b3a4d5e",
+                "milestone": "b10491eacae080e350872a78c41be5b5",
+                "target": "a5a0980a82d25180c5c27179a6128bf4",
+                "repository": "acme/client",
+                "component": "client",
+                "channel": "stable"
+              },
+              {
+                "type": "installation",
+                "claim": "a-wrong-code-says-what-to-do@7a8b9c0d1e2f",
+                "milestone": "b10491eacae080e350872a78c41be5b5",
+                "target": "0ca18cef79c7a2d97375b6aa108e98b7",
+                "repository": "acme/client",
+                "component": "client",
+                "installation": "app-store"
+              }
+            ]
+          }
+        },
+        "place": "aceb977ec82994ff5343cef7f3b69cd2",
+        "read_up_to": {
+          "number": 62,
+          "head": "4323ba5fc0d88ad2cbf65fef1aa34bf680edd32f9484e726816e634c0bc23bfd"
+        },
+        "signers_last_act": null,
+        "signature": null,
+        "at": "2026-12-29T09:07:00Z"
+      }
+    }
+  ],
+  "withdrawal": [
+    {
+      "name": "v1.ProposalMade",
+      "args": {
+        "proposal": "7b3e9d1f5a2c4e6088b0d2f4a6c8e0a2",
+        "repositories": ["acme/site"],
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "point": 71,
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "an-order-shows-its-receipt@2f4b6d8e0a1c"
+          }
+        ],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "3d5f7092b4c6e8fa1c3e50729b4d6f81",
+            "repository": "acme/site",
+            "bolt": null,
+            "name": "show-the-receipt",
+            "kind": "change",
+            "words": "Show the receipt of an order, and name each of its lines.",
+            "points": 2,
+            "claims": [
+              "an-order-shows-its-receipt@2f4b6d8e0a1c",
+              "a-receipt-names-each-line@9a7c5e3b1d0f"
+            ],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": []
+        },
+        "at": "2026-12-29T10:30:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalWithdrawn",
+      "args": {
+        "proposal": "7b3e9d1f5a2c4e6088b0d2f4a6c8e0a2",
+        "proposal_hash": "053d4a7951e41c3a19ebe05334b542ec2d9a2c4aa020585eb606488354a1277f",
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "words": "Each rule holds on main since yesterday's merge.",
+        "no_work": [
+          {
+            "repository": "acme/site",
+            "claim": "an-order-shows-its-receipt@2f4b6d8e0a1c",
+            "why": "A merge of yesterday shows the receipt.",
+            "looked_at": {
+              "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+              "paths": ["src/orders/receipt.ts"]
+            }
+          },
+          {
+            "repository": "acme/site",
+            "claim": "a-receipt-names-each-line@9a7c5e3b1d0f",
+            "why": "The same merge names each line.",
+            "looked_at": {
+              "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+              "paths": ["src/orders/receipt.ts"]
+            }
+          }
+        ],
+        "at": "2026-12-29T11:00:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalMade",
+      "args": {
+        "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+        "repositories": ["boomdrivedev/flume"],
+        "place": null,
+        "point": 57,
+        "reasons": [
+          {
+            "why": "signal",
+            "link": "https://github.com/boomdrivedev/flume/issues/12"
+          }
+        ],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "6b8d0f2a4c6e8b1d3f5a7c9e0b2d4f6a",
+            "repository": "boomdrivedev/flume",
+            "bolt": null,
+            "name": "move-to-the-next-version-of-its-parser",
+            "kind": "chore",
+            "words": "Move to the next version of its parser.",
+            "points": 1,
+            "claims": [],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": []
+        },
+        "at": "2026-12-10T09:05:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalWithdrawn",
+      "args": {
+        "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+        "proposal_hash": "5f8beaa2f5d59c2cd043983b62cedac22fb5c0fdd3abea30c7ee66d16b3f25b0",
+        "place": null,
+        "words": "The parser is at its next version already.",
+        "no_work": [],
+        "at": "2026-12-14T09:30:00Z"
+      }
+    }
+  ],
+  "part": [
+    {
+      "name": "v1.ProposalPartsSet",
+      "args": {
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "change": 3,
+        "parts": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "intents": ["a-person-signs-in-with-no-password@6b0d2f4a8c1e"],
+            "bolts": ["720769f60507535218cfec20b822a5aa", "4932d7dd30cbdcc2ac6985093e1718db"],
+            "units": ["ff6876beda40a049a95688115890ae75", "71ae6715148aeb8b7325e9144fe673d2"]
+          },
+          {
+            "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+            "intents": ["a-screen-says-what-went-wrong@9e1c3a5f7b2d"],
+            "bolts": ["4932d7dd30cbdcc2ac6985093e1718db"],
+            "units": ["c78c4796f3b90d320817e299aa9aa3b8"]
+          }
+        ],
+        "at": "2026-12-29T09:07:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalPartAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ProposalPartAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "proposal": "5af3edf50f8d495d4442969063410e6e",
+        "proposal_hash": "89158e142722c44db9ed17679908a37efc3972e7f7af53dfad90095033a2d34a",
+        "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "part_hash": "669bf4640d56bf8b03f40c324bf49c4adbacc909ed7d6a292c292827f4cc4ada",
+        "answer": "approved",
+        "changes": 3,
+        "units": [
+          {
+            "unit": "ff6876beda40a049a95688115890ae75",
+            "claims": ["a-code-is-sent-within-a-minute@5d0c1e2f3a4b"]
+          },
+          {
+            "unit": "71ae6715148aeb8b7325e9144fe673d2",
+            "claims": ["a-person-signs-in-with-a-code@1f0c2b3a4d5e"]
+          }
+        ],
+        "notes": "",
+        "read_up_to": {
+          "number": 64,
+          "head": "2cbdff552e09a8726c62a163bbb3ff0c09aec442d233f77de47cca33876791b5"
+        },
+        "signers_last_act": "f8621aacb00b4833fbe99ed12a46fbe825e487b45bcf56b4a646daea140da418",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAj8WfE9WGdIrEPR6Srg1r4fbKJJRH82Mlq2/SwJBQpbDxTCV+2D3ORmDK1tQ\n+h43PwI5PqBY0A3UtotsvE+bkG\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-29T10:00:00Z"
+      }
+    }
+  ]
+}

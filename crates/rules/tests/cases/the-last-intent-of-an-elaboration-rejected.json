@@ -1,0 +1,31 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": ["refunds-reach-the-buyer@51f7d3e8a2c6"],
+        "kind": "ruling",
+        "based_on": [],
+        "state": "approved",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.IntentLeft",
+    "args": {
+      "elaboration": "000000000000000000000000000000e1",
+      "intent": "refunds-reach-the-buyer@51f7d3e8a2c6",
+      "by": null,
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

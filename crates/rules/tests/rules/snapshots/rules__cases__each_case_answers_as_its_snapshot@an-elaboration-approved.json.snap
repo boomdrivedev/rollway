@@ -31,7 +31,8 @@ input_file: crates/rules/tests/cases/an-elaboration-approved.json
           "members-sign-every-act@5e6f7a8b9c0d"
         ],
         "kind": "elaboration",
-        "state": "approved"
+        "state": "approved",
+        "yes": "ded3d56f0d232dc5c2360a0591f2a1a729174d7f150cc3e08cbd7608a16b5027"
       }
     ]
   }

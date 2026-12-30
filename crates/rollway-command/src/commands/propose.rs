@@ -628,7 +628,7 @@ mod tests {
             assert_eq!(makers, [(None, true), by_place, by_place, by_place]);
             let second = unit_of(&standing, &waiting, "second").unwrap();
             let third = unit_of(&standing, &waiting, "third").unwrap();
-            assert_eq!(second.waits, std::slice::from_ref(&third.id));
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(&third.id)]);
             let set = proposal.parts.last().unwrap();
             assert_eq!(set.change, 4);
             let [adas, rest] = &set.parts[..] else {
@@ -670,7 +670,7 @@ mod tests {
             );
             let (standing, _) = host.store.read().await.unwrap();
             let second = unit_of(&standing, &waiting, "second").unwrap();
-            assert_eq!(second.waits, [id(0xc1)]);
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(id(0xc1))]);
             let mut proposals = standing.proposals.iter();
             let new = proposals.find(|each| each.proposal != waiting).unwrap();
             assert_eq!(new.repositories, [FLUME]);
@@ -740,7 +740,7 @@ mod tests {
             let (standing, _) = host.store.read().await.unwrap();
             let second = unit_of(&standing, &waiting, "second").unwrap();
             assert_eq!(second.bolt.as_ref(), Some(&named));
-            assert_eq!(second.waits, std::slice::from_ref(&first.id));
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(&first.id)]);
             let set = standing.proposal(&waiting).unwrap().parts.last().unwrap();
             assert_eq!((set.change, set.parts.len()), (2, 1));
             assert_eq!(

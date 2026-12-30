@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-withdrawal-that-a-change-overtook.json
+---
+{
+  "refused": {
+    "rule": "proposal-changed-since",
+    "words": "proposal 000000000000000000000000000000a1 is not as the maker of this act read it: the act names it by the hash f7d9a483aeddbe456feead320e97349c7fc947fe80e4245bd6bbdfaad52c97d0, and as its last change, 1, leaves it its hash is 19b645d46905372d6de4258692eedf9d7318fee3c1acf998a2ac1c5c1cdf51a2; read it again",
+    "offer": []
+  }
+}

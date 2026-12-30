@@ -185,10 +185,13 @@ fn unsaid(stands: &Stands) -> Option<&'static str> {
 }
 
 /// What a queued unit of `plan` comes after: the title of the first unit
-/// that it waits for and that has not merged, and how many more there are.
+/// that it waits for and that has not merged, or whose work must run
+/// somewhere, and how many more there are.
 fn after(plan: &Plan, unit: &Unit) -> Option<String> {
-    let waits = unit.waits.iter().filter_map(|id| plan.unit(id));
-    let mut waits = waits.filter(|other| other.state != UnitState::Merged);
+    let mut waits = unit.waits.iter().filter_map(|wait| {
+        let other = plan.unit(wait.unit())?;
+        (!wait.is_merged() || other.state != UnitState::Merged).then_some(other)
+    });
     let first = title(waits.next()?);
     Some(match waits.count() {
         0 => format!("after {first}"),

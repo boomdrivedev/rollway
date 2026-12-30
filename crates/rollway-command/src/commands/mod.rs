@@ -517,7 +517,7 @@ const STATUS: &str = "rollway status";
 /// wildcard, so that a new rule says what helps before it builds.
 fn helping(rule: Rule) -> Option<&'static str> {
     match rule {
-        Rule::RepositoryWaits | Rule::UnitWaitsForPlanning => Some(WAITING),
+        Rule::RepositoryWaits | Rule::UnitInProposal | Rule::UnitWaitsForPlanning => Some(WAITING),
         Rule::ProposalExists
         | Rule::ProposalUnknown
         | Rule::ProposalNotWaiting
@@ -528,7 +528,10 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::AnswerUnitsDiffer
         | Rule::PartsDiffer
         | Rule::PartUnknown
-        | Rule::ProposalHasParts => Some(PROPOSALS),
+        | Rule::ProposalHasParts
+        | Rule::ProposalSignedByMember
+        | Rule::ClaimWithNoReason
+        | Rule::PlaceWithNoWork => Some(PROPOSALS),
         Rule::BoltExists
         | Rule::BoltNotOpen
         | Rule::BoltOfAnotherRepository
@@ -547,7 +550,11 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
-        | Rule::WaitNotMerged => Some(PLAN),
+        | Rule::WaitTwice
+        | Rule::WaitWithinBolt
+        | Rule::WaitNotMerged
+        | Rule::WaitNotRunning
+        | Rule::WaitsSetSince => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
@@ -556,11 +563,27 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::LineAfterItself
         | Rule::PointsOffScale
         | Rule::WaitsCircle
-        | Rule::IntentWaits
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
+        | Rule::ElaborationNotOpened
+        | Rule::ElaborationClosed
+        | Rule::ElaborationNameTaken
+        | Rule::IntentCovered
+        | Rule::IntentNotCovered
+        | Rule::IntentLast
         | Rule::ElaborationChangedSince
+        | Rule::MilestoneExists
+        | Rule::MilestoneUnknown
+        | Rule::MilestoneReached
+        | Rule::MilestonesChangedSince
+        | Rule::MilestoneWithNoTarget
+        | Rule::TargetExists
+        | Rule::TargetUnknown
+        | Rule::TargetEnded
+        | Rule::TargetsDiffer
+        | Rule::TargetNotMet
+        | Rule::NoMilestoneOpen
         | Rule::ActNotCounted
         | Rule::ActNotJudged
         | Rule::Unreadable => None,
@@ -931,7 +954,11 @@ mod tests {
             ),
             (
                 Some("rollway proposals"),
-                &["repository-waits", "unit-waits-for-planning"],
+                &[
+                    "repository-waits",
+                    "unit-waits-for-planning",
+                    "unit-in-proposal",
+                ],
             ),
             (
                 Some("rollway proposals --all"),
@@ -947,6 +974,9 @@ mod tests {
                     "parts-differ",
                     "part-unknown",
                     "proposal-has-parts",
+                    "proposal-signed-by-member",
+                    "claim-with-no-reason",
+                    "place-with-no-work",
                 ],
             ),
             (
@@ -971,6 +1001,10 @@ mod tests {
                     "wait-unknown",
                     "wait-across-bolts",
                     "wait-not-merged",
+                    "wait-twice",
+                    "wait-within-bolt",
+                    "wait-not-running",
+                    "waits-set-since",
                 ],
             ),
             (
@@ -980,14 +1014,30 @@ mod tests {
                     "line-after-itself",
                     "points-off-scale",
                     "waits-circle",
-                    "intent-waits",
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "elaboration-not-opened",
+                    "elaboration-closed",
+                    "elaboration-name-taken",
+                    "intent-covered",
+                    "intent-not-covered",
+                    "intent-last",
                     "elaboration-changed-since",
                     "act-not-counted",
                     "act-not-judged",
                     "unreadable",
+                    "milestone-exists",
+                    "milestone-unknown",
+                    "milestone-reached",
+                    "milestones-changed-since",
+                    "milestone-with-no-target",
+                    "target-exists",
+                    "target-unknown",
+                    "target-ended",
+                    "targets-differ",
+                    "target-not-met",
+                    "no-milestone-open",
                 ],
             ),
         ];

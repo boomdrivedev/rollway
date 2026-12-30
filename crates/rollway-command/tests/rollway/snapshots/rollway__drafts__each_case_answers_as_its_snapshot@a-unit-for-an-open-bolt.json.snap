@@ -14,6 +14,11 @@ input_file: crates/rollway-command/tests/drafts/a-unit-for-an-open-bolt.json
       "repository": "boomdrivedev/rollway"
     }
   ],
+  "milestones": {
+    "new": [],
+    "places": []
+  },
+  "no_work": [],
   "place": null,
   "point": 2,
   "proposal": "00000000000000000000000000000002",

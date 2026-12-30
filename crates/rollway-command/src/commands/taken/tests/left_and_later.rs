@@ -60,6 +60,7 @@ fn unit(n: u8, name: &str, rule: &str, state: UnitState) -> Unit {
         claims: vec![rule.to_owned()],
         waits: Vec::new(),
         state,
+        waits_set: 0,
     }
 }
 
@@ -105,6 +106,11 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
             }],
         }],
         units: vec![touched],
+        no_work: Vec::new(),
+        milestones: Default::default(),
+        left_out: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         changes: Vec::new(),
         state: rollway_rules::ProposalState::Waiting,
         answers: Vec::new(),

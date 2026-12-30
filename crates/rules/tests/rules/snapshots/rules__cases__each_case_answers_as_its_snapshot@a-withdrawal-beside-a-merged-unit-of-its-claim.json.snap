@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-withdrawal-beside-a-merged-unit-of-its-claim.json
+---
+{
+  "refused": {
+    "rule": "claim-with-no-reason",
+    "words": "the withdrawal of proposal 000000000000000000000000000000a1 gives no reason why no work is needed for each-page-says-what-it-is@0a1b2c3d4e5f in acme/atlas, and no open unit of the plan names that claim there",
+    "offer": []
+  }
+}

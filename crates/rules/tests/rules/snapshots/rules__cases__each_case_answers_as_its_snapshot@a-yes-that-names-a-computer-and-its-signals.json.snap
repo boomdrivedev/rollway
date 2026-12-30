@@ -1,0 +1,44 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-that-names-a-computer-and-its-signals.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open"
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": [
+          "b0000000000000000000000000000001"
+        ]
+      }
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": [
+          "members-sign-every-act@5e6f7a8b9c0d"
+        ],
+        "kind": "elaboration",
+        "state": "approved",
+        "yes": "5e614f625b742757a970ebca3902be0bb8b0e042c1617ad1a5fbf22eaa1456c6",
+        "host": "hst-0123456789abcdef0123456789abcdef",
+        "signals": [
+          "2026-12-26-a-buyer-6f06#2",
+          "2026-12-20-a-shop-1a2b#1"
+        ]
+      }
+    ]
+  }
+}

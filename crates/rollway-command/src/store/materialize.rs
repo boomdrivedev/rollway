@@ -1,7 +1,7 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
 //! of its events. Each act, of the
-//! plan, of a proposal or its parts, of an intent's next elaboration or of
-//! a bolt's owner, is judged again by Rollway's rules in the
+//! plan, of a proposal or its parts, of an elaboration, of
+//! a bolt's owner or of the drive's milestones, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
 //! cancel are no acts and change nothing of the plan: a pass reads them from the log.
@@ -72,19 +72,31 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ProposalMade, _>(judging(&by))
         .materialize::<v1::ProposalChanged, _>(judging(&by))
         .materialize::<v1::ProposalAnswered, _>(judging(&by))
+        .materialize::<v1::ProposalWithdrawn, _>(judging(&by))
         .materialize::<v1::UnitAdded, _>(judging(&by))
+        .materialize::<v1::UnitWaitsSet, _>(judging(&by))
         .materialize::<v1::BoltMoved, _>(judging(&by))
         .materialize::<v1::BoltClosed, _>(judging(&by))
         .materialize::<v1::UnitStarted, _>(judging(&by))
         .materialize::<v1::UnitMerged, _>(judging(&by))
         .materialize::<v1::ElaborationProposed, _>(judging(&by))
         .materialize::<v1::ElaborationAnswered, _>(judging(&by))
+        .materialize::<v1::ElaborationStarted, _>(judging(&by))
+        .materialize::<v1::ElaborationEnded, _>(judging(&by))
+        .materialize::<v1::ElaborationRenamed, _>(judging(&by))
+        .materialize::<v1::IntentJoined, _>(judging(&by))
+        .materialize::<v1::IntentLeft, _>(judging(&by))
+        .materialize::<v1::ElaborationSignalsRead, _>(judging(&by))
+        .materialize::<v1::IntentOwnerSet, _>(judging(&by))
         .materialize::<v1::BoltPolicySet, _>(judging(&by))
         .materialize::<v1::BoltApproved, _>(judging(&by))
         .materialize::<v1::BoltOwnerSet, _>(judging(&by))
         .materialize::<v1::ProposalPartsSet, _>(judging(&by))
         .materialize::<v1::ProposalPartAnswered, _>(judging(&by))
         .materialize::<v1::BoltOwnerRemoved, _>(judging(&by))
+        .materialize::<v1::MilestonesChanged, _>(judging(&by))
+        .materialize::<v1::MilestoneTargetEnded, _>(judging(&by))
+        .materialize::<v1::MilestoneReached, _>(judging(&by))
         .materialize::<v1::BoltMergeRequested, _>(|_, context| grown(context))
         .materialize::<v1::BoltMergeCancelRequested, _>(|_, context| grown(context))
         .materialize::<v1::RepositoriesPlanned, _>(|_, context| grown(context))
@@ -222,7 +234,7 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
     let last = last.map(|(member, act)| tables::last_act(member, act));
     let mut after = before.clone();
     let number = unsigned(event.seq_num.global);
-    let mut statements = match judge_shown(&mut after, &act, number, signed) {
+    let mut statements = match judge_shown(&mut after, &act, &by.drive, number, signed) {
         Err(refusal) => vec![passed(context, refusal.rule, &refusal.words)],
         Ok(not_judged) => {
             let seq = event.args["seq"].as_i64();
@@ -305,7 +317,9 @@ fn named_at(name: &str) -> Option<Named> {
     const MEMBER: Option<&[&str]> = Some(&["member"]);
     const WORK: Option<&[&str]> = Some(&["work", "id"]);
     Some(match name {
-        v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
+        v1::ProposalMade::NAME | v1::ProposalWithdrawn::NAME => {
+            [PROPOSAL, None, None, PLACE, None, None]
+        }
         v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
         v1::ProposalAnswered::NAME | v1::ProposalPartAnswered::NAME => {
             [PROPOSAL, None, None, None, None, SIGNATURE]
@@ -327,13 +341,26 @@ fn named_at(name: &str) -> Option<Named> {
         }
         v1::UnitStarted::NAME => [None, None, UNIT, PLACE, None, None],
         v1::UnitMerged::NAME => [None, None, UNIT, None, None, None],
+        v1::UnitWaitsSet::NAME => [None, None, UNIT, None, None, SIGNATURE],
         v1::WorkAttemptStarted::NAME | v1::WorkAttemptFinished::NAME => {
             [None, WORK, WORK, None, None, None]
         }
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
         v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
-        v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
-        v1::ElaborationAnswered::NAME => [None, None, None, None, None, SIGNATURE],
+        v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
+            [None, None, None, PLACE, None, None]
+        }
+        v1::ElaborationRenamed::NAME
+        | v1::IntentJoined::NAME
+        | v1::IntentLeft::NAME
+        | v1::ElaborationSignalsRead::NAME
+        | v1::IntentOwnerSet::NAME => [None, None, None, None, BY, None],
+        v1::ElaborationAnswered::NAME
+        | v1::MilestonesChanged::NAME
+        | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, SIGNATURE],
+        v1::ElaborationEnded::NAME | v1::MilestoneReached::NAME => {
+            [None, None, None, None, None, None]
+        }
         _ => return None,
     })
 }
@@ -459,16 +486,19 @@ fn taken_away(
 /// proposal on each bolt and unit that its yes makes, with when each unit
 /// entered the plan; when a unit added entered it; a start's launch or its
 /// place, and its branch, and a merge's revision; a close's branch and
-/// revision; a next elaboration's place and time; its answer's notes,
-/// signature and time; who set a bolt's policy and when; an approval's
+/// revision; a withdrawal's place and time; an elaboration's place and time; its answer's notes,
+/// signature and time; its start's place and time, and the time of its end; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, the change that it
 /// was taken at, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// The end of a unit's launch sets where that try ran, or the revision at
-/// which it merged, and a retry sets when it was asked for. A bolt moved,
-/// held or released and work dropped set no column of their own.
+/// which it merged, and a retry sets when it was asked for. A target in words
+/// ended gives its row, and a milestone reached sets with which targets and
+/// when. A bolt moved, held or released, a unit's waits set, work dropped, a
+/// change of the milestones, an elaboration's new name and an intent that joins
+/// or leaves one set no column of their own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -527,6 +557,13 @@ fn event_columns(
             statements.extend(made_by(args, before, after));
             statements
         }
+        Act::Withdraw(_) => vec![at(
+            "withdrawn_in = ?, withdrawn_at = ?",
+            "proposals",
+            "proposal = ?",
+            &["place", "at"],
+            &["proposal"],
+        )],
         Act::SetParts(_) => vec![at(
             "at = ?",
             "proposal_parts",
@@ -596,13 +633,27 @@ fn event_columns(
             &["elaboration"],
         )],
         Act::AnswerElaboration(_) => vec![SqlStatement::new(
-            "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ? WHERE elaboration = ?",
+            "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ?, closed = NULL WHERE elaboration = ?",
             [
                 argument(args, "notes"),
                 argument(args, "signature"),
                 argument(args, "at"),
                 argument(args, "elaboration"),
             ],
+        )],
+        Act::StartElaboration(_) => vec![at(
+            "ran_in = ?, started = ?, closed = NULL",
+            "next_elaborations",
+            "elaboration = ?",
+            &["place", "at"],
+            &["elaboration"],
+        )],
+        Act::EndElaboration(_) => vec![at(
+            "closed = ?",
+            "next_elaborations",
+            "elaboration = ?",
+            &["at"],
+            &["elaboration"],
         )],
         Act::SetPolicy(_) => vec![at(
             "policy_by = ?, policy_at = ?",
@@ -621,6 +672,13 @@ fn event_columns(
                 argument(args, "at"),
                 argument(args, "signature"),
             ],
+        )],
+        Act::OwnIntent(_) => vec![at(
+            "set_by = ?, at = ?",
+            "intent_owners",
+            "intent = ?",
+            &["by", "at"],
+            &["intent"],
         )],
         Act::OwnBolt(_) | Act::UnownBolt(_) => vec![at(
             "branch = ?, at = ?",
@@ -653,7 +711,24 @@ fn event_columns(
                 ],
             )]
         }
-        Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
+        Act::EndTarget(_) => vec![SqlStatement::new(
+            "INSERT OR REPLACE INTO milestone_ends (milestone, target, words, signature, at) VALUES (?, ?, ?, ?, ?)",
+            ["milestone", "target", "words", "signature", "at"].map(|name| argument(args, name)),
+        )],
+        Act::ReachMilestone(_) => vec![at(
+            "reached = ?, reached_at = ?",
+            "milestones",
+            "milestone = ?",
+            &["targets", "at"],
+            &["milestone"],
+        )],
+        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) | Act::RenameElaboration(_)
+        | Act::JoinIntent(_)
+        | Act::LeaveIntent(_)
+        | Act::ReadSignals(_)
+        | Act::ChangeMilestones(_) => {
+            Vec::new()
+        }
     }
 }
 

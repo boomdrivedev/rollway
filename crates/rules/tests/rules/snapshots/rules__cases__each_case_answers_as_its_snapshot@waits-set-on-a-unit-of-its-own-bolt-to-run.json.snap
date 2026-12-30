@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/waits-set-on-a-unit-of-its-own-bolt-to-run.json
+---
+{
+  "refused": {
+    "rule": "wait-within-bolt",
+    "words": "unit 000000000000000000000000000000c3 (log-it) waits for unit 000000000000000000000000000000c1 (serve-it) of its own bolt to run on the channel stable of api of acme/globe, which it cannot before the whole bolt has landed: wait for its merge, or put one of them into another bolt",
+    "offer": []
+  }
+}

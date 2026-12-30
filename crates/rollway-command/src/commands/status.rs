@@ -64,13 +64,15 @@ pub async fn status(host: &mut Host) -> Outcome {
     ] {
         let units = plan.units.iter().filter(|unit| unit.state == state);
         let listed = units.map(|unit| {
-            let waits = unit.waits.iter().filter(|id| {
-                let waited = plan.unit(id);
+            let waits = unit.waits.iter().filter(|wait| {
+                let waited = plan.unit(wait.unit());
                 // A unit that has started waits for nothing.
                 state == UnitState::Queued
-                    && waited.is_none_or(|waited| !plan.base_holds(unit, waited))
+                    && (!wait.is_merged()
+                        || waited.is_none_or(|waited| !plan.base_holds(unit, waited)))
             });
-            let mut waits: Vec<String> = waits.map(|id| name_in(plan, id)).collect();
+            let waits = waits.map(|wait| wait.words(&name_in(plan, wait.unit())));
+            let mut waits: Vec<String> = waits.collect();
             // Its bolt came back, so it waits for the bolt's answer first.
             let bolt = unit.bolt.as_ref();
             let bolt = bolt.filter(|bolt| standing.bolt_came_back(bolt).is_some());

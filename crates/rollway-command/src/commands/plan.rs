@@ -26,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::records::{Places, Started};
 use rollway_rules::{
-    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState, Wait,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -447,6 +447,16 @@ pub(crate) fn name_in(plan: &Plan, id: &str) -> String {
         .map_or_else(|| id.to_owned(), |unit| unit.name.clone())
 }
 
+/// `wait` as JSON: the id and the `name` of the unit that it waits for, and
+/// `on`, where the unit's work must run, only where it names that.
+pub(crate) fn wait_json(wait: &Wait, name: &str) -> Value {
+    let mut value = json!({"id": wait.unit(), "name": name});
+    if let Some(place) = wait.place_words() {
+        value["on"] = json!(place);
+    }
+    value
+}
+
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
 /// name, with `owner`, its bolt's, or null where it has no bolt, and what was
 /// `said` of it: `asks`, what its agent waits for from a person, and `hold`.
@@ -455,7 +465,7 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
     let waits: Vec<Value> = unit
         .waits
         .iter()
-        .map(|id| json!({"id": id, "name": name_in(plan, id)}))
+        .map(|wait| wait_json(wait, &name_in(plan, wait.unit())))
         .collect();
     json!({
         "id": unit.id,
@@ -540,7 +550,7 @@ mod tests {
             .await;
             let moved = json!({
                 "bolt": a,
-                "after": null,
+                "to": {"at": "first"},
                 "place": null,
                 "signature": support::SIGNATURE,
                 "at": AT,

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-closed-twice.json
+---
+{
+  "refused": {
+    "rule": "elaboration-closed",
+    "words": "elaboration 000000000000000000000000000000e1 of refunds-reach-the-buyer@51f7d3e8a2c6 and checkout-in-under-a-minute@7c41d0e2a9b3 is closed already",
+    "offer": []
+  }
+}

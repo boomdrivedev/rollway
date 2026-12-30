@@ -39,7 +39,12 @@
           "words": "Make judge a yes hold.",
           "points": 3,
           "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-          "waits": ["a0000000000000000000000000000001"],
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ],
           "state": "queued"
         },
         {
@@ -118,7 +123,7 @@
       "act": "ProposalAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "adb80c8d1c6eb2d423e10deb9ff82c08fb0fb3b38f66c420e47ccdf0dc9b7829",
+      "proposal_hash": "b6ee2c99a7c9f693edeb919adea73f6273f3ee928934b911c7ebc00fe9443418",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

@@ -8,6 +8,7 @@ input_file: crates/rollway-command/tests/answers/an-elaboration-proposed.json
     "name": "v1.ElaborationProposed",
     "args": {
       "at": "2026-12-11T09:00:00Z",
+      "based_on": [],
       "elaboration": "00000000000000000000000000000001",
       "intents": [
         "a-drive-trusts-its-acts@5e6f7a8b9c0d"

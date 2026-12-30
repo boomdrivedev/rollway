@@ -22,7 +22,7 @@ pub enum Verdict {
 pub struct Refusal {
     pub rule: Rule,
     /// The reason, naming the bolt, the unit or the proposal by id and by
-    /// name, or the next elaboration by id and by its intents.
+    /// name, or the elaboration by id and by its intents.
     pub words: String,
     /// The changes that take a refused move's or drop's dependent units
     /// along, each its own change, in the order to make them; empty where
@@ -71,7 +71,9 @@ pub enum Rule {
     ProposalChangedSince,
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
-    /// A proposal that names one bolt or one unit twice.
+    /// A proposal that names one bolt or one unit twice, or that gives one
+    /// claim two reasons for one repository or makes one milestone twice, or an
+    /// act that names one signal twice.
     NamedTwice,
     /// A new bolt whose id names a bolt.
     BoltExists,
@@ -82,7 +84,7 @@ pub enum Rule {
     BoltOfAnotherRepository,
     /// A close or a removal of a bolt with a started unit.
     BoltHasWork,
-    /// A bolt moved after itself.
+    /// A bolt or a milestone moved after itself.
     LineAfterItself,
     /// A new unit whose id names a unit.
     UnitExists,
@@ -108,9 +110,9 @@ pub enum Rule {
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
     DependentsDiffer,
-    /// A removal of work, a move of a bolt or a unit added to one, where the
-    /// work or the bolt changed after the act's maker read it, or a start from
-    /// another branch than the unit's.
+    /// A removal of work, a unit's waits set, a move of a bolt or a unit added
+    /// to one, where the work or the bolt changed after the act's maker read
+    /// it, or a start from another branch than the unit's.
     WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
@@ -123,26 +125,52 @@ pub enum Rule {
     /// A wait on a unit that is not in the unit's own bolt and whose work
     /// has not landed.
     WaitAcrossBolts,
-    /// Waits that make a circle.
+    /// A unit that waits for one thing twice.
+    WaitTwice,
+    /// A wait for a unit of the unit's own bolt to run on a channel or an
+    /// installation, which it cannot before the whole bolt has landed.
+    WaitWithinBolt,
+    /// Waits that make a circle, through units or through bolts.
     WaitsCircle,
     /// A drop of a unit that a unit that stays waits for.
     UnitWaitedFor,
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
+    /// A start of a unit that waits for another's work to run on a channel or
+    /// an installation, and nothing says yet that it does.
+    WaitNotRunning,
+    /// Waits set on a unit that a waiting proposal touches, whose yes would
+    /// write the older ones again.
+    UnitInProposal,
+    /// A proposal that changes or moves a unit whose waits were set after the
+    /// proposal's point.
+    WaitsSetSince,
     /// A start of a unit that waits for planning, since an ended try of it had an
     /// amendment that planning has not answered for in the plan.
     UnitWaitsForPlanning,
-    /// A next elaboration whose id names one already proposed.
+    /// An elaboration whose id names one already proposed.
     ElaborationExists,
-    /// A next elaboration that covers an intent, by its name, whose next
-    /// elaboration waits (an-intent-has-at-most-one-next-elaboration-waiting).
-    IntentWaits,
-    /// An answer to no next elaboration.
+    /// A name of an elaboration that another one has under the same intent,
+    /// while that one waits or is open
+    /// (rollway-takes-each-elaboration-of-an-intent-with-its-own-answer).
+    ElaborationNameTaken,
+    /// An act on no elaboration.
     ElaborationUnknown,
-    /// An answer to a next elaboration that does not wait.
+    /// An answer but a yes to an elaboration that does not wait, or an act on
+    /// one that was sent back or dropped.
     ElaborationNotWaiting,
-    /// An answer to a next elaboration that is not as its maker read it.
+    /// A start of an elaboration by an act that is not what opened it last.
+    ElaborationNotOpened,
+    /// An end of a closed elaboration.
+    ElaborationClosed,
+    /// An intent that joins an elaboration which covers it.
+    IntentCovered,
+    /// An intent that leaves an elaboration which does not cover it.
+    IntentNotCovered,
+    /// The last intent of an elaboration, which a member takes off it.
+    IntentLast,
+    /// An answer to an elaboration that is not as its maker read it.
     ElaborationChangedSince,
     /// A policy of a bolt whose policy is manual, which keeps it
     /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
@@ -159,6 +187,41 @@ pub enum Rule {
     /// A whole answer to a proposal that holds a parts set or a part's
     /// answer (a-proposal-takes-a-yes-for-each-owners-part).
     ProposalHasParts,
+    /// An agent's withdrawal of a proposal that a member answered in part or
+    /// changed.
+    ProposalSignedByMember,
+    /// An agent's withdrawal of a proposal with no reason for a claim that the
+    /// plan then loses.
+    ClaimWithNoReason,
+    /// A milestone whose id names one of the drive's, a dropped one too.
+    MilestoneExists,
+    /// An act on no milestone of the drive, or a place in none.
+    MilestoneUnknown,
+    /// A target added to a reached milestone, taken off it or ended there, a
+    /// place in one, or one reached twice.
+    MilestoneReached,
+    /// An act on the drive's milestones that changed after its maker read
+    /// them.
+    MilestonesChangedSince,
+    /// A milestone left with no target, or one that a proposal makes and gives
+    /// no place.
+    MilestoneWithNoTarget,
+    /// A target whose id names one of its milestone's.
+    TargetExists,
+    /// An act on no target of the milestone, or a word that ends a target
+    /// which names a claim.
+    TargetUnknown,
+    /// A word that ends a target in words again.
+    TargetEnded,
+    /// A milestone said to be reached with other targets than it has.
+    TargetsDiffer,
+    /// A milestone said to be reached before the member of a target in words
+    /// ended it.
+    TargetNotMet,
+    /// An offer to the milestones of a drive that has none open.
+    NoMilestoneOpen,
+    /// A place in a milestone for a claim that no unit of the proposal names.
+    PlaceWithNoWork,
     /// A member's act whose signature does not verify with a key that the
     /// drive's ledger holds for them, over what the store holds
     /// (a-carried-act-counts-only-by-its-makers-own-signature).
@@ -174,7 +237,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 48] = [
+    pub const ALL: [Rule; 72] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -205,14 +268,24 @@ impl Rule {
         Rule::PointsOffScale,
         Rule::WaitUnknown,
         Rule::WaitAcrossBolts,
+        Rule::WaitTwice,
+        Rule::WaitWithinBolt,
         Rule::WaitsCircle,
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
+        Rule::WaitNotRunning,
+        Rule::UnitInProposal,
+        Rule::WaitsSetSince,
         Rule::UnitWaitsForPlanning,
         Rule::ElaborationExists,
-        Rule::IntentWaits,
+        Rule::ElaborationNameTaken,
         Rule::ElaborationUnknown,
         Rule::ElaborationNotWaiting,
+        Rule::ElaborationNotOpened,
+        Rule::ElaborationClosed,
+        Rule::IntentCovered,
+        Rule::IntentNotCovered,
+        Rule::IntentLast,
         Rule::ElaborationChangedSince,
         Rule::BoltManual,
         Rule::PolicyUnchanged,
@@ -220,6 +293,20 @@ impl Rule {
         Rule::PartsDiffer,
         Rule::PartUnknown,
         Rule::ProposalHasParts,
+        Rule::ProposalSignedByMember,
+        Rule::ClaimWithNoReason,
+        Rule::MilestoneExists,
+        Rule::MilestoneUnknown,
+        Rule::MilestoneReached,
+        Rule::MilestonesChangedSince,
+        Rule::MilestoneWithNoTarget,
+        Rule::TargetExists,
+        Rule::TargetUnknown,
+        Rule::TargetEnded,
+        Rule::TargetsDiffer,
+        Rule::TargetNotMet,
+        Rule::NoMilestoneOpen,
+        Rule::PlaceWithNoWork,
         Rule::ActNotCounted,
         Rule::ActNotJudged,
         Rule::Unreadable,

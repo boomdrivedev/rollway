@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-signed-before-an-elaboration-closed.json
+---
+{
+  "refused": {
+    "rule": "elaboration-changed-since",
+    "words": "elaboration 000000000000000000000000000000e1 of refunds-reach-the-buyer@51f7d3e8a2c6 and checkout-in-under-a-minute@7c41d0e2a9b3 is not as the maker of this answer read it: the answer names it by the hash f74fb871af632dfc414293c53ad30bbb89e087330aa733adbfc3ffb9e06adf74, and its hash is 6df709f9ef8dcdb670baec6157ad69cd1b0cef5fb375d9eba52a544c70d1b51e; read it again",
+    "offer": []
+  }
+}

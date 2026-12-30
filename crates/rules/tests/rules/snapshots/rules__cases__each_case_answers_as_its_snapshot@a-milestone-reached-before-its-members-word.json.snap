@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-reached-before-its-members-word.json
+---
+{
+  "refused": {
+    "rule": "target-not-met",
+    "words": "target 000000000000000000000000000000e2 of milestone 000000000000000000000000000000d1 (pages-named) waits for the word of the member that it names",
+    "offer": []
+  }
+}

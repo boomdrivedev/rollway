@@ -276,14 +276,15 @@ impl Ids {
         }
     }
 
-    /// The units' ids that `waits` give.
-    fn waits(&self, waits: &[Wait]) -> Vec<String> {
+    /// `waits` as the plan holds them, each for a unit's merge.
+    fn waits(&self, waits: &[Wait]) -> Vec<rollway_rules::Wait> {
         waits
             .iter()
             .map(|wait| match wait {
                 Wait::New(name) => self.units.get(name).cloned().unwrap_or_default(),
                 Wait::Plan(id) => id.clone(),
             })
+            .map(rollway_rules::Wait::merged)
             .collect()
     }
 
@@ -497,6 +498,8 @@ pub fn composed(
                 "repositories": repositories,
                 "place": place,
                 "point": maker.read_up_to.number,
+                "no_work": [],
+                "milestones": {"new": [], "places": []},
                 "reasons": reasons,
                 "bolts": bolts,
                 "units": units,
@@ -576,6 +579,7 @@ pub fn composed(
                 "subject": due.subject,
                 "intents": due.intents,
                 "kind": due.kind,
+                "based_on": [],
                 "place": place,
                 "at": at,
             }),
@@ -992,7 +996,11 @@ fn left_apart(standing: &Standing, work: &Work, units: &[ProposedUnit], act: &st
         let amended = work.amended.iter();
         let asked = amended.filter(|(touched, _)| touched.unit == unit.id);
         let asked: Vec<u32> = asked.map(|(touched, _)| touched.question).collect();
-        let waits: Vec<Wait> = unit.waits.iter().cloned().map(Wait::Plan).collect();
+        // Only a wait for a merge holds two units to one bolt.
+        let merges = unit.waits.iter().filter(|wait| wait.is_merged());
+        let waits: Vec<Wait> = merges
+            .map(|wait| Wait::Plan(wait.unit().to_owned()))
+            .collect();
         let name = &unit.name;
         (Left { name, bolt, moved }, waits, asked)
     });
@@ -1102,8 +1110,11 @@ fn joined_work<'a>(
     for one in others.iter().filter(|one| one.to.is_some()) {
         new_ids.insert(one.was.id.clone(), ids().map_err(Failed::Words)?);
     }
-    let now = |id: &String| new_ids.get(id).unwrap_or(id).clone();
-    let waits = |waits: &[String]| waits.iter().map(now).collect::<Vec<_>>();
+    let now = |id: &str| new_ids.get(id).map_or(id, String::as_str).to_owned();
+    let waits = |waits: &[rollway_rules::Wait]| {
+        let waits = waits.iter().map(|wait| wait.for_unit(now(wait.unit())));
+        waits.collect::<Vec<_>>()
+    };
     let (named, staying): (Vec<_>, Vec<_>) =
         held.iter().partition(|unit| new_ids.contains_key(&unit.id));
 
@@ -1120,8 +1131,10 @@ fn joined_work<'a>(
         .filter(|unit| waits(&unit.waits) != unit.waits);
     let waiting: Vec<&ProposedUnit> = waiting.copied().collect();
     for unit in &waiting {
-        let kept = unit.waits.iter().filter(|id| !new_ids.contains_key(*id));
-        let kept: Vec<&String> = kept.collect();
+        let kept = unit.waits.iter();
+        let kept: Vec<_> = kept
+            .filter(|wait| !new_ids.contains_key(wait.unit()))
+            .collect();
         let change = json!({"act": "waits", "unit": unit.id, "waits": kept});
         join(made, change, Vec::new());
     }
@@ -1138,7 +1151,7 @@ fn joined_work<'a>(
     going.extend(named.iter().map(|unit| (*unit, Vec::new())));
     going.sort_by(|(unit, _), (other, _)| other.id.cmp(&unit.id));
     let mut going = ordered(going, |(unit, _), (other, _)| {
-        unit.waits.contains(&other.id)
+        unit.waits.iter().any(|wait| wait.unit() == other.id)
     });
     going.reverse();
     for (unit, asked) in going {
@@ -1234,7 +1247,7 @@ fn joined_work<'a>(
     for (unit, questions) in added.iter().cloned().chain(put_back) {
         let waits = unit["waits"].as_array().into_iter().flatten();
         for wait in waits {
-            let Some(gone) = ended.iter().find(|gone| *wait == gone.id) else {
+            let Some(gone) = ended.iter().find(|gone| wait["unit"] == gone.id) else {
                 continue;
             };
             let of_gone = others.iter().filter(|one| one.was.id == gone.id);
@@ -1261,7 +1274,7 @@ fn joined_work<'a>(
 
     let waits_for = |(unit, _): &(Value, Vec<u32>), (other, _): &(Value, Vec<u32>)| {
         let mut waits = unit["waits"].as_array().into_iter().flatten();
-        waits.any(|wait| *wait == other["id"])
+        waits.any(|wait| wait["unit"] == other["id"])
     };
     for (unit, questions) in ordered(added, waits_for) {
         join(made, json!({"act": "add", "unit": unit}), questions);

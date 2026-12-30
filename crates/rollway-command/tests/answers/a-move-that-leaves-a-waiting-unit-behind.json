@@ -65,7 +65,7 @@
           "words": "The words of use-a-key.",
           "points": 3,
           "claims": ["a-key-is-used@111111111111"],
-          "waits": ["000000000000000000000000000000c1"],
+          "waits": [{ "type": "merged", "unit": "000000000000000000000000000000c1" }],
           "state": "queued"
         }
       ],

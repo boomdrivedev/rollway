@@ -9,13 +9,31 @@ use wasm_bindgen::prelude::*;
 
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
-/// proposals, and gives the verdict's JSON text. It reads no signature, so a
+/// proposals, and gives the verdict's JSON text. It knows no drive, so it takes
+/// the start of an elaboration by the accept of an intent as that of the
+/// intent's first. It reads no signature, so a
 /// page asks it what an act would do, and `judge_event` judges the events of
-/// a store. Throws an `Error` whose
+/// a store. It keeps no event's number, so whoever folds a store's events
+/// calls `judge_at`: over a standing that `judge` left, no answer to an
+/// elaboration names what the store holds. Throws an `Error` whose
 /// words say why where a text cannot be read.
 #[wasm_bindgen]
 pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
     crate::judge_json(standing, act).map_err(|words| JsError::new(&words))
+}
+
+/// Judges the act whose JSON text is `act`, the event numbered `number` in its
+/// store's order, as `judge` does, and gives the same verdict's JSON text.
+/// Whoever folds a store's events calls it for each. The standing that it
+/// leaves holds the number where a later act is held to it: in `last_event` of
+/// the elaboration that the event is about, in `waits_set` of the unit whose
+/// waits it sets, and in `must_read` of a proposal. It reads no signature, and
+/// `judge_event` keeps the number too. Throws an `Error` whose words say why
+/// where a text cannot be read, and where `number` is no whole number from 1 to
+/// 9007199254740991.
+#[wasm_bindgen]
+pub fn judge_at(standing: &str, act: &str, number: f64) -> Result<String, JsError> {
+    crate::judge_at_json(standing, act, number).map_err(|words| JsError::new(&words))
 }
 
 /// Judges the event of a store whose JSON text is `event`, with its
@@ -142,8 +160,8 @@ pub fn rests_on(given: &str) -> Result<String, JsError> {
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
-/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes" }`:
-/// the repositories that it covers and where it stands, `waiting`,
+/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes",
+/// "no_work", "milestones", "left_out" }`: the repositories that it covers and where it stands, `waiting`,
 /// `approved`, `sent-back` or `dropped`, as the rules left them, and what it
 /// changes of the plan, before its answer and after, which whoever shows it
 /// only draws (a-bolt-plans-change-is-computed-by-code):
@@ -162,7 +180,10 @@ pub fn rests_on(given: &str) -> Result<String, JsError> {
 ///   bolt that units of it move to, with their ids. A moved unit stands, with
 ///   its points, in the bolt that it moves to alone.
 ///
-/// Each of these is null where there is none. `replaced`, which a host can
+/// Each of these is null where there is none. `no_work` holds each reason that
+/// a claim needs no work, `milestones` what the proposal offers the drive's
+/// milestones, and `left_out` each place that its yes leaves out, as the
+/// milestone was reached or dropped since. `replaced`, which a host can
 /// leave out, is the JSON text of what Boom says of replaced rules, a list of
 /// `{ "claim", "by" }`, each `<name>@<version>`. Without it `why` knows only
 /// the newer versions that the proposal itself names. A materializer calls it once for each event that it folds
@@ -183,6 +204,21 @@ pub fn proposed(standing: &str, replaced: Option<String>) -> Result<String, JsEr
 #[wasm_bindgen]
 pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
+}
+
+/// Reads the milestones of the standing whose JSON text is `standing` that are
+/// not dropped, in the drive's order. `met` is the JSON text of a list of the
+/// ids of the targets whose claim's work runs on their channel or their
+/// installation, as the host found: the rules hold no reading of where work
+/// runs. It gives the JSON text of a list, each `{ "milestone", "name",
+/// "says", "state", "left", "targets" }`: `state` is `open` or `reached`,
+/// `left` how many targets are not met, and each target `{ "target", "met" }`.
+/// An open one with none left is to be written as reached
+/// (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once).
+/// Throws an `Error` whose words say why where a text cannot be read.
+#[wasm_bindgen]
+pub fn milestones(standing: &str, met: &str) -> Result<String, JsError> {
+    crate::milestones_json(standing, met).map_err(|words| JsError::new(&words))
 }
 
 /// Reads what agents' changes brought into each proposal of the standing whose
@@ -306,6 +342,22 @@ pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<Str
 #[wasm_bindgen]
 pub fn check_act(standing: &str, act: &str, log: &str) -> Result<String, JsError> {
     crate::check_act_json(standing, act, log).map_err(|words| JsError::new(&words))
+}
+
+/// Gives the id of the first elaboration on `drive` of the intent `intent`,
+/// by its name, with its version or without, so that one proposed twice is one.
+#[wasm_bindgen]
+pub fn first_elaboration(drive: &str, intent: &str) -> String {
+    crate::elaborations::first_elaboration(drive, intent)
+}
+
+/// Gives the id of the launch of the elaboration `elaboration` of `drive` that
+/// rests on `cause`, the JSON text of the `cause` of its `v1.ElaborationStarted`,
+/// so that one act gives one launch on every computer. Throws an `Error` whose
+/// words say why where the text cannot be read.
+#[wasm_bindgen]
+pub fn elaboration_launch(drive: &str, elaboration: &str, cause: &str) -> Result<String, JsError> {
+    crate::elaboration_launch_json(drive, elaboration, cause).map_err(|words| JsError::new(&words))
 }
 
 /// Gives what the yes to an elaboration starts, as `starts` of the signed

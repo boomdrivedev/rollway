@@ -1,0 +1,29 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "milestones": [
+      {
+        "milestone": "000000000000000000000000000000d1",
+        "name": "pages-named",
+        "says": "The site reaches pages-named.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "reached"
+      }
+    ]
+  },
+  "met": []
+}

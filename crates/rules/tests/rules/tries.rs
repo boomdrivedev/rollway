@@ -30,13 +30,18 @@ const FIRST: u8 = 0xc1;
 const SECOND: u8 = 0xc2;
 const THIRD: u8 = 0xc3;
 
+/// A wait for the unit `n` to merge.
+fn merged(n: u8) -> Value {
+    json!({"type": "merged", "unit": id(n)})
+}
+
 /// The plan of the bolt with its three units, queued.
 fn planned() -> Standing {
     let unit = |n: u8, name: &str, waits: &[u8]| {
         json!({
             "id": id(n), "repository": "acme/atlas", "bolt": id(BOLT), "name": name,
             "kind": "change", "words": format!("Do {name}."), "points": 3, "claims": [],
-            "waits": waits.iter().map(|wait| id(*wait)).collect::<Vec<_>>(), "state": "queued",
+            "waits": waits.iter().map(|wait| merged(*wait)).collect::<Vec<_>>(), "state": "queued",
         })
     };
     let standing = json!({
@@ -357,7 +362,7 @@ fn dropped_by_a_plan(
         "v1.ProposalMade",
         json!({
             "proposal": proposal, "repositories": ["acme/atlas"], "place": null, "point": 0,
-            "reasons": [{"why": "asked", "link": null}], "bolts": [], "units": units, "at": AT,
+            "reasons": [{"why": "asked", "link": null}], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": units, "at": AT,
         }),
     );
     assert!(standing.plan.bolts[0].is_open());
@@ -401,6 +406,47 @@ fn a_bolt_that_a_later_plan_drops_a_part_of() {
         assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT)]);
     }
     assert_eq!(next(&merged), [Due::RequestMerge(id(BOLT))]);
+}
+
+/// A bolt dropped takes each queued unit of any other bolt that waits for one
+/// of its units, a merged one too, and one that waits through another; a
+/// removal that leaves one out is refused.
+#[test]
+fn a_bolt_dropped_with_units_of_other_bolts() {
+    let mut standing = ended("landed");
+    let waits = |n: u8, name: &str, wait: Value| {
+        json!({
+            "id": id(n), "repository": "acme/globe", "bolt": null, "name": name,
+            "kind": "change", "words": format!("Do {name}."), "points": 1, "claims": [],
+            "waits": [wait], "state": "queued",
+        })
+    };
+    let runs = json!({
+        "type": "channel", "unit": id(FIRST), "repository": "acme/atlas",
+        "component": "atlas", "channel": "stable",
+    });
+    for unit in [
+        waits(0xd1, "calls-it", runs),
+        waits(0xd2, "shows-it", merged(0xd1)),
+        waits(0xd3, "stands-alone", merged(0xd4)),
+    ] {
+        standing
+            .plan
+            .units
+            .push(serde_json::from_value(unit).unwrap());
+    }
+    let whole = removal(&standing, &bolt(), None);
+    let goes = [SECOND, THIRD, 0xd1, 0xd2].map(id);
+    assert_eq!(whole["dependents"], json!(goes));
+    let mut short = whole.clone();
+    short["dependents"] = json!([id(SECOND), id(THIRD)]);
+    assert_eq!(
+        refuses(&standing, "v1.WorkRemoved", short),
+        Rule::DependentsDiffer
+    );
+    takes(&mut standing, "v1.WorkRemoved", whole);
+    let left = standing.plan.unit(&id(0xd3)).unwrap();
+    assert_eq!(left.state, UnitState::Queued);
 }
 
 /// A bolt dropped takes each unit of it that is queued or came back, and

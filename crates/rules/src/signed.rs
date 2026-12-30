@@ -5,7 +5,7 @@
 //! (a-rule-two-tools-apply-has-one-owner).
 //!
 //! An act names the drive, what it is about by its hash (the proposal and
-//! the part, the work, the bolt or the elaboration, and an approval its head
+//! the part, the work, the bolt, the drive's milestones or the elaboration, and an approval its head
 //! by the commit), how
 //! far its maker had read the store, and the member's signed act before it,
 //! and the member signs every field but `signature`. [`crate::counted`]
@@ -16,10 +16,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, Work};
-use crate::judge::elaboration_words;
-use crate::plan::{Elaboration, Standing};
+use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, ChangeMilestones, EndTarget, Work};
+use crate::milestones::Target;
+use crate::plan::{Elaboration, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
+use crate::reasons;
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
 
@@ -101,6 +102,14 @@ fn bolts_of(bolts: &[ProposedBolt]) -> Vec<&ProposedBolt> {
     bolts
 }
 
+/// `waits` as a hash holds them, each whole, in the order of the bytes of its
+/// own RFC 8785 JSON.
+pub(crate) fn waits_of(waits: &[Wait]) -> Vec<Wait> {
+    let mut waits = waits.to_vec();
+    waits.sort_by_cached_key(|wait| canonical(&json!(wait)));
+    waits
+}
+
 /// `units` as a hash holds them, in the order of their ids, each with its
 /// claims and its waits in order.
 fn units_of(units: &[ProposedUnit]) -> Vec<ProposedUnit> {
@@ -108,7 +117,7 @@ fn units_of(units: &[ProposedUnit]) -> Vec<ProposedUnit> {
     units.sort_by(|a, b| a.id.cmp(&b.id));
     for unit in &mut units {
         unit.claims.sort();
-        unit.waits.sort();
+        unit.waits = waits_of(&unit.waits);
     }
     units
 }
@@ -126,6 +135,8 @@ pub fn proposal_hash(standing: &Standing, proposal: &str) -> Option<String> {
         "changes": held.last_change(),
         "bolts": bolts_of(&proposed.bolts),
         "units": units_of(&proposed.units),
+        "no_work": reasons::in_order(&proposed.no_work),
+        "milestones": proposed.milestones.in_order(),
     }))))
 }
 
@@ -140,7 +151,8 @@ pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Op
 }
 
 /// The hash of `part` of the proposal `proposal`: its owner, its intents, its
-/// bolts and its units.
+/// bolts, its units, the proposal's reasons that a claim needs no work, and the
+/// places in milestones that its claims are offered.
 pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
     sha256(&canonical(&json!({
         "format": "rollway-part/1",
@@ -149,12 +161,57 @@ pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
         "intents": sorted(&part.intents),
         "bolts": bolts_of(&part.bolts),
         "units": units_of(&part.units),
+        "no_work": reasons::in_order(&part.no_work),
+        "milestones": part.milestones.in_order(),
     })))
 }
 
-/// The hash of the next elaboration `elaboration` of `standing`, in the form
-/// `rollway-elaboration/1`: its subject, its intents in its event's order,
-/// and its kind as its event names it, with no version. It says what a member
+/// The hash of the drive's milestones as `standing` holds them, in the form
+/// `rollway-milestones/1`: each that is not dropped, in the drive's order, with
+/// its targets in the order of their ids, each as the event that set it has it,
+/// and whether it was reached. A target in words that its member ended changes
+/// no hash.
+pub fn milestones_hash(standing: &Standing) -> String {
+    let held = standing.milestones.iter().filter(|held| !held.is_dropped());
+    let held: Vec<Value> = held
+        .map(|held| {
+            let mut targets: Vec<&Target> = held.targets.iter().collect();
+            targets.sort_by(|a, b| a.id().cmp(b.id()));
+            json!({
+                "milestone": held.milestone,
+                "name": held.name,
+                "says": held.says,
+                "targets": targets,
+                "reached": !held.is_open(),
+            })
+        })
+        .collect();
+    sha256(&canonical(&json!({
+        "format": "rollway-milestones/1",
+        "milestones": held,
+    })))
+}
+
+/// That an act on the drive's milestones, which names them by the hash
+/// `named`, read them as they stand.
+pub(crate) fn milestones_unchanged(standing: &Standing, named: &str) -> Result<(), Refusal> {
+    let held = milestones_hash(standing);
+    if held == named {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::MilestonesChangedSince,
+        format!(
+            "the drive's milestones are not as the maker of this act read them: the act names them by the hash {named}, and their hash is {held}; read them again"
+        ),
+    ))
+}
+
+/// The hash of the elaboration `elaboration` of `standing`, in the form
+/// `rollway-elaboration/1`, as it stands: its newest name, its intents in its
+/// event's order, those that joined last, its kind as its event names it, with
+/// no version, those that it is based on, and the number of the newest event
+/// about it, so that a yes signed before a close opens nothing after it. It says what a member
 /// read, and [`crate::starts`] what their yes starts. None where no
 /// elaboration `elaboration` is proposed.
 pub fn elaboration_hash(standing: &Standing, elaboration: &str) -> Option<String> {
@@ -168,6 +225,8 @@ fn hash_of_elaboration(elaboration: &Elaboration) -> String {
         "subject": elaboration.subject,
         "intents": elaboration.intents,
         "kind": elaboration.kind,
+        "based_on": elaboration.based_on,
+        "last_event": elaboration.last_event,
     })))
 }
 
@@ -182,14 +241,17 @@ pub(crate) fn elaboration_unchanged(elaboration: &Elaboration, named: &str) -> R
         Rule::ElaborationChangedSince,
         format!(
             "{} is not as the maker of this answer read it: the answer names it by the hash {named}, and its hash is {held}; read it again",
-            elaboration_words(elaboration)
+            elaboration.words()
         ),
     ))
 }
 
-/// That `answer` names what it starts where it is a yes, and nothing where it
-/// starts nothing.
+/// That `answer` names what it starts where it is a yes, and no start and no
+/// signal where it starts nothing.
 fn names_its_start(answer: &AnswerElaboration) -> Result<(), String> {
+    if answer.answer != Answer::Approved && !answer.signals.is_empty() {
+        return Err("it starts nothing, and it takes signals along".to_owned());
+    }
     match (answer.answer, &answer.starts) {
         (Answer::Approved, None) => Err("it is a yes that does not name what it starts".to_owned()),
         (Answer::SentBack | Answer::Dropped, Some(_)) => {
@@ -272,7 +334,7 @@ pub(crate) fn part_unchanged(
 /// the store whose standing is `standing`: `signature` is null, for the
 /// member's key to sign over the others, or to stay for an agent's change.
 /// It is refused where `own` names no proposal of `standing`, no part of
-/// it, no next elaboration, or no work or bolt of its plan. Of `WorkRemoved`
+/// it, no elaboration, or no work or bolt of its plan. Of `WorkRemoved`
 /// it gives `dependents` too. The caller gives `starts` of an answer to an
 /// elaboration, and nothing here holds a bolt's approval to its head.
 pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result<Value, String> {
@@ -284,6 +346,12 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
         let hash = hash.ok_or_else(|| format!("the plan holds no work {:?}", work.id))?;
         args["dependents"] = json!(standing.dependents(&work));
         args["work_hash"] = json!(hash);
+        return Ok(formed(args, act, maker));
+    }
+    if act == "UnitWaitsSet" {
+        let unit = args["unit"].as_str().unwrap_or_default();
+        let hash = standing.unit_hash(unit);
+        args["work_hash"] = json!(hash.ok_or_else(|| format!("the plan holds no unit {unit:?}"))?);
         return Ok(formed(args, act, maker));
     }
     let bolt = match act {
@@ -302,6 +370,10 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
         let hash = elaboration_hash(standing, elaboration);
         args["elaboration_hash"] =
             json!(hash.ok_or_else(|| format!("no elaboration {elaboration:?} is proposed"))?);
+        return Ok(formed(args, act, maker));
+    }
+    if matches!(act, "MilestonesChanged" | "MilestoneTargetEnded") {
+        args["milestones_hash"] = json!(milestones_hash(standing));
         return Ok(formed(args, act, maker));
     }
     if act == "BoltApproved" {
@@ -377,6 +449,8 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
         Ok(Act::Remove(remove)) => {
             tries::unchanged(standing, &remove).map_err(|refusal| refusal.words)
         }
+        Ok(Act::SetWaits(set)) => tries::unit_unchanged(standing, &set.unit, &set.work_hash)
+            .map_err(|refusal| refusal.words),
         Ok(Act::MoveBolt(moved)) => bolt_as_read(standing, Some(&moved.bolt), &moved.bolt_hash),
         Ok(Act::AddUnit(add)) => bolt_as_read(standing, add.unit.bolt.as_deref(), &add.bolt_hash),
         Ok(Act::AnswerElaboration(answer)) => match standing.elaboration(&answer.elaboration) {
@@ -388,6 +462,14 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
                 .map_err(|refusal| refusal.words)
                 .and_then(|()| names_its_start(&answer)),
         },
+        Ok(
+            Act::ChangeMilestones(ChangeMilestones {
+                milestones_hash, ..
+            })
+            | Act::EndTarget(EndTarget {
+                milestones_hash, ..
+            }),
+        ) => milestones_unchanged(standing, &milestones_hash).map_err(|refusal| refusal.words),
         // Its head is a commit's id, which is its hash.
         Ok(Act::Approve(_)) => Ok(()),
         Ok(_) => Err(format!("{name} is no act that a member signs in this form")),

@@ -63,10 +63,18 @@ input_file: crates/rules/tests/readings/a-bolt-in-work-gets-more-less-and-other-
                 "each-plant-has-a-page@444444444444"
               ],
               "waits": [
-                "a0000000000000000000000000000001"
+                {
+                  "type": "merged",
+                  "unit": "a0000000000000000000000000000001"
+                }
               ]
             }
-          ]
+          ],
+          "no_work": [],
+          "milestones": {
+            "new": [],
+            "places": []
+          }
         },
         "state": "waiting",
         "answer": null,

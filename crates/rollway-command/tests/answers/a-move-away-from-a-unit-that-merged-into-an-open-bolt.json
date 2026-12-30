@@ -65,7 +65,7 @@
           "words": "The words of use-a-key.",
           "points": 3,
           "claims": ["members-sign-every-act@0a0a0a0a0a0a"],
-          "waits": ["000000000000000000000000000000c1"],
+          "waits": [{ "type": "merged", "unit": "000000000000000000000000000000c1" }],
           "state": "queued"
         }
       ],

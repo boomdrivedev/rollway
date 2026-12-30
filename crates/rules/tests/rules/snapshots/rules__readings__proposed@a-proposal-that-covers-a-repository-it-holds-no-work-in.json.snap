@@ -58,6 +58,12 @@ input_file: crates/rules/tests/readings/a-proposal-that-covers-a-repository-it-h
         "from": null,
         "why": null
       }
-    ]
+    ],
+    "no_work": [],
+    "milestones": {
+      "new": [],
+      "places": []
+    },
+    "left_out": []
   }
 ]

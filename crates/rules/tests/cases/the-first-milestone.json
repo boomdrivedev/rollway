@@ -1,0 +1,54 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "milestones": []
+  },
+  "act": {
+    "name": "v1.MilestonesChanged",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "MilestonesChanged",
+      "drive": "local",
+      "milestones_hash": "15ba5b0a7b6e9aa000da030ee7ae4e5b1cedf429caf2159f81f47735c0ae7fed",
+      "changes": [
+        {
+          "act": "make",
+          "milestone": {
+            "milestone": "000000000000000000000000000000d1",
+            "name": "pages-named",
+            "says": "The site reaches pages-named.",
+            "targets": [
+              {
+                "type": "channel",
+                "id": "000000000000000000000000000000e1",
+                "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+                "repository": "acme/atlas",
+                "component": "site",
+                "channel": "stable"
+              },
+              {
+                "type": "words",
+                "id": "000000000000000000000000000000e2",
+                "words": "The sender's address is confirmed.",
+                "by": "mbr-ada"
+              }
+            ]
+          },
+          "after": null
+        }
+      ],
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

@@ -14,9 +14,23 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 - **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a move of that bolt to the head of its line
 - **THEN** `judge` gives JSON text whose verdict takes the move, with the bolt first in the line of the plan that it gives
 
+### Requirement: The module folds a store's events by their numbers
+
+The module's `judge_at` SHALL judge an act as `judge` does, given its number in the store's order, and the standing that it leaves SHALL keep that number where a later act is held to it: an elaboration's `last_event`, a unit's `waits_set` and a proposal's `must_read`. Whoever folds a store's events SHALL call it, and `judge` SHALL say so. A number that is no whole number from 1 to 9007199254740991 SHALL be thrown as an `Error` that says so.
+
+#### Scenario: An answer over a folded standing
+
+- **WHEN** a JavaScript host folds an elaboration's proposal with `judge_at` as event 7, and a member's answer is made over the standing that it leaves
+- **THEN** that standing gives the elaboration `last_event` 7, and `judge_at` takes the answer as event 8
+
+#### Scenario: A number that is none
+
+- **WHEN** `judge_at` is given 0, 1.5 or no number
+- **THEN** it throws an `Error` that names the numbers that it takes
+
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
+The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge, a proposal's hash among them. The module's `judge` SHALL judge an event alike whatever the others hold, such as its notes and time. It SHALL check no signature, and SHALL read only of a bolt's move whether it has one.
 
 #### Scenario: A change with its signature and its time
 
@@ -65,6 +79,15 @@ The module SHALL give `starts`, which takes an elaboration as its card shows it 
 
 - **WHEN** a JavaScript host gives `starts` each example of `crates/rules/tests/starts/cases.json` with no accept
 - **THEN** it gives the example's text and digest, byte for byte, and each of the elaboration's intents as waited for
+
+### Requirement: The module gives an elaboration's ids
+
+The module SHALL give `first_elaboration`, the id of an intent's first elaboration on a drive, and `elaboration_launch`, the id of an elaboration's launch by the cause of its start. Both SHALL be the functions that the command line's rules hold.
+
+#### Scenario: The launch of a published start in a JavaScript host
+
+- **WHEN** a JavaScript host gives `elaboration_launch` the drive, the elaboration and the cause of the published example of `v1.ElaborationStarted`
+- **THEN** it gives the example's `launch`
 
 ### Requirement: The module judges a store's event with its signature
 
@@ -213,6 +236,24 @@ The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON t
 
 - **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
 - **THEN** each gives JSON text of an empty list
+
+### Requirement: The module gives what each proposal offers the milestones
+
+Each entry of `proposed` SHALL hold as `milestones` what the proposal offers the drive's milestones at its last change, and as `left_out` each of its places whose milestone was reached or dropped since, which its yes leaves out, or left out.
+
+#### Scenario: A place in a reached milestone
+
+- **WHEN** a JavaScript host gives `proposed` a standing whose waiting proposal offers places in an open milestone and in a reached one
+- **THEN** the entry holds both places in `milestones`, and the second alone in `left_out`
+
+### Requirement: The module says what is left of each milestone
+
+The module's `milestones` SHALL take a standing and a list of the ids of the targets that the caller found met, each as JSON text. It SHALL give the JSON text of a list of the milestones that are not dropped, in the drive's order, each with its `state`, how many targets are `left`, and each target with whether it is `met`. A target in words SHALL be met once it has ended, and each target of a reached milestone SHALL be.
+
+#### Scenario: A milestone with none left
+
+- **WHEN** a JavaScript host gives `milestones` an open milestone whose target in words has ended, and names its other target as met
+- **THEN** it gives the milestone as `open` with 0 `left`
 
 ### Requirement: The module says what each proposal changes of the plan
 

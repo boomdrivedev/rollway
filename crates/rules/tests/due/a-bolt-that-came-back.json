@@ -33,7 +33,12 @@
           "words": "Do second.",
           "points": 3,
           "claims": [],
-          "waits": ["a0000000000000000000000000000001"],
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ],
           "state": "queued"
         },
         {

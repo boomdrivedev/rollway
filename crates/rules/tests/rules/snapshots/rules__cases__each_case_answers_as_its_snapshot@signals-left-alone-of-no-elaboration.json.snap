@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/signals-left-alone-of-no-elaboration.json
+---
+{
+  "refused": {
+    "rule": "elaboration-unknown",
+    "words": "elaboration cccccccccccccccccccccccccccccccc is no elaboration that Rollway holds",
+    "offer": []
+  }
+}

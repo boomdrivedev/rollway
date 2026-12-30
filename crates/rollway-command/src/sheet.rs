@@ -38,13 +38,13 @@ use rollway_rules::owners::{intent_owners, PartOwner};
 use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
     missing, BoltChange, BoltIs, CameFrom, Does, PartStanding, PartState, Plan, Policy, Proposal,
-    ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
+    ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, Wait, MISSING,
 };
 use serde_json::{json, Value};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight};
 
 use crate::boom;
-use crate::commands::plan::{owner_json, owner_words};
+use crate::commands::plan::{owner_json, owner_words, wait_json};
 use crate::commands::{next_command, Answer, Host};
 use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::{Ledger, Told};
@@ -242,6 +242,7 @@ pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
         ProposalState::Approved => ("approved", "approved"),
         ProposalState::SentBack => ("sent back", "sent-back"),
         ProposalState::Dropped => ("dropped", "dropped"),
+        ProposalState::Withdrawn => ("withdrawn", "withdrawn"),
     }
 }
 
@@ -341,6 +342,7 @@ fn head<'a>(
         ProposalState::Approved => return answered("Approved"),
         ProposalState::SentBack => return answered("Sent back"),
         ProposalState::Dropped => return answered("Dropped"),
+        ProposalState::Withdrawn => return answered("Withdrawn"),
     }
     let (given, owner) = answering.unwrap_or((Given::Approved, None));
     let of = parts
@@ -1555,11 +1557,16 @@ impl Drawing<'_> {
     /// The units that `unit` comes after: each by its number on the sheet, and
     /// then each that is not on it by its title; none where it waits for none.
     fn after(&self, unit: &ProposedUnit) -> Option<String> {
-        let number = |id: &String| self.numbers.get(id).copied();
+        // A wait for where work runs is said whole, on the sheet or not.
+        let number = |wait: &Wait| {
+            let number = self.numbers.get(wait.unit()).copied();
+            number.filter(|_| wait.is_merged())
+        };
         let mut numbers: Vec<usize> = unit.waits.iter().filter_map(number).collect();
         numbers.sort_unstable();
-        let others = unit.waits.iter().filter(|id| number(id).is_none());
-        let others = others.map(|id| title_by_id(self.proposed, self.plan, id));
+        let others = unit.waits.iter().filter(|wait| number(wait).is_none());
+        let others =
+            others.map(|wait| wait.words(&title_by_id(self.proposed, self.plan, wait.unit())));
         let named: Vec<String> = numbers.iter().map(usize::to_string).chain(others).collect();
         (!named.is_empty()).then(|| listing(&named))
     }
@@ -1583,7 +1590,7 @@ fn units_json(drawing: &Drawing<'_>, units: &[&ProposedUnit]) -> Vec<Value> {
             let comes_after: Vec<Value> = unit
                 .waits
                 .iter()
-                .map(|id| json!({"id": id, "name": unit_name(proposed, plan, id)}))
+                .map(|wait| wait_json(wait, &unit_name(proposed, plan, wait.unit())))
                 .collect();
             let from = moved_from(proposed, unit);
             let purpose = purposes.get(unit.id.as_str());

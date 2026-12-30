@@ -1,0 +1,35 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-given-back-to-the-order-of-the-milestones.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "repository": "acme/atlas",
+          "name": "the-first",
+          "goal": "The goal of the-first.",
+          "state": "open"
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "repository": "acme/atlas",
+          "name": "the-next",
+          "goal": "The goal of the-next.",
+          "state": "open"
+        }
+      ],
+      "units": [],
+      "lines": {
+        "acme/atlas": [
+          "000000000000000000000000000000b1",
+          "000000000000000000000000000000b2"
+        ]
+      }
+    },
+    "proposals": []
+  }
+}

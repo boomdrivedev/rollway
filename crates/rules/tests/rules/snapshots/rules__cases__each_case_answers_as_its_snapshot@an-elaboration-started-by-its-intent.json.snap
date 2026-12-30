@@ -1,0 +1,28 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-started-by-its-intent.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c849cb26d556588fbf7a3b1807ab3044",
+        "subject": "Refunds reach the buyer",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6"
+        ],
+        "kind": "ruling",
+        "state": "approved",
+        "last_event": 12,
+        "launch": "lch-0957b43fd453ab4c3f8b0df6b4f28ec0"
+      }
+    ]
+  }
+}

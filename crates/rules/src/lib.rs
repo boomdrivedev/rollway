@@ -1,6 +1,6 @@
 //! Rollway's rules: the one library that judges each act on a drive's
-//! plan, on a waiting proposal, on an intent's next elaboration or on a
-//! bolt's owner against the plan, its proposals, the next elaborations and
+//! plan, on a waiting proposal, on an elaboration or on a
+//! bolt's owner against the plan, its proposals, the elaborations and
 //! the owners as they stand. The command line runs it, and the page and
 //! the cloud run its build for the browser
 //! (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci;
@@ -25,6 +25,7 @@ mod brief;
 mod changes;
 pub mod counted;
 mod due;
+pub mod elaborations;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
 // this module as its own `events`. command:test checks it byte for byte, so
@@ -37,12 +38,14 @@ pub mod generate;
 pub mod joining;
 mod json;
 mod judge;
+pub mod milestones;
 mod missing;
 pub mod owners;
 mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
+mod reasons;
 pub mod records;
 pub mod signed;
 pub mod since;
@@ -53,6 +56,7 @@ pub mod verdict;
 pub mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod withdrawing;
 mod written;
 
 pub use act::{Act, Unreadable};
@@ -64,21 +68,27 @@ pub use changes::{
 };
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
-    part_standings_json, proposed_json, since_made_json, starts_json, unit_brief_json,
+    check_act_json, due_json, elaboration_launch_json, judge_at_json, judge_event_json, judge_json,
+    made_act_json, milestones_json, owners_json, part_standings_json, proposed_json,
+    since_made_json, starts_json, unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
+pub use milestones::{
+    Milestone, MilestonePlace, MilestoneStanding, MilestoneState, Offered, Target,
+};
 pub use missing::{missing, with_missing, MISSING};
 pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
-    Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState,
+    Approval, Bolt, BoltState, ClosedBy, Elaboration, ElaborationState, Ended, HandedOn,
+    IntentOutcome, NewUnit, Owner, OwnerSource, Plan, Policy, Standing, Unit, UnitState, Wait,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+pub use reasons::{LookedAt, NoWork};
 pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};
+pub use withdrawing::{ClaimThere, Withdrawn};
 pub use written::{Note, On, Written};

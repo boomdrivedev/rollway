@@ -1,6 +1,6 @@
 //! The plan of a drive, its bolts and units with the line of each
 //! repository's open bolts, and the standing, the plan, its proposals, the
-//! intents' next elaborations and the bolts' owners as they stand (plan;
+//! elaborations and the bolts' owners as they stand (plan;
 //! planning-objects-are-fixed-in-code).
 
 use std::collections::BTreeMap;
@@ -8,10 +8,11 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::again::AmendedTry;
+use crate::milestones::Milestone;
 use crate::proposal::Proposal;
 use crate::tries::Try;
 
-/// The plan, its proposals, the intents' next elaborations and the bolts'
+/// The plan, its proposals, the elaborations and the bolts'
 /// owners as they stand: what the judge takes with an act, and what a
 /// taken act leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +30,16 @@ pub struct Standing {
     /// `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<Owner>,
+    /// The owner of each intent that a member handed on, in the order of the
+    /// intents' names. Any other intent has the owner that
+    /// [`crate::owners::intent_owners`] reads from Boom. Left out of the text
+    /// of one that holds none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub intent_owners: Vec<HandedOn>,
+    /// The drive's milestones, in the drive's order, a dropped one too. Left
+    /// out of the text of one that holds none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<Milestone>,
     /// The tries that merged nothing of each unit that has one, by the
     /// unit's id. Absent from a standing written before the rules held
     /// tries, and left out of the text of one that holds none, as
@@ -65,6 +76,18 @@ pub struct Owner {
     pub intent: Option<String>,
 }
 
+/// The owner of an intent that a member handed on, whatever version the intent
+/// is at (work-takes-the-owner-of-the-intent-it-comes-from;
+/// an-item-has-one-owner-or-none).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HandedOn {
+    /// The intent, by its name with no version.
+    pub intent: String,
+    /// The member, by their id, or none for nobody.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+}
+
 /// Where a bolt's owner came from: the member whom the drive names for new
 /// bolts in the bolt's repository, the owner of an intent that the bolt
 /// comes from, the member that a proposal named or its answerer chose, or
@@ -79,7 +102,8 @@ pub enum OwnerSource {
     Left,
 }
 
-/// An intent's next elaboration, which Rollway proposes and holds for a
+/// An elaboration with its whole life: an intent's first, which the yes to the
+/// intent starts, or a next one, which Rollway proposes and holds for a
 /// member's yes (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
 /// planning-objects-are-fixed-in-code).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -93,10 +117,76 @@ pub struct Elaboration {
     pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
+    /// The elaborations that it is based on, by their ids, in the order that
+    /// its page shows. Left out of the text where there is none, as each field
+    /// after `state` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub based_on: Vec<String>,
     pub state: ElaborationState,
+    /// The number, in the store's order, of the newest event about it that the
+    /// rules took, signals left alone among them, which [`crate::judge_at`]
+    /// gives. A refused event leaves it.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub last_event: u64,
+    /// Its newest yes, by the hash of the signed act, until a start or an end
+    /// comes after it: what a start then rests on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes: Option<String>,
+    /// The computer that its newest yes named, by its id, or none where that
+    /// yes named none: where its next launch runs. A start leaves it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host: Option<String>,
+    /// The signals that a yes took along or a member left alone, each once, in
+    /// the store's order: their words are new no more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signals: Vec<String>,
+    /// The launch that started it last, or none where none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+    /// The end that closed it, or none while it is not closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
 }
 
-/// Where a next elaboration stands: it waits until a member answers it.
+/// The end of an elaboration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    pub closed_by: ClosedBy,
+    /// The newest entry of Boom's log when it closed, or 0.
+    pub boom_entry: u64,
+}
+
+/// Who closed an elaboration, by its tag `by`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "kebab-case")]
+pub enum ClosedBy {
+    Member {
+        member: String,
+    },
+    /// The end of its intents, as the last of them to end in Boom's log ended.
+    Intents {
+        outcome: IntentOutcome,
+    },
+    /// Its kind, once it proposed and has nothing left to do.
+    Kind {
+        kind: String,
+    },
+}
+
+/// How an intent ended. After a canceled or a rejected one, none of the
+/// elaboration's later stages run
+/// (an-elaboration-stays-open-until-it-is-closed).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum IntentOutcome {
+    Done,
+    Canceled,
+    Rejected,
+}
+
+/// Where an elaboration stands: a proposed one waits until a member answers it
+/// or it starts, an approved one is open until it ends, and a closed one opens
+/// again by a yes or by what a member sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ElaborationState {
@@ -104,6 +194,7 @@ pub enum ElaborationState {
     Approved,
     SentBack,
     Dropped,
+    Closed,
 }
 
 /// The bolts and units of a drive, and the line of each repository: the
@@ -143,6 +234,12 @@ pub struct Bolt {
     /// text where it did not, as `policy` is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub came_back: bool,
+    /// Whether it stands in its line where a member put it, until a member
+    /// gives it back to the order that the milestones give
+    /// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves). Left out
+    /// of the text where it does not, as `policy` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placed_by_member: bool,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks
@@ -187,8 +284,119 @@ pub struct Unit {
     pub words: String,
     pub points: u32,
     pub claims: Vec<String>,
-    pub waits: Vec<String>,
+    /// What it waits for, no two equal.
+    pub waits: Vec<Wait>,
     pub state: UnitState,
+    /// The number, in the store's order, of the event by which a member last
+    /// set its waits by themselves, 0 where none did. A proposal made before
+    /// that event holds the older waits, so it is refused where it changes or
+    /// moves the unit. Left out of the text where it is 0.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub waits_set: u64,
+}
+
+/// Whether `number` is that of no event.
+pub(crate) fn is_no_event(number: &u64) -> bool {
+    *number == 0
+}
+
+/// What a unit waits for of another unit's work: the store's `wait`, one of
+/// three shapes by its `type`
+/// (a-unit-can-wait-for-where-another-units-work-runs).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Wait {
+    /// That the unit merged.
+    Merged { unit: String },
+    /// That a version which holds the unit's work is on the channel
+    /// `channel` of `component`, which the policy of `repository` declares.
+    Channel {
+        unit: String,
+        repository: String,
+        component: String,
+        channel: String,
+    },
+    /// That the installation `installation` of `component`, which the policy
+    /// of `repository` declares, runs the unit's work, and has for
+    /// `soak_seconds` where it is given.
+    Installation {
+        unit: String,
+        repository: String,
+        component: String,
+        installation: String,
+        #[serde(deserialize_with = "present")]
+        soak_seconds: Option<u64>,
+    },
+}
+
+impl Wait {
+    /// The wait for the unit `unit` to merge.
+    pub fn merged(unit: impl Into<String>) -> Wait {
+        Wait::Merged { unit: unit.into() }
+    }
+
+    /// The unit that it waits for, by its id.
+    pub fn unit(&self) -> &str {
+        match self {
+            Wait::Merged { unit }
+            | Wait::Channel { unit, .. }
+            | Wait::Installation { unit, .. } => unit,
+        }
+    }
+
+    /// The same wait for the unit `unit`.
+    #[must_use]
+    pub fn for_unit(&self, unit: String) -> Wait {
+        let mut wait = self.clone();
+        match &mut wait {
+            Wait::Merged { unit: held }
+            | Wait::Channel { unit: held, .. }
+            | Wait::Installation { unit: held, .. } => *held = unit,
+        }
+        wait
+    }
+
+    /// What it waits for in words, where `name` is the unit's name: the name
+    /// alone for a merge, and where its work must run for another.
+    pub fn words(&self, name: &str) -> String {
+        self.place_words()
+            .map_or_else(|| name.to_owned(), |place| format!("{name} to run {place}"))
+    }
+
+    /// Whether it ends once the unit merged, and names no place.
+    pub fn is_merged(&self) -> bool {
+        matches!(self, Wait::Merged { .. })
+    }
+
+    /// Where the unit's work must run, in words, or none where it need only
+    /// merge.
+    pub fn place_words(&self) -> Option<String> {
+        match self {
+            Wait::Merged { .. } => None,
+            Wait::Channel {
+                repository,
+                component,
+                channel,
+                ..
+            } => Some(format!(
+                "on the channel {channel} of {component} of {repository}"
+            )),
+            Wait::Installation {
+                repository,
+                component,
+                installation,
+                soak_seconds,
+                ..
+            } => {
+                let soaked = soak_seconds
+                    .map(|seconds| format!(" for {seconds} seconds"))
+                    .unwrap_or_default();
+                Some(format!(
+                    "on the installation {installation} of {component} of {repository}{soaked}"
+                ))
+            }
+        }
+    }
 }
 
 /// Where a unit stands: queued until it starts, then merged, or back where
@@ -217,7 +425,8 @@ pub struct NewUnit {
     pub words: String,
     pub points: u32,
     pub claims: Vec<String>,
-    pub waits: Vec<String>,
+    /// What it waits for, no two equal.
+    pub waits: Vec<Wait>,
 }
 
 /// Reads a field that may be null but must be there: serde reads an absent
@@ -253,6 +462,7 @@ impl Unit {
             claims: unit.claims.clone(),
             waits: unit.waits.clone(),
             state,
+            waits_set: 0,
         }
     }
 
@@ -269,6 +479,11 @@ impl Unit {
     /// no bolt, is another unit of its repository with none.
     pub fn beside(&self, other: &Unit) -> bool {
         self.bolt == other.bolt && self.repository == other.repository
+    }
+
+    /// Whether it waits for the unit whose id is `unit`, by any shape.
+    pub fn waits_for(&self, unit: &str) -> bool {
+        self.waits.iter().any(|wait| wait.unit() == unit)
     }
 }
 
@@ -343,7 +558,7 @@ impl Plan {
     }
 
     /// Whether the work of `unit` has landed: it merged, and its bolt closed,
-    /// or it is a chore. A merge into a bolt that is still open, or that was
+    /// or it is in none. A merge into a bolt that is still open, or that was
     /// dropped, reaches no other bolt.
     pub fn has_landed(&self, unit: &Unit) -> bool {
         let landed = |bolt: &String| {
@@ -353,16 +568,16 @@ impl Plan {
         unit.state == UnitState::Merged && unit.bolt.as_ref().is_none_or(landed)
     }
 
-    /// Whether `unit` may wait for `waited`: a unit of its own bolt, a chore
-    /// where it is a chore of the same repository, whose merge is a landing,
-    /// or one whose work has landed
+    /// Whether `unit` may wait for `waited` to merge: a unit of its own bolt,
+    /// one in no bolt where it is in none and of the same repository, whose
+    /// merge is a landing, or one whose work has landed
     /// (a-unit-can-wait-for-where-another-units-work-runs).
     pub fn may_wait(&self, unit: &Unit, waited: &Unit) -> bool {
         unit.beside(waited) || self.has_landed(waited)
     }
 
     /// Whether the base that `unit` starts on holds the work of `waited`,
-    /// which ends the wait.
+    /// which ends a wait for its merge.
     pub fn base_holds(&self, unit: &Unit, waited: &Unit) -> bool {
         waited.state == UnitState::Merged && self.may_wait(unit, waited)
     }
@@ -396,14 +611,14 @@ impl Standing {
         self.owners.iter().find(|owner| owner.bolt == id)
     }
 
-    /// The next elaboration whose id is `id`.
+    /// The elaboration whose id is `id`.
     pub fn elaboration(&self, id: &str) -> Option<&Elaboration> {
         self.elaborations
             .iter()
             .find(|elaboration| elaboration.elaboration == id)
     }
 
-    /// The next elaboration that waits and covers the intent named as
+    /// The elaboration that waits and covers the intent named as
     /// `intent` names it, at any version.
     pub fn elaboration_waiting(&self, intent: &str) -> Option<&Elaboration> {
         self.elaborations
@@ -425,5 +640,6 @@ impl Standing {
         self.elaborations
             .sort_by(|a, b| a.elaboration.cmp(&b.elaboration));
         self.owners.sort_by(|a, b| a.bolt.cmp(&b.bolt));
+        self.intent_owners.sort_by(|a, b| a.intent.cmp(&b.intent));
     }
 }

@@ -1,0 +1,66 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "000000000000000000000000000000c1",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "name-it",
+            "kind": "change",
+            "words": "Do name-it.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          }
+        ],
+        "no_work": [
+          {
+            "repository": "acme/atlas",
+            "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+            "why": "Each page is fast.",
+            "looked_at": {
+              "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "paths": ["src/page.ts"]
+            }
+          }
+        ],
+        "changes": [],
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalChanged",
+      "drive": "local",
+      "proposal": "000000000000000000000000000000a1",
+      "proposal_hash": "c5fcfa41473783f4e14b7d5de9aed1f141aed9bbd3b6c12a342a0ce57b5ca5a4",
+      "number": 1,
+      "change": {
+        "act": "no-work",
+        "no_work": []
+      },
+      "place": null,
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}
