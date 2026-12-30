@@ -366,8 +366,8 @@ ids and the changes.
 
 `rollway approve --bolt <bolt>` approves one head of a bolt whose
 policy is not `auto`. `--artifact <commit>` names the head by its full
-commit id. Without it, the head is the commit where the bolt's newest
-merged unit landed. The approval lets that commit through, and no
+commit id. Without it, the head is the commit where the bolt's
+branch stands now, as flume gives it. The approval lets that commit through, and no
 other. The member's own key signs it, and Rollway reads the member
 from that key.
 
