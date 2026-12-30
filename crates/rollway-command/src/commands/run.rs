@@ -947,7 +947,22 @@ impl Plan {
         })
     }
 
-    /// Starts each unit that is due by `next`, and asks flume for its launch
+    /// The started units whose start names a launch that flume's store, whose
+    /// places are `known`, does not hold: a pass stopped before flume had it, or
+    /// flume did not take it.
+    fn unasked(&self, known: &Places) -> Vec<Unit> {
+        let units = self.standing.plan.units.iter().filter(|unit| {
+            let started = self.runs.started.get(&unit.id);
+            let launch = started.and_then(|started| started.launch.as_ref());
+            launch.is_some_and(|launch| !known.holds(launch))
+        });
+        units.cloned().collect()
+    }
+
+    /// Asks flume again for each launch that the plan names and flume does not
+    /// hold, by the same id, so that flume makes one place of it
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). Then it
+    /// starts each unit that is due by `next`, and asks flume for its launch
     /// once the plan holds that start. It names in `pass` each that it did not
     /// start, or that nobody knows flume refused, or whose kind a person locks
     /// first, with why. `places` is what is known of the bolts.
@@ -958,6 +973,12 @@ impl Plan {
         pass: &mut Pass,
     ) -> Asked {
         let mut asked = Asked::default();
+        for unit in &self.unasked(asking.known) {
+            match asking.gathers(self, unit) {
+                Ok(given) => self.ask(&asking, unit, given, &mut asked, pass).await,
+                Err(why) => pass.not_started.push((Named::of(unit), why)),
+            }
+        }
         let units = next.iter().filter_map(|next| match next {
             Due::StartUnit(unit) => self.standing.plan.unit(unit).cloned(),
             _ => None,
@@ -1369,13 +1390,19 @@ impl Pass {
         }
         let mut listed = Vec::new();
         for (unit, why) in &self.not_started {
+            let mut more = json!({ "why": why });
+            let mut lock = String::new();
+            if let Some(command) = flume::unlocked(why) {
+                lock = format!("; lock it: {command}");
+                more["command"] = json!(command);
+            }
             text.push_str(&format!(
-                "not started {} {}: {}\n",
+                "not started {} {}: {}{lock}\n",
                 unit.repository,
                 unit.name,
                 flume::plainly(why)
             ));
-            listed.push(unit.json(json!({ "why": why })));
+            listed.push(unit.json(more));
         }
         json["not_started"] = Value::Array(listed);
         let mut listed = Vec::new();
@@ -2752,6 +2779,239 @@ mod pass {
                     "bolts": [],
                 })
             );
+        });
+    }
+}
+
+/// A launch that the plan names and that flume does not hold.
+#[cfg(test)]
+mod again {
+    use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
+
+    use super::scripts::{
+        based, brief_of, by_id, host, landed, launch_of_unit, launched, refused, starts, took,
+        Flume, CLONE,
+    };
+    use super::*;
+    use crate::commands::support::{
+        approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
+    };
+
+    const BASE: &str = "bolt/the-bolt";
+
+    /// The host over a plan of the bolt `the-bolt` with the units `first` and
+    /// each of `more`, none of which waits, and the script of a flume that
+    /// holds the bolt's place alone.
+    async fn planned(kit: &Kit, more: &[(u8, &str)]) -> (Host, Flume) {
+        let (host, flume) = host(kit);
+        let bolt = id(0xb1);
+        let units = [&[(1, "first")], more].concat();
+        let units = units
+            .iter()
+            .map(|(n, name)| unit(&id(0xc0 + n), Some(&bolt), name, &[]));
+        let units: Vec<Value> = units.collect();
+        approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        holds_the_bolt(&flume);
+        (host, flume)
+    }
+
+    fn holds_the_bolt(flume: &Flume) {
+        flume.holds(0, 5, &[based(1, "the-bolt")]);
+        flume.clones(Some(CLONE));
+    }
+
+    /// The script of the same flume of the next pass, in the place of the one
+    /// before.
+    fn next(host: &mut Host) -> Flume {
+        let flume = Flume(Scripted::default());
+        host.run = Box::new(flume.0.clone());
+        flume
+    }
+
+    /// Scripts `answer` to the launch of the first try of the unit `0xc0 + n`
+    /// named `name`.
+    fn answers(flume: &Flume, n: u8, name: &str, answer: Said) {
+        let (brief, launch) = (brief_of(n, name, "the-bolt"), launch_of_unit(n, 1));
+        flume.launch(
+            name,
+            "change",
+            Some(BASE),
+            &[CLAIM],
+            &brief,
+            Some(&launch),
+            answer,
+        );
+    }
+
+    fn launch_of_first() -> Value {
+        by_id(
+            launched(20, PLACE, "first", "flume/change@5", BASE),
+            &launch_of_unit(1, 1),
+        )
+    }
+
+    async fn state(host: &Host, n: u8) -> UnitState {
+        let (standing, _) = host.store.read().await.unwrap();
+        standing.plan.unit(&id(0xc0 + n)).unwrap().state
+    }
+
+    /// How many starts the store's log holds.
+    async fn count_of_starts(kit: &Kit) -> usize {
+        let names = logged(kit).await.into_iter();
+        names.filter(|name| name == "v1.WorkAttemptStarted").count()
+    }
+
+    /// A pass stopped once the plan held the start of `first`: the next asks
+    /// for that launch by its id before it starts another unit, and writes no
+    /// second start.
+    #[test]
+    fn a_start_whose_launch_flume_does_not_hold() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[(2, "second")]).await;
+            starts(&host, 1, BASE).await;
+            answers(&flume, 1, "first", took(PLACE));
+            answers(&flume, 2, "second", took(OTHER));
+            flume.holds(5, 20, &[launch_of_first()]);
+            let answer = run(&mut host, None).await.unwrap();
+            let asked = [
+                "launches 0",
+                "clone",
+                "launch first",
+                "launch second",
+                "launches 5",
+            ];
+            assert_eq!(flume.asked(), asked);
+            let started = &answer.json["started"];
+            assert_eq!(
+                (&started[0]["name"], &started[0]["number"]),
+                (&json!("first"), &json!(20))
+            );
+            assert_eq!(started[1]["name"], "second");
+            assert_eq!(count_of_starts(&kit).await, 2);
+        });
+    }
+
+    /// flume holds the launch that the start names, beside launches of other
+    /// places, one of no repository and one that does not read: nothing is
+    /// asked for again, and nothing of them is said.
+    #[test]
+    fn a_start_whose_launch_flume_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = planned(&kit, &[]).await;
+            starts(&host, 1, BASE).await;
+            let flume = next(&mut host);
+            let mut others = [
+                launched(21, OTHER, "first", "flume/change@5", BASE),
+                launch_of_first(),
+            ];
+            others[0]["launch"]["repository"] = Value::Null;
+            others[1]["number"] = json!(22);
+            others[1]["place"] = json!("f".repeat(32));
+            others[1]["launch"]["launch_id"] = json!("lch-another");
+            others[1]["launch"]["repository"] = json!({"folder": "/r"});
+            let [no_repository, another_form] = others;
+            let records = [
+                based(1, "the-bolt"),
+                launch_of_first(),
+                no_repository,
+                another_form,
+            ];
+            flume.holds(0, 22, &records);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(flume.asked(), ["launches 0"]);
+            assert_eq!(answer.json["unrecorded"], json!([]));
+            assert_eq!(answer.json["not_started"], json!([]));
+            assert_eq!(count_of_starts(&kit).await, 1);
+        });
+    }
+
+    /// flume refuses the launch as no lock records the kind: the unit stays
+    /// started and is named with the command that locks it. Once a person did,
+    /// the next pass asks by the same id.
+    #[test]
+    fn a_kind_that_no_lock_records_and_then_does() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let why = "the kind flume/change@5 is recorded in no lock: record it";
+            answers(&flume, 1, "first", refused(why));
+            flume.holds(5, 5, &[]);
+            let answer = run(&mut host, None).await.unwrap();
+            let named = &answer.json["not_started"][0];
+            assert_eq!(named["name"], "first");
+            assert_eq!(named["why"], why);
+            let command = "flume kinds lock --host flume/change@5";
+            assert_eq!(named["command"], command);
+            assert!(answer.text().contains(command), "{}", answer.text());
+            assert_eq!(state(&host, 1).await, UnitState::Started);
+
+            let flume = next(&mut host);
+            holds_the_bolt(&flume);
+            answers(&flume, 1, "first", took(PLACE));
+            flume.holds(5, 20, &[launch_of_first()]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["number"], 20);
+            assert_eq!(count_of_starts(&kit).await, 1);
+        });
+    }
+
+    /// flume does not run at the launch: no end is written, the unit stays
+    /// started and is named with why, and the next pass asks by the same id.
+    #[test]
+    fn a_flume_that_did_not_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            // No answer is scripted to the launch, so the program is not there.
+            flume.holds(5, 5, &[]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["not_started"][0]["name"], "first");
+            let why = answer.json["not_started"][0]["why"].as_str().unwrap();
+            assert!(why.contains("did not run"), "{why}");
+            assert_eq!(answer.json["came_back"], json!([]));
+            assert_eq!(state(&host, 1).await, UnitState::Started);
+
+            let flume = next(&mut host);
+            holds_the_bolt(&flume);
+            answers(&flume, 1, "first", took(PLACE));
+            flume.holds(5, 20, &[launch_of_first()]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], "first");
+            assert_eq!(count_of_starts(&kit).await, 1);
+        });
+    }
+
+    /// A person launched a place of the unit's repository, kind and name: the
+    /// unit's own launch is asked for, and refused for that place, so the unit
+    /// comes back with flume's words. The place's landing is not the unit's.
+    #[test]
+    fn a_launch_by_hand_of_a_units_name() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = planned(&kit, &[]).await;
+            let flume = next(&mut host);
+            let by_hand = launched(2, OTHER, "first", "flume/change@5", BASE);
+            let records = [based(1, "the-bolt"), by_hand, landed(6, OTHER)];
+            flume.holds(0, 5, &records[..2]);
+            flume.clones(Some(CLONE));
+            let why = format!("the place change--first stands already as {OTHER}");
+            answers(&flume, 1, "first", refused(&why));
+            flume.holds(5, 6, &records[2..]);
+            let answer = run(&mut host, None).await.unwrap();
+            let back = &answer.json["came_back"][0];
+            assert_eq!(back["words"], format!("its launch was refused: {why}"));
+
+            let flume = next(&mut host);
+            flume.holds(0, 6, &records);
+            run(&mut host, None).await.unwrap();
+            assert_eq!(flume.asked(), ["launches 0"]);
+            assert_eq!(state(&host, 1).await, UnitState::CameBack);
+            let written = events(&kit).await.split_off(2);
+            let [(start, _), (end, args)] = &written[..] else {
+                panic!("{written:?}")
+            };
+            assert_eq!(
+                [&**start, end],
+                ["v1.WorkAttemptStarted", "v1.WorkAttemptFinished"]
+            );
+            assert_eq!((&args["words"], &args["seq"]), (&json!(why), &Value::Null));
         });
     }
 }
