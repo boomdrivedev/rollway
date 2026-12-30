@@ -292,7 +292,10 @@ fn units(text: &mut String, plan: &OpenPlan, bolt: Option<&str>) {
         text.push_str(&format!("- state: {}\n", held.stands.words()));
         text.push_str(&format!("- kind: {}, points: {}\n", unit.kind, unit.points));
         text.push_str(&format!("- rules: {}\n", listed(&unit.claims)));
-        let waits: Vec<String> = unit.waits.iter().map(|id| plan.unit_name(id)).collect();
+        let waits = unit.waits.iter();
+        let waits: Vec<String> = waits
+            .map(|wait| wait.words(&plan.unit_name(wait.unit())))
+            .collect();
         text.push_str(&format!("- waits for: {}\n", listed(&waits)));
     }
 }
@@ -450,7 +453,8 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
         Change::Kind { unit: id, kind } => format!("gave {} the kind {kind}", unit(id)),
         Change::Points { unit: id, points } => format!("gave {} {points} points", unit(id)),
         Change::Waits { unit: id, waits } => {
-            let waits: Vec<String> = waits.iter().map(|id| unit(id)).collect();
+            let waits = waits.iter().map(|wait| wait.words(&unit(wait.unit())));
+            let waits: Vec<String> = waits.collect();
             format!("made {} wait for {}", unit(id), listed(&waits))
         }
         Change::Drop { unit: id } => format!("dropped {}", unit(id)),

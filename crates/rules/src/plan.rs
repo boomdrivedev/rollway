@@ -178,8 +178,119 @@ pub struct Unit {
     pub words: String,
     pub points: u32,
     pub claims: Vec<String>,
-    pub waits: Vec<String>,
+    /// What it waits for, no two equal.
+    pub waits: Vec<Wait>,
     pub state: UnitState,
+    /// The number, in the store's order, of the event by which a member last
+    /// set its waits by themselves, 0 where none did. A proposal made before
+    /// that event holds the older waits, so it is refused where it changes or
+    /// moves the unit. Left out of the text where it is 0.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub waits_set: u64,
+}
+
+/// Whether `number` is that of no event.
+pub(crate) fn is_no_event(number: &u64) -> bool {
+    *number == 0
+}
+
+/// What a unit waits for of another unit's work: the store's `wait`, one of
+/// three shapes by its `type`
+/// (a-unit-can-wait-for-where-another-units-work-runs).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum Wait {
+    /// That the unit merged.
+    Merged { unit: String },
+    /// That a version which holds the unit's work is on the channel
+    /// `channel` of `component`, which the policy of `repository` declares.
+    Channel {
+        unit: String,
+        repository: String,
+        component: String,
+        channel: String,
+    },
+    /// That the installation `installation` of `component`, which the policy
+    /// of `repository` declares, runs the unit's work, and has for
+    /// `soak_seconds` where it is given.
+    Installation {
+        unit: String,
+        repository: String,
+        component: String,
+        installation: String,
+        #[serde(deserialize_with = "present")]
+        soak_seconds: Option<u64>,
+    },
+}
+
+impl Wait {
+    /// The wait for the unit `unit` to merge.
+    pub fn merged(unit: impl Into<String>) -> Wait {
+        Wait::Merged { unit: unit.into() }
+    }
+
+    /// The unit that it waits for, by its id.
+    pub fn unit(&self) -> &str {
+        match self {
+            Wait::Merged { unit }
+            | Wait::Channel { unit, .. }
+            | Wait::Installation { unit, .. } => unit,
+        }
+    }
+
+    /// The same wait for the unit `unit`.
+    #[must_use]
+    pub fn for_unit(&self, unit: String) -> Wait {
+        let mut wait = self.clone();
+        match &mut wait {
+            Wait::Merged { unit: held }
+            | Wait::Channel { unit: held, .. }
+            | Wait::Installation { unit: held, .. } => *held = unit,
+        }
+        wait
+    }
+
+    /// What it waits for in words, where `name` is the unit's name: the name
+    /// alone for a merge, and where its work must run for another.
+    pub fn words(&self, name: &str) -> String {
+        self.place_words()
+            .map_or_else(|| name.to_owned(), |place| format!("{name} to run {place}"))
+    }
+
+    /// Whether it ends once the unit merged, and names no place.
+    pub fn is_merged(&self) -> bool {
+        matches!(self, Wait::Merged { .. })
+    }
+
+    /// Where the unit's work must run, in words, or none where it need only
+    /// merge.
+    pub fn place_words(&self) -> Option<String> {
+        match self {
+            Wait::Merged { .. } => None,
+            Wait::Channel {
+                repository,
+                component,
+                channel,
+                ..
+            } => Some(format!(
+                "on the channel {channel} of {component} of {repository}"
+            )),
+            Wait::Installation {
+                repository,
+                component,
+                installation,
+                soak_seconds,
+                ..
+            } => {
+                let soaked = soak_seconds
+                    .map(|seconds| format!(" for {seconds} seconds"))
+                    .unwrap_or_default();
+                Some(format!(
+                    "on the installation {installation} of {component} of {repository}{soaked}"
+                ))
+            }
+        }
+    }
 }
 
 /// Where a unit stands: queued until it starts, then merged, or back where
@@ -208,7 +319,8 @@ pub struct NewUnit {
     pub words: String,
     pub points: u32,
     pub claims: Vec<String>,
-    pub waits: Vec<String>,
+    /// What it waits for, no two equal.
+    pub waits: Vec<Wait>,
 }
 
 /// Reads a field that may be null but must be there: serde reads an absent
@@ -244,6 +356,7 @@ impl Unit {
             claims: unit.claims.clone(),
             waits: unit.waits.clone(),
             state,
+            waits_set: 0,
         }
     }
 
@@ -260,6 +373,11 @@ impl Unit {
     /// no bolt, is another unit of its repository with none.
     pub fn beside(&self, other: &Unit) -> bool {
         self.bolt == other.bolt && self.repository == other.repository
+    }
+
+    /// Whether it waits for the unit whose id is `unit`, by any shape.
+    pub fn waits_for(&self, unit: &str) -> bool {
+        self.waits.iter().any(|wait| wait.unit() == unit)
     }
 }
 
@@ -334,7 +452,7 @@ impl Plan {
     }
 
     /// Whether the work of `unit` has landed: it merged, and its bolt closed,
-    /// or it is a chore. A merge into a bolt that is still open, or that was
+    /// or it is in none. A merge into a bolt that is still open, or that was
     /// dropped, reaches no other bolt.
     pub fn has_landed(&self, unit: &Unit) -> bool {
         let landed = |bolt: &String| {
@@ -344,16 +462,16 @@ impl Plan {
         unit.state == UnitState::Merged && unit.bolt.as_ref().is_none_or(landed)
     }
 
-    /// Whether `unit` may wait for `waited`: a unit of its own bolt, a chore
-    /// where it is a chore of the same repository, whose merge is a landing,
-    /// or one whose work has landed
+    /// Whether `unit` may wait for `waited` to merge: a unit of its own bolt,
+    /// one in no bolt where it is in none and of the same repository, whose
+    /// merge is a landing, or one whose work has landed
     /// (a-unit-can-wait-for-where-another-units-work-runs).
     pub fn may_wait(&self, unit: &Unit, waited: &Unit) -> bool {
         unit.beside(waited) || self.has_landed(waited)
     }
 
     /// Whether the base that `unit` starts on holds the work of `waited`,
-    /// which ends the wait.
+    /// which ends a wait for its merge.
     pub fn base_holds(&self, unit: &Unit, waited: &Unit) -> bool {
         waited.state == UnitState::Merged && self.may_wait(unit, waited)
     }

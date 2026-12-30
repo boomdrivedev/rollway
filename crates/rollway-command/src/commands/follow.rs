@@ -45,7 +45,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState, Wait};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -2152,12 +2152,13 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 "its bolt does not go on".to_owned()
             }
             None => {
-                let merged = |id: &&String| {
-                    let unit = standing.plan.unit(id);
-                    unit.is_none_or(|unit| unit.state != UnitState::Merged)
+                let left = |wait: &&Wait| {
+                    let unit = standing.plan.unit(wait.unit());
+                    !wait.is_merged() || unit.is_none_or(|unit| unit.state != UnitState::Merged)
                 };
-                let waits = unit.waits.iter().filter(merged);
-                let waits: Vec<String> = waits.map(|id| name_in(&standing.plan, id)).collect();
+                let waits = unit.waits.iter().filter(left);
+                let waits = waits.map(|wait| wait.words(&name_in(&standing.plan, wait.unit())));
+                let waits: Vec<String> = waits.collect();
                 format!("it waits for {}", waits.join(", "))
             }
         };

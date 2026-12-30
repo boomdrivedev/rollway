@@ -21,7 +21,7 @@ use rollway_rules::act::Answer;
 use rollway_rules::{
     Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Owner,
     OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal, ProposalState, ProposedBolt,
-    ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
+    ProposedUnit, Standing, Try, TryEnd, Unit, UnitState, Wait,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -78,18 +78,20 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
-            .column(Column::text("entered").nullable()),
+            .column(Column::text("entered").nullable())
+            .column(Column::integer("waits_set")),
         Table::new("unit_claims")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
             .column(Column::text("claim"))
             .column(Column::text("version").nullable()),
-        // Each wait by its place, as the claims are, so a unit that names one
-        // unit twice reads here as it does in the log, and has the same hash.
+        // Each wait whole, by its place in the unit's list, as the claims are.
+        // `units.waits_set` is the number of the event by which a member last
+        // set them by themselves, 0 where none did.
         Table::new("unit_waits")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
-            .column(Column::text("waits_for")),
+            .column(Column::json("wait")),
         // Each proposal, with the number of the event that a yes and a drop
         // of a part must have read, as the rules leave it, 0 where none
         // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
@@ -137,7 +139,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("proposal").primary_key())
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
-            .column(Column::text("waits_for")),
+            .column(Column::json("wait")),
         Table::new("proposal_changes")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("number").primary_key())
@@ -421,6 +423,7 @@ const SHAPES: [Shape; 15] = [
             "words",
             "points",
             "state",
+            "waits_set",
         ],
     },
     Shape {
@@ -431,7 +434,7 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "unit_waits",
         keys: &["unit", "position"],
-        columns: &["waits_for"],
+        columns: &["wait"],
     },
     Shape {
         table: "proposals",
@@ -464,7 +467,7 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "proposal_waits",
         keys: &["proposal", "unit", "position"],
-        columns: &["waits_for"],
+        columns: &["wait"],
     },
     Shape {
         table: "proposal_changes",
@@ -602,13 +605,14 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 text(&unit.words),
                 SqlValue::Integer(i64::from(unit.points)),
                 word(&unit.state),
+                SqlValue::Integer(number(unit.waits_set)),
             ],
         );
         for (index, cited) in unit.claims.iter().enumerate() {
             tables[2].insert(vec![key(&unit.id), position(index)], claim(cited).into());
         }
-        for (index, waits_for) in unit.waits.iter().enumerate() {
-            tables[3].insert(vec![key(&unit.id), position(index)], vec![text(waits_for)]);
+        for (index, wait) in unit.waits.iter().enumerate() {
+            tables[3].insert(vec![key(&unit.id), position(index)], vec![json(wait)]);
         }
     }
     for proposal in &standing.proposals {
@@ -652,10 +656,10 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                     claim(cited).into(),
                 );
             }
-            for (index, waits_for) in unit.waits.iter().enumerate() {
+            for (index, wait) in unit.waits.iter().enumerate() {
                 tables[8].insert(
                     vec![key(id), key(&unit.id), position(index)],
-                    vec![text(waits_for)],
+                    vec![json(wait)],
                 );
             }
         }
@@ -833,6 +837,12 @@ fn number_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<i64,
         .ok_or_else(|| unread(table, format!("{column} holds no whole number")))
 }
 
+/// The number of an event that the column `column` of `row` holds.
+fn event_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<u64, String> {
+    u64::try_from(number_of(table, row, column)?)
+        .map_err(|error| unread(table, format!("{column}: {error}")))
+}
+
 /// The truth of the column `column` of `row`, kept as 0 or 1.
 fn boolean_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<bool, String> {
     match row.get(column) {
@@ -968,23 +978,23 @@ pub fn standing<E: Display>(
             .or_default()
             .push(claim_of(table, &row)?);
     }
-    let mut waits: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut waits: BTreeMap<String, Vec<Wait>> = BTreeMap::new();
     let table = "unit_waits";
     for row in read(
         &query,
         table,
-        "SELECT unit, waits_for FROM unit_waits ORDER BY unit, position",
+        "SELECT unit, wait FROM unit_waits ORDER BY unit, position",
     )? {
         waits
             .entry(text_of(table, &row, "unit")?)
             .or_default()
-            .push(text_of(table, &row, "waits_for")?);
+            .push(json_of(table, &row, "wait")?);
     }
     let table = "units";
     for row in read(
         &query,
         table,
-        "SELECT unit, repository, bolt, name, kind, words, points, state FROM units ORDER BY unit",
+        "SELECT unit, repository, bolt, name, kind, words, points, state, waits_set FROM units ORDER BY unit",
     )? {
         let id = text_of(table, &row, "unit")?;
         plan.units.push(Unit {
@@ -997,6 +1007,7 @@ pub fn standing<E: Display>(
             claims: claims.remove(&id).unwrap_or_default(),
             waits: waits.remove(&id).unwrap_or_default(),
             state: word_of::<UnitState>(table, &row, "state")?,
+            waits_set: event_of(table, &row, "waits_set")?,
             id,
         });
     }
@@ -1034,12 +1045,12 @@ pub fn standing<E: Display>(
             .or_default()
             .push(claim_of(table, &row)?);
     }
-    let mut unit_waits: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let mut unit_waits: BTreeMap<(String, String), Vec<Wait>> = BTreeMap::new();
     let table = "proposal_waits";
     for row in read(
         &query,
         table,
-        "SELECT proposal, unit, waits_for FROM proposal_waits ORDER BY proposal, unit, position",
+        "SELECT proposal, unit, wait FROM proposal_waits ORDER BY proposal, unit, position",
     )? {
         unit_waits
             .entry((
@@ -1047,7 +1058,7 @@ pub fn standing<E: Display>(
                 text_of(table, &row, "unit")?,
             ))
             .or_default()
-            .push(text_of(table, &row, "waits_for")?);
+            .push(json_of(table, &row, "wait")?);
     }
     let mut units: BTreeMap<String, Vec<ProposedUnit>> = BTreeMap::new();
     let table = "proposal_units";
@@ -1146,8 +1157,7 @@ pub fn standing<E: Display>(
             state: word_of::<ProposalState>(table, &row, "state")?,
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
-            must_read: u64::try_from(number_of(table, &row, "must_read")?)
-                .map_err(|error| unread(table, format!("must_read: {error}")))?,
+            must_read: event_of(table, &row, "must_read")?,
             found: match optional_of(table, &row, "found")? {
                 Some(_) => Some(json_of(table, &row, "found")?),
                 None => None,
@@ -1670,7 +1680,7 @@ pub(crate) mod tests {
             "words": format!("The words of {name}."),
             "points": 3,
             "claims": [CLAIM],
-            "waits": waits,
+            "waits": waits.iter().map(|unit| json!({"type": "merged", "unit": unit})).collect::<Vec<_>>(),
         })
     }
 
@@ -2601,7 +2611,7 @@ pub(crate) mod tests {
             assert_eq!(claims[0]["version"], "0123456789ab");
             assert_eq!(
                 rows(&store, "unit_waits"),
-                [json!({"unit": second, "waits_for": first, "position": 0})]
+                [json!({"unit": second, "wait": {"type": "merged", "unit": first}, "position": 0})]
             );
             let proposals = rows(&store, "proposals");
             assert_eq!(proposals.len(), 1, "{proposals:?}");
@@ -2827,7 +2837,7 @@ pub(crate) mod tests {
                 ("v1.UnitMerged", merges(&merged)),
             ]);
             let mut old = a_bolt_with_a_unit(&two, &other, &waits);
-            old[0].1["units"][0]["waits"] = json!([merged]);
+            old[0].1["units"][0]["waits"] = json!([{"type": "merged", "unit": merged}]);
             events.extend(old);
             events.extend([
                 ("v1.UnitStarted", starts(&waits)),

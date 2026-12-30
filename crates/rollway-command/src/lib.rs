@@ -151,6 +151,7 @@ mod tests {
                     Event::UnitAdded(_) => matches!(act, Act::AddUnit(_)),
                     Event::UnitMerged(_) => matches!(act, Act::MergeUnit(_)),
                     Event::UnitStarted(_) => matches!(act, Act::StartUnit(_)),
+                    Event::UnitWaitsSet(_) => matches!(act, Act::SetWaits(_)),
                     Event::WorkAttemptFinished(_) => matches!(act, Act::FinishTry(_)),
                     Event::WorkRemoved(_) => matches!(act, Act::Remove(_)),
                     Event::WorkRetryRequested(_) => matches!(act, Act::Retry(_)),
@@ -167,7 +168,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 26, "{read:?}");
+        assert_eq!(read.len(), 27, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()

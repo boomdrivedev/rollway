@@ -505,7 +505,7 @@ const STATUS: &str = "rollway status";
 /// wildcard, so that a new rule says what helps before it builds.
 fn helping(rule: Rule) -> Option<&'static str> {
     match rule {
-        Rule::RepositoryWaits => Some(WAITING),
+        Rule::RepositoryWaits | Rule::UnitInProposal => Some(WAITING),
         Rule::ProposalExists
         | Rule::ProposalUnknown
         | Rule::ProposalNotWaiting
@@ -535,7 +535,11 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
-        | Rule::WaitNotMerged => Some(PLAN),
+        | Rule::WaitTwice
+        | Rule::WaitWithinBolt
+        | Rule::WaitNotMerged
+        | Rule::WaitNotRunning
+        | Rule::WaitsSetSince => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers

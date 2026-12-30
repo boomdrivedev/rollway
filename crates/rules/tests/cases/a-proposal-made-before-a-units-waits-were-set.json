@@ -1,0 +1,92 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "repository": "acme/atlas",
+          "name": "the-api",
+          "goal": "The goal of the-api.",
+          "state": "open"
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "repository": "acme/globe",
+          "name": "the-page",
+          "goal": "The goal of the-page.",
+          "state": "open"
+        }
+      ],
+      "units": [
+        {
+          "id": "000000000000000000000000000000c1",
+          "repository": "acme/atlas",
+          "bolt": "000000000000000000000000000000b1",
+          "name": "serve-it",
+          "kind": "change",
+          "words": "Do serve-it.",
+          "points": 3,
+          "claims": [],
+          "waits": [],
+          "state": "queued"
+        },
+        {
+          "id": "000000000000000000000000000000c2",
+          "repository": "acme/globe",
+          "bolt": "000000000000000000000000000000b2",
+          "name": "show-it",
+          "kind": "change",
+          "words": "Do show-it.",
+          "points": 3,
+          "claims": [],
+          "waits": [],
+          "state": "queued",
+          "waits_set": 9
+        },
+        {
+          "id": "000000000000000000000000000000c3",
+          "repository": "acme/atlas",
+          "bolt": "000000000000000000000000000000b1",
+          "name": "log-it",
+          "kind": "change",
+          "words": "Do log-it.",
+          "points": 3,
+          "claims": [],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "acme/atlas": ["000000000000000000000000000000b1"],
+        "acme/globe": ["000000000000000000000000000000b2"]
+      }
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.ProposalMade",
+    "args": {
+      "proposal": "000000000000000000000000000000a1",
+      "repositories": ["acme/atlas", "acme/globe"],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 8,
+      "reasons": [],
+      "bolts": [],
+      "units": [
+        {
+          "does": "change",
+          "id": "000000000000000000000000000000c2",
+          "repository": "acme/globe",
+          "bolt": "000000000000000000000000000000b2",
+          "name": "show-it",
+          "kind": "change",
+          "words": "Do show-it.",
+          "points": 3,
+          "claims": [],
+          "waits": []
+        }
+      ],
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

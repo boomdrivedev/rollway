@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: nineteen events of Rollway's store, each read with
+//! next elaboration: twenty events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::events::v1;
-use crate::plan::{present, NewUnit, OwnerSource, Policy};
+use crate::plan::{present, NewUnit, OwnerSource, Policy, Wait};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
@@ -23,6 +23,9 @@ pub enum Act {
     Answer(AnswerProposal),
     /// `v1.UnitAdded`: a unit added to an open bolt.
     AddUnit(AddUnit),
+    /// `v1.UnitWaitsSet`: a member's change of what a queued unit waits for
+    /// (a-unit-can-wait-for-where-another-units-work-runs).
+    SetWaits(SetWaits),
     /// `v1.BoltMoved`: a bolt moved in its repository's line.
     MoveBolt(MoveBolt),
     /// `v1.BoltClosed`.
@@ -69,6 +72,8 @@ pub enum Act {
 pub struct Propose {
     pub proposal: String,
     pub repositories: Vec<String>,
+    /// How many events of the store it was made after.
+    pub point: u64,
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
 }
@@ -119,6 +124,17 @@ pub struct AddUnit {
     /// [`Standing::bolt_hash`](crate::Standing::bolt_hash).
     pub bolt_hash: String,
     pub unit: NewUnit,
+}
+
+/// The arguments of `v1.UnitWaitsSet` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetWaits {
+    pub unit: String,
+    /// The unit as the act's maker read it, by
+    /// [`Standing::unit_hash`](crate::Standing::unit_hash).
+    pub work_hash: String,
+    /// What it waits for from here on, whole.
+    pub waits: Vec<Wait>,
 }
 
 /// The arguments of `v1.BoltMoved` that the rules read.
@@ -353,6 +369,7 @@ impl Act {
             v1::ProposalChanged::NAME => Act::Change(read(name, args)?),
             v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
             v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
+            v1::UnitWaitsSet::NAME => Act::SetWaits(read(name, args)?),
             v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
             v1::BoltClosed::NAME => Act::CloseBolt(read(name, args)?),
             v1::UnitStarted::NAME => Act::StartUnit(read(name, args)?),

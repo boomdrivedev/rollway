@@ -324,13 +324,13 @@ pub fn sent_back(
         let open = || standing.plan.bolt(id).map(|bolt| bolt.name.clone());
         named.or_else(open).unwrap_or_else(|| id.clone())
     };
-    let unit_name = |id: &String| {
+    let unit_name = |id: &str| {
         let mut units = left.iter().flat_map(|left| &left.units);
         let added = units.find(|unit| unit.id == *id);
         let in_plan = standing.plan.unit(id).map(|unit| unit.name.clone());
         in_plan
             .or_else(|| added.map(|unit| unit.name.clone()))
-            .unwrap_or_else(|| id.clone())
+            .unwrap_or_else(|| id.to_owned())
     };
     let whole = |unit: &ProposedUnit| WholeUnit {
         name: unit.name.clone(),
@@ -339,7 +339,9 @@ pub fn sent_back(
         words: unit.words.clone(),
         points: unit.points,
         claims: unit.claims.clone(),
-        waits: unit.waits.iter().map(unit_name).collect(),
+        waits: (unit.waits.iter())
+            .map(|wait| wait.words(&unit_name(wait.unit())))
+            .collect(),
     };
     standing
         .part_standings(proposal, held.last_change())
@@ -559,10 +561,8 @@ pub fn walk(
                                 .waits
                                 .iter()
                                 .map(|wait| {
-                                    standing
-                                        .plan
-                                        .unit(wait)
-                                        .map_or_else(|| wait.clone(), |waited| waited.name.clone())
+                                    let waited = standing.plan.unit(wait.unit());
+                                    wait.words(waited.map_or(wait.unit(), |waited| &waited.name))
                                 })
                                 .collect(),
                         }),
@@ -741,6 +741,7 @@ mod tests {
             claims: claims.iter().map(|claim| (*claim).to_owned()).collect(),
             waits: Vec::new(),
             state,
+            waits_set: 0,
         }
     }
 

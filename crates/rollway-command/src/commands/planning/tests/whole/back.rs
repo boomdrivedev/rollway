@@ -161,7 +161,7 @@ fn a_change() {
         let old = units.iter().find(|unit| unit.id == id).unwrap();
         assert_eq!(old.does, Does::Drop);
         let waits = units.iter().find(|unit| unit.name == "greet-aloud");
-        assert_eq!(waits.unwrap().waits, std::slice::from_ref(&new.id));
+        assert_eq!(waits.unwrap().waits, [rollway_rules::Wait::merged(&new.id)]);
         assert_eq!(part.state, PartState::Waiting);
         assert!(part.part.units.contains(new), "{part:?}");
     });

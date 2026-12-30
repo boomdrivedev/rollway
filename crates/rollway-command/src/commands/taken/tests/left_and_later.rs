@@ -55,6 +55,7 @@ fn unit(n: u8, name: &str, rule: &str, state: UnitState) -> Unit {
         claims: vec![rule.to_owned()],
         waits: Vec::new(),
         state,
+        waits_set: 0,
     }
 }
 

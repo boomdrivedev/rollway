@@ -53,7 +53,12 @@
           "words": "Make judge a yes hold.",
           "points": 3,
           "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-          "waits": ["a0000000000000000000000000000001"],
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ],
           "state": "queued"
         },
         {
@@ -138,7 +143,12 @@
       "change": {
         "act": "waits",
         "unit": "a0000000000000000000000000000003",
-        "waits": ["a0000000000000000000000000000007"]
+        "waits": [
+          {
+            "type": "merged",
+            "unit": "a0000000000000000000000000000007"
+          }
+        ]
       },
       "place": null,
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",

@@ -18,7 +18,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, Work};
 use crate::judge::elaboration_words;
-use crate::plan::{Elaboration, Standing};
+use crate::plan::{Elaboration, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
@@ -101,6 +101,14 @@ fn bolts_of(bolts: &[ProposedBolt]) -> Vec<&ProposedBolt> {
     bolts
 }
 
+/// `waits` as a hash holds them, each whole, in the order of the bytes of its
+/// own RFC 8785 JSON.
+pub(crate) fn waits_of(waits: &[Wait]) -> Vec<Wait> {
+    let mut waits = waits.to_vec();
+    waits.sort_by_cached_key(|wait| canonical(&json!(wait)));
+    waits
+}
+
 /// `units` as a hash holds them, in the order of their ids, each with its
 /// claims and its waits in order.
 fn units_of(units: &[ProposedUnit]) -> Vec<ProposedUnit> {
@@ -108,7 +116,7 @@ fn units_of(units: &[ProposedUnit]) -> Vec<ProposedUnit> {
     units.sort_by(|a, b| a.id.cmp(&b.id));
     for unit in &mut units {
         unit.claims.sort();
-        unit.waits.sort();
+        unit.waits = waits_of(&unit.waits);
     }
     units
 }
@@ -286,6 +294,12 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
         args["work_hash"] = json!(hash);
         return Ok(formed(args, act, maker));
     }
+    if act == "UnitWaitsSet" {
+        let unit = args["unit"].as_str().unwrap_or_default();
+        let hash = standing.unit_hash(unit);
+        args["work_hash"] = json!(hash.ok_or_else(|| format!("the plan holds no unit {unit:?}"))?);
+        return Ok(formed(args, act, maker));
+    }
     let bolt = match act {
         "BoltMoved" => Some(&args["bolt"]),
         "UnitAdded" => Some(&args["unit"]["bolt"]),
@@ -377,6 +391,8 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
         Ok(Act::Remove(remove)) => {
             tries::unchanged(standing, &remove).map_err(|refusal| refusal.words)
         }
+        Ok(Act::SetWaits(set)) => tries::unit_unchanged(standing, &set.unit, &set.work_hash)
+            .map_err(|refusal| refusal.words),
         Ok(Act::MoveBolt(moved)) => bolt_as_read(standing, Some(&moved.bolt), &moved.bolt_hash),
         Ok(Act::AddUnit(add)) => bolt_as_read(standing, add.unit.bolt.as_deref(), &add.bolt_hash),
         Ok(Act::AnswerElaboration(answer)) => match standing.elaboration(&answer.elaboration) {

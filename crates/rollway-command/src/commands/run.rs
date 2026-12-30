@@ -1383,8 +1383,12 @@ pub(super) mod tests {
             words: format!("The words of {name}."),
             points: 3,
             claims: vec![CLAIM.into()],
-            waits: waits.iter().map(|wait| id(0xc0 + wait)).collect(),
+            waits: waits
+                .iter()
+                .map(|wait| rollway_rules::Wait::merged(id(0xc0 + wait)))
+                .collect(),
             state: UnitState::Queued,
+            waits_set: 0,
         }
     }
 

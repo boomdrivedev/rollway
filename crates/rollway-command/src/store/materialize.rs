@@ -73,6 +73,7 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ProposalChanged, _>(judging(&by))
         .materialize::<v1::ProposalAnswered, _>(judging(&by))
         .materialize::<v1::UnitAdded, _>(judging(&by))
+        .materialize::<v1::UnitWaitsSet, _>(judging(&by))
         .materialize::<v1::BoltMoved, _>(judging(&by))
         .materialize::<v1::BoltClosed, _>(judging(&by))
         .materialize::<v1::UnitStarted, _>(judging(&by))
@@ -327,6 +328,7 @@ fn named_at(name: &str) -> Option<Named> {
         }
         v1::UnitStarted::NAME => [None, None, UNIT, PLACE, None, None],
         v1::UnitMerged::NAME => [None, None, UNIT, None, None, None],
+        v1::UnitWaitsSet::NAME => [None, None, UNIT, None, None, SIGNATURE],
         v1::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
         v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
@@ -466,7 +468,7 @@ fn taken_away(
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// The end of a unit's launch sets where that try ran, or the revision at
 /// which it merged, and a retry sets when it was asked for. A bolt moved,
-/// held or released and work dropped set no column of their own.
+/// held or released, a unit's waits set and work dropped set no column of their own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -641,7 +643,7 @@ fn event_columns(
                 ],
             )]
         }
-        Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
+        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
     }
 }
 

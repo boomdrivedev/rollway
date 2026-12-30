@@ -51,7 +51,7 @@ fn unit(
         "bolt": bolt.map(id), "name": name,
         "kind": if bolt.is_some() { "change" } else { "chore" },
         "words": words, "points": points, "claims": rules.collect::<Vec<_>>(),
-        "waits": waits.iter().map(|n| id(*n)).collect::<Vec<_>>(),
+        "waits": waits.iter().map(|n| json!({"type": "merged", "unit": id(*n)})).collect::<Vec<_>>(),
     })
 }
 

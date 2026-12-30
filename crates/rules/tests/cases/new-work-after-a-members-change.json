@@ -53,7 +53,12 @@
           "words": "Make judge a yes hold.",
           "points": 3,
           "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-          "waits": ["a0000000000000000000000000000001"],
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ],
           "state": "queued"
         },
         {
@@ -155,7 +160,12 @@
           "words": "Make keep the proposals hold.",
           "points": 3,
           "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-          "waits": ["a0000000000000000000000000000003"]
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000003"
+            }
+          ]
         }
       },
       "place": null,

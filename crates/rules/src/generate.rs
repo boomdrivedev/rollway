@@ -23,7 +23,7 @@ use serde_json::{json, Map, Value};
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
     FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Read,
-    Remove, Retry, SetParts, SetPolicy, UnownBolt, Work, WorkType,
+    Remove, Retry, SetParts, SetPolicy, SetWaits, UnownBolt, Work, WorkType,
 };
 use crate::events::v1;
 use crate::proposing::View;
@@ -31,7 +31,7 @@ use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
     judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
-    Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+    Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState, Wait,
 };
 
 /// The repositories that the acts are of.
@@ -238,6 +238,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         0 | 1 => propose(standing, seed, fresh),
         2 | 3 => change(standing, seed, fresh),
         4 => answer(standing, seed),
+        5 if seed.b >= 0xc0 && queued => set_waits(standing, seed),
         5 => add_unit(standing, seed, fresh),
         6 | 7 => Act::MoveBolt(MoveBolt {
             bolt_hash: bolt_hash_by(standing, seed, &bolt_id(seed.a)),
@@ -276,6 +277,46 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         23 => remove(standing, seed),
         _ => unown_bolt(standing, seed),
     }
+}
+
+/// A wait for the unit `unit`, whose shape the highest two bits of `at` pick:
+/// half for its merge, and the rest for where its work runs.
+fn wait_for(unit: &str, at: u8) -> Wait {
+    let (unit, repository) = (unit.to_owned(), REPOSITORIES[1].to_owned());
+    let component = "boom".to_owned();
+    match at >> 6 {
+        2 => Wait::Channel {
+            unit,
+            repository,
+            component,
+            channel: "stable".to_owned(),
+        },
+        3 => Wait::Installation {
+            unit,
+            repository,
+            component,
+            installation: "production".to_owned(),
+            soak_seconds: at.is_multiple_of(2).then_some(86_400),
+        },
+        _ => Wait::merged(unit),
+    }
+}
+
+/// A queued unit's waits set, mostly for one unit of the plan, and now and
+/// then for none.
+fn set_waits(standing: &Standing, seed: &Seed) -> Act {
+    let unit = unit_of(standing, &[UnitState::Queued], seed.a).id;
+    let hash = standing.unit_hash(&unit).filter(|_| seed.d % 16 != 15);
+    let every: Vec<&Unit> = standing.plan.units.iter().collect();
+    let waited = pick(&every, seed.d).filter(|_| !seed.b.is_multiple_of(4));
+    Act::SetWaits(SetWaits {
+        unit,
+        work_hash: hash.unwrap_or_else(no_hash),
+        waits: waited
+            .map(|waited| wait_for(&waited.id, seed.c))
+            .into_iter()
+            .collect(),
+    })
 }
 
 /// The unit of the plan in one of `states` that `at` picks, as work.
@@ -765,7 +806,7 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         for k in 0..(seed.c % 3 + 1) {
             let id = fresh.unit();
             let waits = if seed.d & (1 << k) != 0 {
-                before.clone().into_iter().collect()
+                before.clone().map(Wait::merged).into_iter().collect()
             } else {
                 Vec::new()
             };
@@ -815,6 +856,7 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     Act::Propose(Propose {
         proposal: fresh.proposal(),
         repositories,
+        point: read_up_to(seed, fresh),
         bolts,
         units,
     })
@@ -895,7 +937,10 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         },
         7 => Change::Waits {
             unit,
-            waits: pick(&units, seed.d).cloned().into_iter().collect(),
+            waits: pick(&units, seed.d)
+                .map(|unit| wait_for(unit, seed.c))
+                .into_iter()
+                .collect(),
         },
         8 => Change::Drop { unit },
         _ => Change::Add {
@@ -908,7 +953,10 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
                 words: String::new(),
                 points: POINTS[usize::from(seed.b) % POINTS.len()],
                 claims: vec![CLAIM.to_owned()],
-                waits: pick(&units, seed.d).cloned().into_iter().collect(),
+                waits: pick(&units, seed.d)
+                    .map(|unit| wait_for(unit, seed.c))
+                    .into_iter()
+                    .collect(),
             },
         },
     };
@@ -983,7 +1031,7 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         .collect();
     let waits = if seed.c & 1 == 1 {
         pick(&beside, seed.b)
-            .map(|unit| unit.id.clone())
+            .map(|unit| Wait::merged(&unit.id))
             .into_iter()
             .collect()
     } else {
@@ -1038,6 +1086,7 @@ fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, V
         Act::AnswerPart(_) => "ProposalPartAnswered",
         Act::Remove(_) => "WorkRemoved",
         Act::MoveBolt(_) => "BoltMoved",
+        Act::SetWaits(_) => "UnitWaitsSet",
         Act::AddUnit(_) => "UnitAdded",
         Act::AnswerElaboration(_) => "ElaborationAnswered",
         Act::Approve(_) => "BoltApproved",
@@ -1080,7 +1129,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(propose),
             json!({
                 "place": place,
-                "point": fresh.events,
                 "reasons": if by_member {
                     json!([{"why": "asked", "link": null}])
                 } else {
@@ -1102,6 +1150,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
         Act::AddUnit(add) => (
             v1::UnitAdded::NAME,
             read_args(add),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::SetWaits(set) => (
+            v1::UnitWaitsSet::NAME,
+            read_args(set),
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::MoveBolt(moved) => (

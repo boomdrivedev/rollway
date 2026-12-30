@@ -46,7 +46,12 @@
             "words": "Name each column in the first row.",
             "points": 3,
             "claims": ["an-export-names-each-column@8d2e4b6a0c17"],
-            "waits": ["554bbe2532433dc4b4c79ab0d4fa6780"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "554bbe2532433dc4b4c79ab0d4fa6780"
+              }
+            ]
           },
           {
             "does": "add",
@@ -58,7 +63,12 @@
             "words": "Link the export from the page of orders.",
             "points": 2,
             "claims": [],
-            "waits": ["c03bb9317777ad1c77de97aebe4b6ce5"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "c03bb9317777ad1c77de97aebe4b6ce5"
+              }
+            ]
           },
           {
             "does": "add",
@@ -70,7 +80,12 @@
             "words": "Say on the page of orders when an export is ready.",
             "points": 1,
             "claims": [],
-            "waits": ["0da36c53606008af74355ed27a3d33a7"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "0da36c53606008af74355ed27a3d33a7"
+              }
+            ]
           }
         ],
         "at": "2026-12-24T08:50:00Z"
@@ -106,7 +121,7 @@
         "act": "ProposalChanged",
         "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "proposal": "89f0cad36ea1fe11fd97be48c0be6a84",
-        "proposal_hash": "ed62b8768685639746e800327c6025ef3ea083219119e845ba66fbced1dcec3b",
+        "proposal_hash": "e25e58bf04f6cf05f4383803edf7c2c6b6dd4086a32b5c1f72e9e807f2994db9",
         "number": 1,
         "change": {
           "act": "points",
@@ -131,9 +146,9 @@
         "act": "ProposalPartAnswered",
         "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "proposal": "89f0cad36ea1fe11fd97be48c0be6a84",
-        "proposal_hash": "c00cc71bc7c356cf77060abae2867b0fae28d3a101f01b902372783e00b54a70",
+        "proposal_hash": "9b6c567bd95772060c3bb35228507c6e407fe1438c42c14a129166232b062e3c",
         "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
-        "part_hash": "3eb1e6f177fe411e83ddd3c220492fe478bfec9c05100daea245a5d757cfe98d",
+        "part_hash": "2b2fc51979d583dbe8c13a35a61064924551d1b444378708855c49cd1c1414a8",
         "answer": "approved",
         "changes": 1,
         "units": [
@@ -159,7 +174,7 @@
           "number": 39,
           "head": "c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178"
         },
-        "signers_last_act": "82f4efb5f9e0fc65f7ec710a494dc7b5d5a1b1b4b95b264eaf963a8ea489b804",
+        "signers_last_act": "ae8ab5d510953c4aea9e5b91b143ef074584e89f87c1349c8026c456babd561c",
         "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\nsnZjkl8iH7D2lfAeZJK7pqNwMB\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-24T08:58:00Z"
       }
@@ -181,7 +196,7 @@
       "number": 40,
       "head": "f399a2ea0b04022e108b92f7929afe6b6c4f5571af8921da86b24059bb43df0f"
     },
-    "signers_last_act": "d0312667bbe4af4935830892aa0cea99a14971f01b1992049c55365e030ba610",
+    "signers_last_act": "60a76dbe12137308bed417c8887929c44264d669c176f6cfb5abc8816b591428",
     "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\nsnZjkl8iH7D2lfAeZJK7pqNwMB\n-----END SSH SIGNATURE-----\n",
     "at": "2026-12-24T09:10:00Z"
   }

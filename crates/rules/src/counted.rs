@@ -356,7 +356,7 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, a removal of work, and an approval of a bolt. A
+/// added to an open bolt, a unit's waits set, a removal of work, and an approval of a bolt. A
 /// change of a proposal and a move of a bolt can be an agent's, which carries
 /// no signature.
 pub fn takes_a_member(act: &Act) -> bool {
@@ -366,6 +366,7 @@ pub fn takes_a_member(act: &Act) -> bool {
             | Act::AnswerPart(_)
             | Act::AnswerElaboration(_)
             | Act::AddUnit(_)
+            | Act::SetWaits(_)
             | Act::Remove(_)
             | Act::Approve(_)
     )

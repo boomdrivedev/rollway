@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::act::Answer;
 use crate::changes::{BoltChange, UnitChange};
-use crate::plan::{present, NewUnit, Plan};
+use crate::plan::{is_no_event, present, NewUnit, Plan, Wait};
 
 /// A proposal: the repositories that it covers, its bolts and units as it
 /// was made, each change to it in its order, where it stands, each set of
@@ -34,7 +34,7 @@ pub struct Proposal {
     /// or drop of a part, whether or not that one still stands, which a yes
     /// and a drop of a part must have read. 0 and left out where there is
     /// none, as in a standing written before the rules kept it.
-    #[serde(default, skip_serializing_if = "is_none")]
+    #[serde(default, skip_serializing_if = "is_no_event")]
     pub must_read: u64,
     /// What it touches of the plan, as the answer that ended it found it, by
     /// which a reader says what it changed once the plan has gone on. It holds
@@ -42,11 +42,6 @@ pub struct Proposal {
     /// standing written before the rules kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<Plan>,
-}
-
-/// Whether `number` is that of no event.
-fn is_none(number: &u64) -> bool {
-    *number == 0
 }
 
 /// A proposal's parts as of one of its changes: the store's
@@ -161,7 +156,8 @@ pub struct ProposedUnit {
     pub words: String,
     pub points: u32,
     pub claims: Vec<String>,
-    pub waits: Vec<String>,
+    /// What it waits for, no two equal.
+    pub waits: Vec<Wait>,
 }
 
 /// A proposal as its changes up to one leave it, which a proposal's sheet
@@ -234,7 +230,7 @@ pub enum Change {
     },
     Waits {
         unit: String,
-        waits: Vec<String>,
+        waits: Vec<Wait>,
     },
     Drop {
         unit: String,

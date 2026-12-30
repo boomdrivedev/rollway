@@ -321,7 +321,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
         "words": format!("The words of {name}."),
         "points": 3,
         "claims": [CLAIM],
-        "waits": waits,
+        "waits": waits.iter().map(|unit| json!({"type": "merged", "unit": unit})).collect::<Vec<_>>(),
     })
 }
 

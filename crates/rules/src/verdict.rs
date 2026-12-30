@@ -102,8 +102,9 @@ pub enum Rule {
     /// A removal that does not name just the units that go with its work
     /// (a-unit-that-came-back-is-tried-again-or-dropped).
     DependentsDiffer,
-    /// A removal of work, a move of a bolt or a unit added to one, where the
-    /// work or the bolt changed after the act's maker read it.
+    /// A removal of work, a unit's waits set, a move of a bolt or a unit added
+    /// to one, where the work or the bolt changed after the act's maker read
+    /// it.
     WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
@@ -116,13 +117,27 @@ pub enum Rule {
     /// A wait on a unit that is not in the unit's own bolt and whose work
     /// has not landed.
     WaitAcrossBolts,
-    /// Waits that make a circle.
+    /// A unit that waits for one thing twice.
+    WaitTwice,
+    /// A wait for a unit of the unit's own bolt to run on a channel or an
+    /// installation, which it cannot before the whole bolt has landed.
+    WaitWithinBolt,
+    /// Waits that make a circle, through units or through bolts.
     WaitsCircle,
     /// A drop of a unit that a unit that stays waits for.
     UnitWaitedFor,
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
+    /// A start of a unit that waits for another's work to run on a channel or
+    /// an installation, and nothing says yet that it does.
+    WaitNotRunning,
+    /// Waits set on a unit that a waiting proposal touches, whose yes would
+    /// write the older ones again.
+    UnitInProposal,
+    /// A proposal that changes or moves a unit whose waits were set after the
+    /// proposal's point.
+    WaitsSetSince,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
     /// A next elaboration that covers an intent, by its name, whose next
@@ -164,7 +179,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 47] = [
+    pub const ALL: [Rule; 52] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -195,9 +210,14 @@ impl Rule {
         Rule::PointsOffScale,
         Rule::WaitUnknown,
         Rule::WaitAcrossBolts,
+        Rule::WaitTwice,
+        Rule::WaitWithinBolt,
         Rule::WaitsCircle,
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
+        Rule::WaitNotRunning,
+        Rule::UnitInProposal,
+        Rule::WaitsSetSince,
         Rule::ElaborationExists,
         Rule::IntentWaits,
         Rule::ElaborationUnknown,

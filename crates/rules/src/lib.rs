@@ -67,7 +67,7 @@ pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
     Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState,
+    Policy, Standing, Unit, UnitState, Wait,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,

@@ -19,7 +19,9 @@ use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
-use super::plan::{approved, asks_and_hold, name_in, owner_words, policy_words, state_words};
+use super::plan::{
+    approved, asks_and_hold, name_in, owner_words, policy_words, state_words, wait_json,
+};
 use super::record::Asks;
 use super::run::Clones;
 use super::{names, Answer, Host, Refused, PLAN};
@@ -387,7 +389,7 @@ fn merged_before<'a>(
     let named = earlier.filter_map(|merge| Some((plan.unit(&merge.unit)?, &*merge.revision)));
     named
         .filter(|(other, _)| {
-            (unit.bolt.is_some() && unit.beside(other)) || unit.waits.contains(&other.id)
+            (unit.bolt.is_some() && unit.beside(other)) || unit.waits_for(&other.id)
         })
         .collect()
 }
@@ -471,7 +473,7 @@ fn drawn(
     let waiting: Vec<&Unit> = plan
         .units
         .iter()
-        .filter(|other| other.waits.contains(&unit.id))
+        .filter(|other| other.waits_for(&unit.id))
         .collect();
 
     let mut page = Page::new();
@@ -508,7 +510,9 @@ fn drawn(
             section(&mut page, "beside it with no bolt", &beside);
         }
     }
-    let waits: Vec<&Unit> = unit.waits.iter().filter_map(|id| plan.unit(id)).collect();
+    let waits: Vec<&Unit> = (unit.waits.iter())
+        .filter_map(|wait| plan.unit(wait.unit()))
+        .collect();
     section(&mut page, "it waits for", &waits);
     if !merged.is_empty() {
         page.blank();
@@ -569,7 +573,7 @@ fn drawn(
 /// `unit` of `plan` as JSON, with neither its words nor its claims.
 fn short_json(plan: &Plan, unit: &Unit) -> Value {
     let waits = unit.waits.iter();
-    let waits = waits.map(|id| json!({"id": id, "name": name_in(plan, id)}));
+    let waits = waits.map(|wait| wait_json(wait, &name_in(plan, wait.unit())));
     json!({
         "id": unit.id,
         "name": unit.name,

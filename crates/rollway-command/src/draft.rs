@@ -193,7 +193,7 @@ pub fn resolved(text: &str, against: Against<'_>) -> Result<Value, String> {
                     )
                 })?,
             };
-            waits.push(id);
+            waits.push(json!({"type": "merged", "unit": id}));
         }
         units.push(json!({
             "does": "add",

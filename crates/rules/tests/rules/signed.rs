@@ -68,6 +68,7 @@ fn the_published_hashes() {
         {"name": "v1.ProposalMade", "args": {
             "proposal": sent_back["proposal"],
             "repositories": ["acme/site"],
+            "point": 38,
             "bolts": [],
             "units": [{
                 "does": "add",

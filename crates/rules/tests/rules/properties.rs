@@ -58,19 +58,22 @@ fn out_of_shape(standing: &Standing) -> Option<String> {
         }
         if unit.state == UnitState::Queued {
             for wait in &unit.waits {
-                let in_reach = plan.unit(wait).is_some_and(|waited| match &waited.bolt {
-                    None => {
-                        waited.state == UnitState::Merged
-                            || (unit.bolt.is_none() && waited.repository == unit.repository)
-                    }
-                    Some(bolt) if unit.bolt.as_ref() == Some(bolt) => true,
-                    Some(bolt) => {
-                        let bolt = plan.bolt(bolt).unwrap();
-                        waited.state == UnitState::Merged && bolt.state == BoltState::Closed
-                    }
-                });
+                let in_reach = plan
+                    .unit(wait.unit())
+                    .is_some_and(|waited| match &waited.bolt {
+                        _ if !wait.is_merged() => unit.bolt.is_none() || waited.bolt != unit.bolt,
+                        None => {
+                            waited.state == UnitState::Merged
+                                || (unit.bolt.is_none() && waited.repository == unit.repository)
+                        }
+                        Some(bolt) if unit.bolt.as_ref() == Some(bolt) => true,
+                        Some(bolt) => {
+                            let bolt = plan.bolt(bolt).unwrap();
+                            waited.state == UnitState::Merged && bolt.state == BoltState::Closed
+                        }
+                    });
                 if !in_reach {
-                    return Some(format!("unit {} waits across bolts for {wait}", unit.id));
+                    return Some(format!("unit {} waits across bolts for {wait:?}", unit.id));
                 }
             }
         }
@@ -127,13 +130,25 @@ fn reaches(standing: &Standing, from: &str, target: &str, seen: &mut Vec<String>
         return false;
     };
     for wait in &unit.waits {
-        if wait == target {
-            return true;
-        }
-        if !seen.contains(wait) {
-            seen.push(wait.clone());
-            if reaches(standing, wait, target, seen) {
+        // Work runs somewhere only once its whole bolt has landed.
+        let waited = standing.plan.unit(wait.unit());
+        let bolt = waited.and_then(|waited| waited.bolt.as_ref());
+        let bolt = bolt.filter(|_| !wait.is_merged());
+        let beside = standing.plan.units.iter().filter(|unit| {
+            unit.id == wait.unit()
+                || (bolt.is_some()
+                    && unit.bolt.as_ref() == bolt
+                    && unit.state != UnitState::Dropped)
+        });
+        for waited in beside {
+            if waited.id == target {
                 return true;
+            }
+            if !seen.contains(&waited.id) {
+                seen.push(waited.id.clone());
+                if reaches(standing, &waited.id, target, seen) {
+                    return true;
+                }
             }
         }
     }
@@ -561,6 +576,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     let propose = Act::Propose(Propose {
         proposal: fresh.proposal(),
         repositories: vec![REPOSITORIES[0].to_owned()],
+        point: 0,
         bolts: vec![ProposedBolt {
             bolt: fresh.bolt(),
             repository: REPOSITORIES[0].to_owned(),

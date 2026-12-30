@@ -756,7 +756,8 @@ mod tests {
             let (first, second) = (id(0xc1), id(0xc2));
             let waits_for = |n: u8, name: &str, waits: &[&String]| {
                 let mut unit = no_bolt(&id(n), name);
-                unit["waits"] = json!(waits);
+                let merged = waits.iter().map(|id| json!({"type": "merged", "unit": id}));
+                unit["waits"] = merged.collect();
                 unit
             };
             let units = [
