@@ -197,7 +197,7 @@ impl Written {
             return Ok(self.proved(host, &yes).await?.returned());
         };
         let outcome = self.watched(host, screen).await;
-        let json = last_value(&outcome, host.store.drive().as_str());
+        let json = last_value(&outcome, host.store.named());
         let words = json["error"]["message"].as_str();
         let words = vec![pages::plain(words.unwrap_or_default())];
         Ok(Answer {

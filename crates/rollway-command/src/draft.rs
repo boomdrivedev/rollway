@@ -34,6 +34,7 @@ use serde_json::{json, Value};
 
 use crate::commands::command_on;
 use crate::events::{v1, Event};
+use crate::store::open::DriveId;
 use crate::store::tables::{ProposalColumns, Reason as Due};
 
 /// A draft, as an agent writes it.
@@ -103,6 +104,9 @@ fn present<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<String>,
 pub struct Against<'a> {
     pub standing: &'a Standing,
     pub maker: &'a Maker,
+    /// The drive that the command named, which a command that a refusal
+    /// prints then names, or none.
+    pub named: Option<&'a DriveId>,
     pub columns: &'a [ProposalColumns],
     pub place: Option<&'a str>,
     pub at: &'a str,
@@ -395,7 +399,7 @@ impl<'a> Taking<'a> {
             let last = trial.proposal(id).map_or(0, Proposal::last_change);
             let left = trial.proposed(id, last);
             if left.is_some_and(|left| left.units.is_empty()) {
-                let drop = command_on(&maker.drive, &format!("rollway drop {id}"));
+                let drop = command_on(self.against.named, &format!("rollway drop {id}"));
                 return Err(format!(
                     "the draft takes out the last unit of the plan that waits, which has nothing else in it: change that unit, or a member turns the plan down with {drop}"
                 ));

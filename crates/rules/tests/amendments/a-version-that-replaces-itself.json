@@ -1,0 +1,64 @@
+{
+  "given": {
+    "attempt": {
+      "stands": "open",
+      "claims": [
+        "an-export-writes-each-time-in-utc@111111111111",
+        "an-exported-order-has-one-row-for-each-line@555555555555"
+      ],
+      "taken": []
+    },
+    "amendments": [
+      {
+        "host": null,
+        "amendment": {
+          "id": "000000000000000000000000000000a1",
+          "follows": null,
+          "made_by": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "claims": [
+            {
+              "claim": "an-export-writes-each-time-in-utc@111111111111",
+              "replaces": "an-export-writes-each-time-in-utc@111111111111"
+            }
+          ],
+          "words": "Write each time in UTC.",
+          "change": "Write the time of each order in UTC, with a `Z` at its end."
+        }
+      }
+    ],
+    "planning_runs": [
+      {
+        "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "host": null
+      }
+    ],
+    "versions": [
+      {
+        "claim": "an-export-writes-each-time-in-utc@111111111111",
+        "status": "accepted",
+        "base": null,
+        "supersedes": null
+      }
+    ],
+    "accepts": [
+      {
+        "number": 40,
+        "counted": true,
+        "signed": "{\"format\":\"boom-entry/1\",\"act\":\"accepted\",\"at\":1798583318,\"actor\":{\"person\":\"ada\"},\"versions\":[{\"name\":\"an-export-writes-each-time-in-utc\",\"version\":\"111111111111\"}]}",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgiojj3X\nQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAEc3NoOgAAAARib29tAAAAAAAAAAZz\naGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQG3vvv4IxXVU5h\nt2T4grxEz+Vqnor4Q5rjbGr35wYfQsihmq8QBjBCppndGO5TIZfW7vHJSTr2eo7ti4E56A\nBg0BAAAAAQ==\n-----END SSH SIGNATURE-----\n"
+      }
+    ]
+  },
+  "ledger": {
+    "keys": [
+      {
+        "member": "mbr-ada",
+        "key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAABHNzaDo=",
+        "registered": 2,
+        "revoked": null
+      }
+    ],
+    "heads": [],
+    "incomplete": null
+  }
+}

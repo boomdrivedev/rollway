@@ -1,0 +1,28 @@
+{
+  "given": {
+    "claims": [
+      "an-export-writes-each-time-in-utc@111111111111",
+      "an-exported-order-has-one-row-for-each-line@555555555555"
+    ],
+    "amendments": [
+      {
+        "id": "000000000000000000000000000000a1",
+        "follows": null,
+        "made_by": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "claims": [
+          {
+            "claim": "an-export-writes-each-time-in-utc@333333333333",
+            "replaces": "an-export-writes-each-time-in-utc@222222222222"
+          },
+          {
+            "claim": "an-exported-order-has-one-row-for-each-line@666666666666",
+            "replaces": "an-exported-order-has-one-row-for-each-line@555555555555"
+          }
+        ],
+        "words": "Write each time in UTC.",
+        "change": "Write the time of each order in UTC, with a `Z` at its end."
+      }
+    ],
+    "refused": []
+  }
+}

@@ -13,6 +13,8 @@ use crate::commands::taken;
 
 /// The parts that a member sent back.
 mod back;
+/// A unit whose agent works while a rule of it changes.
+mod started;
 /// What a rule leaves open.
 mod still_open;
 
@@ -51,6 +53,15 @@ fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&s
         "paths": paths,
     });
     boom.script("boom", &["show", claim, "--json"], gives(&whole));
+    alone(boom, claim);
+}
+
+/// That Boom gives the claim of `cited` with that version alone, from no older
+/// one. The first of a claim's versions that is scripted is the one it gives.
+fn alone(boom: &Scripted, cited: &str) {
+    let (name, version) = cited.split_once('@').unwrap_or((cited, ""));
+    let versions = json!({"versions": [{"version": version, "base": null}]});
+    boom.script("boom", &["show", name, "--json"], gives(&versions));
 }
 
 /// A Boom in which the rule `NAMES` binds `contexts`, and which does not
@@ -827,7 +838,7 @@ fn a_run_of_every_due_rule_that_proposes() {
 
 /// A run that leaves a rule for later names no repository, so that the rule
 /// waits again: a rule of an intent that is only proposed, and a newer
-/// version of a rule whose unit has started.
+/// version of a rule whose units came back, which wait for a member's answer.
 #[test]
 fn a_run_that_leaves_a_rule_for_later() {
     const SENDS_NEWER: &str = "a-mail-goes-once@232323232323";
@@ -837,11 +848,15 @@ fn a_run_that_leaves_a_rule_for_later() {
     for brief in [proposed, every(&[SENDS_NEWER])] {
         kit::run(Setup::default(), |kit| async move {
             planned(&kit).await;
+            let host = support::host(&kit, "");
             let started = json!({
                 "unit": support::id(0xc3), "place": support::PLACE, "branch": "bolt/mails",
                 "at": support::AT, "seq": 20,
             });
-            support::write(&support::host(&kit, ""), "v1.UnitStarted", started).await;
+            support::write(&host, "v1.UnitStarted", started).await;
+            for (unit, seq) in [(0xc2, 21), (0xc3, 22)] {
+                support::write(&host, "v1.WorkAttemptFinished", started::dropped(unit, seq)).await;
+            }
             let boom = boom(&[], "none@000000000000");
             says(&boom, SENDS_NEWER, "", &[], &[]);
             let mut run = run_on(&kit, worktree(&kit), &[], boom);
@@ -885,6 +900,9 @@ async fn taken_already(kit: &Kit, earlier: Option<&Path>) -> Value {
         let asks = ["status", place, "--json", "--repository", CLONE];
         flume.script("flume", &asks, gives(&over));
     }
+    // A unit in work can be on a claim that one of them superseded.
+    says(&flume, PRICES, "", &[], &[]);
+    says(&flume, STORED, "", &[], &[]);
     let places = json!({"list": {"places": places}});
     flume.script("flume", &["list", "--json"], gives(&places));
     let mut host = support::host(kit, "");
@@ -1428,7 +1446,8 @@ fn a_run_after_a_yes_by_each_ledger() {
             );
             let read_by = Rc::new(RefCell::new(ledger));
             let by = Rc::clone(&read_by);
-            run.host.stores = Box::new(move |drive| stores(drive).by_ledger(by.borrow().clone()));
+            run.host.stores =
+                Box::new(move |drive| Ok(stores(drive)?.by_ledger(by.borrow().clone())));
 
             let found = run.finds().await;
             if n == 1 {

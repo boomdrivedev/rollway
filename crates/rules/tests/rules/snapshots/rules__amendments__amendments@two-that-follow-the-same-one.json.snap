@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/two-that-follow-the-same-one.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "refuse",
+    "reason": "follows",
+    "words": "it follows no amendment, and the last one taken is 000000000000000000000000000000a1"
+  }
+]

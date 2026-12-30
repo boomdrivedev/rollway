@@ -1,0 +1,9 @@
+{
+  "given": {
+    "claims": [
+      "an-export-writes-each-time-in-utc@111111111111",
+      "an-exported-order-has-one-row-for-each-line@555555555555"
+    ],
+    "amendments": []
+  }
+}

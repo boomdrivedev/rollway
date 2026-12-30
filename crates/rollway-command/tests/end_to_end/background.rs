@@ -14,7 +14,7 @@ use rustix::process::{getpid, getsid, kill_process, kill_process_group, Pid, Sig
 use serde_json::{json, Value};
 
 use crate::binary::{
-    approve, approved_plan, example, printed, program, rollway, stand_in, write, ROLLWAY,
+    approve, approved_plan, example, printed, program, rollway, scratch, stand_in, write, ROLLWAY,
 };
 
 /// The stand-in `flume`: it keeps each call's arguments in `asked`, and its
@@ -112,9 +112,7 @@ impl Drop for Runs {
 
 impl Runs {
     fn new() -> Runs {
-        let runs = Runs {
-            home: tempfile::TempDir::new().unwrap(),
-        };
+        let runs = Runs { home: scratch() };
         approved_plan(runs.home.path());
         std::fs::create_dir_all(runs.bin("")).unwrap();
         stand_in(&runs.bin(""), "flume", FLUME);

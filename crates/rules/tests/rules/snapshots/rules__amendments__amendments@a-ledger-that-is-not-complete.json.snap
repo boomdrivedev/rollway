@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/a-ledger-that-is-not-complete.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "wait",
+    "reason": null,
+    "words": "nothing says yet whose key accepted an-export-writes-each-time-in-utc@222222222222: the entry 12 of the ledger does not read"
+  }
+]

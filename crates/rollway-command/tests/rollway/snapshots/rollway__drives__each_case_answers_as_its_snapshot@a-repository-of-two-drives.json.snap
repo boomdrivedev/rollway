@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/a-repository-of-two-drives.json
+---
+ambiguous: no drive was named, and the host lists 2 drives that keep `example/crew`, `d1` and `d2`: name the drive

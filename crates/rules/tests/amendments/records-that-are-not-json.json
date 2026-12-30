@@ -1,0 +1,15 @@
+{
+  "given": "{",
+  "ledger": {
+    "keys": [
+      {
+        "member": "mbr-ada",
+        "key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAABHNzaDo=",
+        "registered": 2,
+        "revoked": null
+      }
+    ],
+    "heads": [],
+    "incomplete": null
+  }
+}

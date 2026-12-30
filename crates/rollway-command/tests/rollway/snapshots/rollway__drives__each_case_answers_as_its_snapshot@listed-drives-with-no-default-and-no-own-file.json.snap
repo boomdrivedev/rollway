@@ -1,0 +1,9 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/listed-drives-with-no-default-and-no-own-file.json
+---
+failed: no drive was named, and <folder>/host.toml gives no default. This computer lists `work (d1)` and `d2`, where any of them can stand as `default_drive`. To give a default, write <folder>/host.toml:
+
+format = "weir-host-drives/1"
+default_drive = "d1"

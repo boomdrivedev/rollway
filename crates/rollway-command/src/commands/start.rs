@@ -28,6 +28,7 @@ use rollway_rules::{Bolt, Standing};
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::answer::{Answering, Judged};
 use super::follow::Screen;
 use super::propose::{self, Read};
@@ -170,7 +171,9 @@ pub async fn start(
         |bolt| format!("in the bolt {bolt}"),
     );
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
-    let starts = Starts::of(host, (standing, &yes.after), Some(&proposal));
+    let known = amendments::known(host, standing).await?;
+    let after = yes.after.with_amended(&known.amended);
+    let starts = Starts::of(host, (&known, &after), Some(&proposal));
     let ledger_page = ledger_page(&of_ledger);
     let mut page = Page::new();
     starts.ask(&mut page);
@@ -908,7 +911,8 @@ mod tests {
             let store = |attached| {
                 let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
                 let d1 = DriveId::new("d1").unwrap();
-                DriveStore::new(Some(data), Some(state), d1, attached, build())
+                DriveStore::new(Some(data), Some(state), d1.clone(), attached, build())
+                    .naming(Some(d1))
                     .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
             };
             let accounts = accounts(&kit.state().join("accounts"));

@@ -204,8 +204,8 @@ pub enum Outcome {
     Canceled,
 }
 
-/// The arguments of `v1.WorkRetryRequested` that the rules read: neither
-/// the member who asked nor when.
+/// The arguments of `v1.WorkRetryRequested` that the rules read: not when it
+/// was asked. Exactly one of `member` and `place` is given.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retry {
     pub work: Work,
@@ -218,6 +218,9 @@ pub struct Retry {
     /// answers, or none where it answers a launch that ended.
     #[serde(default)]
     pub request_number: Option<i64>,
+    /// The member who asked, by their id, or none where an agent did.
+    #[serde(default)]
+    pub member: Option<String>,
     /// The place of the agent that asked, or none where a member did.
     #[serde(default)]
     pub place: Option<String>,

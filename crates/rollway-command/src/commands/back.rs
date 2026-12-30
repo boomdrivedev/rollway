@@ -22,6 +22,7 @@ use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, U
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
 use super::start::Session;
@@ -32,26 +33,33 @@ use super::{
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
+use crate::flume;
 use crate::ledger;
 use crate::pages;
 use crate::sign::{self, PublicKey};
 use crate::store::drive_store::Reached;
 
 /// Each unit of `standing` that came back, by its id, with the record that
-/// says how its launch ended and the commands that answer it.
+/// says how its launch ended and the commands that answer it. Where flume
+/// refused the launch since no lock records the unit's kind, the words give the
+/// command that locks it too, which comes before a retry.
 pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     let units = standing.plan.units.iter();
     let back = units.filter_map(|unit| Some((unit, standing.came_back(&unit.id)?)));
     back.map(|(unit, last)| {
         let named = named_as(standing, unit);
         let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
+        let mut words = last.said();
+        if let Some(command) = last.words.as_deref().and_then(flume::unlocked) {
+            words.push_str(&format!("; lock its kind first: {command}"));
+        }
         // A bolt that landed has no branch for another try.
         let takes_work = bolt.is_none_or(Bolt::is_open);
         let again = takes_work.then(|| format!("rollway retry {named}"));
         let change = Change {
             command: again.map(|again| next_command(host, &again)),
             drop_command: Some(next_command(host, &format!("rollway drop --unit {named}"))),
-            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(last.said())
+            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(words)
         };
         (unit.id.clone(), change)
     })
@@ -156,6 +164,7 @@ pub async fn retry(
             (work, format!("bolt {}", bolt.name), last)
         }
     };
+    let (work_of, work_id) = (work.kind, work.id.clone());
     let words = words.map(str::trim).filter(|words| !words.is_empty());
     let next = launch_id(host.store.drive().as_str(), work.kind, &work.id, 1);
     let mut args = json!({
@@ -183,8 +192,23 @@ pub async fn retry(
     let event = Event::write(v1::WorkRetryRequested::NAME, args.clone())
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
-    let answer = Answer::new(pages::plain(&format!("{name} is tried again.")), args);
+    let waits = match work_of {
+        WorkType::Unit => planning_awaited(host, &work_id).await?,
+        WorkType::Bolt => None,
+    };
+    let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
+    let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
     Ok(goes_on(host, answer).await)
+}
+
+/// Why the unit `id`, which is now tried again, waits for planning before it
+/// starts, or none where it does not.
+async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
+    let read = host.store.reading(|reading| reading.standing());
+    let standing = read.await.map_err(Refused::Words)?;
+    let standing = amendments::known(host, &standing).await?;
+    let unit = standing.plan.unit(id);
+    Ok(unit.and_then(|unit| amendments::waits_for_planning(host, &standing, unit)))
 }
 
 /// The work of the plan that a retry or a drop is of, as its command names it.
@@ -392,7 +416,7 @@ async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refus
 /// `words`, by which it is not known what became of the ask for the merge of
 /// `bolt`, with the command that drops the bolt and the one that keeps it.
 fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
-    let again = bolts::drops(bolt, host.store.drive().as_str());
+    let again = bolts::drops(bolt, host.store.named());
     let follow = next_command(host, FOLLOW);
     format!(
         "{words}; go on with: {again}; or keep the bolt, and have its merge asked for again where the ask was taken back: {follow}"
@@ -1164,6 +1188,56 @@ mod tests {
                 assert_eq!(world.launched(), launched);
             });
         }
+    }
+
+    /// flume refuses the launches of two units in one pass, and another command
+    /// ends the first one's try meanwhile, so the rules refuse its end: the
+    /// second unit's end is written all the same, and the first alone is named
+    /// as not recorded.
+    #[test]
+    fn two_refusals_one_that_the_store_does_not_take() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
+            let units = [
+                unit(&first, Some(&bolt), "first", &[]),
+                unit(&second, Some(&bolt), "second", &[]),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let end = json!({
+                "work": {"type": "unit", "id": first},
+                "launch": launch_id("local", WorkType::Unit, &first, 1),
+                "outcome": "refused", "words": "Another command's words.",
+                "branch": null, "revision": null, "head": null, "seq": null,
+                "at": support::NOW,
+            });
+            let end = Event::write(v1::WorkAttemptFinished::NAME, end).unwrap();
+            let world = World::default();
+            world.0.lock().unwrap().unknown = Some("change");
+            let written = Arc::default();
+            host.run = Box::new(Meantime {
+                world,
+                folders: folders(&kit),
+                at: "second",
+                event: Mutex::new(Some(end)),
+                written: Arc::clone(&written),
+            });
+            let answer = run::run(&mut host, None).await.unwrap();
+            written.lock().unwrap().take().unwrap().unwrap();
+
+            let unrecorded = answer.json["unrecorded"].as_array().unwrap();
+            let [named] = &unrecorded[..] else {
+                panic!("{unrecorded:?}")
+            };
+            assert_eq!(named["name"], "first");
+            let (standing, _) = host.store.read().await.unwrap();
+            let words = |id: &str| standing.came_back(id).unwrap().words.clone().unwrap();
+            assert_eq!(words(&first), "Another command's words.");
+            assert_eq!(words(&second), "flume knows no kind change");
+            let back = answer.json["came_back"].as_array().unwrap().iter();
+            let back: Vec<_> = back.map(|each| each["unit"].clone()).collect();
+            assert_eq!(back, ["second"]);
+        });
     }
 
     /// A bolt dropped goes with each unit of it that is queued or came

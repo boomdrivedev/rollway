@@ -115,7 +115,9 @@ runs the checks, tagged by layer (`.moon/workspace.yml`).
 every branch, for the projects a candidate affects, and the program's
 three archives, `rollway:dist-x86_64-linux`,
 `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
-GitHub's runner of its own system, never on a host. A merge into a bolt
+GitHub's runner of its own system. A gate builds none on a host. By hand, a
+Mac builds the two Linux ones too, to try a version before GitHub builds it:
+`sluice exec main -- moon run rollway:dist-aarch64-linux`. A merge into a bolt
 builds the same three as a merge into main
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`), and waits
 about six minutes for them.

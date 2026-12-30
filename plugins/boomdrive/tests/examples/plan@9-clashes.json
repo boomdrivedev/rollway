@@ -1,0 +1,14 @@
+[
+  "unreadable",
+  "unanswered",
+  "answered-twice",
+  "unit-differs",
+  "bolt-differs",
+  "kind-unknown",
+  "name-unknown",
+  "other-repository",
+  "words-too-long",
+  "crosses-context",
+  "unit-started",
+  "refused"
+]

@@ -6,7 +6,9 @@
 
 use rollway_rules::Plan;
 use serde_json::{json, Value};
+use weir_resident::store::DriveId;
 
+use crate::commands::{command_on, PLAN};
 use crate::passed;
 use crate::store::tables::PassedOver;
 
@@ -44,12 +46,14 @@ fn why(acts: &[PassedOver]) -> &str {
     first.trim_end_matches('.')
 }
 
-/// Why no command writes while the store holds `acts`, with what to do; none
-/// where it holds none.
-pub fn refusal(acts: &[PassedOver]) -> Option<String> {
+/// Why no command writes while the store holds `acts`, with what to do, and
+/// the command that shows the plan of `drive`, where the command named it;
+/// none where the store holds none.
+pub fn refusal(acts: &[PassedOver], drive: Option<&DriveId>) -> Option<String> {
     let (named, why) = (!acts.is_empty()).then(|| (named(acts), why(acts)))?;
+    let plan = command_on(drive, PLAN);
     Some(format!(
-        "{named} cannot be judged, so it neither counts nor is passed over, and nothing is written and nothing starts: {why}. {TO_DO}; `rollway plan` shows the plan meanwhile"
+        "{named} cannot be judged, so it neither counts nor is passed over, and nothing is written and nothing starts: {why}. {TO_DO}; `{plan}` shows the plan meanwhile"
     ))
 }
 
@@ -84,16 +88,18 @@ mod tests {
     use super::*;
     use crate::commands::start::Session;
     use crate::commands::support;
-    use crate::commands::{as_read, back, plan, propose};
+    use crate::commands::{as_read, back, plan, propose, Refused};
+    use crate::drive::local;
     use crate::events::Event;
     use crate::store::drive_store::WriteError;
     use crate::store::tables::tests::id;
 
     /// No act gives no words; one is named by what it is on; more are counted;
-    /// and each says the ledger's own reason once.
+    /// and each says the ledger's own reason once. The refusal's command names
+    /// a named drive.
     #[test]
     fn the_words_of_the_acts() {
-        assert_eq!((refusal(&[]), line(&[])), (None, None));
+        assert_eq!((refusal(&[], None), line(&[])), (None, None));
         let act = |n: u8| PassedOver {
             number: i64::from(n),
             event: "v1.ProposalPartAnswered".to_owned(),
@@ -101,12 +107,19 @@ mod tests {
             proposal: Some(id(n)),
             ..PassedOver::default()
         };
-        let one = refusal(&[act(1)]).unwrap();
+        let one = refusal(&[act(1)], None).unwrap();
         let named = format!("the answer to proposal {} cannot be judged", id(1));
         assert!(one.starts_with(&named), "{one}");
         assert!(
             one.contains(": its head was refused. To have it read"),
             "{one}"
+        );
+        assert!(one.contains("; `rollway plan` shows"), "{one}");
+        let d1 = DriveId::new("d1").unwrap();
+        let on_d1 = refusal(&[act(1)], Some(&d1)).unwrap();
+        assert!(
+            on_d1.contains("; `rollway plan --drive d1` shows"),
+            "{on_d1}"
         );
         let three = line(&[act(1), act(2), act(3)]).unwrap();
         assert!(three.contains(", and 2 acts more, cannot"), "{three}");
@@ -154,7 +167,8 @@ mod tests {
 
     /// While nothing judges the yes, a read says so in its first line and in
     /// its JSON; no command writes, no key would sign and no pass has a plan
-    /// to run, each with the ledger's reason; and once the ledger reads, the
+    /// to run, each with the ledger's reason, and a refusal's command names the
+    /// store's named drive; and once the ledger reads, the
     /// same store takes the write and the read says nothing of it.
     #[test]
     fn a_store_with_a_yes_that_nothing_judges() {
@@ -164,7 +178,9 @@ mod tests {
             let before = support::logged(&kit).await;
             let readable = host.store.clone();
             let [_, unread, _] = support::of_built();
-            host.store = readable.clone().by_ledger(unread);
+            let drive = local();
+            let shows = format!("`{PLAN} --drive {}`", drive.as_str());
+            host.store = readable.clone().by_ledger(unread).naming(Some(drive));
 
             let outcome = plan::plan(&mut host, false).await;
             let shown = as_read(&host.store, outcome).unwrap();
@@ -179,7 +195,8 @@ mod tests {
             let made = Event::read("v1.ProposalMade", made).unwrap();
             let refused = host.store.write(&made).await.unwrap_err();
             assert!(
-                matches!(&refused, WriteError::Failed(words) if words.contains(support::NOT_READ)),
+                matches!(&refused, WriteError::Failed(words)
+                    if words.contains(support::NOT_READ) && words.contains(&shows)),
                 "{refused:?}"
             );
             let heads = host
@@ -194,10 +211,11 @@ mod tests {
                 assert!(refused.unwrap_err().contains(support::NOT_READ));
             }
             let proposed = propose::propose(&mut host, None, None).await;
-            assert!(
-                format!("{proposed:?}").contains(support::NOT_READ),
-                "{proposed:?}"
-            );
+            let Err(Refused::Words(words)) = &proposed else {
+                panic!("{proposed:?}");
+            };
+            assert!(words.contains(support::NOT_READ), "{words}");
+            assert!(words.contains(&shows), "{words}");
             let again = back::retry(
                 &mut host,
                 &Session::Place(None),

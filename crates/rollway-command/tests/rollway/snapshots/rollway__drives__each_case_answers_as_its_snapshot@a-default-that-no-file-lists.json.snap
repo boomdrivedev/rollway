@@ -1,0 +1,9 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/a-default-that-no-file-lists.json
+---
+failed: no drive was named, and no repository was given, and the default drive `d9` that <folder>/host.toml names is listed by no host.toml of the host. This computer lists `work (d1)`. To list it, add this at the end of <folder>/host.toml:
+
+[[drives]]
+id = "d9"
