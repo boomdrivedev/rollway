@@ -416,6 +416,13 @@ pub(crate) async fn commit_on(kit: &Kit, client: &str, name: &str, args: Value) 
 
 /// The name of each event of the drive `local`'s log, in its order.
 pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
+    let events = events(kit).await.into_iter();
+    events.map(|(name, _)| name).collect()
+}
+
+/// Each event of the drive `local`'s log by its name and its arguments, in
+/// its order.
+pub(crate) async fn events(kit: &Kit) -> Vec<(String, Value)> {
     let store = open::open(
         &folders(kit),
         build(),
@@ -427,9 +434,9 @@ pub(crate) async fn logged(kit: &Kit) -> Vec<String> {
     )
     .await
     .unwrap_or_else(|error| panic!("the store did not open: {error}"));
-    let names = crate::store::tables::tests::logged(&store);
+    let events = crate::store::tables::tests::events(&store);
     store.shut().await.unwrap();
-    names
+    events
 }
 
 /// Makes the proposal `proposal` with `bolts` and `units`.

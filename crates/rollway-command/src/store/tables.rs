@@ -1661,11 +1661,22 @@ pub(crate) mod tests {
 
     /// The name of each event of the store's log, in its order.
     pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
+        let events = events(store).into_iter();
+        events.map(|(name, _)| name).collect()
+    }
+
+    /// Each event of the store's log by its name and its arguments, in its
+    /// order.
+    pub(crate) fn events(store: &OpenStore) -> Vec<(String, Value)> {
         let log = store.log().expect("the store is open");
-        let sql = "SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
+        let sql = "SELECT name, argsJson FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
         let rows = log.rows(sql, &[]).unwrap().into_iter();
-        rows.map(|row| row["name"].as_str().unwrap().to_owned())
-            .collect()
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        rows.map(|row| {
+            let args = serde_json::from_str(&text(&row["argsJson"])).unwrap();
+            (text(&row["name"]), args)
+        })
+        .collect()
     }
 
     /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
