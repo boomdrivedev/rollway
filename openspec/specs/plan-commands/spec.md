@@ -34,8 +34,8 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 #### Scenario: A proposal that the rules refuse
 
-- **WHEN** an agent proposes work for `boomdrivedev/rollway` with `--json`, while a proposal that covers `boomdrivedev/rollway` waits
-- **THEN** it exits 1, standard output holds an `error` of kind `refused` with the rule `repository-waits` and a `message` that names the waiting proposal, and the store holds the events that it held before
+- **WHEN** an agent proposes a unit for `boomdrivedev/rollway` with `--json`, under the name of a queued unit of that repository
+- **THEN** it exits 1, standard output holds an `error` of kind `refused` with the rule `name-taken` and a `message` that names the queued unit, and the store holds the events that it held before
 
 ### Requirement: The plan gives each repository's line of open bolts
 
