@@ -82,6 +82,9 @@ pub(super) struct Bolts {
     /// Why flume refused the priority of a bolt's launch, until the pass
     /// says it.
     pub(super) no_priority: Option<String>,
+    /// The launches of which the command said that flume's record gives no
+    /// moment for the bolt's branch.
+    no_moment: BTreeSet<String>,
     /// Why nothing more is done of a bolt in this pass, by its id.
     pub(super) refused: BTreeMap<String, Change>,
     /// The submission of each bolt whose merge is asked for, by the bolt's
@@ -511,6 +514,41 @@ impl Bolts {
     pub(super) fn not_started(&mut self, bolt: &Bolt, why: &str) {
         let change = change_of(bolt, What::NotStarted).with_words(why);
         self.refused.insert(bolt.bolt.clone(), change);
+    }
+
+    /// The event that the launch of the start of `bolt` made its branch, by that
+    /// launch's own record in flume's store; none where the launch made no place
+    /// or `runs` holds the event already, or why the record gives no moment that
+    /// the event takes.
+    pub(super) fn branch_made(
+        &self,
+        runs: &Runs,
+        bolt: &Bolt,
+        launch: &str,
+    ) -> Result<Option<Event>, String> {
+        if runs.branches.contains(launch) {
+            return Ok(None);
+        }
+        let Some((number, at)) = self.places.made(launch)? else {
+            return Ok(None);
+        };
+        let made = json!({
+            "bolt": bolt.bolt,
+            "launch": launch,
+            "branch": branch(&bolt.name),
+            "seq": number,
+            "at": at,
+        });
+        let made = Event::write(v1::BoltBranchCreated::NAME, made);
+        made.map(Some).map_err(|why| why.to_string())
+    }
+
+    /// The change that says that nothing records when the branch of `bolt` was
+    /// made, because of `why`; none where the command said it of `launch` already.
+    pub(super) fn no_moment(&mut self, bolt: &Bolt, launch: &str, why: &str) -> Option<Change> {
+        let why = format!("Rollway's store does not hold when its branch was made: {why}");
+        let is_new = self.no_moment.insert(launch.to_owned());
+        is_new.then(|| change_of(bolt, What::NotRecorded).with_words(why))
     }
 
     /// Does nothing more of `bolt` in this pass, whose place ended, or whose

@@ -256,6 +256,9 @@ pub(super) async fn pass(
     let closes = bolts.closes(&plan.standing, &plan.runs);
     let closes: Vec<_> = closes
         .into_iter()
+        // One that landed was refused by now only where the record of its branch
+        // was not written, which comes before its close.
+        .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt))
         .map(|(bolt, close)| (bolt.clone(), close))
         .collect();
     for (bolt, close) in closes {
@@ -488,7 +491,9 @@ async fn start_bolts(
         // A pass that stopped, or a Rollway that wrote no start, asked for it.
         let launch = started.launch.as_deref();
         if launch.is_some_and(|launch| bolts.places.holds(launch)) {
-            places.extend(bolts.place(host, &plan.standing, &plan.runs, bolt, clones));
+            let bolt = bolt.clone();
+            plan.record_branch(host, bolts, &bolt, pass).await;
+            places.extend(bolts.place(host, &plan.standing, &plan.runs, &bolt, clones));
             continue;
         }
         any = true;
@@ -925,7 +930,58 @@ impl Plan {
         finished((WorkType::Unit, &unit.id), &launch, outcome, number, end)
     }
 
-    /// Writes the end of the launch of each bolt that flume's store holds ended
+    /// Writes that the branch of `bolt` was made, once for the launch of its
+    /// start, where flume's store holds that launch and did not refuse it
+    /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Gives
+    /// whether the end of the launch can be written: not where the store did not
+    /// take the record, since an ended launch is looked at no more. A launch
+    /// whose record gives no moment has none written, and its bolt goes on.
+    async fn record_branch(
+        &mut self,
+        host: &Host,
+        bolts: &mut Bolts,
+        bolt: &Bolt,
+        pass: &mut Pass,
+    ) -> bool {
+        let id = &bolt.bolt;
+        let Some(launch) = OfMerge::of(&self.runs, id).launch.map(str::to_owned) else {
+            return true;
+        };
+        let made = match bolts.branch_made(&self.runs, bolt, &launch) {
+            Ok(Some(made)) => made,
+            Ok(None) => return true,
+            Err(why) => {
+                let change = bolts.no_moment(bolt, &launch, &why);
+                change
+                    .into_iter()
+                    .for_each(|change| pass.of_bolt(id, change));
+                return true;
+            }
+        };
+        let Err(why) = host.store.write(&made).await else {
+            pass.events += 1;
+            self.runs.branches.insert(launch);
+            return true;
+        };
+        let why = format!(
+            "Rollway's store does not hold that its branch was made: {}; the next pass tries again",
+            words_of(why)
+        );
+        if bolts.has_ended(&self.runs, id) {
+            bolts.not_ended(bolt, why, None);
+            return false;
+        }
+        // A live place goes on, so the bolt is not refused.
+        let change = change_of(bolt, What::NotRecorded).with_words(why);
+        let mut said = pass.bolts.iter();
+        if !said.any(|(_, of, said)| of == id && *said == change) {
+            pass.of_bolt(id, change);
+        }
+        false
+    }
+
+    /// Writes that the branch of each started bolt was made, and then the end of
+    /// each launch of one that flume's store holds ended
     /// with nothing merged, each in a write of its own, so that one which the
     /// store does not take loses no other. A bolt whose end the plan cannot hold,
     /// or does not hold yet, is named in `bolts` with why.
@@ -934,6 +990,9 @@ impl Plan {
             let Some(bolt) = self.standing.plan.bolt(&id).cloned() else {
                 continue;
             };
+            if !self.record_branch(host, bolts, &bolt, pass).await {
+                continue;
+            }
             let launch = started.launch.as_deref().unwrap_or_default();
             let ended = match bolts.places.of_launch(launch) {
                 OfLaunch::CameBack {
@@ -3885,6 +3944,213 @@ mod of_bolts {
         let ends: Vec<Value> = ends.map(|(_, args)| args).collect();
         let [end] = &ends[..] else { panic!("{ends:?}") };
         end.clone()
+    }
+
+    /// The names of the events of `the-bolt`'s runs in the log, in its order, and
+    /// the arguments of each `v1.BoltBranchCreated`.
+    async fn branches(kit: &Kit) -> (Vec<String>, Vec<Value>) {
+        let events = written(kit).await.into_iter();
+        let of_bolt = events.filter(|(_, args)| {
+            args["bolt"] == json!(id(0xb1)) || args["work"]["id"] == json!(id(0xb1))
+        });
+        let of_bolt: Vec<_> = of_bolt.collect();
+        let made = of_bolt.iter().filter(|(name, _)| name == BRANCH);
+        let made = made.map(|(_, args)| args.clone()).collect();
+        (of_bolt.into_iter().map(|(name, _)| name).collect(), made)
+    }
+
+    const BRANCH: &str = "v1.BoltBranchCreated";
+    const STARTED: &str = "v1.WorkAttemptStarted";
+    const FINISHED: &str = "v1.WorkAttemptFinished";
+    const CLOSED: &str = "v1.BoltClosed";
+
+    /// flume's store shows the place that a pass asked for: that pass writes that
+    /// the bolt's branch was made, by the launch's own record, and the next writes
+    /// it no second time.
+    #[test]
+    fn a_bolts_branch_that_flumes_store_shows() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = of_a_world(&kit).await;
+            for _ in 0..2 {
+                run(&mut host, None).await.unwrap();
+                let made = json!({
+                    "bolt": id(0xb1), "launch": launch_of_bolt(1, 1),
+                    "branch": BASE, "seq": 1, "at": "2026-12-12T10:00:00Z",
+                });
+                let (names, branches) = branches(&kit).await;
+                assert_eq!(names, [STARTED, BRANCH]);
+                assert_eq!(branches, [made]);
+            }
+            let position = host.store.reading(|reading| reading.position()).await;
+            assert_eq!(position, Ok(0));
+        });
+    }
+
+    /// A launch that flume refused made no branch, whether flume says so in its
+    /// answer or by its store.
+    #[test]
+    fn a_bolts_branch_of_a_refused_launch() {
+        for in_store in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_a_world(&kit).await;
+                if in_store {
+                    starts_bolt(&host, 1, 1).await;
+                    launched_beside(&world);
+                    world
+                        .0
+                        .lock()
+                        .unwrap()
+                        .end("bolt--the-bolt", "refused", None);
+                } else {
+                    world.0.lock().unwrap().unknown = Some("rollway/bolt");
+                }
+                for _ in 0..2 {
+                    run(&mut host, None).await.unwrap();
+                    assert_eq!(branches(&kit).await.0, [STARTED, FINISHED]);
+                }
+            });
+        }
+    }
+
+    /// flume took the launch of the first try of `the-bolt`, and no pass read it.
+    fn launched_beside(world: &World) {
+        let launch = Launch {
+            kind: "rollway/bolt".into(),
+            name: "the-bolt".into(),
+            base: Some("main".into()),
+            id: Some(launch_of_bolt(1, 1)),
+            ..Launch::default()
+        };
+        flume::launch(world, &launch).unwrap();
+    }
+
+    /// A place that ended before any pass read its launch: the record of its
+    /// branch comes first, and the bolt's close or its end after it.
+    #[test]
+    fn a_bolts_branch_before_its_end() {
+        for (outcome, commit, last) in
+            [("landed", Some(NEWER), CLOSED), ("dropped", None, FINISHED)]
+        {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_a_world(&kit).await;
+                starts_bolt(&host, 1, 1).await;
+                launched_beside(&world);
+                world
+                    .0
+                    .lock()
+                    .unwrap()
+                    .end("bolt--the-bolt", outcome, commit);
+                run(&mut host, None).await.unwrap();
+                let (names, made) = branches(&kit).await;
+                assert_eq!(names, [STARTED, BRANCH, last]);
+                assert_eq!(made[0]["seq"], 1);
+            });
+        }
+    }
+
+    #[test]
+    fn a_bolts_branch_of_each_try() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = of_a_world(&kit).await;
+            run(&mut host, None).await.unwrap();
+            world
+                .0
+                .lock()
+                .unwrap()
+                .end("bolt--the-bolt", "dropped", None);
+            run(&mut host, None).await.unwrap();
+            retried(&host, 1).await;
+            for _ in 0..2 {
+                run(&mut host, None).await.unwrap();
+                let (_, made) = branches(&kit).await;
+                let of: Vec<_> = made.iter().map(|each| each["launch"].clone()).collect();
+                let tries = [1, 2].map(|attempt| json!(launch_of_bolt(1, attempt)));
+                assert_eq!(of, tries);
+            }
+        });
+    }
+
+    /// Has the store take no `v1.BoltBranchCreated`, or take each again.
+    fn takes_no_branch(kit: &Kit, takes_none: bool) {
+        let log = kit.data().join("stores/rollway_local/eventlog.db");
+        let log = rusqlite::Connection::open(log).unwrap();
+        let sql = if takes_none {
+            "CREATE TRIGGER no_branch BEFORE INSERT ON eventlog \
+             WHEN NEW.name = 'v1.BoltBranchCreated' \
+             BEGIN SELECT RAISE(ABORT, 'the log is full'); END"
+        } else {
+            "DROP TRIGGER no_branch"
+        };
+        log.execute_batch(sql).unwrap();
+    }
+
+    /// The store does not take the record that a bolt's branch was made: the bolt
+    /// is named with why. A live place goes on, and of one that ended
+    /// neither the end nor the close is written until the next pass wrote the
+    /// record.
+    #[test]
+    fn a_bolts_branch_that_the_store_does_not_take() {
+        for (outcome, commit, last) in [
+            (None, None, None),
+            (Some("landed"), Some(NEWER), Some(CLOSED)),
+            (Some("dropped"), None, Some(FINISHED)),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_a_world(&kit).await;
+                starts_bolt(&host, 1, 1).await;
+                launched_beside(&world);
+                if let Some(outcome) = outcome {
+                    world
+                        .0
+                        .lock()
+                        .unwrap()
+                        .end("bolt--the-bolt", outcome, commit);
+                }
+                takes_no_branch(&kit, true);
+                let answer = run(&mut host, None).await.unwrap();
+                let (change, words) = the_change(&answer);
+                assert_eq!(change, "not_recorded");
+                assert!(words.ends_with("the next pass tries again"), "{words}");
+                assert_eq!(branches(&kit).await.0, [STARTED]);
+                let is_live = outcome.is_none();
+                assert_eq!(answer.json["started"][0]["name"] == "first", is_live);
+
+                takes_no_branch(&kit, false);
+                let answer = run(&mut host, None).await.unwrap();
+                let said = answer.json["bolts"].to_string();
+                assert!(!said.contains("not_recorded"), "{said}");
+                let expected = [STARTED, BRANCH].into_iter().chain(last);
+                assert_eq!(branches(&kit).await.0, expected.collect::<Vec<_>>());
+            });
+        }
+    }
+
+    /// flume's record of a bolt's launch does not read, or gives no moment: no
+    /// record of the branch is written and the bolt is named with why, while its
+    /// unit starts, and a landing closes it.
+    #[test]
+    fn a_bolts_branch_whose_launch_does_not_read() {
+        for value in [json!(7), json!("at noon")] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_a_world(&kit).await;
+                starts_bolt(&host, 1, 1).await;
+                launched_beside(&world);
+                world.0.lock().unwrap().records[0]["launch"]["launched_at"] = value;
+                let answer = run(&mut host, None).await.unwrap();
+                let (change, words) = the_change(&answer);
+                assert_eq!(change, "not_recorded");
+                assert!(words.contains("when its branch was made"), "{words}");
+                assert_eq!(answer.json["started"][0]["name"], "first");
+                assert_eq!(branches(&kit).await.0, [STARTED]);
+
+                for (place, commit) in [("change--first", ITS_END), ("bolt--the-bolt", NEWER)] {
+                    let mut state = world.0.lock().unwrap();
+                    state.end(place, "landed", Some(commit));
+                }
+                run(&mut host, None).await.unwrap();
+                assert_eq!(branches(&kit).await.0, [STARTED, CLOSED]);
+            });
+        }
     }
 
     /// A bolt whose place is dropped comes back at the next pass, by flume's

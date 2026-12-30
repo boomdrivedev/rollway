@@ -3984,6 +3984,33 @@ mod tests {
         });
     }
 
+    /// The record of a bolt's launch does not read: a follow says once that
+    /// nothing holds when the branch was made, however many passes it makes, and
+    /// the bolt lands.
+    #[test]
+    fn a_follow_names_an_unread_launch_of_a_bolt_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            run::scripts::starts_bolt(&host, 1, 1).await;
+            let launch = Launch {
+                kind: "rollway/bolt".into(),
+                name: "the-bolt".into(),
+                id: Some(run::scripts::launch_of_bolt(1, 1)),
+                ..Launch::default()
+            };
+            flume::launch(&world, &launch).unwrap();
+            world.0.lock().unwrap().records[0]["launch"]["launched_at"] = json!(7);
+            world.goes("change--first", &[works(1), Step::Lands(A)]);
+            world.goes("change--second", &[works(1), Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            let (said, outcome) = followed(&mut host).await;
+            let words = "does not hold when its branch was made";
+            assert_eq!(flat(&said).matches(words).count(), 1, "{said}");
+            done(outcome);
+        });
+    }
+
     /// A plan with nothing to run, beside a proposal that waits: the follow
     /// ends and names the command that shows it.
     #[test]
