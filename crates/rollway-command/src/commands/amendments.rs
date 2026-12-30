@@ -2713,26 +2713,32 @@ mod tests {
         });
     }
 
-    /// A member drops the unit between its start and flume's answer: the rules
-    /// refuse that, as of any started unit, so the unit goes on and its amendment
-    /// waits, and goes to flume with the launch.
+    /// A member drops the unit between its start and flume's answer: the drop
+    /// takes the launch back, so the next pass asks flume for no launch, also once
+    /// flume answers, and refuses the amendment, whose attempt ended.
     #[test]
     fn a_drop_between_a_start_and_its_launch() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, programs) = not_confirmed(&kit).await;
-            let before = logged(&kit).await;
-            let named = back::Named::Unit("unit-1");
-            let Err(Refused::Rules(refusal)) = back::drop(&mut host, named, None, None).await
-            else {
-                panic!("a started unit was dropped");
-            };
-            assert_eq!(refusal.rule, Rule::UnitNotQueued);
-            assert_eq!(logged(&kit).await, before);
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys.clone());
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answers(&answer.json), [(1, "waits", None)]);
+            let named = back::Named::Unit("unit-1");
+            let dropped = back::drop(&mut host, named, None, Some(&key)).await;
+            dropped.unwrap();
+            assert_eq!(keys.signatures(), 1);
+            let (standing, _) = host.store.read().await.unwrap();
+            let unit = standing.plan.unit(&id(0xc1)).unwrap();
+            assert_eq!(unit.state, UnitState::Dropped);
+
             programs.state().is_launch_down = false;
+            programs.forgets_calls();
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answers(&answer.json), [(1, "handed_over", None)]);
+            assert_eq!(answers(&answer.json), [(1, "refused", Some("ended"))]);
+            assert_eq!(programs.calls("flume launch "), Vec::<String>::new());
         });
     }
 

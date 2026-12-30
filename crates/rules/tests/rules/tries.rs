@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use rollway_rules::act::{Answer, Work, WorkType};
 use rollway_rules::records::{
-    ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
+    canceled_launches, ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
@@ -1134,6 +1134,72 @@ fn a_record_is_a_units_by_its_launchs_id() {
         let ended = ended_unit(&standing, &started, &earlier, &places, PLACE, &end);
         let unit = ended.map(|(unit, _)| unit.name.as_str());
         assert_eq!(unit, is_its.then_some("first"), "{held:?} {outcome}");
+    }
+}
+
+/// The launch of a unit that ended `canceled` is given with where it stands in
+/// flume's store, by its id alone, whether the unit is dropped or queued again,
+/// and one that ended in another way is not.
+#[test]
+fn the_launches_that_were_canceled() {
+    let mut back = ended("canceled");
+    back.plan.units[1].waits.clear();
+    start(&mut back, SECOND);
+    let dropped_place = end(SECOND, 1, "dropped");
+    takes(&mut back, "v1.WorkAttemptFinished", dropped_place);
+    let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+    let mut dropped = back.clone();
+    let removed = removal(&back, &unit(FIRST), Some(launch.clone()));
+    takes(&mut dropped, "v1.WorkRemoved", removed);
+    let mut queued = back;
+    takes(&mut queued, "v1.WorkRetryRequested", retry(FIRST, 1, None));
+
+    let of_place = |outcome: &str, commit: Option<&str>| End {
+        outcome: outcome.to_owned(),
+        commit: commit.map(str::to_owned),
+        ended_at: AT.to_owned(),
+        reason: None,
+        head: None,
+    };
+    let landed = of_place("landed", Some(HEAD));
+    let gone = of_place("dropped", None);
+    let own = || launch_of(PLACE, Some(&launch));
+    let by_hand = || launch_of("by-hand", None);
+    let ends = |end: &End| Record {
+        number: 9,
+        place: PLACE.to_owned(),
+        fact: Fact::End(end.clone()),
+    };
+    let cases = [
+        (vec![by_hand()], OfLaunch::NotHeld),
+        (vec![by_hand(), own()], OfLaunch::Live(PLACE)),
+        (
+            vec![by_hand(), own(), ends(&landed)],
+            OfLaunch::Landed {
+                commit: HEAD,
+                end: &landed,
+            },
+        ),
+        (
+            vec![by_hand(), own(), ends(&gone)],
+            OfLaunch::CameBack {
+                outcome: TryEnd::Dropped,
+                number: 9,
+                end: &gone,
+            },
+        ),
+    ];
+    for standing in [&dropped, &queued] {
+        for (records, stands) in &cases {
+            let mut places = Places::default();
+            places.take(records);
+            let given = canceled_launches(standing, &places);
+            let [(unit, of, now)] = &given[..] else {
+                panic!("{given:?}")
+            };
+            assert_eq!((unit.name.as_str(), *of), ("first", launch.as_str()));
+            assert_eq!(now, stands);
+        }
     }
 }
 

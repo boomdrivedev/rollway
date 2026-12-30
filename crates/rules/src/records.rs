@@ -5,7 +5,9 @@
 //! never by a name, a kind, a repository or a time
 //! (a-launch-belongs-to-the-unit-whose-start-names-its-id). The plan holds that
 //! start before flume is asked for the launch
-//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It reads the plan and flume's records as its caller gives
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It says too
+//! where each canceled launch of a unit stands, which a member took back before
+//! flume answered for it. It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
 
 use std::collections::BTreeMap;
@@ -112,7 +114,8 @@ pub enum UnitEnd<'a> {
     Other(&'a str),
 }
 
-/// Where the launch of a bolt's start stands in flume's store.
+/// Where the launch of a bolt's start, or a unit's canceled one, stands in
+/// flume's store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OfLaunch<'a> {
     /// flume's store holds no such launch.
@@ -215,6 +218,23 @@ pub fn unread_unit<'a>(
     place: &str,
 ) -> Option<&'a Unit> {
     in_place(standing, started, places, place).map(|(unit, _)| unit)
+}
+
+/// Each launch of a unit of `standing` that ended `canceled`, by its id, with its
+/// unit and where it stands in `places` now, whatever became of the unit since.
+/// flume can still make a place for a launch that a member took back before flume
+/// answered for it
+/// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+pub fn canceled_launches<'a>(
+    standing: &'a Standing,
+    places: &'a Places,
+) -> Vec<(&'a Unit, &'a str, OfLaunch<'a>)> {
+    let units = standing.plan.units.iter();
+    let tries = units.flat_map(|unit| standing.tries(&unit.id).iter().map(move |ran| (unit, ran)));
+    let canceled = tries.filter(|(_, ran)| ran.outcome == TryEnd::Canceled);
+    canceled
+        .map(|(unit, ran)| (unit, ran.launch.as_str(), places.of_launch(&ran.launch)))
+        .collect()
 }
 
 /// The places of a drive as flume's records give them, of which some are the
@@ -469,6 +489,13 @@ impl Places {
                 && launch.repository.as_deref() == Some(repository)
         })?;
         newest.2.as_ref()
+    }
+
+    /// The launch of the place `place`, by its id in flume's store, or none where
+    /// its record does not read.
+    pub fn launch(&self, place: &str) -> Option<&Launched> {
+        let held = self.places.iter().find(|(held, _, _)| held == place)?;
+        Some(&held.1)
     }
 
     /// The branch that the place that `ran` ran in made, where flume gives it.

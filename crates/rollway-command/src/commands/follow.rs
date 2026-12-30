@@ -40,7 +40,7 @@
 //! waited for the same way, and a launch that its host did not answer is asked
 //! for again.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -62,7 +62,7 @@ use super::idle::Idle;
 use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
-use super::run::{has_no_cloud, pass, Clones, Made, Named, Unmade};
+use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade};
 use super::watch::{self, Beside};
 use super::{
     last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
@@ -648,10 +648,15 @@ impl Followed {
 
     /// The command `flume <act> <place> <more>` in the unit's repository.
     pub(super) fn flume(&self, act: &str, more: &str) -> String {
-        let space = if more.is_empty() { "" } else { " " };
-        let (place, folder) = (quoted(self.place.as_ref()), quoted(&self.folder));
-        format!("flume {act} {place}{space}{more} --repository {folder}")
+        flume_command(act, &self.place, more, &self.folder)
     }
+}
+
+/// The command `flume <act> <place> <more>` in the repository in `folder`.
+pub(super) fn flume_command(act: &str, place: &str, more: &str, folder: &Path) -> String {
+    let space = if more.is_empty() { "" } else { " " };
+    let (place, folder) = (quoted(place.as_ref()), quoted(folder));
+    format!("flume {act} {place}{space}{more} --repository {folder}")
 }
 
 /// `path` as a shell reads it back in one word.
@@ -1478,7 +1483,8 @@ enum Rest {
 /// run, and says each change of a unit on `screen`. After a read that flume
 /// did not answer in time it waits and asks again, and it ends where flume
 /// stays silent. Where something else wrote to Rollway's store, as a yes
-/// does, the next pass is made too.
+/// does, the next pass is made too. Before it ends it looks once more for each
+/// launch that a member took back and whose place flume can still make.
 async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
     let drive = host.store.drive().as_str().to_owned();
     let mut clones = Clones::default();
@@ -1493,6 +1499,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut has_passed = false;
     let mut has_opened = false;
     let mut has_hurried = false;
+    // The launches that a member took back and that had their second look.
+    let mut looked_again: BTreeSet<String> = BTreeSet::new();
     let mut idle_since = None;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
@@ -1522,8 +1530,12 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 }
             }
             // What runs goes on while flume refuses, so a later pass is
-            // made again as a look is.
-            Err(Unmade::Unread(why)) if has_passed => {
+            // made again as a look is. So is the first one where flume can make
+            // the place of a launch that a member took back.
+            Err(Unmade::Unread(why)) => {
+                if !has_passed && !takes_back(host).await? {
+                    return Err(Refused::Words(why));
+                }
                 silence.is_broken();
                 say(screen, &host.clock, &unread(&mut told, why));
                 wait = next_look(wait, false);
@@ -1533,7 +1545,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 store.has_moved(host, screen, &mut told).await;
                 continue;
             }
-            Err(unmade) => return Err(unmade.refused()),
+            Err(Unmade::Refused(refused)) => return Err(refused),
         };
         // It answered the pass's first read.
         silence.is_answered();
@@ -1591,8 +1603,19 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 match store.rests(host, screen, &mut told, &is_ending).await {
                     Rest::Moved => continue 'passes,
                     Rest::Stopped => return Ok(stopped(host)),
-                    Rest::Over => return over(host, &made, &bolts),
+                    Rest::Over => {}
                 }
+                let unsettled = made.unsettled(&bolts).map(|(launch, _)| launch.to_owned());
+                let count = looked_again.len();
+                looked_again.extend(unsettled);
+                if looked_again.len() == count {
+                    return over(host, &made, &bolts);
+                }
+                if screen.stopped_within(SOON, &|| None).await {
+                    return Ok(stopped(host));
+                }
+                store.has_moved(host, screen, &mut told).await;
+                continue 'passes;
             }
             let overdue = units.iter().map(|each| bolts.overdue(&each.id));
             if let Some(overdue) = overdue.collect::<Option<Vec<_>>>() {
@@ -1694,6 +1717,14 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
             }
         }
     }
+}
+
+/// Whether the plan holds a launch that a member took back.
+async fn takes_back(host: &Host) -> Result<bool, Refused> {
+    let read = host.store.reading(|reading| reading.standing());
+    read.await
+        .map(|standing| has_canceled(&standing))
+        .map_err(Refused::Words)
 }
 
 /// How many units of the plan that `made` leaves have not ended.
@@ -1948,7 +1979,8 @@ fn amended(answer: Became) -> What {
 }
 
 /// Whether something is due that the pass did not try: its last read freed
-/// it, or left the end or the close of a bolt to write.
+/// it, left the end or the close of a bolt to write, or gave the place of a
+/// launch that a member took back.
 fn turned(made: &Made, bolts: &Bolts) -> bool {
     let named = |unit: &str| {
         let mut refused = made.pass.not_started.iter();
@@ -1957,7 +1989,10 @@ fn turned(made: &Made, bolts: &Bolts) -> bool {
     };
     let runs = &made.plan.runs;
     let mut started = runs.bolts.keys();
-    started.any(|bolt| !bolts.refused.contains_key(bolt) && bolts.has_ended(runs, bolt))
+    let is_left = |launch: &str| made.not_dropped.iter().any(|(left, _)| left == launch);
+    let mut unsettled = made.unsettled(bolts);
+    unsettled.any(|(launch, is_live)| is_live && !is_left(launch))
+        || started.any(|bolt| !bolts.refused.contains_key(bolt) && bolts.has_ended(runs, bolt))
         || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
@@ -2270,6 +2305,9 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         left.push(format!("{}: {why}", unit.name));
     }
     let mut of_bolt = |change: &Change| left.push(left_of(change));
+    made.not_dropped
+        .iter()
+        .for_each(|(_, change)| of_bolt(change));
     bolts.refused.values().for_each(&mut of_bolt);
     for place in &made.places {
         let bolt = standing.plan.bolt(&place.bolt);
@@ -2467,7 +2505,15 @@ pub(super) mod world {
         /// The checks that sluice says failed any submission, as it gives
         /// them.
         pub(in crate::commands) failed: Value,
+        /// A launch that flume takes by itself, as one whose answer never came,
+        /// and the number from 1 of the read of the records that gives it first.
+        comes: Option<(usize, Vec<String>)>,
+        /// Why flume drops no place, or none where it does.
+        pub(in crate::commands) keeps: Option<&'static str>,
     }
+
+    /// The folder on the host of the places that `flume list` gives.
+    const ON_HOST: &str = "/places/1/";
 
     /// The words by which [`State::answers`] says that a call was stopped.
     const STOPPED: &str = "stopped at its limit";
@@ -2498,6 +2544,17 @@ pub(super) mod world {
         pub(in crate::commands) fn goes(&self, place: &str, steps: &[Step]) {
             let mut state = self.0.lock().unwrap();
             state.steps.insert(place.to_owned(), steps.to_vec());
+        }
+
+        /// The launch `id` of the unit `name`, which flume never answered,
+        /// makes its place all the same, by the read `at` of the records.
+        pub(in crate::commands) fn makes(&self, name: &str, id: &str, at: usize) {
+            let base = "bolt/the-bolt";
+            let asked = [
+                "launch", "--kind", "change", "--name", name, "--base", base, "--id", id,
+            ];
+            let asked = asked.map(str::to_owned).to_vec();
+            self.0.lock().unwrap().comes = Some((at, asked));
         }
 
         /// The names of the launches that flume took, in order.
@@ -2745,8 +2802,12 @@ pub(super) mod world {
                 "clone" => Ok(json!({"clone": {"folder": "/clones/rollway"}})),
                 "launches" => {
                     let reads = self.calls.iter().filter(|call| call[0] == "launches");
-                    if self.slow == Some(reads.count() + 1) {
+                    let number = reads.count() + 1;
+                    if self.slow == Some(number) {
                         return Err("the store is held".into());
+                    }
+                    if let Some((_, launch)) = self.comes.take_if(|(at, _)| *at <= number) {
+                        self.answers(&launch)?;
                     }
                     let after = after("--after").unwrap().parse().unwrap();
                     Ok(json!({"launches": {
@@ -2835,6 +2896,29 @@ pub(super) mod world {
                     let line = line_of(place, &status);
                     self.lined.insert(place.clone(), status);
                     Ok(json!({"lines": {"lines": [line]}}))
+                }
+                "list" => {
+                    let launches = self.records.iter().filter_map(|each| each.get("launch"));
+                    let live = launches
+                        .map(place_of)
+                        .filter(|place| self.live(place).is_some());
+                    let listed = live.map(|place| {
+                        let at = format!("{ON_HOST}{place}");
+                        json!({"place": at, "repository": "/clones/rollway", "name": place})
+                    });
+                    Ok(json!({"list": {"places": listed.collect::<Vec<_>>()}}))
+                }
+                "drop" => {
+                    if let Some(why) = self.keeps {
+                        return Err(why.into());
+                    }
+                    let place = arguments[1].strip_prefix(ON_HOST).unwrap().to_owned();
+                    self.end(&place, "dropped", None);
+                    Ok(json!({"acted": {"act": "drop"}}))
+                }
+                "status" if arguments[1].starts_with(ON_HOST) => {
+                    let id = self.live(&arguments[1][ON_HOST.len()..]);
+                    Ok(json!({"status": {"places": [{"store_id": id}]}}))
                 }
                 "status" => {
                     let place = arguments[1].clone();
@@ -3208,6 +3292,8 @@ pub(super) mod world {
 mod tests {
     use std::future::pending;
 
+    use rollway_rules::act::WorkType;
+    use rollway_rules::launch_id;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
@@ -4345,6 +4431,116 @@ mod tests {
                  landed    tidy  on main, aaaaaaa\n"
             );
             done(outcome);
+        });
+    }
+
+    /// The plan of `first`, and of each of `more`, once a member dropped `first`,
+    /// whose launch flume never confirmed. Gives that launch.
+    async fn taken_back(host: &Host, more: &[Value]) -> String {
+        let (bolt, first) = (id(0xb1), id(0xc1));
+        let mut units = vec![unit(&first, Some(&bolt), "first", &[])];
+        units.extend_from_slice(more);
+        approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        run::scripts::starts(host, 1, "bolt/the-bolt").await;
+        let launch = launch_id("local", WorkType::Unit, &first, 1);
+        let work = json!({"type": "unit", "id": first});
+        let end = json!({
+            "work": work, "launch": launch, "outcome": "canceled",
+            "words": "Flume never confirmed the launch: it did not run",
+            "branch": null, "revision": null, "head": null, "seq": null, "at": support::NOW,
+        });
+        support::write(host, "v1.WorkAttemptFinished", end).await;
+        let removal = support::removal(host, work, json!(launch)).await;
+        host.store.write(&removal).await.unwrap();
+        launch
+    }
+
+    const DROPPED: &str = "dropped   first  Flume made a place for its launch, which you took back, so the place is dropped\n";
+
+    /// flume holds no place of a launch that a member took back, and then one at
+    /// the second look: the follow has it dropped, says so once, and ends.
+    #[test]
+    fn a_place_that_shows_at_the_second_look() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let launch = taken_back(&host, &[]).await;
+            world.makes("first", &launch, 2);
+            let (said, outcome) = followed(&mut host).await;
+            assert_eq!(said, DROPPED);
+            done(outcome);
+            assert_eq!(world.calls("drop").len(), 1);
+            assert_eq!(world.calls("launches").len(), 2);
+        });
+    }
+
+    /// flume refuses the first read of a follow over a launch that a member took
+    /// back, or its host is not up yet: the follow says so once, asks again, and
+    /// ends once flume has answered.
+    #[test]
+    fn a_launch_taken_back_with_flume_away_at_first() {
+        for why in ["the store is held", NOT_UP] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                taken_back(&host, &[]).await;
+                world.0.lock().unwrap().unanswered = vec![("launches", 1..2, why)];
+                let (said, outcome) = followed(&mut host).await;
+                assert_eq!(said, format!("not read  flume's store  {why}\n"));
+                done(outcome);
+                assert_eq!(world.calls("launches").len(), 3);
+                assert_eq!(world.calls("drop").len(), 0);
+            });
+        }
+    }
+
+    /// flume refuses to drop the place: the follow says it once, and ends with
+    /// what is left, flume's words and the command.
+    #[test]
+    fn a_place_that_flume_does_not_drop() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let launch = taken_back(&host, &[]).await;
+            world.makes("first", &launch, 1);
+            let why = "the merge queue holds its branch";
+            world.0.lock().unwrap().keeps = Some(why);
+            let (said, outcome) = followed(&mut host).await;
+            let words = format!(
+                "Flume made a place for its launch, which you took back, and the place is not dropped: {why}: flume drop change--first --repository /clones/rollway"
+            );
+            assert_eq!(said, format!("not ended first  {words}\n"));
+            let left = left(outcome);
+            assert!(left.contains(&format!("first: {words}")), "{left}");
+        });
+    }
+
+    /// The work landed after the member's drop: the follow says it once, however
+    /// many passes another unit has it make, and undoes nothing.
+    #[test]
+    fn a_landing_after_the_drop_is_said_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let launch = taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
+            world.makes("first", &launch, 1);
+            let _ = crate::flume::launches(&world, "local", 0).unwrap();
+            {
+                let mut state = world.0.lock().unwrap();
+                state.end("change--first", "landed", Some(A));
+            }
+            world.goes("chore--tidy", &[works(1), Step::Lands(B)]);
+            let (said, outcome) = followed(&mut host).await;
+            let landed = format!(
+                "landed    first  its work landed on bolt/the-bolt at {A} after it was dropped, and nothing is undone\n"
+            );
+            assert_eq!(said.matches("landed    first").count(), 1, "{said}");
+            assert!(said.contains(&landed), "{said}");
+            assert!(
+                said.ends_with("landed    tidy  on main, bbbbbbb\n"),
+                "{said}"
+            );
+            done(outcome);
+            assert_eq!(world.calls("drop").len(), 0);
+            let (standing, _) = host.store.read().await.unwrap();
+            let first = standing.plan.unit(&id(0xc1)).unwrap();
+            assert_eq!(first.state, UnitState::Dropped);
         });
     }
 
