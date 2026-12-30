@@ -458,10 +458,19 @@ unit that nothing started for another reason, with why, and the next pass
 asks for it again where it is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@8 rollway/bolt@1`.
+person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`.
 
 Where a claim changes while a unit's agent works, planning writes an
-amendment for that attempt. A pass judges each after its launches and hands a
+amendment for that attempt, and no member's yes is asked for it. It gives the
+unit's words and what to change, or says that the work stays as it is. The
+answer of `rollway ask` names each such unit in `planned.amended`, and in
+`planned.left` each that changed while the run went on, whose rules wait for
+another run. Planning never splits, cancels or moves a unit that has started:
+where one needs that, the planning run asks the member, who ends the unit's
+place in Flume first. Where an amendment is refused, the claim waits again, and
+one more run answers for the unit by itself. After that a member asks.
+
+A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and
 of `rollway status` lists each that the place had not taken as `amendments`,
 with its `amendment_id`, `launch`, `answer`, `reason` and `words`:
@@ -500,7 +509,7 @@ Claims: `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci`,
 ## What a kind runs
 
 `rollway planning find <brief>` and `rollway planning change <brief>`
-are the command stages of the flume kind `rollway/plan@8`, as `walk` and
+are the command stages of the flume kind `rollway/plan@9`, as `walk` and
 `propose` are of the versions before it. Each takes its drive
 from its brief. A planning run's launch runs them. An agent never runs
 them by hand.
