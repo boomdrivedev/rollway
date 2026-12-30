@@ -27,13 +27,14 @@ use weir_terminal::{Page, Weight, Words};
 
 use super::answer::{Answering, Judged};
 use super::follow::Screen;
-use super::propose::{self, Made};
+use super::propose;
 use super::starts::Starts;
 use super::watch::Written;
 use super::{
     bolt_named, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host, Outcome,
     Refused, PLAN,
 };
+use crate::draft::Resolved;
 use crate::events::v1;
 use crate::pages;
 use crate::sheet::{ledger_page, BY_ITSELF};
@@ -106,11 +107,9 @@ pub async fn start(
             "the words are empty: say what the unit does".to_owned(),
         ));
     }
-    let (head, count, of_ledger) = host
+    let (head, of_ledger) = host
         .store
-        .reading_to_sign(|reading| {
-            Ok((reading.head()?, reading.count()?, reading.told_of_ledger()))
-        })
+        .reading_to_sign(|reading| Ok((reading.head()?, reading.told_of_ledger())))
         .await
         .map_err(Refused::Words)?;
     let standing = &head.standing;
@@ -139,18 +138,15 @@ pub async fn start(
         Session::Person => None,
         Session::Place(id) => id.as_deref(),
     };
-    let made = propose::made(host, &draft, place, standing, count)?;
+    let maker = head.acts.maker(None);
+    let made = propose::made(host, &draft, place, standing, &maker)?;
     if matches!(session, Session::Place(_)) {
         return proposed(host, &made).await;
     }
 
-    let Made {
-        proposal,
-        mut events,
-        after,
-        ..
-    } = made;
-    let after = after?;
+    let after = made.after?;
+    let mut events = made.events;
+    let proposal = made.proposals[0].columns.proposal.clone();
     // The yes must have read the proposal's newest parts set, and none of this
     // write is in the store that it reads. The unit has no intent, so with no
     // set it is in the part of no owner all the same
@@ -229,9 +225,10 @@ pub async fn start(
 
 /// Writes the proposal `made` and answers it, with the command by which a
 /// person approves it.
-async fn proposed(host: &Host, made: &Made) -> Outcome {
+async fn proposed(host: &Host, made: &Resolved) -> Outcome {
     let mut answer = propose::written(host, made).await?;
-    let approve = next_command(host, &format!("rollway approve {}", made.proposal));
+    let proposal = &made.proposals[0].columns.proposal;
+    let approve = next_command(host, &format!("rollway approve {proposal}"));
     let mut waits = Page::new();
     waits.blank();
     waits.push(pages::command(

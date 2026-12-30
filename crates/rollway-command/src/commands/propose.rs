@@ -7,20 +7,17 @@
 //! holds every unit and each bolt that holds a unit
 //! (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 
-use std::collections::BTreeSet;
 use std::path::Path;
 
-use livestore_schema::Event as _;
-use rollway_rules::{judge, Act, Refusal, Standing};
-use serde_json::{json, Value};
+use rollway_rules::signed::Maker;
+use rollway_rules::{Refusal, Standing};
+use serde_json::json;
 
 use super::{moment, Answer, Host, Outcome, Refused};
-use crate::draft::{self, Against};
-use crate::events::{v1, Event};
+use crate::draft::{self, Against, Resolved};
 use crate::ledger::Told;
 use crate::pages;
 use crate::sheet::{self, Look, Statements};
-use crate::store::tables::{ProposalColumns, Reason};
 
 /// Proposes the draft of the file `file`, else of standard input, made by
 /// the place `place`: it reads the store, resolves the draft with the
@@ -35,107 +32,53 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             Refused::InvalidInput(format!("the draft on standard input is not read: {error}"))
         })?,
     };
-    let (standing, count) = host
+    let (standing, maker) = host
         .store
         .reading(|reading| {
             reading.judged()?;
-            Ok((reading.standing()?, reading.count()?))
+            Ok((reading.standing()?, reading.acts()?.maker(None)))
         })
         .await
         .map_err(Refused::Words)?;
-    let made = made(host, &text, place, &standing, count)?;
+    let made = made(host, &text, place, &standing, &maker)?;
     written(host, &made).await
 }
 
-/// A proposal that a draft makes, not written yet.
-pub(super) struct Made {
-    /// Its id.
-    pub(super) proposal: String,
-    /// Its `v1.ProposalMade`, then its `v1.ProposalPartsSet` where it
-    /// touches a unit, which one write takes.
-    pub(super) events: Vec<Event>,
-    /// The standing that the events leave of the one that the draft was
-    /// resolved against, or why the rules refuse one of them there.
-    pub(super) after: Result<Standing, Refusal>,
-    /// Its own columns, as the store will hold them.
-    columns: ProposalColumns,
-}
-
-/// The proposal that the draft `text` of the place `place` makes against
-/// `standing`, which the first `count` events of the store's log leave,
-/// with the clock and fresh ids of `host`. It writes nothing.
+/// The new proposal that the draft `text` of the place `place` makes against
+/// `standing`, which `maker` read, with the clock and fresh ids of `host`.
+/// It writes nothing.
 pub(super) fn made(
     host: &mut Host,
     text: &str,
     place: Option<&str>,
     standing: &Standing,
-    count: u64,
-) -> Result<Made, Refused> {
+    maker: &Maker,
+) -> Result<Resolved, Refused> {
     let at = moment((host.clock)());
-    let event = draft::proposal(
-        text,
-        Against {
-            standing,
-            count,
-            place,
-            at: &at,
-            ids: &mut *host.ids,
-        },
-    )
-    .map_err(Refused::InvalidInput)?;
-    let args = event.args();
-    let mut events = vec![event];
-    events.extend(parts_set(&args, &at).map_err(Refused::Words)?);
-    let proposal = args["proposal"].as_str().unwrap_or_default().to_owned();
-    let columns = ProposalColumns {
-        proposal: proposal.clone(),
-        place: place.map(str::to_owned),
-        point: i64::try_from(count).ok(),
-        reasons: args["reasons"]
-            .as_array()
-            .map(|reasons| {
-                reasons
-                    .iter()
-                    .map(|reason| Reason {
-                        why: reason["why"].as_str().unwrap_or_default().to_owned(),
-                        link: reason["link"].as_str().map(str::to_owned),
-                    })
-                    .collect()
-            })
-            .unwrap_or_default(),
-        ..ProposalColumns::default()
+    let against = Against {
+        standing,
+        maker,
+        columns: &[],
+        place,
+        at: &at,
+        ids: &mut *host.ids,
     };
-    let mut after = standing.clone();
-    let mut taken = Ok(());
-    for event in &events {
-        let act = Act::from_event(event.name(), event.args())
-            .map_err(|unreadable| Refused::Words(unreadable.to_string()))?;
-        taken = taken.and_then(|()| judge(&mut after, &act).map(|_| ()));
-    }
-    Ok(Made {
-        proposal,
-        events,
-        after: taken.map(|()| after),
-        columns,
-    })
+    draft::proposal(text, against).map_err(Refused::InvalidInput)
 }
 
 /// Writes the proposal `made`, judged at the head, and answers its id and
 /// its sheet.
-pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
-    host.store.write_all(&made.events).await?;
-    let id = &made.proposal;
+pub(super) async fn written(host: &Host, resolved: &Resolved) -> Outcome {
+    let after = resolved.after.as_ref().map_err(Refusal::clone)?;
+    host.store.write_all(&resolved.events).await?;
+    let columns = &resolved.proposals[0].columns;
+    let id = &columns.proposal;
     let ledger = host.store.ledger().await;
     let told = Told::of(&*ledger);
-    // The sheet is drawn from the standing that the read gave with the
-    // proposal taken into it; where the head had moved past the read, the
-    // answer names the proposal alone.
-    let drawn = made.after.as_ref().ok().and_then(|after| {
-        let statements = Statements::of(host, after, id, &*ledger);
-        let look = Look::of(host, after, id, false, None);
-        let sheet = sheet::drawn(after, id, &made.columns, &statements, &[], &[], "", &look)?;
-        Some(sheet::with_ledger(sheet, &told))
-    });
+    let statements = Statements::of(host, after, id, &*ledger);
+    let look = Look::of(host, after, id, false, None);
+    let sheet = sheet::drawn(after, id, columns, &statements, &[], &[], "", &look);
+    let drawn = sheet.map(|sheet| sheet::with_ledger(sheet, &told));
     let mut made = pages::plain(&format!("proposal {id} is made"));
     let Some(mut sheet) = drawn else {
         return Ok(Answer::new(made, json!({"proposal": id, "sheet": null})));
@@ -144,36 +87,6 @@ pub(super) async fn written(host: &Host, made: &Made) -> Outcome {
     sheet.first(made);
     sheet.json = json!({"proposal": id, "sheet": sheet.json});
     Ok(sheet)
-}
-
-/// The `v1.ProposalPartsSet` at change 0 of the proposal that the
-/// arguments `made` of its `v1.ProposalMade` make, at `at`: one part of no
-/// owner with no intent, every unit, and each bolt that holds a unit, each
-/// in the order of their ids; none where the proposal touches no unit.
-fn parts_set(made: &Value, at: &str) -> Result<Option<Event>, String> {
-    let units = made["units"].as_array().map_or(&[][..], Vec::as_slice);
-    let ids: BTreeSet<&str> = units
-        .iter()
-        .filter_map(|unit| unit["id"].as_str())
-        .collect();
-    if ids.is_empty() {
-        return Ok(None);
-    }
-    let bolts: BTreeSet<&str> = units
-        .iter()
-        .filter_map(|unit| unit["bolt"].as_str())
-        .collect();
-    Event::write(
-        v1::ProposalPartsSet::NAME,
-        json!({
-            "proposal": made["proposal"],
-            "change": 0,
-            "parts": [{"owner": null, "intents": [], "bolts": bolts, "units": ids}],
-            "at": at,
-        }),
-    )
-    .map(Some)
-    .map_err(|refused| format!("the proposal's parts are refused: {refused}"))
 }
 
 #[cfg(test)]

@@ -1,0 +1,7 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+assertion_line: 129
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/the-only-unit-taken-out.json
+---
+refused: the draft takes out the last unit of the plan that waits, which has nothing else in it: change that unit, or a member turns the plan down with rollway drop eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee

@@ -323,7 +323,7 @@ impl Names<'_> {
 /// The refusal of the unit `name` of `repository`, which another proposer
 /// put in.
 fn of_another(repository: &str, name: &str) -> String {
-    format!("unit {name} of {repository} is in the plan that waits by another proposer, who alone changes it or takes it out")
+    format!("unit {name} of {repository} was put into the plan that waits by another proposer, who alone changes it or takes it out")
 }
 
 /// How `drafted` joins the waiting proposal `proposal` of `standing`, made
