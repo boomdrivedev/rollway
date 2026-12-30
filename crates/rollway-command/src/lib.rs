@@ -143,6 +143,11 @@ mod tests {
                     Event::BoltPolicySet(_) => matches!(act, Act::SetPolicy(_)),
                     Event::ElaborationAnswered(_) => matches!(act, Act::AnswerElaboration(_)),
                     Event::ElaborationProposed(_) => matches!(act, Act::ProposeElaboration(_)),
+                    Event::ElaborationEnded(_) => matches!(act, Act::EndElaboration(_)),
+                    Event::ElaborationRenamed(_) => matches!(act, Act::RenameElaboration(_)),
+                    Event::ElaborationStarted(_) => matches!(act, Act::StartElaboration(_)),
+                    Event::IntentJoined(_) => matches!(act, Act::JoinIntent(_)),
+                    Event::IntentLeft(_) => matches!(act, Act::LeaveIntent(_)),
                     Event::MilestoneReached(_) => matches!(act, Act::ReachMilestone(_)),
                     Event::MilestoneTargetEnded(_) => matches!(act, Act::EndTarget(_)),
                     Event::MilestonesChanged(_) => matches!(act, Act::ChangeMilestones(_)),
@@ -171,7 +176,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 30, "{read:?}");
+        assert_eq!(read.len(), 35, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()

@@ -1089,7 +1089,12 @@ mod tests {
                 "members-sign-every-act@0a1b2c3d4e5f".to_owned(),
             ],
             kind: "elaboration".to_owned(),
+            based_on: Vec::new(),
             state: ElaborationState::Waiting,
+            last_event: 1,
+            yes: None,
+            launch: None,
+            ended: None,
         });
         let walked = walk(&brief(Vec::new(), intents), &standing, 0, &[]);
         assert_eq!(

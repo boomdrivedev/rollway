@@ -267,6 +267,17 @@ test("the module gives what each yes starts, and the intents whose accept it wai
   expect(startsOf(started, [accepted, { intent: second, starts: digest }]).waits_for).toEqual([]);
 });
 
+test("the module gives an intent's first elaboration, and one launch for one act", () => {
+  const drive = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const intent = "refunds-reach-the-buyer@51f7d3e8a2c6";
+  const first = "9c978ff430463f2084c97610d0463ce5";
+  expect(rules.first_elaboration(drive, intent)).toBe(first);
+  const launch = (cause) => rules.elaboration_launch(drive, first, JSON.stringify(cause));
+  expect(launch({ type: "intent", intent })).toBe("lch-e6ba5e5a62452ca753d075e043efb54d");
+  expect(launch({ type: "send", entry: 10555 })).toBe("lch-cf7779aa1b6e28f0a6ef0367ef0c7fdf");
+  expect(thrown(() => launch({ type: "send" })).message).toContain("the cause cannot be read");
+});
+
 test("the module reads a changed proposal, with its unit under its new name", () => {
   const standing = standingOf("a-changed-proposal.json");
   const [proposal] = standing.proposals;

@@ -1,5 +1,5 @@
 //! The tables of Rollway's store: the plan, its proposals with their parts
-//! and each part's answers, the intents' next elaborations and the bolts'
+//! and each part's answers, the elaborations and the bolts'
 //! owners as the rules leave them in the store's order, with what each
 //! event adds, and the events passed over, each with the copy that
 //! committed it, what it names and who made it
@@ -8,7 +8,7 @@
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
 //! A table's columns are of two sorts. The standing's columns hold the
-//! plan, its proposals, the next elaborations and the owners as the rules
+//! plan, its proposals, the elaborations and the owners as the rules
 //! give them, and one reader reads the standing back from them. The event's columns hold what an event adds
 //! that the rules do not read, such as where a unit started, and only the
 //! event that names a row sets them.
@@ -189,21 +189,32 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
-        // An intent's next elaboration: its intent, kind and state as the
-        // rules leave them, its place and when it was proposed, and once it
-        // is answered the member's notes, signature and when they answered
-        // (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
+        // An elaboration's whole life: its name, its intents, its kind, what
+        // it is based on, its state, the number of the newest event about it,
+        // the yes that no start took yet, the launch that ran last and its
+        // end, as the rules leave them; the place that proposed it and when,
+        // the notes, signature and time of its newest answer, the place and
+        // time of its last start, and when it closed
+        // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
         Table::new("next_elaborations")
             .column(Column::text("elaboration").primary_key())
             .column(Column::text("subject"))
             .column(Column::json("intents"))
             .column(Column::text("kind"))
+            .column(Column::json("based_on"))
             .column(Column::text("place").nullable())
             .column(Column::text("state"))
+            .column(Column::integer("last_event"))
+            .column(Column::text("yes").nullable())
+            .column(Column::text("launch").nullable())
+            .column(Column::json("ended").nullable())
             .column(Column::text("at").nullable())
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
-            .column(Column::text("answered").nullable()),
+            .column(Column::text("answered").nullable())
+            .column(Column::text("ran_in").nullable())
+            .column(Column::text("started").nullable())
+            .column(Column::text("closed").nullable()),
         // A bolt's owner: the member or none, where it came from and its
         // intent as the rules leave them, and the branch and the time of
         // the event that set it
@@ -524,7 +535,17 @@ const SHAPES: [Shape; 16] = [
     Shape {
         table: "next_elaborations",
         keys: &["elaboration"],
-        columns: &["subject", "intents", "kind", "state"],
+        columns: &[
+            "subject",
+            "intents",
+            "kind",
+            "based_on",
+            "state",
+            "last_event",
+            "yes",
+            "launch",
+            "ended",
+        ],
     },
     Shape {
         table: "bolt_owners",
@@ -741,7 +762,12 @@ fn rows(standing: &Standing) -> [Rows; 16] {
                 text(&elaboration.subject),
                 json(&elaboration.intents),
                 text(&elaboration.kind),
+                json(&elaboration.based_on),
                 word(&elaboration.state),
+                SqlValue::Integer(number(elaboration.last_event)),
+                optional(elaboration.yes.as_deref()),
+                optional(elaboration.launch.as_deref()),
+                elaboration.ended.as_ref().map_or(SqlValue::Null, json),
             ],
         );
     }
@@ -1239,14 +1265,22 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT elaboration, subject, intents, kind, state FROM next_elaborations ORDER BY elaboration",
+        "SELECT elaboration, subject, intents, kind, based_on, state, last_event, yes, launch, ended FROM next_elaborations ORDER BY elaboration",
     )? {
         elaborations.push(Elaboration {
             elaboration: text_of(table, &row, "elaboration")?,
             subject: text_of(table, &row, "subject")?,
             intents: json_of(table, &row, "intents")?,
             kind: text_of(table, &row, "kind")?,
+            based_on: json_of(table, &row, "based_on")?,
             state: word_of::<ElaborationState>(table, &row, "state")?,
+            last_event: event_of(table, &row, "last_event")?,
+            yes: optional_of(table, &row, "yes")?,
+            launch: optional_of(table, &row, "launch")?,
+            ended: match optional_of(table, &row, "ended")? {
+                Some(_) => Some(json_of(table, &row, "ended")?),
+                None => None,
+            },
         });
     }
 
@@ -3215,12 +3249,13 @@ pub(crate) mod tests {
             "subject": "Which acts a member signs",
             "intents": intents,
             "kind": "research",
+            "based_on": [],
             "place": PLACE,
             "at": AT,
         })
     }
 
-    /// An intent's next elaboration proposed beside a waiting proposal, and
+    /// An elaboration proposed beside a waiting proposal, and
     /// a member's yes to it with notes: the table holds one row, the
     /// elaboration approved with its subject, its two intents, its kind, its place, when it
     /// was proposed, the notes, the signature and when it was answered, and
@@ -3267,6 +3302,9 @@ pub(crate) mod tests {
                 committed(&store, name, args.clone()).await;
             }
 
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert!(standing.elaborations[0].yes.is_some());
             assert_eq!(
                 rows(&store, "next_elaborations"),
                 [json!({
@@ -3274,12 +3312,20 @@ pub(crate) mod tests {
                     "subject": "Which acts a member signs",
                     "intents": json!(intents).to_string(),
                     "kind": "research",
+                    "based_on": "[]",
                     "place": PLACE,
                     "state": "approved",
+                    "last_event": 3,
+                    "yes": standing.elaborations[0].yes,
+                    "launch": null,
+                    "ended": null,
                     "at": AT,
                     "notes": "Run it as research.",
                     "signature": SIGNATURE,
                     "answered": answered,
+                    "ran_in": null,
+                    "started": null,
+                    "closed": null,
                 })]
             );
             let after: Vec<(String, Vec<Value>)> = every_row(&store)
@@ -3287,8 +3333,6 @@ pub(crate) mod tests {
                 .filter(|(table, _)| table != "next_elaborations")
                 .collect();
             assert_eq!(after, before);
-            let standing = held(&store);
-            assert_eq!(standing, judged(&events));
             assert!(standing.proposals[0].waits());
             assert_eq!(passed(&store), Vec::new());
             assert_eq!(
@@ -3302,10 +3346,11 @@ pub(crate) mod tests {
         });
     }
 
-    /// Two next elaborations of one intent in the store's order, the second
-    /// at another version and committed under another client id, as a
+    /// Two elaborations of one name under one intent in the store's order, the
+    /// second at another version and committed under another client id, as a
     /// second host's copy gives it: the table holds the first, waiting, and
-    /// no row of the second, which `passed_over` holds under `intent-waits`.
+    /// no row of the second, which `passed_over` holds under
+    /// `elaboration-name-taken`.
     #[test]
     fn two_hosts_propose_for_one_intent() {
         kit::run(Setup::default(), |kit| async move {
@@ -3342,7 +3387,7 @@ pub(crate) mod tests {
             assert_eq!(over.len(), 1, "{over:?}");
             assert_eq!(over[0].number, 2);
             assert_eq!(over[0].event, "v1.ElaborationProposed");
-            assert_eq!(over[0].rule, "intent-waits");
+            assert_eq!(over[0].rule, "elaboration-name-taken");
             assert!(over[0].words.contains(&first), "{}", over[0].words);
             assert_eq!(
                 logged(&store),

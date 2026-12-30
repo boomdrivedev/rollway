@@ -1,24 +1,24 @@
 //! The judge: it takes the standing and one act, and takes the act whole
 //! or refuses it with its rule and changes nothing
 //! (rollways-rules-judge-each-act-against-the-plan-as-it-stands). This
-//! file holds the acts on the plan, on an intent's next elaboration and on
-//! a bolt's owner; `proposing` holds the acts on a proposal, and `parts`
-//! the acts on a proposal's parts.
+//! file holds the acts on the plan and on a bolt's owner; `proposing` holds
+//! the acts on a proposal, `parts` those on a proposal's parts, `milestones`
+//! those on the drive's milestones, and `elaborations` those on an
+//! elaboration.
 
 use std::collections::BTreeSet;
 
 use crate::act::{
-    Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, MoveTo, OwnBolt,
-    ProposeElaboration, SetPolicy, SetWaits, UnownBolt,
+    Act, AddUnit, Approve, MoveBolt, MoveTo, OwnBolt, SetPolicy, SetWaits, UnownBolt,
 };
+use crate::elaborations;
 use crate::milestones;
 use crate::parts;
 use crate::plan::{
-    on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState, Wait,
+    on_scale, Approval, Bolt, BoltState, Owner, OwnerSource, Plan, Policy, Standing, Unit,
+    UnitState, Wait,
 };
 use crate::proposing::{self, View};
-use crate::signed;
 use crate::tries;
 use crate::verdict::{Refusal, Rule, Verdict};
 
@@ -36,11 +36,13 @@ pub fn judge(standing: &mut Standing, act: &Act) -> Result<(), Refusal> {
 /// Judges `act`, the event numbered `number` in the store's order, as
 /// [`judge`] does. The caller that folds a store's events gives each its
 /// number, by which the rules refuse a yes that a parts set, a send back or a
-/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part), and a proposal
-/// that holds the waits which a unit had before a member set them.
+/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part), a proposal
+/// that holds the waits which a unit had before a member set them, and an
+/// answer to an elaboration that an event about it overtook.
 pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), Refusal> {
     judge(standing, act)?;
     parts::numbered(standing, act, number);
+    elaborations::numbered(standing, act, number);
     if let Act::SetWaits(set) = act {
         if let Some(unit) = standing.plan.unit_mut(&set.unit) {
             unit.waits_set = number;
@@ -75,8 +77,13 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::FinishTry(end) => tries::finish(standing, end),
         Act::Retry(retry) => tries::retry(standing, retry),
         Act::Remove(remove) => tries::remove(standing, remove),
-        Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
-        Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
+        Act::ProposeElaboration(propose) => elaborations::propose(standing, propose),
+        Act::AnswerElaboration(answer) => elaborations::answer(standing, answer),
+        Act::StartElaboration(start) => elaborations::start(standing, start),
+        Act::EndElaboration(end) => elaborations::end(standing, end),
+        Act::RenameElaboration(rename) => elaborations::rename(standing, rename),
+        Act::JoinIntent(join) => elaborations::join(standing, join),
+        Act::LeaveIntent(leave) => elaborations::leave(standing, leave),
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
@@ -229,114 +236,6 @@ fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
                     )
                 })
         })
-}
-
-/// An intent's next elaboration proposed, which then waits for a member's
-/// yes, where its id is new and no next elaboration of any of its intents,
-/// each matched by its name at any version, waits; the refusal names each
-/// intent that has one. It touches neither the plan nor the proposals
-/// (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
-/// an-intent-has-at-most-one-next-elaboration-waiting;
-/// planning-objects-are-fixed-in-code).
-fn propose_elaboration(
-    standing: &mut Standing,
-    propose: &ProposeElaboration,
-) -> Result<(), Refusal> {
-    let named = format!(
-        "elaboration {} of {}",
-        propose.elaboration,
-        propose.intents.join(" and ")
-    );
-    if let Some(existing) = standing.elaboration(&propose.elaboration) {
-        return Err(Refusal::new(
-            Rule::ElaborationExists,
-            format!(
-                "{named} takes the id of {}, which is {}",
-                elaboration_words(existing),
-                elaboration_state_words(existing.state)
-            ),
-        ));
-    }
-    let waiting: Vec<String> = propose
-        .intents
-        .iter()
-        .filter_map(|intent| {
-            let waiting = standing.elaboration_waiting(intent)?;
-            Some(format!("{intent} has {}", elaboration_words(waiting)))
-        })
-        .collect();
-    if !waiting.is_empty() {
-        return Err(Refusal::new(
-            Rule::IntentWaits,
-            format!(
-                "{named} comes while {}, which waits for a member's answer",
-                waiting.join(", and ")
-            ),
-        ));
-    }
-    standing.elaborations.push(Elaboration {
-        elaboration: propose.elaboration.clone(),
-        subject: propose.subject.clone(),
-        intents: propose.intents.clone(),
-        kind: propose.kind.clone(),
-        state: ElaborationState::Waiting,
-    });
-    Ok(())
-}
-
-/// A member's answer to a waiting next elaboration, which leaves it
-/// approved, sent back or dropped, and its intents free for a new one. It
-/// touches neither the plan nor the proposals.
-fn answer_elaboration(standing: &mut Standing, answer: &AnswerElaboration) -> Result<(), Refusal> {
-    let Some(elaboration) = standing.elaboration(&answer.elaboration) else {
-        return Err(Refusal::new(
-            Rule::ElaborationUnknown,
-            format!(
-                "elaboration {} is no next elaboration that Rollway proposed",
-                answer.elaboration
-            ),
-        ));
-    };
-    if !elaboration.waits() {
-        return Err(Refusal::new(
-            Rule::ElaborationNotWaiting,
-            format!(
-                "{} is {}, not waiting",
-                elaboration_words(elaboration),
-                elaboration_state_words(elaboration.state)
-            ),
-        ));
-    }
-    signed::elaboration_unchanged(elaboration, &answer.elaboration_hash)?;
-    let state = match answer.answer {
-        Answer::Approved => ElaborationState::Approved,
-        Answer::SentBack => ElaborationState::SentBack,
-        Answer::Dropped => ElaborationState::Dropped,
-    };
-    let mut elaborations = standing.elaborations.iter_mut();
-    if let Some(held) = elaborations.find(|held| held.elaboration == answer.elaboration) {
-        held.state = state;
-    }
-    Ok(())
-}
-
-/// A next elaboration by its id and its intents.
-pub(crate) fn elaboration_words(elaboration: &Elaboration) -> String {
-    format!(
-        "elaboration {} of {}",
-        elaboration.elaboration,
-        elaboration.intents.join(" and ")
-    )
-}
-
-/// Where a next elaboration stands, in words.
-fn elaboration_state_words(state: ElaborationState) -> &'static str {
-    match state {
-        ElaborationState::Waiting => "waiting",
-        ElaborationState::Approved => "approved",
-        ElaborationState::SentBack => "sent back",
-        ElaborationState::Dropped => "dropped",
-    }
 }
 
 /// A unit added to an open bolt of its repository. No proposal is asked

@@ -22,10 +22,12 @@ use serde_json::{json, Map, Value};
 
 use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
-    ChangeProposal, EndTarget, FinishTry, MoveBolt, MoveTo, OnBolt, OnUnit, Outcome, OwnBolt,
-    Propose, ProposeElaboration, ReachMilestone, Read, Remove, Retry, SetParts, SetPolicy,
-    SetWaits, UnownBolt, Work, WorkType,
+    ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt, MoveTo, OnBolt,
+    OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, ReachMilestone, Read, Remove,
+    RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration, UnownBolt, Work,
+    WorkType,
 };
+use crate::elaborations::{elaboration_launch_id, first_elaboration, Cause};
 use crate::events::v1;
 use crate::milestones::{
     Milestone, MilestoneChange, MilestonePlace, NewMilestone, Offered, OfferedMilestone, Target,
@@ -34,7 +36,7 @@ use crate::proposing::View;
 use crate::signed::{elaboration_hash, milestones_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
-    judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, LookedAt, NewUnit, NoWork,
+    judge_at, launch_id, Act, Bolt, Change, ClosedBy, Does, Elaboration, LookedAt, NewUnit, NoWork,
     OwnerSource, Part, Policy, Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
     Wait,
 };
@@ -61,6 +63,8 @@ pub const APPROVERS: [&str; 2] = [MEMBER, "member-91c2"];
 /// The number of heads that a bolt's approvals name, so that two approvers
 /// now and then approve one head.
 const HEADS: u8 = 3;
+/// The drive that each sequence is of: that of a store on no cloud.
+pub const DRIVE: &str = "local";
 /// The names of the intents whose next elaborations are proposed.
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
 /// The subjects of the next elaborations, one of them at the 80 characters
@@ -276,6 +280,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         }),
         12 if seed.b >= 0xa0 => milestones(standing, seed, fresh),
         12 => propose_elaboration(standing, seed, fresh),
+        13 if seed.b >= 0x80 => elaboration_life(standing, seed),
         13 => answer_elaboration(standing, seed),
         14 => Act::SetPolicy(SetPolicy {
             bolt: policy_bolt(standing, seed),
@@ -883,14 +888,84 @@ fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> A
     };
     let elaboration = match pick(&standing.elaborations, seed.d) {
         Some(taken) if seed.c.is_multiple_of(8) => taken.elaboration.clone(),
+        // An intent's first one, which the accept of the intent starts.
+        _ if seed.c % 8 == 1 && intents.len() == 1 => first_elaboration(DRIVE, &intents[0]),
         _ => fresh.elaboration(),
     };
+    let based_on = standing.elaborations.iter().take(usize::from(seed.d % 3));
+    let based_on = based_on.map(|held| held.elaboration.clone()).collect();
     Act::ProposeElaboration(ProposeElaboration {
         elaboration,
         subject: SUBJECTS[usize::from(seed.d) % SUBJECTS.len()].to_owned(),
         intents,
         kind: ELABORATION_KINDS[usize::from(seed.d) % ELABORATION_KINDS.len()].to_owned(),
+        based_on,
     })
+}
+
+/// An act on the life of an elaboration that its proposal and its answers do
+/// not hold: mostly its start by what opened it last, and else its end, a new
+/// name, or an intent that joins or leaves it.
+fn elaboration_life(standing: &Standing, seed: &Seed) -> Act {
+    let held = pick(&standing.elaborations, seed.a);
+    let elaboration = held.map_or_else(|| "c".repeat(32), |held| held.elaboration.clone());
+    let cited = |intent: usize, version: usize| {
+        let version = VERSIONS[version % VERSIONS.len()];
+        format!("{}@{version}", INTENTS[intent % INTENTS.len()])
+    };
+    let intent = cited(usize::from(seed.c), usize::from(seed.d));
+    match seed.b % 8 {
+        0..=2 => {
+            let ended = held.and_then(|held| held.ended.as_ref());
+            let yes = held.and_then(|held| held.yes.clone());
+            let first = INTENTS.iter().position(|intent| {
+                first_elaboration(DRIVE, intent) == elaboration && !seed.c.is_multiple_of(8)
+            });
+            let cause = match (ended, yes, first) {
+                (Some(ended), ..) => Cause::Send {
+                    entry: ended.boom_entry + u64::from(seed.c % 4),
+                },
+                (None, Some(act), _) => Cause::Yes { act },
+                (None, None, Some(first)) => Cause::Intent {
+                    intent: cited(first, usize::from(seed.d)),
+                },
+                (None, None, None) => Cause::Yes { act: no_hash() },
+            };
+            Act::StartElaboration(StartElaboration {
+                launch: elaboration_launch_id(DRIVE, &elaboration, &cause),
+                elaboration,
+                cause,
+            })
+        }
+        3 | 4 => Act::EndElaboration(EndElaboration {
+            launch: held.and_then(|held| held.launch.clone()),
+            elaboration,
+            closed_by: match seed.c % 3 {
+                0 => ClosedBy::Intents,
+                1 => ClosedBy::Kind {
+                    kind: ELABORATION_KINDS[0].to_owned(),
+                },
+                _ => ClosedBy::Member {
+                    member: MEMBER.to_owned(),
+                },
+            },
+            boom_entry: seed.d.into(),
+        }),
+        5 => Act::RenameElaboration(RenameElaboration {
+            elaboration,
+            subject: SUBJECTS[usize::from(seed.d) % SUBJECTS.len()].to_owned(),
+        }),
+        6 => Act::JoinIntent(IntentOf {
+            elaboration,
+            intent,
+            by: Some(MEMBER.to_owned()),
+        }),
+        _ => Act::LeaveIntent(IntentOf {
+            elaboration,
+            intent,
+            by: seed.c.is_multiple_of(2).then(|| MEMBER.to_owned()),
+        }),
+    }
 }
 
 /// A member's answer to a next elaboration: mostly one that waits, now and
@@ -919,6 +994,8 @@ fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
         elaboration,
         answer,
         starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+        // The reading of its event makes it.
+        act: String::new(),
     })
 }
 
@@ -1281,7 +1358,7 @@ fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, V
     let fields = [
         ("format", json!(FORMAT)),
         ("act", json!(name)),
-        ("drive", json!("local")),
+        ("drive", json!(DRIVE)),
         ("read_up_to", read),
         ("signers_last_act", json!(last)),
     ];
@@ -1417,6 +1494,23 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
+        Act::StartElaboration(start) => (
+            v1::ElaborationStarted::NAME,
+            read_args(start),
+            json!({"place": PLACE, "at": at}),
+        ),
+        Act::EndElaboration(end) => (
+            v1::ElaborationEnded::NAME,
+            read_args(end),
+            json!({"at": at}),
+        ),
+        Act::RenameElaboration(rename) => (
+            v1::ElaborationRenamed::NAME,
+            read_args(rename),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::JoinIntent(of) => (v1::IntentJoined::NAME, read_args(of), json!({"at": at})),
+        Act::LeaveIntent(of) => (v1::IntentLeft::NAME, read_args(of), json!({"at": at})),
         Act::SetPolicy(set) => (
             v1::BoltPolicySet::NAME,
             read_args(set),
@@ -1455,7 +1549,10 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);
-        if matches!(act, Act::StartUnit(_) | Act::MergeUnit(_)) {
+        if matches!(
+            act,
+            Act::StartUnit(_) | Act::MergeUnit(_) | Act::StartElaboration(_)
+        ) {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
         args.extend(form(act, seed, fresh, by_member));

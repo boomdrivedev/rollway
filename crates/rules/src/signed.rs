@@ -17,7 +17,6 @@ use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
 use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, ChangeMilestones, EndTarget, Work};
-use crate::judge::elaboration_words;
 use crate::milestones::Target;
 use crate::plan::{Elaboration, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
@@ -208,9 +207,11 @@ pub(crate) fn milestones_unchanged(standing: &Standing, named: &str) -> Result<(
     ))
 }
 
-/// The hash of the next elaboration `elaboration` of `standing`, in the form
-/// `rollway-elaboration/1`: its subject, its intents in its event's order,
-/// and its kind as its event names it, with no version. It says what a member
+/// The hash of the elaboration `elaboration` of `standing`, in the form
+/// `rollway-elaboration/1`, as it stands: its newest name, its intents in its
+/// event's order, those that joined last, its kind as its event names it, with
+/// no version, those that it is based on, and the number of the newest event
+/// about it, so that a yes signed before a close opens nothing after it. It says what a member
 /// read, and [`crate::starts`] what their yes starts. None where no
 /// elaboration `elaboration` is proposed.
 pub fn elaboration_hash(standing: &Standing, elaboration: &str) -> Option<String> {
@@ -224,6 +225,8 @@ fn hash_of_elaboration(elaboration: &Elaboration) -> String {
         "subject": elaboration.subject,
         "intents": elaboration.intents,
         "kind": elaboration.kind,
+        "based_on": elaboration.based_on,
+        "last_event": elaboration.last_event,
     })))
 }
 
@@ -238,7 +241,7 @@ pub(crate) fn elaboration_unchanged(elaboration: &Elaboration, named: &str) -> R
         Rule::ElaborationChangedSince,
         format!(
             "{} is not as the maker of this answer read it: the answer names it by the hash {named}, and its hash is {held}; read it again",
-            elaboration_words(elaboration)
+            elaboration.words()
         ),
     ))
 }
@@ -328,7 +331,7 @@ pub(crate) fn part_unchanged(
 /// the store whose standing is `standing`: `signature` is null, for the
 /// member's key to sign over the others, or to stay for an agent's change.
 /// It is refused where `own` names no proposal of `standing`, no part of
-/// it, no next elaboration, or no work or bolt of its plan. Of `WorkRemoved`
+/// it, no elaboration, or no work or bolt of its plan. Of `WorkRemoved`
 /// it gives `dependents` too. The caller gives `starts` of an answer to an
 /// elaboration, and nothing here holds a bolt's approval to its head.
 pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result<Value, String> {

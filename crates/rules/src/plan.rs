@@ -1,6 +1,6 @@
 //! The plan of a drive, its bolts and units with the line of each
 //! repository's open bolts, and the standing, the plan, its proposals, the
-//! intents' next elaborations and the bolts' owners as they stand (plan;
+//! elaborations and the bolts' owners as they stand (plan;
 //! planning-objects-are-fixed-in-code).
 
 use std::collections::BTreeMap;
@@ -11,7 +11,7 @@ use crate::milestones::Milestone;
 use crate::proposal::Proposal;
 use crate::tries::Try;
 
-/// The plan, its proposals, the intents' next elaborations and the bolts'
+/// The plan, its proposals, the elaborations and the bolts'
 /// owners as they stand: what the judge takes with an act, and what a
 /// taken act leaves.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -75,7 +75,8 @@ pub enum OwnerSource {
     Left,
 }
 
-/// An intent's next elaboration, which Rollway proposes and holds for a
+/// An elaboration with its whole life: an intent's first, which the yes to the
+/// intent starts, or a next one, which Rollway proposes and holds for a
 /// member's yes (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
 /// planning-objects-are-fixed-in-code).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -89,10 +90,54 @@ pub struct Elaboration {
     pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
+    /// The elaborations that it is based on, by their ids, in the order that
+    /// its page shows. Left out of the text where there is none, as each field
+    /// after `state` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub based_on: Vec<String>,
     pub state: ElaborationState,
+    /// The number, in the store's order, of the newest event about it, which
+    /// [`crate::judge_at`] gives.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub last_event: u64,
+    /// Its newest yes, by the hash of the signed act, until a start or an end
+    /// comes after it: what a start then rests on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yes: Option<String>,
+    /// The launch that started it last, or none where none did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+    /// The end that closed it, or none while it is not closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended: Option<Ended>,
 }
 
-/// Where a next elaboration stands: it waits until a member answers it.
+/// The end of an elaboration.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Ended {
+    pub closed_by: ClosedBy,
+    /// The newest entry of Boom's log when it closed, or 0.
+    pub boom_entry: u64,
+}
+
+/// Who closed an elaboration, by its tag `by`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "by", rename_all = "kebab-case")]
+pub enum ClosedBy {
+    Member {
+        member: String,
+    },
+    /// The end of its intents.
+    Intents,
+    /// Its kind, once it proposed and has nothing left to do.
+    Kind {
+        kind: String,
+    },
+}
+
+/// Where an elaboration stands: a proposed one waits until a member answers it
+/// or it starts, an approved one is open until it ends, and a closed one opens
+/// again by a yes or by what a member sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ElaborationState {
@@ -100,6 +145,7 @@ pub enum ElaborationState {
     Approved,
     SentBack,
     Dropped,
+    Closed,
 }
 
 /// The bolts and units of a drive, and the line of each repository: the
@@ -516,14 +562,14 @@ impl Standing {
         self.owners.iter().find(|owner| owner.bolt == id)
     }
 
-    /// The next elaboration whose id is `id`.
+    /// The elaboration whose id is `id`.
     pub fn elaboration(&self, id: &str) -> Option<&Elaboration> {
         self.elaborations
             .iter()
             .find(|elaboration| elaboration.elaboration == id)
     }
 
-    /// The next elaboration that waits and covers the intent named as
+    /// The elaboration that waits and covers the intent named as
     /// `intent` names it, at any version.
     pub fn elaboration_waiting(&self, intent: &str) -> Option<&Elaboration> {
         self.elaborations

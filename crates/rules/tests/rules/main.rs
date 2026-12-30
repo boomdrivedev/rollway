@@ -12,6 +12,7 @@ mod cases;
 mod changes;
 mod counted;
 mod due;
+mod elaborations;
 mod milestones;
 mod owners;
 mod properties;

@@ -22,7 +22,7 @@ pub enum Verdict {
 pub struct Refusal {
     pub rule: Rule,
     /// The reason, naming the bolt, the unit or the proposal by id and by
-    /// name, or the next elaboration by id and by its intents.
+    /// name, or the elaboration by id and by its intents.
     pub words: String,
     /// The changes that take a refused move's or drop's dependent units
     /// along, each its own change, in the order to make them; empty where
@@ -139,16 +139,28 @@ pub enum Rule {
     /// A proposal that changes or moves a unit whose waits were set after the
     /// proposal's point.
     WaitsSetSince,
-    /// A next elaboration whose id names one already proposed.
+    /// An elaboration whose id names one already proposed.
     ElaborationExists,
-    /// A next elaboration that covers an intent, by its name, whose next
-    /// elaboration waits (an-intent-has-at-most-one-next-elaboration-waiting).
-    IntentWaits,
-    /// An answer to no next elaboration.
+    /// A name of an elaboration that another one has under the same intent,
+    /// while that one waits or is open
+    /// (rollway-takes-each-elaboration-of-an-intent-with-its-own-answer).
+    ElaborationNameTaken,
+    /// An act on no elaboration.
     ElaborationUnknown,
-    /// An answer to a next elaboration that does not wait.
+    /// An answer but a yes to an elaboration that does not wait, or an act on
+    /// one that was sent back or dropped.
     ElaborationNotWaiting,
-    /// An answer to a next elaboration that is not as its maker read it.
+    /// A start of an elaboration by an act that is not what opened it last.
+    ElaborationNotOpened,
+    /// An end of a closed elaboration.
+    ElaborationClosed,
+    /// An intent that joins an elaboration which covers it.
+    IntentCovered,
+    /// An intent that leaves an elaboration which does not cover it.
+    IntentNotCovered,
+    /// The last intent of an elaboration, which a member takes off it.
+    IntentLast,
+    /// An answer to an elaboration that is not as its maker read it.
     ElaborationChangedSince,
     /// A policy of a bolt whose policy is manual, which keeps it
     /// (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
@@ -209,7 +221,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 64] = [
+    pub const ALL: [Rule; 69] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -249,9 +261,14 @@ impl Rule {
         Rule::UnitInProposal,
         Rule::WaitsSetSince,
         Rule::ElaborationExists,
-        Rule::IntentWaits,
+        Rule::ElaborationNameTaken,
         Rule::ElaborationUnknown,
         Rule::ElaborationNotWaiting,
+        Rule::ElaborationNotOpened,
+        Rule::ElaborationClosed,
+        Rule::IntentCovered,
+        Rule::IntentNotCovered,
+        Rule::IntentLast,
         Rule::ElaborationChangedSince,
         Rule::BoltManual,
         Rule::PolicyUnchanged,

@@ -89,13 +89,7 @@ pub struct Bolt {
     pub repository: Repository,
 }
 ///An approver approved one head of a manual bolt, signed with their passkey or security key. The bolt lands at that head alone, and `artifact`, the head, is the hash of what they read. It is a signed act of the form `rollway-act/1`: the approver signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltApproved")]
 pub struct BoltApproved {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -128,13 +122,7 @@ pub enum BoltApprovedFormat {
     RollwayAct1,
 }
 ///The launch of a bolt created its branch, so the bolt's units can start from it: read from the launch of the bolt's place in flume's store of the drive.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltBranchCreated")]
 pub struct BoltBranchCreated {
     ///When the branch was created.
@@ -149,13 +137,7 @@ pub struct BoltBranchCreated {
     pub seq: Seq,
 }
 ///A bolt closed: its branch landed, with each of its units merged or dropped.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltClosed")]
 pub struct BoltClosed {
     ///When it closed.
@@ -187,13 +169,7 @@ impl ::std::convert::From<::std::string::String> for BoltHash {
     }
 }
 ///The cancel of a request to merge a bolt was requested, since a member set the bolt to `manual` or a unit joined it. It has come to pass once the request's status is `canceled`, and the merge can come before it.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltMergeCancelRequested")]
 pub struct BoltMergeCancelRequested {
     ///When the cancel was requested.
@@ -206,13 +182,7 @@ pub struct BoltMergeCancelRequested {
     pub request_number: RequestNumber,
 }
 ///The merge of a bolt's branch was requested, at the commit that its writer judged. A request made again under its number is the same request.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltMergeRequested")]
 pub struct BoltMergeRequested {
     ///When it was requested.
@@ -226,13 +196,7 @@ pub struct BoltMergeRequested {
     pub request_number: RequestNumber,
 }
 ///The status of a request to merge a bolt changed, read from flume's store of the drive, so that Rollway's rules read it from the plan's own store. Its writer copies a status that changes what the rules can do: `canceled`, `merged`, `head-changed`, `rejected` or `failed`. The newest status of a request stands.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltMergeStatusChanged")]
 pub struct BoltMergeStatusChanged {
     ///When the status changed.
@@ -250,13 +214,7 @@ pub struct BoltMergeStatusChanged {
     pub words: ::std::option::Option<::std::string::String>,
 }
 ///A member or an agent moved a bolt in its repository's line. A member's move carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the bolt by its hash, and how far the agent had read, as a member's does. A member's move is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltMoved")]
 pub struct BoltMoved {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -310,13 +268,7 @@ impl ::std::convert::From<Id> for BoltMovedTo {
     }
 }
 ///Rollway took a bolt's owner from it because the member who owned it left the Account, by the entry of the account's ledger that removed them. The bolt and its open units have no owner and are everyone's, and each approval the member gave still counts. Rollway writes it in place of a `v1.BoltOwnerSet` naming no owner, and a reader takes it as the bolt's newest owner, none.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltOwnerRemoved")]
 pub struct BoltOwnerRemoved {
     ///When Rollway took the owner.
@@ -334,13 +286,7 @@ pub struct BoltOwnerRemoved {
     pub units: ::std::vec::Vec<UnownedUnit>,
 }
 ///Rollway set a bolt's owner, a member or none, when it made the bolt or a plan changed it. The bolt's units take that owner.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltOwnerSet")]
 pub struct BoltOwnerSet {
     ///When Rollway set it.
@@ -359,13 +305,7 @@ pub struct BoltOwnerSet {
     pub repository: Repository,
 }
 ///A member or an agent set a bolt's promotion policy, with no signature. The host that wrote the event gives who set it. A bolt with no such event takes its branch's policy.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.BoltPolicySet")]
 pub struct BoltPolicySet {
     ///When it was set.
@@ -427,7 +367,12 @@ pub enum Change {
         unit: Id,
     },
     #[serde(rename = "new-bolt")]
-    NewBolt { bolt: Id, goal: Words, name: Name, repository: Repository },
+    NewBolt {
+        bolt: Id,
+        goal: Words,
+        name: Name,
+        repository: Repository,
+    },
     #[serde(rename = "rename-unit")]
     RenameUnit { name: Name, unit: Id },
     #[serde(rename = "rename-bolt")]
@@ -521,13 +466,7 @@ impl ::std::convert::From<::std::string::String> for Drive {
     }
 }
 ///A member answered an elaboration: approved it, sent it back or dropped it. A yes starts a proposed one, opens a closed one again, or goes on with an open one on another computer, so an elaboration can have more than one. A send back or a drop answers a proposed one alone. An answer to an elaboration that is not as the member read it is refused, since `elaboration_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ElaborationAnswered")]
 pub struct ElaborationAnswered {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -563,6 +502,32 @@ pub enum ElaborationAnsweredFormat {
     #[serde(rename = "rollway-act/1")]
     RollwayAct1,
 }
+///An elaboration was closed: by a member, by the end of its intents, or by its kind once it proposed and has nothing left to do. No answer closes one, and a new yes or a sent note opens it again. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[event(name = "v1.ElaborationEnded")]
+pub struct ElaborationEnded {
+    ///When it was closed.
+    pub at: Time,
+    ///The newest entry of Boom's log when it closed, or 0 where the log was empty.
+    pub boom_entry: i64,
+    ///Who closed it, by the tag `by`: a member, the end of its intents, or its kind.
+    pub closed_by: ElaborationEndedClosedBy,
+    pub elaboration: Id,
+    ///The launch that ran last, by its id, or null where none ran.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub launch: ::std::option::Option<::std::string::String>,
+}
+///Who closed it, by the tag `by`: a member, the end of its intents, or its kind.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "by")]
+pub enum ElaborationEndedClosedBy {
+    #[serde(rename = "member")]
+    Member { member: Member },
+    #[serde(rename = "intents")]
+    Intents,
+    #[serde(rename = "kind")]
+    Kind { kind: Kind },
+}
 ///An elaboration as it stands, by its hash: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON, in UTF-8, of one object. Its fields are `format`, `rollway-elaboration/1`; `elaboration`, its id; `subject`, its newest name; `intents`, in the order of the elaboration's own event, which nobody sorts, with those that joined at the end and without those that left; `kind`, as that event names it, with no version; `based_on`, in the order of that event; and `last_event`, the number, in this store, of the newest event about the elaboration. So of two members who press at once one counts, and a yes that was signed before a close opens nothing after it. No repository is in it. For example, `{"based_on":["9d1f3b5c7e902a4c6e8b0d2f4a6c8e1b"],"elaboration":"0c5e7a1b2d3f4a5b6c7d8e9f00112233","format":"rollway-elaboration/1","intents":["refunds-reach-the-buyer@51f7d3e8a2c6","checkout-in-under-a-minute@7c41d0e2a9b3"],"kind":"ruling","last_event":112,"subject":"Who checks a refund"}` gives `961bf8b2c1077f1828364d486b8816e673e6c836db4b2592f6604f29a726e413`.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[serde(transparent)]
@@ -583,18 +548,15 @@ impl ::std::convert::From<::std::string::String> for ElaborationHash {
         Self(value)
     }
 }
-///Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+///An elaboration, with the kind that runs it. Rollway proposed an intent's next one, and holds it for a member's yes. An intent's first one is written at the yes to the intent, by whoever makes the launch and before the launch: it covers that intent alone, and no `v1.ElaborationAnswered` is written for it, since the yes is Boom's.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ElaborationProposed")]
 pub struct ElaborationProposed {
     ///When it was proposed.
     pub at: Time,
+    ///The elaborations that it is based on, by their ids, in the order that its page shows, and empty where there is none.
+    pub based_on: ::std::vec::Vec<Id>,
+    ///The elaboration's id. For an intent's first elaboration it is the first 32 hexadecimal digits of the SHA-256 digest of the text `first-elaboration:<drive>:<the intent's name>` in UTF-8, so written twice it is one.
     pub elaboration: Id,
     ///The intents that the elaboration covers, one or more, each as Boom cites it.
     pub intents: ::std::vec::Vec<Record>,
@@ -605,6 +567,54 @@ pub struct ElaborationProposed {
     pub place: ::std::option::Option<::std::string::String>,
     ///The elaboration in one line, what it is about: the name that each surface shows of it.
     pub subject: ::std::string::String,
+}
+///A member gave an elaboration another name. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[event(name = "v1.ElaborationRenamed")]
+pub struct ElaborationRenamed {
+    ///When it was renamed.
+    pub at: Time,
+    ///The member who renamed it, by their id.
+    pub by: Member,
+    pub elaboration: Id,
+    ///Its name from now on, in one line, as `subject` of `v1.ElaborationProposed` is.
+    pub subject: ::std::string::String,
+}
+///An elaboration started in flume's place: read from the place's launch in flume's store of the drive. A start ends the one before it. Rollway takes a start only where its cause is what opened the elaboration last, so a computer that comes back late with an older launch starts nothing.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[event(name = "v1.ElaborationStarted")]
+pub struct ElaborationStarted {
+    ///When it started.
+    pub at: Time,
+    ///The member's act that the start rests on, by the tag `type`. `yes`: the newest yes for this elaboration, with no end after it and nothing started by it yet. `intent`: the accept of an intent, for the intent's first elaboration, whose id is worked out from the intent's name and which has no start, no end and no yes of its own. `send`: a member sent notes, or sent a proposal back, which opens a closed elaboration again. It counts only where the elaboration's newest event among its yeses, starts and ends is an end, and the entry is above that end's `boom_entry`.
+    pub cause: ElaborationStartedCause,
+    pub elaboration: Id,
+    ///The launch that runs it, whose id is made from the cause.
+    pub launch: LaunchId,
+    ///flume's place that runs it.
+    pub place: PlaceId,
+    ///The number in flume's store of the drive of the place's launch, its `PlaceLaunched`, that the start was read from.
+    pub seq: Seq,
+}
+///The member's act that the start rests on, by the tag `type`. `yes`: the newest yes for this elaboration, with no end after it and nothing started by it yet. `intent`: the accept of an intent, for the intent's first elaboration, whose id is worked out from the intent's name and which has no start, no end and no yes of its own. `send`: a member sent notes, or sent a proposal back, which opens a closed elaboration again. It counts only where the elaboration's newest event among its yeses, starts and ends is an end, and the entry is above that end's `boom_entry`.
+#[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[serde(tag = "type")]
+pub enum ElaborationStartedCause {
+    #[serde(rename = "yes")]
+    Yes {
+        ///The yes, by the SHA-256 of the signed bytes of its `v1.ElaborationAnswered`, in 64 lowercase hexadecimal digits.
+        act: ::std::string::String,
+    },
+    #[serde(rename = "intent")]
+    Intent {
+        ///The intent that was accepted, by its version.
+        intent: Record,
+    },
+    #[serde(rename = "send")]
+    Send {
+        ///The entry of Boom's log in which the member sent it.
+        entry: i64,
+    },
 }
 ///An entry of the account's ledger, by its leaf's digest as the ledger writes an entry's: `sha256:` and 64 lowercase hexadecimal digits.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -665,6 +675,32 @@ impl ::std::convert::From<::std::string::String> for Installation {
     fn from(value: ::std::string::String) -> Self {
         Self(value)
     }
+}
+///An intent joined an elaboration, which covers it from now on. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[event(name = "v1.IntentJoined")]
+pub struct IntentJoined {
+    ///When it joined.
+    pub at: Time,
+    ///The member who added it, by their id, or null where no member did.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub by: ::std::option::Option<::std::string::String>,
+    pub elaboration: Id,
+    ///The intent, by its version.
+    pub intent: Record,
+}
+///An intent left an elaboration: a member took it off, or the intent was rejected. An intent that a member leaves out before the yes leaves before that yes. Rollway refuses a member who takes off the last one. Where the last one was rejected, the elaboration ends by `v1.ElaborationEnded` with `intents`. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
+#[event(name = "v1.IntentLeft")]
+pub struct IntentLeft {
+    ///When it left.
+    pub at: Time,
+    ///The member who took it off, by their id, or null where it left because a member rejected the intent.
+    #[serde(deserialize_with = "::std::option::Option::deserialize")]
+    pub by: ::std::option::Option<::std::string::String>,
+    pub elaboration: Id,
+    ///The intent, by its version.
+    pub intent: Record,
 }
 ///A kind, by the name the drive gives it and with no version: the launch picks the kind's version.
 #[derive(::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
@@ -756,13 +792,7 @@ pub struct Milestone {
     pub targets: ::std::vec::Vec<Target>,
 }
 ///Each target of a milestone was met at one moment, so it was reached, once and for good. The one that starts the drive's work writes it. Rollway takes it only where the ids of `targets` are exactly those of the targets that the milestone has at that moment, each with the same claim by name and the same channel or installation. The claim's version can be a newer one.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.MilestoneReached")]
 pub struct MilestoneReached {
     ///When it was reached.
@@ -773,13 +803,7 @@ pub struct MilestoneReached {
     pub targets: ::std::vec::Vec<Target>,
 }
 ///The member that a target in words names ended it, by their signed word. Rollway refuses it from anybody else. Nothing else ends such a target, and a target that names a claim is met by what runs, with no event. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.MilestoneTargetEnded")]
 pub struct MilestoneTargetEnded {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -822,13 +846,7 @@ pub struct Milestones {
     pub places: ::std::vec::Vec<MilestonesPlacesItem>,
 }
 ///A member changed the drive's milestones by one change or more, with one signature. The changes apply in their order, and all of them or none. An act on milestones that changed after the member read them is refused, since `milestones_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.MilestonesChanged")]
 pub struct MilestonesChanged {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1099,13 +1117,7 @@ pub enum Policy {
     Manual,
 }
 ///A member answered a whole proposal, signed by their key: approved it, sent it back or dropped it, having read its changes up to the number it names. A yes names each unit it makes or changes with the claims the unit makes hold, each by its version. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ProposalAnswered")]
 pub struct ProposalAnswered {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1143,13 +1155,7 @@ pub enum ProposalAnsweredFormat {
     RollwayAct1,
 }
 ///A member or an agent changed a proposal that waits for an answer, by one act. A member's change carries their signature and no place. An agent's carries its place, and its `signature` and `signers_last_act` are null; it names the proposal by its hash, and how far the agent had read, as a member's does. A change of a proposal that changed after its maker read it is refused, since `proposal_hash` is then another. A member's change is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ProposalChanged")]
 pub struct ProposalChanged {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1208,13 +1214,7 @@ impl ::std::convert::From<::std::string::String> for ProposalHash {
     }
 }
 ///A planning run or an agent proposed a change to the plan: the repositories it covers, why each is due, each bolt it touches, new or open, and each unit it adds, changes, moves or drops, as it leaves them. It gives a reason for each claim that a repository needs no work for, and offers the claims that it plans their places in milestones. A yes approves these too. It waits for a member's answer.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ProposalMade")]
 pub struct ProposalMade {
     ///When it was made.
@@ -1238,13 +1238,7 @@ pub struct ProposalMade {
     pub units: ::std::vec::Vec<ProposedUnit>,
 }
 ///A member answered one part of a proposal, signed by their key: approved it, sent it back or dropped it, having read the proposal's changes up to the number it names. Any member with access answers any part. A yes names each unit of the part it makes or changes with the claims the unit makes hold, and the plan changes once every part has a yes, in one change. A send back returns the proposal to the planner, and each part that the planner leaves as it was keeps its yes. An answer to a proposal that changed after the member read it is refused, whichever part the change touched, since `proposal_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ProposalPartAnswered")]
 pub struct ProposalPartAnswered {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1286,13 +1280,7 @@ pub enum ProposalPartAnsweredFormat {
     RollwayAct1,
 }
 ///Rollway set a proposal's parts, one for each owner of the intents its work comes from, as of one of its changes. Each unit is in the part of the owner of the intent it comes from, and a bolt that holds units of two parts is in each. A proposal of one owner's work has one part, and a reader takes a proposal's newest parts.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.ProposalPartsSet")]
 pub struct ProposalPartsSet {
     ///When Rollway set them.
@@ -1388,13 +1376,7 @@ impl ::std::convert::From<::std::string::String> for Record {
     }
 }
 ///A planning run planned these repositories, from a brief read after the entries of Boom's store that `boom_point` counts. The run writes it with its result alone: in one commit with the proposal, the joined changes and the next elaborations that it writes, after them, or by itself where it proposes nothing, and never at its launch or on its failure.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.RepositoriesPlanned")]
 pub struct RepositoriesPlanned {
     ///When the run wrote it.
@@ -1560,13 +1542,7 @@ pub struct Unit {
     pub words: Words,
 }
 ///A member added a unit to an open bolt. The act holds the unit whole, and names the bolt, `unit.bolt`, as the member read it, by `bolt_hash`. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.UnitAdded")]
 pub struct UnitAdded {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1623,13 +1599,7 @@ pub struct UnitAmendmentClaimsItem {
     pub replaces: ::std::string::String,
 }
 ///A unit merged: sluice landed its change. Read from the place's end in flume's store of the drive.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.UnitMerged")]
 pub struct UnitMerged {
     ///When it merged.
@@ -1643,13 +1613,7 @@ pub struct UnitMerged {
     pub unit: Id,
 }
 ///A unit started in flume's place, from the branch Rollway named: read from the place's launch in flume's store of the drive.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.UnitStarted")]
 pub struct UnitStarted {
     ///When it started.
@@ -1663,13 +1627,7 @@ pub struct UnitStarted {
     pub unit: Id,
 }
 ///A member set what a queued unit waits for. It names the unit as the member read it, by `work_hash` with `dependents` empty. Rollway refuses it for a unit that a waiting proposal touches, since the yes to that proposal would write the old waits again: the member changes them there. It also refuses a `v1.ProposalMade` that changes or moves a unit whose waits were set after the proposal's `point`, and the planning run reads the plan again. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.UnitWaitsSet")]
 pub struct UnitWaitsSet {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1714,7 +1672,12 @@ pub enum Wait {
     #[serde(rename = "merged")]
     Merged { unit: Id },
     #[serde(rename = "channel")]
-    Channel { channel: Channel, component: Component, repository: Repository, unit: Id },
+    Channel {
+        channel: Channel,
+        component: Component,
+        repository: Repository,
+        unit: Id,
+    },
     #[serde(rename = "installation")]
     Installation {
         component: Component,
@@ -1754,13 +1717,7 @@ pub struct Work {
     pub type_: WorkType,
 }
 ///An amendment of a unit whose work has started: newer versions of one claim or more caused it, and it gives the unit's agent the unit's new words and what to change, while the unit's work goes on in its bolt. It names the attempt by its launch, and no place, so it finds the work also before a host has it. Work that has not started takes the newer version with no such event. A split or a cancel of a unit is a change of the plan, and never this event. An attempt's amendments are in the store's order, and each names the one before it in `follows`. The store takes each one, also one written twice or of work that has ended.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.WorkAttemptAmended")]
 pub struct WorkAttemptAmended {
     ///The amendment, whole.
@@ -1776,13 +1733,7 @@ pub struct WorkAttemptAmended {
     pub unit: Id,
 }
 ///A launch of the plan ended. `landed` and `done` leave the work merged: it landed, or the branch already held its change. `dropped`, `refused` and `canceled` bring the work back, and it then waits for a retry or a removal. Each field that an end has not is null.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.WorkAttemptFinished")]
 pub struct WorkAttemptFinished {
     ///When it ended.
@@ -1824,13 +1775,7 @@ pub enum WorkAttemptFinishedOutcome {
     Canceled,
 }
 ///A unit or a bolt of the plan started: the launch that will run it, by the id made for it, the number of the attempt, and the branch it starts from. It is written before the launch is asked for, so it names no place. A reader finds the work's launch, its place and its end by the launch's id alone. A chore starts as a unit does.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.WorkAttemptStarted")]
 pub struct WorkAttemptStarted {
     ///When it started.
@@ -1864,13 +1809,7 @@ impl ::std::convert::From<::std::string::String> for WorkHash {
     }
 }
 ///A member removed a unit or a bolt from the plan, with each unit that goes with it, signed by their key: work that came back, or work that never started. The key that signed it names the member. A removal is refused where the work, or a unit that goes with it, changed after the member read it, since `work_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.WorkRemoved")]
 pub struct WorkRemoved {
     ///Which act it is: the event's name without its version, so that the bytes of one act are never those of another.
@@ -1906,13 +1845,7 @@ pub enum WorkRemovedFormat {
     RollwayAct1,
 }
 ///A member or an agent asked for work to be tried again. It answers one of two things: a launch that ended with nothing merged, and then `request_number` is null; or a bolt's request to merge that has the status `failed` or `rejected`, whose launch has not ended, and then `request_number` is that request's number. A request that comes twice, or late, names an end or a failure that has its answer, and does nothing. Exactly one of `member` and `place` is given, and the other is null. It carries no signature.
-#[derive(
-    ::livestore_schema::Event,
-    ::serde::Deserialize,
-    ::serde::Serialize,
-    Clone,
-    Debug
-)]
+#[derive(::livestore_schema::Event, ::serde::Deserialize, ::serde::Serialize, Clone, Debug)]
 #[event(name = "v1.WorkRetryRequested")]
 pub struct WorkRetryRequested {
     ///When it was asked.
@@ -1980,7 +1913,10 @@ impl ::livestore_schema::SchemaType for Bolt {
             ("goal", <Words as ::livestore_schema::SchemaType>::schema()),
             ("name", <Name as ::livestore_schema::SchemaType>::schema()),
             ("new", <bool as ::livestore_schema::SchemaType>::schema()),
-            ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+            (
+                "repository",
+                <Repository as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
@@ -2012,16 +1948,18 @@ impl ::livestore_schema::SchemaType for BoltMovedFormat {
 impl ::livestore_schema::SchemaType for BoltMovedTo {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::union([
-            ::livestore_schema::value_schema::struct_([
-                ("at", ::livestore_schema::value_schema::literal("first")),
-            ]),
+            ::livestore_schema::value_schema::struct_([(
+                "at",
+                ::livestore_schema::value_schema::literal("first"),
+            )]),
             ::livestore_schema::value_schema::struct_([
                 ("at", ::livestore_schema::value_schema::literal("after")),
                 ("bolt", <Id as ::livestore_schema::SchemaType>::schema()),
             ]),
-            ::livestore_schema::value_schema::struct_([
-                ("at", ::livestore_schema::value_schema::literal("milestones")),
-            ]),
+            ::livestore_schema::value_schema::struct_([(
+                "at",
+                ::livestore_schema::value_schema::literal("milestones"),
+            )]),
         ])
     }
 }
@@ -2130,9 +2068,54 @@ impl ::livestore_schema::SchemaType for ElaborationAnsweredFormat {
         ::livestore_schema::value_schema::literals(["rollway-act/1"])
     }
 }
+impl ::livestore_schema::SchemaType for ElaborationEndedClosedBy {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("by", ::livestore_schema::value_schema::literal("member")),
+                (
+                    "member",
+                    <Member as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([(
+                "by",
+                ::livestore_schema::value_schema::literal("intents"),
+            )]),
+            ::livestore_schema::value_schema::struct_([
+                ("by", ::livestore_schema::value_schema::literal("kind")),
+                ("kind", <Kind as ::livestore_schema::SchemaType>::schema()),
+            ]),
+        ])
+    }
+}
 impl ::livestore_schema::SchemaType for ElaborationHash {
     fn schema() -> ::livestore_schema::ValueSchema {
         <::std::string::String as ::livestore_schema::SchemaType>::schema()
+    }
+}
+impl ::livestore_schema::SchemaType for ElaborationStartedCause {
+    fn schema() -> ::livestore_schema::ValueSchema {
+        ::livestore_schema::value_schema::union([
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("yes")),
+                (
+                    "act",
+                    <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("intent")),
+                (
+                    "intent",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
+            ]),
+            ::livestore_schema::value_schema::struct_([
+                ("type", ::livestore_schema::value_schema::literal("send")),
+                ("entry", <i64 as ::livestore_schema::SchemaType>::schema()),
+            ]),
+        ])
     }
 }
 impl ::livestore_schema::SchemaType for Entry {
@@ -2181,7 +2164,10 @@ impl ::livestore_schema::SchemaType for MergeStatus {
 impl ::livestore_schema::SchemaType for Milestone {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            ("milestone", <Id as ::livestore_schema::SchemaType>::schema()),
+            (
+                "milestone",
+                <Id as ::livestore_schema::SchemaType>::schema(),
+            ),
             ("name", <Name as ::livestore_schema::SchemaType>::schema()),
             (
                 "says",
@@ -2209,15 +2195,11 @@ impl ::livestore_schema::SchemaType for Milestones {
         ::livestore_schema::value_schema::struct_([
             (
                 "new",
-                <::std::vec::Vec<
-                    MilestonesNewItem,
-                > as ::livestore_schema::SchemaType>::schema(),
+                <::std::vec::Vec<MilestonesNewItem> as ::livestore_schema::SchemaType>::schema(),
             ),
             (
                 "places",
-                <::std::vec::Vec<
-                    MilestonesPlacesItem,
-                > as ::livestore_schema::SchemaType>::schema(),
+                <::std::vec::Vec<MilestonesPlacesItem> as ::livestore_schema::SchemaType>::schema(),
             ),
         ])
     }
@@ -2289,9 +2271,15 @@ impl ::livestore_schema::SchemaType for MilestonesHash {
 impl ::livestore_schema::SchemaType for MilestonesNewItem {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            ("milestone", <Id as ::livestore_schema::SchemaType>::schema()),
+            (
+                "milestone",
+                <Id as ::livestore_schema::SchemaType>::schema(),
+            ),
             ("name", <Name as ::livestore_schema::SchemaType>::schema()),
-            ("says", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
+            (
+                "says",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
@@ -2300,28 +2288,61 @@ impl ::livestore_schema::SchemaType for MilestonesPlacesItem {
         ::livestore_schema::value_schema::union([
             ::livestore_schema::value_schema::struct_([
                 ("type", ::livestore_schema::value_schema::literal("channel")),
-                ("channel", <Channel as ::livestore_schema::SchemaType>::schema()),
-                ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
-                ("milestone", <Id as ::livestore_schema::SchemaType>::schema()),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "channel",
+                    <Channel as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "claim",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "milestone",
+                    <Id as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
                 ("target", <Id as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
-                ("type", ::livestore_schema::value_schema::literal("installation")),
-                ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "type",
+                    ::livestore_schema::value_schema::literal("installation"),
+                ),
+                (
+                    "claim",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
                 (
                     "installation",
                     <Installation as ::livestore_schema::SchemaType>::schema(),
                 ),
-                ("milestone", <Id as ::livestore_schema::SchemaType>::schema()),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "milestone",
+                    <Id as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
                 ("target", <Id as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("type", ::livestore_schema::value_schema::literal("none")),
-                ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "claim",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
                 (
                     "why",
                     <::std::string::String as ::livestore_schema::SchemaType>::schema(),
@@ -2338,10 +2359,22 @@ impl ::livestore_schema::SchemaType for Name {
 impl ::livestore_schema::SchemaType for NoWork {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
-            ("looked_at", <NoWorkLookedAt as ::livestore_schema::SchemaType>::schema()),
-            ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
-            ("why", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
+            (
+                "claim",
+                <Record as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "looked_at",
+                <NoWorkLookedAt as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "repository",
+                <Repository as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "why",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
@@ -2350,11 +2383,13 @@ impl ::livestore_schema::SchemaType for NoWorkLookedAt {
         ::livestore_schema::value_schema::struct_([
             (
                 "paths",
-                <::std::vec::Vec<
-                    ::std::string::String,
-                > as ::livestore_schema::SchemaType>::schema(),
+                <::std::vec::Vec<::std::string::String> as ::livestore_schema::SchemaType>::schema(
+                ),
             ),
-            ("revision", <Revision as ::livestore_schema::SchemaType>::schema()),
+            (
+                "revision",
+                <Revision as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
@@ -2534,22 +2569,46 @@ impl ::livestore_schema::SchemaType for Target {
         ::livestore_schema::value_schema::union([
             ::livestore_schema::value_schema::struct_([
                 ("type", ::livestore_schema::value_schema::literal("channel")),
-                ("channel", <Channel as ::livestore_schema::SchemaType>::schema()),
-                ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "channel",
+                    <Channel as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "claim",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
                 ("id", <Id as ::livestore_schema::SchemaType>::schema()),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
             ]),
             ::livestore_schema::value_schema::struct_([
-                ("type", ::livestore_schema::value_schema::literal("installation")),
-                ("claim", <Record as ::livestore_schema::SchemaType>::schema()),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "type",
+                    ::livestore_schema::value_schema::literal("installation"),
+                ),
+                (
+                    "claim",
+                    <Record as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
                 ("id", <Id as ::livestore_schema::SchemaType>::schema()),
                 (
                     "installation",
                     <Installation as ::livestore_schema::SchemaType>::schema(),
                 ),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("type", ::livestore_schema::value_schema::literal("words")),
@@ -2678,24 +2737,40 @@ impl ::livestore_schema::SchemaType for Wait {
             ]),
             ::livestore_schema::value_schema::struct_([
                 ("type", ::livestore_schema::value_schema::literal("channel")),
-                ("channel", <Channel as ::livestore_schema::SchemaType>::schema()),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "channel",
+                    <Channel as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
                 ("unit", <Id as ::livestore_schema::SchemaType>::schema()),
             ]),
             ::livestore_schema::value_schema::struct_([
-                ("type", ::livestore_schema::value_schema::literal("installation")),
-                ("component", <Component as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "type",
+                    ::livestore_schema::value_schema::literal("installation"),
+                ),
+                (
+                    "component",
+                    <Component as ::livestore_schema::SchemaType>::schema(),
+                ),
                 (
                     "installation",
                     <Installation as ::livestore_schema::SchemaType>::schema(),
                 ),
-                ("repository", <Repository as ::livestore_schema::SchemaType>::schema()),
+                (
+                    "repository",
+                    <Repository as ::livestore_schema::SchemaType>::schema(),
+                ),
                 (
                     "soak_seconds",
-                    <::std::option::Option<
-                        i64,
-                    > as ::livestore_schema::SchemaType>::schema(),
+                    <::std::option::Option<i64> as ::livestore_schema::SchemaType>::schema(),
                 ),
                 ("unit", <Id as ::livestore_schema::SchemaType>::schema()),
             ]),
@@ -2710,19 +2785,21 @@ impl ::livestore_schema::SchemaType for Words {
 impl ::livestore_schema::SchemaType for Work {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::struct_([
-            ("id", <::std::string::String as ::livestore_schema::SchemaType>::schema()),
-            ("type", <WorkType as ::livestore_schema::SchemaType>::schema()),
+            (
+                "id",
+                <::std::string::String as ::livestore_schema::SchemaType>::schema(),
+            ),
+            (
+                "type",
+                <WorkType as ::livestore_schema::SchemaType>::schema(),
+            ),
         ])
     }
 }
 impl ::livestore_schema::SchemaType for WorkAttemptFinishedOutcome {
     fn schema() -> ::livestore_schema::ValueSchema {
         ::livestore_schema::value_schema::literals([
-            "landed",
-            "done",
-            "dropped",
-            "refused",
-            "canceled",
+            "landed", "done", "dropped", "refused", "canceled",
         ])
     }
 }
@@ -2799,8 +2876,28 @@ pub const SCHEMA: ::weir_instance::Version<'static> = ::weir_instance::Version {
             "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration answered\",\n  \"description\": \"A member answered an elaboration: approved it, sent it back or dropped it. A yes starts a proposed one, opens a closed one again, or goes on with an open one on another computer, so an elaboration can have more than one. A send back or a drop answers a proposed one alone. An answer to an elaboration that is not as the member read it is refused, since `elaboration_hash` is then another. It is a signed act of the form `rollway-act/1`: the member signs every field of it but `signature`.\",\n  \"x-permission\": \"rollway.answer\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\n    \"format\",\n    \"act\",\n    \"drive\",\n    \"elaboration\",\n    \"elaboration_hash\",\n    \"answer\",\n    \"starts\",\n    \"notes\",\n    \"read_up_to\",\n    \"signers_last_act\",\n    \"signature\",\n    \"at\"\n  ],\n  \"properties\": {\n    \"format\": {\n      \"description\": \"The form of the signed act, with its version.\",\n      \"const\": \"rollway-act/1\"\n    },\n    \"act\": {\n      \"description\": \"Which act it is: the event's name without its version, so that the bytes of one act are never those of another.\",\n      \"const\": \"ElaborationAnswered\"\n    },\n    \"drive\": { \"$ref\": \"shared.schema.json#/$defs/drive\" },\n    \"elaboration\": {\n      \"description\": \"The elaboration that it answers.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"elaboration_hash\": { \"$ref\": \"shared.schema.json#/$defs/elaboration_hash\" },\n    \"answer\": { \"$ref\": \"shared.schema.json#/$defs/answer\" },\n    \"starts\": {\n      \"description\": \"What the yes starts, or null for a send back and a drop, which start nothing: the SHA-256, 64 lowercase hexadecimal characters, of the RFC 8785 canonical JSON, in UTF-8, of the object that holds `subject`, `intents`, `kind` and `repository`, `questions` and `answers` where the card had questions, and `note` where the member wrote one. A yes whose `starts` is null does not count. `subject` is the elaboration's name, as the card shows it. `intents` is a list of each intent that it covers, `<name>@<version>`, in the order of the elaboration's own `intents`, also where there is one. `kind` has its source and its version, such as `boomdrive/research@4`, and `repository` is `<owner>/<name>`. `questions` is the SHA-256, written the same way, of the canonical JSON of the questions' `set`, and `answers` their `answers`, both as version 1 of `formats/questions` gives them. Where the member left every question empty, `answers` is an empty object. `note` is what `notes` holds, left out only where that is empty. For example, `{\\\"intents\\\":[\\\"checkout-in-under-a-minute@7c41d0e2a9b3\\\"],\\\"kind\\\":\\\"boomdrive/research@4\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"A faster checkout\\\"}` gives `9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6`, `{\\\"answers\\\":{\\\"who\\\":{\\\"options\\\":[\\\"second-person\\\"]}},\\\"intents\\\":[\\\"refunds-reach-the-buyer@51f7d3e8a2c6\\\",\\\"checkout-in-under-a-minute@7c41d0e2a9b3\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"questions\\\":\\\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Who checks a refund\\\"}` gives `378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957`, `{\\\"answers\\\":{},\\\"intents\\\":[\\\"refunds-reach-the-buyer@51f7d3e8a2c6\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"questions\\\":\\\"3f1c5b0e9a7d42c8b6e4f0a1d2c3958776655443322110ffeeddccbbaa998877\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Who checks a refund\\\"}` gives `4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4`, and `{\\\"intents\\\":[\\\"the-shop-has-one-rule-on-phone-orders@9e02c4b7d1f3\\\"],\\\"kind\\\":\\\"boomdrive/ruling@7\\\",\\\"note\\\":\\\"Tell the baker first.\\\",\\\"repository\\\":\\\"acme/shop\\\",\\\"subject\\\":\\\"Orders by phone\\\"}` gives `b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090`.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\",\n      \"examples\": [\n        \"9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6\",\n        \"378fd064fc2d684631cbac6928d127a534bda7a5ce5c6f0982f881297c820957\",\n        \"4891052835ae76ef3f00f29384ecc90689b0a4ab78c3306309f7c83be1c2f6f4\",\n        \"b91d480c8cc14de4f790d34af67202a5f332358c4fe25e6f953ddd1aa2ba5090\"\n      ]\n    },\n    \"notes\": {\n      \"description\": \"The member's notes, empty where they wrote none.\",\n      \"$ref\": \"shared.schema.json#/$defs/words\"\n    },\n    \"read_up_to\": { \"$ref\": \"shared.schema.json#/$defs/read_up_to\" },\n    \"signers_last_act\": {\n      \"description\": \"The SHA-256 of the signed bytes of the signer's act before this one in this store, by any key of the same member, in 64 lowercase hexadecimal digits, or null for their first.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{64}$\"\n    },\n    \"signature\": { \"$ref\": \"shared.schema.json#/$defs/act_signature\" },\n    \"at\": { \"description\": \"When it was answered.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ElaborationAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"elaboration_hash\": \"73e48409c89eff4b193cd53546f85060db2fd6545527f8359198b5cbc950e107\",\n      \"answer\": \"approved\",\n      \"starts\": \"63a2fb824a06163f74296a01ac0bf377c4136b66612cfb066bf616e0bda56556\",\n      \"notes\": \"\",\n      \"read_up_to\": {\n        \"number\": 4,\n        \"head\": \"6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEBNfAhwYTr0hwwJdIWT9aDO2ZwHA5kH3M1gKx7+RC28P+fEadTUPaVQQK6gXY\\njvZkzLxunxCX4vcRfCU5DPiDoB\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T10:05:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ElaborationAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"elaboration_hash\": \"73e48409c89eff4b193cd53546f85060db2fd6545527f8359198b5cbc950e107\",\n      \"answer\": \"dropped\",\n      \"starts\": null,\n      \"notes\": \"Not now.\",\n      \"read_up_to\": {\n        \"number\": 4,\n        \"head\": \"6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47\"\n      },\n      \"signers_last_act\": null,\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAECo1zq/gktBzJlUE+2Q77TOIZbbc9u812aBuLgymG9doj+/0F6fdefN4OESmK\\nIv0HL/anMzKYdejldp7B/LyZoJ\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-10T10:05:00Z\"\n    },\n    {\n      \"format\": \"rollway-act/1\",\n      \"act\": \"ElaborationAnswered\",\n      \"drive\": \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"elaboration_hash\": \"9d252e2b038c2bab8bcba5fbf07a7d089c1fb0f0d9db7ba92726bcca9f2d0cc8\",\n      \"answer\": \"approved\",\n      \"starts\": \"e8a4d4d903795d6f8d51366ed761a07353b3e24fe06c4029c3cfb6247449b894\",\n      \"notes\": \"Go on with what a page shows.\",\n      \"read_up_to\": {\n        \"number\": 30,\n        \"head\": \"eabd7d0db6e908bd237d76a63fd8c010ae7be6936ce39129d72cfcdcc6fdf363\"\n      },\n      \"signers_last_act\": \"1c59f328c494b05bd6992cd778928022d167b6599a51fb0796a1a49a4c38e65f\",\n      \"signature\": \"-----BEGIN SSH SIGNATURE-----\\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgc5Stn1fCcDlOFPKXX78coNAe9P\\nSWMjYFhzShclxUWs0AAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\\nNTUxOQAAAEA7UrdogR+klPdvs8g+mJertHlcczG3N4fajLZO39JlpAXVwX62WRcnb2WDQz\\n14pSYRAcahXUroxVvWpF62Ql8E\\n-----END SSH SIGNATURE-----\\n\",\n      \"at\": \"2026-12-17T09:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
+            "ElaborationEnded",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration ended\",\n  \"description\": \"An elaboration was closed: by a member, by the end of its intents, or by its kind once it proposed and has nothing left to do. No answer closes one, and a new yes or a sent note opens it again. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"launch\", \"closed_by\", \"boom_entry\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"launch\": {\n      \"description\": \"The launch that ran last, by its id, or null where none ran.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^lch-[0-9a-f]{32}$\"\n    },\n    \"closed_by\": {\n      \"description\": \"Who closed it, by the tag `by`: a member, the end of its intents, or its kind.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"member\"],\n          \"properties\": {\n            \"by\": { \"const\": \"member\" },\n            \"member\": { \"$ref\": \"shared.schema.json#/$defs/member\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\"],\n          \"properties\": {\n            \"by\": { \"const\": \"intents\" }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"by\", \"kind\"],\n          \"properties\": {\n            \"by\": { \"const\": \"kind\" },\n            \"kind\": { \"$ref\": \"shared.schema.json#/$defs/kind\" }\n          }\n        }\n      ]\n    },\n    \"boom_entry\": {\n      \"description\": \"The newest entry of Boom's log when it closed, or 0 where the log was empty.\",\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 9007199254740991\n    },\n    \"at\": { \"description\": \"When it was closed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"launch\": \"lch-95fc5f28f57ce24c2f1c27802408ebb8\",\n      \"closed_by\": { \"by\": \"member\", \"member\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\" },\n      \"boom_entry\": 9120,\n      \"at\": \"2026-12-16T16:00:00Z\"\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"launch\": \"lch-e6ba5e5a62452ca753d075e043efb54d\",\n      \"closed_by\": { \"by\": \"kind\", \"kind\": \"research\" },\n      \"boom_entry\": 10554,\n      \"at\": \"2026-12-27T18:00:00Z\"\n    },\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"launch\": null,\n      \"closed_by\": { \"by\": \"intents\" },\n      \"boom_entry\": 0,\n      \"at\": \"2026-12-28T12:00:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
             "ElaborationProposed",
-            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration proposed\",\n  \"description\": \"Rollway proposed an intent's next elaboration, the kind that runs it, and holds it for a member's yes.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"subject\", \"intents\", \"kind\", \"place\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"subject\": {\n      \"description\": \"The elaboration in one line, what it is about: the name that each surface shows of it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 80,\n      \"pattern\": \"^[^\\\\r\\\\n]+$\",\n      \"examples\": [\"?\", \"Which acts a member signs, with which of their keys, and what a page says of all\"]\n    },\n    \"intents\": {\n      \"description\": \"The intents that the elaboration covers, one or more, each as Boom cites it.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/record\" }\n    },\n    \"kind\": {\n      \"description\": \"The kind the elaboration runs as.\",\n      \"$ref\": \"shared.schema.json#/$defs/kind\"\n    },\n    \"place\": {\n      \"description\": \"The place of the planning run or the agent that proposed it, or null where none did.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"at\": { \"description\": \"When it was proposed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"subject\": \"Which acts a member signs, and with which key\",\n      \"intents\": [\"members-sign-every-act@5e6f7a8b9c0d\"],\n      \"kind\": \"elaboration\",\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-10T10:00:00Z\"\n    }\n  ]\n}\n",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent's next elaboration proposed\",\n  \"description\": \"An elaboration, with the kind that runs it. Rollway proposed an intent's next one, and holds it for a member's yes. An intent's first one is written at the yes to the intent, by whoever makes the launch and before the launch: it covers that intent alone, and no `v1.ElaborationAnswered` is written for it, since the yes is Boom's.\",\n  \"x-permission\": \"rollway.propose\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"subject\", \"intents\", \"kind\", \"based_on\", \"place\", \"at\"],\n  \"properties\": {\n    \"elaboration\": {\n      \"description\": \"The elaboration's id. For an intent's first elaboration it is the first 32 hexadecimal digits of the SHA-256 digest of the text `first-elaboration:<drive>:<the intent's name>` in UTF-8, so written twice it is one.\",\n      \"$ref\": \"shared.schema.json#/$defs/id\"\n    },\n    \"subject\": {\n      \"description\": \"The elaboration in one line, what it is about: the name that each surface shows of it.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 80,\n      \"pattern\": \"^[^\\\\r\\\\n]+$\",\n      \"examples\": [\"?\", \"Which acts a member signs, with which of their keys, and what a page says of all\"]\n    },\n    \"intents\": {\n      \"description\": \"The intents that the elaboration covers, one or more, each as Boom cites it.\",\n      \"type\": \"array\",\n      \"minItems\": 1,\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/record\" }\n    },\n    \"kind\": {\n      \"description\": \"The kind the elaboration runs as.\",\n      \"$ref\": \"shared.schema.json#/$defs/kind\"\n    },\n    \"based_on\": {\n      \"description\": \"The elaborations that it is based on, by their ids, in the order that its page shows, and empty where there is none.\",\n      \"type\": \"array\",\n      \"items\": { \"$ref\": \"shared.schema.json#/$defs/id\" }\n    },\n    \"place\": {\n      \"description\": \"The place of the planning run or the agent that proposed it, or null where none did.\",\n      \"type\": [\"string\", \"null\"],\n      \"pattern\": \"^[0-9a-f]{32}$\"\n    },\n    \"at\": { \"description\": \"When it was proposed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"subject\": \"Which acts a member signs, and with which key\",\n      \"intents\": [\"members-sign-every-act@5e6f7a8b9c0d\"],\n      \"kind\": \"elaboration\",\n      \"based_on\": [],\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-10T10:00:00Z\"\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"subject\": \"Refunds reach the buyer\",\n      \"intents\": [\"refunds-reach-the-buyer@51f7d3e8a2c6\"],\n      \"kind\": \"research\",\n      \"based_on\": [],\n      \"place\": null,\n      \"at\": \"2026-12-27T09:00:00Z\"\n    },\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"subject\": \"Who checks a refund, and when\",\n      \"intents\": [\n        \"refunds-reach-the-buyer@51f7d3e8a2c6\",\n        \"checkout-in-under-a-minute@7c41d0e2a9b3\"\n      ],\n      \"kind\": \"ruling\",\n      \"based_on\": [\"9c978ff430463f2084c97610d0463ce5\", \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\"],\n      \"place\": \"0af7651916cd43dd8448eb211c80319c\",\n      \"at\": \"2026-12-28T09:00:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "ElaborationRenamed",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration renamed\",\n  \"description\": \"A member gave an elaboration another name. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"subject\", \"by\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"subject\": {\n      \"description\": \"Its name from now on, in one line, as `subject` of `v1.ElaborationProposed` is.\",\n      \"type\": \"string\",\n      \"minLength\": 1,\n      \"maxLength\": 80,\n      \"pattern\": \"^[^\\\\r\\\\n]+$\"\n    },\n    \"by\": {\n      \"description\": \"The member who renamed it, by their id.\",\n      \"$ref\": \"shared.schema.json#/$defs/member\"\n    },\n    \"at\": { \"description\": \"When it was renamed.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"subject\": \"Which acts a member signs, and what a page says of them\",\n      \"by\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"at\": \"2026-12-16T09:00:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "ElaborationStarted",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An elaboration started\",\n  \"description\": \"An elaboration started in flume's place: read from the place's launch in flume's store of the drive. A start ends the one before it. Rollway takes a start only where its cause is what opened the elaboration last, so a computer that comes back late with an older launch starts nothing.\",\n  \"x-permission\": \"rollway.run\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"cause\", \"launch\", \"place\", \"at\", \"seq\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"cause\": {\n      \"description\": \"The member's act that the start rests on, by the tag `type`. `yes`: the newest yes for this elaboration, with no end after it and nothing started by it yet. `intent`: the accept of an intent, for the intent's first elaboration, whose id is worked out from the intent's name and which has no start, no end and no yes of its own. `send`: a member sent notes, or sent a proposal back, which opens a closed elaboration again. It counts only where the elaboration's newest event among its yeses, starts and ends is an end, and the entry is above that end's `boom_entry`.\",\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"act\"],\n          \"properties\": {\n            \"type\": { \"const\": \"yes\" },\n            \"act\": {\n              \"description\": \"The yes, by the SHA-256 of the signed bytes of its `v1.ElaborationAnswered`, in 64 lowercase hexadecimal digits.\",\n              \"type\": \"string\",\n              \"pattern\": \"^[0-9a-f]{64}$\"\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"intent\"],\n          \"properties\": {\n            \"type\": { \"const\": \"intent\" },\n            \"intent\": {\n              \"description\": \"The intent that was accepted, by its version.\",\n              \"$ref\": \"shared.schema.json#/$defs/record\"\n            }\n          }\n        },\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": false,\n          \"required\": [\"type\", \"entry\"],\n          \"properties\": {\n            \"type\": { \"const\": \"send\" },\n            \"entry\": {\n              \"description\": \"The entry of Boom's log in which the member sent it.\",\n              \"type\": \"integer\",\n              \"minimum\": 1,\n              \"maximum\": 9007199254740991\n            }\n          }\n        }\n      ]\n    },\n    \"launch\": {\n      \"description\": \"The launch that runs it, whose id is made from the cause.\",\n      \"$ref\": \"shared.schema.json#/$defs/launch_id\"\n    },\n    \"place\": {\n      \"description\": \"flume's place that runs it.\",\n      \"$ref\": \"shared.schema.json#/$defs/place_id\"\n    },\n    \"at\": { \"description\": \"When it started.\", \"$ref\": \"shared.schema.json#/$defs/time\" },\n    \"seq\": {\n      \"description\": \"The number in flume's store of the drive of the place's launch, its `PlaceLaunched`, that the start was read from.\",\n      \"$ref\": \"shared.schema.json#/$defs/seq\"\n    }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"cause\": {\n        \"type\": \"yes\",\n        \"act\": \"440a1225f2bab619a07d252fd689553514ba83dd8669cac220c2d1c0ea19441c\"\n      },\n      \"launch\": \"lch-95fc5f28f57ce24c2f1c27802408ebb8\",\n      \"place\": \"6ead3efd7912a3fe41d808ae5b985226\",\n      \"at\": \"2026-12-10T10:06:00Z\",\n      \"seq\": 12\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"cause\": { \"type\": \"intent\", \"intent\": \"refunds-reach-the-buyer@51f7d3e8a2c6\" },\n      \"launch\": \"lch-e6ba5e5a62452ca753d075e043efb54d\",\n      \"place\": \"2c56bd251b61be155c0cb09570c3d2db\",\n      \"at\": \"2026-12-27T09:01:00Z\",\n      \"seq\": 140\n    },\n    {\n      \"elaboration\": \"9c978ff430463f2084c97610d0463ce5\",\n      \"cause\": { \"type\": \"send\", \"entry\": 10555 },\n      \"launch\": \"lch-cf7779aa1b6e28f0a6ef0367ef0c7fdf\",\n      \"place\": \"6e919df69c72bdc9b24520ad356ef644\",\n      \"at\": \"2026-12-28T10:00:00Z\",\n      \"seq\": 171\n    }\n  ]\n}\n",
+        ),
+        (
+            "IntentJoined",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent joined an elaboration\",\n  \"description\": \"An intent joined an elaboration, which covers it from now on. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"intent\", \"by\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"intent\": {\n      \"description\": \"The intent, by its version.\",\n      \"$ref\": \"shared.schema.json#/$defs/record\"\n    },\n    \"by\": {\n      \"description\": \"The member who added it, by their id, or null where no member did.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"at\": { \"description\": \"When it joined.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b\",\n      \"intent\": \"a-page-says-who-signed@2c4e6a8b0d1f\",\n      \"by\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"at\": \"2026-12-16T09:05:00Z\"\n    }\n  ]\n}\n",
+        ),
+        (
+            "IntentLeft",
+            "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"An intent left an elaboration\",\n  \"description\": \"An intent left an elaboration: a member took it off, or the intent was rejected. An intent that a member leaves out before the yes leaves before that yes. Rollway refuses a member who takes off the last one. Where the last one was rejected, the elaboration ends by `v1.ElaborationEnded` with `intents`. It carries no signature: nothing starts by it and nothing merges, and a member can undo it.\",\n  \"x-permission\": \"rollway.plan\",\n  \"type\": \"object\",\n  \"additionalProperties\": false,\n  \"required\": [\"elaboration\", \"intent\", \"by\", \"at\"],\n  \"properties\": {\n    \"elaboration\": { \"$ref\": \"shared.schema.json#/$defs/id\" },\n    \"intent\": {\n      \"description\": \"The intent, by its version.\",\n      \"$ref\": \"shared.schema.json#/$defs/record\"\n    },\n    \"by\": {\n      \"description\": \"The member who took it off, by their id, or null where it left because a member rejected the intent.\",\n      \"type\": [\"string\", \"null\"],\n      \"minLength\": 1,\n      \"maxLength\": 200\n    },\n    \"at\": { \"description\": \"When it left.\", \"$ref\": \"shared.schema.json#/$defs/time\" }\n  },\n  \"examples\": [\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"intent\": \"checkout-in-under-a-minute@7c41d0e2a9b3\",\n      \"by\": \"mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40\",\n      \"at\": \"2026-12-28T09:30:00Z\"\n    },\n    {\n      \"elaboration\": \"f2852deb9772e669914954a14e171790\",\n      \"intent\": \"refunds-reach-the-buyer@51f7d3e8a2c6\",\n      \"by\": null,\n      \"at\": \"2026-12-28T12:00:00Z\"\n    }\n  ]\n}\n",
         ),
         (
             "MilestoneReached",

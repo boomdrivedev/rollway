@@ -1,69 +1,134 @@
 # next-elaborations Specification
 
 ## Purpose
-An intent's next elaboration as Rollway's planning object: the rules that judge its proposal and a member's answer to it, its state machine, and the table of Rollway's store that holds it.
+An elaboration as Rollway's planning object: the rules that judge its proposal, a member's answers to it, its starts, its ends, its name and its intents, its state machine, and the table of Rollway's store that holds it.
 
 ## Requirements
 
-### Requirement: An elaboration's proposal and its answer are acts that the rules judge
+### Requirement: The events of an elaboration are acts that the rules judge
 
-The rules SHALL read `v1.ElaborationProposed` and `v1.ElaborationAnswered` as acts, and judge each against the next elaborations as they stand, beside the plan and its proposals. A taken act SHALL leave the plan and the proposals as they stood, and a refused act SHALL leave the next elaborations as they stood too.
+The rules SHALL read `v1.ElaborationProposed`, `v1.ElaborationAnswered`, `v1.ElaborationStarted`, `v1.ElaborationEnded`, `v1.ElaborationRenamed`, `v1.IntentJoined` and `v1.IntentLeft` as acts, and judge each against the elaborations as they stand. A taken act SHALL leave the plan and the proposals as they stood, and a refused act SHALL leave the elaborations as they stood too (`rollway-keeps-each-elaborations-life-and-the-place-that-runs-it`).
 
 #### Scenario: An elaboration proposed beside a waiting proposal
 
-- **WHEN** a next elaboration is proposed while a proposal waits
+- **WHEN** an elaboration is proposed while a proposal waits
 - **THEN** the rules take it, the elaboration waits, and the plan and the proposals are as they stood
 
 ### Requirement: A next elaboration has a subject and covers one or more intents
 
-A next elaboration SHALL have a subject, what it is about in one line of 1 to 80 characters, and SHALL cover one or more intents, each by its version (`an-elaboration-covers-one-or-more-intents-and-curation-gathers-them`). An event of another form SHALL be refused where it is written. The standing SHALL give each next elaboration by its `elaboration`, `subject`, `intents`, `kind` and `state`.
+A next elaboration SHALL have a subject, what it is about in one line of 1 to 80 characters, and SHALL cover one or more intents, each by its version (`an-elaboration-covers-one-or-more-intents-and-curation-gathers-them`). An event of another form SHALL be refused where it is written. The standing SHALL give each by its `elaboration`, `subject`, `intents`, `kind`, `state` and `last_event`, and by `based_on`, `yes`, `launch` and `ended` where it has them.
 
 #### Scenario: An elaboration of two intents
 
 - **WHEN** a next elaboration of two intents is proposed, and none of either waits
 - **THEN** the rules take it, and the standing gives it waiting, with its subject and both intents, each at its version
 
-### Requirement: An intent has at most one next elaboration waiting
+### Requirement: A name is taken once under an intent
 
-The rules SHALL take a proposed next elaboration only where its id names no next elaboration and no next elaboration that waits covers any of its intents, at any version. The refusal SHALL name each of its intents that has one waiting, and that one. The next elaboration that is taken SHALL wait, with its subject, its intents, its kind and its place.
+Any number of an intent's elaborations SHALL wait at once, each for its own answer. The rules SHALL refuse one whose name another has under one of its intents, matched by the intent's name at any version, while that other one waits or is open (`rollway-takes-each-elaboration-of-an-intent-with-its-own-answer`). They SHALL hold a new name, an intent that joins and one that opens again to the same. The words SHALL name the elaboration that has the name.
 
-#### Scenario: A second elaboration of a waiting intent
+#### Scenario: Another name beside one that waits
 
-- **WHEN** a next elaboration of `members-sign-every-act@5e6f7a8b9c0d` waits, and one of `members-sign-every-act@0a1b2c3d4e5f` is proposed
-- **THEN** the rules refuse it under the rule that an intent waits
+- **WHEN** an elaboration of `refunds-reach-the-buyer` waits, and one of another name is proposed under that intent
+- **THEN** the rules take it, and both wait
 
-#### Scenario: An elaboration of two intents, one of which waits
+#### Scenario: One of two intents has the name
 
-- **WHEN** a next elaboration of `members-sign-every-act` waits, and one of `a-drive-trusts-its-acts` and `members-sign-every-act` is proposed
-- **THEN** the rules refuse it under the rule that an intent waits, in words that name `members-sign-every-act` and the elaboration that waits
+- **WHEN** an elaboration of `members-sign-every-act` waits, and one of the same name of `a-drive-trusts-its-acts` and `members-sign-every-act` is proposed
+- **THEN** the rules refuse it under the rule that a name is taken, in words that name `members-sign-every-act` and the elaboration that waits
 
 #### Scenario: An id that names an elaboration
 
-- **WHEN** a next elaboration is proposed under the id of one already proposed
+- **WHEN** an elaboration is proposed under the id of one already proposed
 - **THEN** the rules refuse it under the rule that an elaboration exists
 
-### Requirement: An answer ends a waiting elaboration
+### Requirement: An intent's first elaboration has one id
 
-The rules SHALL take an answer only on a next elaboration that waits, which it then leaves approved, sent back or dropped. They SHALL refuse an answer to no next elaboration, and to one that does not wait. Once it is answered, each of its intents SHALL be free for a new one.
+The id of an intent's first elaboration SHALL be the first 32 hexadecimal digits of the SHA-256 of `first-elaboration:<drive>:<the intent's name>`, so that one proposed twice is one. The rules SHALL give it, for the command line and for the module alike.
+
+#### Scenario: The first elaboration of a published drive
+
+- **WHEN** the id is made for the drive `7c9e6679-7425-40de-944b-e07fc1f90ae7` and the intent `refunds-reach-the-buyer` at any version
+- **THEN** it is `9c978ff430463f2084c97610d0463ce5`
+
+### Requirement: A yes opens an elaboration, and a no ends a proposed one
+
+The rules SHALL take a yes to an elaboration that waits, to a closed one, which it opens again, and to an open one, which a member goes on with. They SHALL take a send back and a drop of a waiting one alone, which then ends for good. They SHALL refuse an answer to no elaboration, and any act on one that was sent back or dropped.
+
+#### Scenario: A closed elaboration opened again
+
+- **WHEN** a member closes an elaboration and signs a yes to it as it then stands
+- **THEN** the rules take the yes, and the elaboration is open
 
 #### Scenario: An elaboration answered twice
 
-- **WHEN** a member approves a waiting next elaboration, and then drops it
+- **WHEN** a member approves a waiting elaboration, and then drops it
 - **THEN** the rules take the yes, and refuse the drop under the rule that an elaboration does not wait
 
 #### Scenario: A new elaboration after a send back
 
-- **WHEN** a member sends a next elaboration back, and a new one of the same intent is then proposed
+- **WHEN** a member sends an elaboration back, and a new one of the same name and intent is then proposed
 - **THEN** the rules take both, and the new one waits
+
+### Requirement: An elaboration starts only by what opened it last
+
+`v1.ElaborationStarted` SHALL name its `cause`. The rules SHALL take the cause `yes` only where it is the newest yes, and no start and no end came after it; `intent` only for that intent's first elaboration, by its id on the store's drive, with no yes, start or end; and `send` only where the elaboration is closed and the entry is above the `boom_entry` of its end. A start SHALL end the start before it.
+
+#### Scenario: A computer that comes back late
+
+- **WHEN** a member closes an elaboration, and a start then comes that rests on the yes before the close
+- **THEN** the rules refuse it under the rule that nothing opened the elaboration, and it stays closed
+
+#### Scenario: A note sent after a yes opened it again
+
+- **WHEN** a yes opened a closed elaboration, and a start comes by an entry of Boom's log after the close
+- **THEN** the rules refuse it, also before that yes has its start
+
+#### Scenario: An intent accepted while a proposed elaboration covers it
+
+- **WHEN** a start by the intent names an elaboration that was proposed under another id than the intent's first
+- **THEN** the rules refuse it, and the elaboration waits for its own yes
+
+### Requirement: One act gives one launch of an elaboration
+
+The id of an elaboration's launch SHALL be `lch-` and the first 32 hexadecimal digits of the SHA-256 of `elaboration:<drive>:<elaboration>:` and the start's cause: `yes:<sha256>`, `intent:<name>@<version>` or `send:<entry>`. The rules SHALL give it, for the command line and for the module alike.
+
+#### Scenario: The launch of a published start
+
+- **WHEN** the id is made for the drive `7c9e6679-7425-40de-944b-e07fc1f90ae7`, the elaboration `9c978ff430463f2084c97610d0463ce5` and the entry 10555
+- **THEN** it is `lch-cf7779aa1b6e28f0a6ef0367ef0c7fdf`
+
+### Requirement: An elaboration ends by a member, its intents or its kind
+
+`v1.ElaborationEnded` SHALL close an elaboration that waits or is open, and the rules SHALL refuse the end of a closed one. They SHALL refuse the end by a kind whose launch is not the one that ran last, so that an older launch that ends late closes nothing. A yes made before the end SHALL start nothing after it.
+
+#### Scenario: An older launch ends late
+
+- **WHEN** an elaboration's second launch runs, and its kind ends it from the first
+- **THEN** the rules refuse the end under the rule that a launch is not the last
+
+### Requirement: An intent joins and leaves an elaboration
+
+An intent that joins SHALL stand last in the elaboration's list, and the rules SHALL refuse one that it covers already. They SHALL refuse a member who takes off the last intent. A last intent that was rejected, which leaves with no member, SHALL leave, and the elaboration then ends by its intents.
+
+#### Scenario: The last intent
+
+- **WHEN** a member takes the one intent off an elaboration, and then that intent is rejected
+- **THEN** the rules refuse the first under the rule that an intent is the last, and take the second
 
 ### Requirement: An answer names the elaboration as its member read it
 
-Each answer to a next elaboration, a send back and a drop too, SHALL name it by `elaboration_hash`: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON of `format`, `rollway-elaboration/1`, `elaboration`, `subject`, `intents` in the order of its event, and `kind` as its event names it, with no version. The rules SHALL refuse an answer that names another, under the rule that an elaboration changed since it was read.
+Each answer to an elaboration, a no too, SHALL name it by `elaboration_hash`: the SHA-256, in 64 lowercase hexadecimal digits, of the RFC 8785 JSON of `format`, `rollway-elaboration/1`, `elaboration`, its newest `subject`, `intents` in its event's order with those that joined last, `kind` with no version, `based_on`, and `last_event`, the store's number of the newest event about it. The rules SHALL refuse an answer that names another hash.
 
 #### Scenario: The published hash
 
 - **WHEN** the hash is made of the elaboration that `crates/rules/tests/starts/cases.json` gives under `elaborations`
 - **THEN** it is the table's digest, whatever answer the elaboration has
+
+#### Scenario: Two members press at once
+
+- **WHEN** two members sign a yes to one elaboration as it stood before either
+- **THEN** the first in the store's order counts, and the second is refused under the rule that an elaboration changed since it was read
 
 ### Requirement: A yes says what it starts, and no other answer does
 
@@ -107,25 +172,25 @@ Where one yes accepts several intents, each accept SHALL carry the same `starts`
 - **WHEN** the second intent is accepted with no `starts`, with another digest, or at another version
 - **THEN** the start still waits for it
 
-### Requirement: The next elaborations keep their shape after each taken act
+### Requirement: The elaborations keep their shape after each taken act
 
-After each act that the rules take, each intent SHALL have at most one next elaboration waiting, and no next elaboration SHALL leave the state that an answer gave it.
+After each act that the rules take, no two elaborations of one name under one intent SHALL wait or be open, no elaboration SHALL wait again once it left that state, and one sent back or dropped SHALL not change.
 
 #### Scenario: Any sequence of taken acts
 
 - **WHEN** any sequence of acts, elaborations' acts among them, is judged from an empty standing, each against what the acts before it left
-- **THEN** after each act that the rules take, the next elaborations hold each of these properties
+- **THEN** after each act that the rules take, the elaborations hold each of these properties
 
 ### Requirement: The store holds each next elaboration as the rules leave it
 
-The store's table `next_elaborations` SHALL hold, for each next elaboration that the rules took, its id, its subject, its intents, its kind, its place, its state and when it was proposed, and, once answered, its notes, its signature and when it was answered. An event that the rules refuse in the store's order SHALL be passed over.
+The store's table `next_elaborations` SHALL hold each elaboration that the rules took, as the standing gives it, with its place and when it was proposed, the notes, the signature and the time of its newest answer, the place and the time of its newest start, and, while it is closed, when it closed. An event that the rules refuse in the store's order SHALL be passed over. A start that the rules take SHALL raise the position in flume's store by its `seq`, as a unit's start does.
 
 #### Scenario: Read back as written
 
 - **WHEN** a next elaboration is proposed, and a member then approves it with notes
 - **THEN** the table holds one row: the elaboration, approved, with its subject, its intents, its kind, its place, the notes and the signature
 
-#### Scenario: Two hosts propose for one intent
+#### Scenario: Two hosts propose one name for one intent
 
-- **WHEN** the store's order holds two `v1.ElaborationProposed` for one intent, each made on its own host
-- **THEN** the table holds the first, waiting, and no row of the second, and `passed_over` holds the second event under `intent-waits`
+- **WHEN** the store's order holds two `v1.ElaborationProposed` of one name for one intent, each made on its own host
+- **THEN** the table holds the first, waiting, and no row of the second, and `passed_over` holds the second event under `elaboration-name-taken`

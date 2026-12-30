@@ -1,6 +1,6 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
 //! of its events. Each act, of the
-//! plan, of a proposal or its parts, of an intent's next elaboration, of
+//! plan, of a proposal or its parts, of an elaboration, of
 //! a bolt's owner or of the drive's milestones, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
@@ -80,6 +80,11 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::UnitMerged, _>(judging(&by))
         .materialize::<v1::ElaborationProposed, _>(judging(&by))
         .materialize::<v1::ElaborationAnswered, _>(judging(&by))
+        .materialize::<v1::ElaborationStarted, _>(judging(&by))
+        .materialize::<v1::ElaborationEnded, _>(judging(&by))
+        .materialize::<v1::ElaborationRenamed, _>(judging(&by))
+        .materialize::<v1::IntentJoined, _>(judging(&by))
+        .materialize::<v1::IntentLeft, _>(judging(&by))
         .materialize::<v1::BoltPolicySet, _>(judging(&by))
         .materialize::<v1::BoltApproved, _>(judging(&by))
         .materialize::<v1::BoltOwnerSet, _>(judging(&by))
@@ -226,7 +231,7 @@ fn ruled(by: &By, context: &MaterializeContext<'_>) -> Result<Vec<SqlStatement>,
     let last = last.map(|(member, act)| tables::last_act(member, act));
     let mut after = before.clone();
     let number = unsigned(event.seq_num.global);
-    let mut statements = match judge_shown(&mut after, &act, number, signed) {
+    let mut statements = match judge_shown(&mut after, &act, &by.drive, number, signed) {
         Err(refusal) => vec![passed(context, refusal.rule, &refusal.words)],
         Ok(not_judged) => {
             let seq = event.args["seq"].as_i64();
@@ -335,11 +340,18 @@ fn named_at(name: &str) -> Option<Named> {
         v1::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
         v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
-        v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
+        v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
+            [None, None, None, PLACE, None, None]
+        }
+        v1::ElaborationRenamed::NAME | v1::IntentJoined::NAME | v1::IntentLeft::NAME => {
+            [None, None, None, None, BY, None]
+        }
         v1::ElaborationAnswered::NAME
         | v1::MilestonesChanged::NAME
         | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, SIGNATURE],
-        v1::MilestoneReached::NAME => [None, None, None, None, None, None],
+        v1::ElaborationEnded::NAME | v1::MilestoneReached::NAME => {
+            [None, None, None, None, None, None]
+        }
         _ => return None,
     })
 }
@@ -465,8 +477,8 @@ fn taken_away(
 /// proposal on each bolt and unit that its yes makes, with when each unit
 /// entered the plan; when a unit added entered it; a start's place and
 /// branch, and a merge's revision; a close's branch and
-/// revision; a next elaboration's place and time; its answer's notes,
-/// signature and time; who set a bolt's policy and when; an approval's
+/// revision; an elaboration's place and time; its answer's notes,
+/// signature and time; its start's place and time, and the time of its end; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
 /// time; and a part's answer's row, with its owner, answer, the change that it
@@ -475,8 +487,9 @@ fn taken_away(
 /// The end of a unit's launch sets where that try ran, or the revision at
 /// which it merged, and a retry sets when it was asked for. A target in words
 /// ended gives its row, and a milestone reached sets with which targets and
-/// when. A bolt moved, held or released, a unit's waits set, work dropped and a
-/// change of the milestones set no column of their own.
+/// when. A bolt moved, held or released, a unit's waits set, work dropped, a
+/// change of the milestones, an elaboration's new name and an intent that joins
+/// or leaves one set no column of their own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -594,13 +607,27 @@ fn event_columns(
             &["elaboration"],
         )],
         Act::AnswerElaboration(_) => vec![SqlStatement::new(
-            "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ? WHERE elaboration = ?",
+            "UPDATE next_elaborations SET notes = ?, signature = ?, answered = ?, closed = NULL WHERE elaboration = ?",
             [
                 argument(args, "notes"),
                 argument(args, "signature"),
                 argument(args, "at"),
                 argument(args, "elaboration"),
             ],
+        )],
+        Act::StartElaboration(_) => vec![at(
+            "ran_in = ?, started = ?, closed = NULL",
+            "next_elaborations",
+            "elaboration = ?",
+            &["place", "at"],
+            &["elaboration"],
+        )],
+        Act::EndElaboration(_) => vec![at(
+            "closed = ?",
+            "next_elaborations",
+            "elaboration = ?",
+            &["at"],
+            &["elaboration"],
         )],
         Act::SetPolicy(_) => vec![at(
             "policy_by = ?, policy_at = ?",
@@ -662,7 +689,10 @@ fn event_columns(
             &["targets", "at"],
             &["milestone"],
         )],
-        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) | Act::ChangeMilestones(_) => {
+        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) | Act::RenameElaboration(_)
+        | Act::JoinIntent(_)
+        | Act::LeaveIntent(_)
+        | Act::ChangeMilestones(_) => {
             Vec::new()
         }
     }

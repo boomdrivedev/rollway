@@ -145,7 +145,7 @@ impl Acts {
     ) -> Result<Option<String>, String> {
         let act = Act::from_event(name, args.clone()).map_err(|why| why.to_string())?;
         let number = self.number + 1;
-        let taken = judge_shown(&mut self.standing, &act, number, checked);
+        let taken = judge_shown(&mut self.standing, &act, &self.drive, number, checked);
         taken.map_err(|refusal| refusal.words)
     }
 

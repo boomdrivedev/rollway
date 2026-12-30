@@ -66,6 +66,15 @@ The module SHALL give `starts`, which takes an elaboration as its card shows it 
 - **WHEN** a JavaScript host gives `starts` each example of `crates/rules/tests/starts/cases.json` with no accept
 - **THEN** it gives the example's text and digest, byte for byte, and each of the elaboration's intents as waited for
 
+### Requirement: The module gives an elaboration's ids
+
+The module SHALL give `first_elaboration`, the id of an intent's first elaboration on a drive, and `elaboration_launch`, the id of an elaboration's launch by the cause of its start. Both SHALL be the functions that the command line's rules hold.
+
+#### Scenario: The launch of a published start in a JavaScript host
+
+- **WHEN** a JavaScript host gives `elaboration_launch` the drive, the elaboration and the cause of the published example of `v1.ElaborationStarted`
+- **THEN** it gives the example's `launch`
+
 ### Requirement: The module judges a store's event with its signature
 
 The module SHALL give `judge_event`, which judges an event of a store with its signature, by the check that the command line makes. It SHALL give the verdict, the key's fingerprint, the member who signed, and the hash to keep as that member's last act. An act that does not count SHALL be refused under `act-not-counted`, and one that the ledger does not let anybody judge under `act-not-judged`, which says neither that it counts nor that it does not. Neither SHALL change the standing.

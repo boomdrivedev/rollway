@@ -9,7 +9,9 @@ use wasm_bindgen::prelude::*;
 
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
-/// proposals, and gives the verdict's JSON text. It reads no signature, so a
+/// proposals, and gives the verdict's JSON text. It knows no drive, so it takes
+/// the start of an elaboration by the accept of an intent as that of the
+/// intent's first. It reads no signature, so a
 /// page asks it what an act would do, and `judge_event` judges the events of
 /// a store. Throws an `Error` whose
 /// words say why where a text cannot be read.
@@ -261,6 +263,22 @@ pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<Str
 #[wasm_bindgen]
 pub fn check_act(standing: &str, act: &str, log: &str) -> Result<String, JsError> {
     crate::check_act_json(standing, act, log).map_err(|words| JsError::new(&words))
+}
+
+/// Gives the id of the first elaboration on `drive` of the intent `intent`,
+/// by its name, with its version or without, so that one proposed twice is one.
+#[wasm_bindgen]
+pub fn first_elaboration(drive: &str, intent: &str) -> String {
+    crate::elaborations::first_elaboration(drive, intent)
+}
+
+/// Gives the id of the launch of the elaboration `elaboration` of `drive` that
+/// rests on `cause`, the JSON text of the `cause` of its `v1.ElaborationStarted`,
+/// so that one act gives one launch on every computer. Throws an `Error` whose
+/// words say why where the text cannot be read.
+#[wasm_bindgen]
+pub fn elaboration_launch(drive: &str, elaboration: &str, cause: &str) -> Result<String, JsError> {
+    crate::elaboration_launch_json(drive, elaboration, cause).map_err(|words| JsError::new(&words))
 }
 
 /// Gives what the yes to an elaboration starts, as `starts` of the signed

@@ -159,8 +159,15 @@ fn row(
             Some("/approver"),
             Some("/signature"),
         ],
-        v1::ElaborationProposed::NAME => [None, None, None, Some("/place"), None, None],
-        v1::MilestoneReached::NAME => [None, None, None, None, None, None],
+        v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
+            [None, None, None, Some("/place"), None, None]
+        }
+        v1::ElaborationRenamed::NAME | v1::IntentJoined::NAME | v1::IntentLeft::NAME => {
+            [None, None, None, None, Some("/by"), None]
+        }
+        v1::ElaborationEnded::NAME | v1::MilestoneReached::NAME => {
+            [None, None, None, None, None, None]
+        }
         v1::ElaborationAnswered::NAME
         | v1::MilestonesChanged::NAME
         | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, Some("/signature")],
@@ -359,28 +366,29 @@ fn a_proposal_worked_and_one_refused() {
     held_in_a_store(events);
 }
 
-/// A next elaboration proposed, a second of its intent at another version
-/// refused under `intent-waits`, a yes to the first, and then a new one of
-/// the intent taken: the tables hold the next elaborations that the rules
+/// An elaboration proposed, a second of its name under its intent at another
+/// version refused under `elaboration-name-taken`, a drop of the first, and then
+/// a new one of the name taken: the tables hold the next elaborations that the rules
 /// leave after each, and the refused one is passed over.
 #[test]
 fn an_elaboration_answered_and_one_refused() {
     let propose = |b, d| Seed {
         kind: 12,
         b,
-        c: 1,
+        c: 2,
         d,
         ..Seed::default()
     };
     let seeds = [
         propose(0, 0),
-        propose(1, 1),
+        propose(1, 2),
         Seed {
             kind: 13,
+            b: 2,
             c: 1,
             ..Seed::default()
         },
-        propose(1, 1),
+        propose(1, 2),
     ];
     let events = generate::sequence(&seeds);
     let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
@@ -399,8 +407,62 @@ fn an_elaboration_answered_and_one_refused() {
     }
     assert_eq!(judged.refused.len(), 1, "{:?}", judged.refused);
     assert_eq!(judged.refused[0].number, 2);
-    assert_eq!(judged.refused[0].rule, "intent-waits");
+    assert_eq!(judged.refused[0].rule, "elaboration-name-taken");
     assert_eq!(judged.standing.elaborations.len(), 2);
+    held_in_a_store(events);
+}
+
+/// An elaboration's whole life: an intent's first starts by the intent, is
+/// renamed, closes, opens again by what a member sent and by a yes, starts by
+/// that yes, takes an intent and loses one. The tables hold after each event
+/// what the rules leave.
+#[test]
+fn an_elaborations_life() {
+    let on = |b, c, d| Seed {
+        kind: 13,
+        b,
+        c,
+        d,
+        ..Seed::default()
+    };
+    let seeds = [
+        Seed {
+            kind: 12,
+            c: 1,
+            ..Seed::default()
+        },
+        on(0x80, 1, 0),
+        on(0x85, 1, 1),
+        on(0x83, 1, 9),
+        on(0x80, 1, 0),
+        on(0x83, 2, 20),
+        on(0, 0, 0),
+        on(0x80, 1, 0),
+        on(0x86, 1, 0),
+        on(0x87, 0, 0),
+    ];
+    let events = generate::sequence(&seeds);
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused, [], "{events:?}");
+    let names: Vec<&str> = events.iter().map(|event| event.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "v1.ElaborationProposed",
+            "v1.ElaborationStarted",
+            "v1.ElaborationRenamed",
+            "v1.ElaborationEnded",
+            "v1.ElaborationStarted",
+            "v1.ElaborationEnded",
+            "v1.ElaborationAnswered",
+            "v1.ElaborationStarted",
+            "v1.IntentJoined",
+            "v1.IntentLeft",
+        ]
+    );
     held_in_a_store(events);
 }
 

@@ -33,7 +33,7 @@
       "act": "ElaborationAnswered",
       "drive": "local",
       "elaboration": "c0000000000000000000000000000001",
-      "elaboration_hash": "b9973517f26067cbac9443c4e691e91ea2d755152ede244e854bcbf00f1a5622",
+      "elaboration_hash": "98e9a4896e399ab0b8e42282bfcc93a1b4631af90424831ba93aa1a29a6544a0",
       "answer": "approved",
       "starts": "9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6",
       "notes": "Run it as research first.",

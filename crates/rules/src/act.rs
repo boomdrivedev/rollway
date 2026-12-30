@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal, on the drive's
-//! milestones or on an intent's next elaboration: twenty-four events of Rollway's store, each read with
+//! milestones or on an elaboration: twenty-eight events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -7,11 +7,14 @@ use serde::de::{DeserializeOwned, IgnoredAny};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::elaborations::Cause;
 use crate::events::v1;
 use crate::milestones::{MilestoneChange, Offered, Target};
+use crate::plan::ClosedBy;
 use crate::plan::{present, NewUnit, OwnerSource, Policy, Wait};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 use crate::reasons::NoWork;
+use crate::signed::act_hash;
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
 /// elaboration.
@@ -44,11 +47,21 @@ pub enum Act {
     Retry(Retry),
     /// `v1.WorkRemoved`: a member's removal of work from the plan.
     Remove(Remove),
-    /// `v1.ElaborationProposed`: an intent's next elaboration proposed
+    /// `v1.ElaborationProposed`: an elaboration proposed
     /// (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
     ProposeElaboration(ProposeElaboration),
     /// `v1.ElaborationAnswered`.
     AnswerElaboration(AnswerElaboration),
+    /// `v1.ElaborationStarted`.
+    StartElaboration(StartElaboration),
+    /// `v1.ElaborationEnded`.
+    EndElaboration(EndElaboration),
+    /// `v1.ElaborationRenamed`.
+    RenameElaboration(RenameElaboration),
+    /// `v1.IntentJoined`: an intent that an elaboration covers from now on.
+    JoinIntent(IntentOf),
+    /// `v1.IntentLeft`: an intent that an elaboration covers no more.
+    LeaveIntent(IntentOf),
     /// `v1.BoltPolicySet`: a bolt's promotion policy set.
     SetPolicy(SetPolicy),
     /// `v1.BoltApproved`: one head of a bolt approved.
@@ -319,6 +332,9 @@ pub struct ProposeElaboration {
     pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
+    /// The elaborations that it is based on, by their ids, in the order that
+    /// its page shows.
+    pub based_on: Vec<String>,
 }
 
 /// The arguments of `v1.ElaborationAnswered` that the rules read.
@@ -333,6 +349,52 @@ pub struct AnswerElaboration {
     /// any other answer.
     #[serde(deserialize_with = "present")]
     pub starts: Option<String>,
+    /// The hash of the signed act, by which a start names a yes. It is no
+    /// argument of the event: [`Act::from_event`] makes it.
+    #[serde(skip)]
+    pub act: String,
+}
+
+/// The arguments of `v1.ElaborationStarted` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartElaboration {
+    pub elaboration: String,
+    /// The act that it rests on.
+    pub cause: Cause,
+    /// The launch that runs it, by its id.
+    pub launch: String,
+}
+
+/// The arguments of `v1.ElaborationEnded` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndElaboration {
+    pub elaboration: String,
+    /// The launch that ran last, or none where none ran.
+    #[serde(deserialize_with = "present")]
+    pub launch: Option<String>,
+    pub closed_by: ClosedBy,
+    /// The newest entry of Boom's log when it closed, or 0.
+    pub boom_entry: u64,
+}
+
+/// The arguments of `v1.ElaborationRenamed` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameElaboration {
+    pub elaboration: String,
+    pub subject: String,
+}
+
+/// The arguments of `v1.IntentJoined` and of `v1.IntentLeft` that the rules
+/// read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentOf {
+    pub elaboration: String,
+    /// The intent, by its version.
+    pub intent: String,
+    /// The member who did it, or none where no member did, as where the
+    /// intent was rejected.
+    #[serde(deserialize_with = "present")]
+    pub by: Option<String>,
 }
 
 /// The arguments of `v1.BoltPolicySet` that the rules read.
@@ -446,7 +508,17 @@ impl Act {
             v1::WorkRetryRequested::NAME => Act::Retry(read(name, args)?),
             v1::WorkRemoved::NAME => Act::Remove(read(name, args)?),
             v1::ElaborationProposed::NAME => Act::ProposeElaboration(read(name, args)?),
-            v1::ElaborationAnswered::NAME => Act::AnswerElaboration(read(name, args)?),
+            v1::ElaborationAnswered::NAME => {
+                // Its hash is of the whole event, and no argument of it.
+                let act = act_hash(&args);
+                let answer = read::<AnswerElaboration>(name, args)?;
+                Act::AnswerElaboration(AnswerElaboration { act, ..answer })
+            }
+            v1::ElaborationStarted::NAME => Act::StartElaboration(read(name, args)?),
+            v1::ElaborationEnded::NAME => Act::EndElaboration(read(name, args)?),
+            v1::ElaborationRenamed::NAME => Act::RenameElaboration(read(name, args)?),
+            v1::IntentJoined::NAME => Act::JoinIntent(read(name, args)?),
+            v1::IntentLeft::NAME => Act::LeaveIntent(read(name, args)?),
             v1::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),
             v1::BoltApproved::NAME => Act::Approve(read(name, args)?),
             v1::BoltOwnerSet::NAME => Act::OwnBolt(read(name, args)?),

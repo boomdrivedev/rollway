@@ -17,6 +17,7 @@ use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
 use crate::due::{due, BoltPlace};
+use crate::elaborations::elaboration_launch_id;
 use crate::judge::verdict;
 use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
@@ -71,7 +72,9 @@ impl<'a> Answered<'a> {
 
 /// Judges the act whose text is `act`, an event as the log holds it,
 /// against the standing whose text is `standing`. It reads no signature, so
-/// it says whether the plan takes an act and never that the act counts:
+/// it says whether the plan takes an act and never that the act counts, and it
+/// knows no drive, so it takes the start of an elaboration by the accept of an
+/// intent as that of the intent's first:
 /// [`judge_event_json`] judges an event that a store holds. It gives the verdict's
 /// text, `{ "taken": <standing> }` or `{ "refused": { "rule", "words",
 /// "offer" } }`, or the words that say why a text cannot be read. The standing
@@ -447,4 +450,16 @@ impl fmt::Display for Unreadable {
             Unreadable::Args(name, error) => write!(f, "the event {name} cannot be read: {error}"),
         }
     }
+}
+
+/// Gives the id of the launch of the elaboration `elaboration` of `drive` that
+/// rests on the act that the text `cause` names, as `cause` of
+/// `v1.ElaborationStarted` does, or the words that say why it cannot be read.
+pub fn elaboration_launch_json(
+    drive: &str,
+    elaboration: &str,
+    cause: &str,
+) -> Result<String, String> {
+    let cause = serde_json::from_str(cause).map_err(|error| unread("the cause", &error))?;
+    Ok(elaboration_launch_id(drive, elaboration, &cause))
 }

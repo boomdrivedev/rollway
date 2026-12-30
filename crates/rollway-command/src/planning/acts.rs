@@ -641,6 +641,7 @@ pub fn composed(
                 "subject": due.subject,
                 "intents": due.intents,
                 "kind": due.kind,
+                "based_on": [],
                 "place": place,
                 "at": at,
             }),

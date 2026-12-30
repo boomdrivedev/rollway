@@ -1,6 +1,6 @@
 //! Rollway's rules: the one library that judges each act on a drive's
-//! plan, on a waiting proposal, on an intent's next elaboration or on a
-//! bolt's owner against the plan, its proposals, the next elaborations and
+//! plan, on a waiting proposal, on an elaboration or on a
+//! bolt's owner against the plan, its proposals, the elaborations and
 //! the owners as they stand. The command line runs it, and the page and
 //! the cloud run its build for the browser
 //! (rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci;
@@ -30,6 +30,7 @@ mod due;
 // neither rustfmt nor a person edits it
 // (each-stores-events-have-one-schema-and-one-generator).
 #[rustfmt::skip]
+pub mod elaborations;
 pub mod events;
 #[cfg(feature = "generate")]
 pub mod generate;
@@ -62,8 +63,8 @@ pub use changes::{
 };
 pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
 pub use json::{
-    check_act_json, due_json, judge_event_json, judge_json, made_act_json, milestones_json,
-    owners_json, part_standings_json, proposed_json, starts_json, unit_brief_json,
+    check_act_json, due_json, elaboration_launch_json, judge_event_json, judge_json, made_act_json,
+    milestones_json, owners_json, part_standings_json, proposed_json, starts_json, unit_brief_json,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use milestones::{
@@ -71,8 +72,8 @@ pub use milestones::{
 };
 pub use missing::{missing, with_missing, MISSING};
 pub use plan::{
-    Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState, Wait,
+    Approval, Bolt, BoltState, ClosedBy, Elaboration, ElaborationState, Ended, NewUnit, Owner,
+    OwnerSource, Plan, Policy, Standing, Unit, UnitState, Wait,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,

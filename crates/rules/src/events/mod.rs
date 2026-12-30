@@ -1,5 +1,11 @@
 // Written by `weir schema gen` from version 1 of the store's schema. Do not edit it by hand.
-#![allow(dead_code, missing_docs, clippy::all, clippy::pedantic, clippy::nursery)]
+#![allow(
+    dead_code,
+    missing_docs,
+    clippy::all,
+    clippy::pedantic,
+    clippy::nursery
+)]
 pub mod v1;
 /// The number of each version of the schema, in order.
 pub const VERSIONS: &[u32] = &[1];
@@ -17,7 +23,12 @@ pub const NAMES: &[&str] = &[
     "v1.BoltOwnerSet",
     "v1.BoltPolicySet",
     "v1.ElaborationAnswered",
+    "v1.ElaborationEnded",
     "v1.ElaborationProposed",
+    "v1.ElaborationRenamed",
+    "v1.ElaborationStarted",
+    "v1.IntentJoined",
+    "v1.IntentLeft",
     "v1.MilestoneReached",
     "v1.MilestoneTargetEnded",
     "v1.MilestonesChanged",
@@ -76,7 +87,12 @@ pub enum Event {
     BoltOwnerSet(v1::BoltOwnerSet),
     BoltPolicySet(v1::BoltPolicySet),
     ElaborationAnswered(v1::ElaborationAnswered),
+    ElaborationEnded(v1::ElaborationEnded),
     ElaborationProposed(v1::ElaborationProposed),
+    ElaborationRenamed(v1::ElaborationRenamed),
+    ElaborationStarted(v1::ElaborationStarted),
+    IntentJoined(v1::IntentJoined),
+    IntentLeft(v1::IntentLeft),
     MilestoneReached(v1::MilestoneReached),
     MilestoneTargetEnded(v1::MilestoneTargetEnded),
     MilestonesChanged(v1::MilestonesChanged),
@@ -151,9 +167,34 @@ impl ::std::convert::From<v1::ElaborationAnswered> for Event {
         Event::ElaborationAnswered(event)
     }
 }
+impl ::std::convert::From<v1::ElaborationEnded> for Event {
+    fn from(event: v1::ElaborationEnded) -> Self {
+        Event::ElaborationEnded(event)
+    }
+}
 impl ::std::convert::From<v1::ElaborationProposed> for Event {
     fn from(event: v1::ElaborationProposed) -> Self {
         Event::ElaborationProposed(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationRenamed> for Event {
+    fn from(event: v1::ElaborationRenamed) -> Self {
+        Event::ElaborationRenamed(event)
+    }
+}
+impl ::std::convert::From<v1::ElaborationStarted> for Event {
+    fn from(event: v1::ElaborationStarted) -> Self {
+        Event::ElaborationStarted(event)
+    }
+}
+impl ::std::convert::From<v1::IntentJoined> for Event {
+    fn from(event: v1::IntentJoined) -> Self {
+        Event::IntentJoined(event)
+    }
+}
+impl ::std::convert::From<v1::IntentLeft> for Event {
+    fn from(event: v1::IntentLeft) -> Self {
+        Event::IntentLeft(event)
     }
 }
 impl ::std::convert::From<v1::MilestoneReached> for Event {
@@ -264,7 +305,12 @@ impl Event {
             Event::BoltOwnerSet(_) => "v1.BoltOwnerSet",
             Event::BoltPolicySet(_) => "v1.BoltPolicySet",
             Event::ElaborationAnswered(_) => "v1.ElaborationAnswered",
+            Event::ElaborationEnded(_) => "v1.ElaborationEnded",
             Event::ElaborationProposed(_) => "v1.ElaborationProposed",
+            Event::ElaborationRenamed(_) => "v1.ElaborationRenamed",
+            Event::ElaborationStarted(_) => "v1.ElaborationStarted",
+            Event::IntentJoined(_) => "v1.IntentJoined",
+            Event::IntentLeft(_) => "v1.IntentLeft",
             Event::MilestoneReached(_) => "v1.MilestoneReached",
             Event::MilestoneTargetEnded(_) => "v1.MilestoneTargetEnded",
             Event::MilestonesChanged(_) => "v1.MilestonesChanged",
@@ -299,7 +345,12 @@ impl Event {
             Event::BoltOwnerSet(_) => 1,
             Event::BoltPolicySet(_) => 1,
             Event::ElaborationAnswered(_) => 1,
+            Event::ElaborationEnded(_) => 1,
             Event::ElaborationProposed(_) => 1,
+            Event::ElaborationRenamed(_) => 1,
+            Event::ElaborationStarted(_) => 1,
+            Event::IntentJoined(_) => 1,
+            Event::IntentLeft(_) => 1,
             Event::MilestoneReached(_) => 1,
             Event::MilestoneTargetEnded(_) => 1,
             Event::MilestonesChanged(_) => 1,
@@ -335,7 +386,12 @@ impl Event {
             Event::BoltOwnerSet(event) => ::serde_json::to_value(event),
             Event::BoltPolicySet(event) => ::serde_json::to_value(event),
             Event::ElaborationAnswered(event) => ::serde_json::to_value(event),
+            Event::ElaborationEnded(event) => ::serde_json::to_value(event),
             Event::ElaborationProposed(event) => ::serde_json::to_value(event),
+            Event::ElaborationRenamed(event) => ::serde_json::to_value(event),
+            Event::ElaborationStarted(event) => ::serde_json::to_value(event),
+            Event::IntentJoined(event) => ::serde_json::to_value(event),
+            Event::IntentLeft(event) => ::serde_json::to_value(event),
             Event::MilestoneReached(event) => ::serde_json::to_value(event),
             Event::MilestoneTargetEnded(event) => ::serde_json::to_value(event),
             Event::MilestonesChanged(event) => ::serde_json::to_value(event),
@@ -426,161 +482,114 @@ impl Event {
             name: name.to_string(),
         };
         match name {
-            "v1.BoltApproved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltApproved)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltBranchCreated" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltBranchCreated)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltClosed" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltClosed)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltMergeCancelRequested" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltMergeCancelRequested)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltMergeRequested" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltMergeRequested)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltMergeStatusChanged" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltMergeStatusChanged)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltMoved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltMoved)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltOwnerRemoved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltOwnerRemoved)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltOwnerSet" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltOwnerSet)
-                    .map_err(|_| unread())
-            }
-            "v1.BoltPolicySet" => {
-                ::serde_json::from_value(args)
-                    .map(Event::BoltPolicySet)
-                    .map_err(|_| unread())
-            }
-            "v1.ElaborationAnswered" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ElaborationAnswered)
-                    .map_err(|_| unread())
-            }
-            "v1.ElaborationProposed" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ElaborationProposed)
-                    .map_err(|_| unread())
-            }
-            "v1.MilestoneReached" => {
-                ::serde_json::from_value(args)
-                    .map(Event::MilestoneReached)
-                    .map_err(|_| unread())
-            }
-            "v1.MilestoneTargetEnded" => {
-                ::serde_json::from_value(args)
-                    .map(Event::MilestoneTargetEnded)
-                    .map_err(|_| unread())
-            }
-            "v1.MilestonesChanged" => {
-                ::serde_json::from_value(args)
-                    .map(Event::MilestonesChanged)
-                    .map_err(|_| unread())
-            }
-            "v1.ProposalAnswered" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ProposalAnswered)
-                    .map_err(|_| unread())
-            }
-            "v1.ProposalChanged" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ProposalChanged)
-                    .map_err(|_| unread())
-            }
-            "v1.ProposalMade" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ProposalMade)
-                    .map_err(|_| unread())
-            }
-            "v1.ProposalPartAnswered" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ProposalPartAnswered)
-                    .map_err(|_| unread())
-            }
-            "v1.ProposalPartsSet" => {
-                ::serde_json::from_value(args)
-                    .map(Event::ProposalPartsSet)
-                    .map_err(|_| unread())
-            }
-            "v1.RepositoriesPlanned" => {
-                ::serde_json::from_value(args)
-                    .map(Event::RepositoriesPlanned)
-                    .map_err(|_| unread())
-            }
-            "v1.UnitAdded" => {
-                ::serde_json::from_value(args)
-                    .map(Event::UnitAdded)
-                    .map_err(|_| unread())
-            }
-            "v1.UnitMerged" => {
-                ::serde_json::from_value(args)
-                    .map(Event::UnitMerged)
-                    .map_err(|_| unread())
-            }
-            "v1.UnitStarted" => {
-                ::serde_json::from_value(args)
-                    .map(Event::UnitStarted)
-                    .map_err(|_| unread())
-            }
-            "v1.UnitWaitsSet" => {
-                ::serde_json::from_value(args)
-                    .map(Event::UnitWaitsSet)
-                    .map_err(|_| unread())
-            }
-            "v1.WorkAttemptAmended" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkAttemptAmended)
-                    .map_err(|_| unread())
-            }
-            "v1.WorkAttemptFinished" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkAttemptFinished)
-                    .map_err(|_| unread())
-            }
-            "v1.WorkAttemptStarted" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkAttemptStarted)
-                    .map_err(|_| unread())
-            }
-            "v1.WorkRemoved" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkRemoved)
-                    .map_err(|_| unread())
-            }
-            "v1.WorkRetryRequested" => {
-                ::serde_json::from_value(args)
-                    .map(Event::WorkRetryRequested)
-                    .map_err(|_| unread())
-            }
-            _ => {
-                Err(::weir_instance::Refused::Unknown {
-                    name: name.to_string(),
-                })
-            }
+            "v1.BoltApproved" => ::serde_json::from_value(args)
+                .map(Event::BoltApproved)
+                .map_err(|_| unread()),
+            "v1.BoltBranchCreated" => ::serde_json::from_value(args)
+                .map(Event::BoltBranchCreated)
+                .map_err(|_| unread()),
+            "v1.BoltClosed" => ::serde_json::from_value(args)
+                .map(Event::BoltClosed)
+                .map_err(|_| unread()),
+            "v1.BoltMergeCancelRequested" => ::serde_json::from_value(args)
+                .map(Event::BoltMergeCancelRequested)
+                .map_err(|_| unread()),
+            "v1.BoltMergeRequested" => ::serde_json::from_value(args)
+                .map(Event::BoltMergeRequested)
+                .map_err(|_| unread()),
+            "v1.BoltMergeStatusChanged" => ::serde_json::from_value(args)
+                .map(Event::BoltMergeStatusChanged)
+                .map_err(|_| unread()),
+            "v1.BoltMoved" => ::serde_json::from_value(args)
+                .map(Event::BoltMoved)
+                .map_err(|_| unread()),
+            "v1.BoltOwnerRemoved" => ::serde_json::from_value(args)
+                .map(Event::BoltOwnerRemoved)
+                .map_err(|_| unread()),
+            "v1.BoltOwnerSet" => ::serde_json::from_value(args)
+                .map(Event::BoltOwnerSet)
+                .map_err(|_| unread()),
+            "v1.BoltPolicySet" => ::serde_json::from_value(args)
+                .map(Event::BoltPolicySet)
+                .map_err(|_| unread()),
+            "v1.ElaborationAnswered" => ::serde_json::from_value(args)
+                .map(Event::ElaborationAnswered)
+                .map_err(|_| unread()),
+            "v1.ElaborationEnded" => ::serde_json::from_value(args)
+                .map(Event::ElaborationEnded)
+                .map_err(|_| unread()),
+            "v1.ElaborationProposed" => ::serde_json::from_value(args)
+                .map(Event::ElaborationProposed)
+                .map_err(|_| unread()),
+            "v1.ElaborationRenamed" => ::serde_json::from_value(args)
+                .map(Event::ElaborationRenamed)
+                .map_err(|_| unread()),
+            "v1.ElaborationStarted" => ::serde_json::from_value(args)
+                .map(Event::ElaborationStarted)
+                .map_err(|_| unread()),
+            "v1.IntentJoined" => ::serde_json::from_value(args)
+                .map(Event::IntentJoined)
+                .map_err(|_| unread()),
+            "v1.IntentLeft" => ::serde_json::from_value(args)
+                .map(Event::IntentLeft)
+                .map_err(|_| unread()),
+            "v1.MilestoneReached" => ::serde_json::from_value(args)
+                .map(Event::MilestoneReached)
+                .map_err(|_| unread()),
+            "v1.MilestoneTargetEnded" => ::serde_json::from_value(args)
+                .map(Event::MilestoneTargetEnded)
+                .map_err(|_| unread()),
+            "v1.MilestonesChanged" => ::serde_json::from_value(args)
+                .map(Event::MilestonesChanged)
+                .map_err(|_| unread()),
+            "v1.ProposalAnswered" => ::serde_json::from_value(args)
+                .map(Event::ProposalAnswered)
+                .map_err(|_| unread()),
+            "v1.ProposalChanged" => ::serde_json::from_value(args)
+                .map(Event::ProposalChanged)
+                .map_err(|_| unread()),
+            "v1.ProposalMade" => ::serde_json::from_value(args)
+                .map(Event::ProposalMade)
+                .map_err(|_| unread()),
+            "v1.ProposalPartAnswered" => ::serde_json::from_value(args)
+                .map(Event::ProposalPartAnswered)
+                .map_err(|_| unread()),
+            "v1.ProposalPartsSet" => ::serde_json::from_value(args)
+                .map(Event::ProposalPartsSet)
+                .map_err(|_| unread()),
+            "v1.RepositoriesPlanned" => ::serde_json::from_value(args)
+                .map(Event::RepositoriesPlanned)
+                .map_err(|_| unread()),
+            "v1.UnitAdded" => ::serde_json::from_value(args)
+                .map(Event::UnitAdded)
+                .map_err(|_| unread()),
+            "v1.UnitMerged" => ::serde_json::from_value(args)
+                .map(Event::UnitMerged)
+                .map_err(|_| unread()),
+            "v1.UnitStarted" => ::serde_json::from_value(args)
+                .map(Event::UnitStarted)
+                .map_err(|_| unread()),
+            "v1.UnitWaitsSet" => ::serde_json::from_value(args)
+                .map(Event::UnitWaitsSet)
+                .map_err(|_| unread()),
+            "v1.WorkAttemptAmended" => ::serde_json::from_value(args)
+                .map(Event::WorkAttemptAmended)
+                .map_err(|_| unread()),
+            "v1.WorkAttemptFinished" => ::serde_json::from_value(args)
+                .map(Event::WorkAttemptFinished)
+                .map_err(|_| unread()),
+            "v1.WorkAttemptStarted" => ::serde_json::from_value(args)
+                .map(Event::WorkAttemptStarted)
+                .map_err(|_| unread()),
+            "v1.WorkRemoved" => ::serde_json::from_value(args)
+                .map(Event::WorkRemoved)
+                .map_err(|_| unread()),
+            "v1.WorkRetryRequested" => ::serde_json::from_value(args)
+                .map(Event::WorkRetryRequested)
+                .map_err(|_| unread()),
+            _ => Err(::weir_instance::Refused::Unknown {
+                name: name.to_string(),
+            }),
         }
     }
     /// LiveStore's input of the event, only once it passes its check.
@@ -588,10 +597,7 @@ impl Event {
     /// `input_by`.
     pub fn input(
         &self,
-    ) -> ::std::result::Result<
-        ::livestore_schema::EventInput,
-        ::weir_instance::Refused,
-    > {
+    ) -> ::std::result::Result<::livestore_schema::EventInput, ::weir_instance::Refused> {
         self.check()?;
         Ok(self.unchecked())
     }
@@ -600,106 +606,64 @@ impl Event {
     pub fn input_by(
         &self,
         checkers: &(impl ::weir_instance::Checkers + ?Sized),
-    ) -> ::std::result::Result<
-        ::livestore_schema::EventInput,
-        ::weir_instance::Refused,
-    > {
+    ) -> ::std::result::Result<::livestore_schema::EventInput, ::weir_instance::Refused> {
         self.check_by(checkers)?;
         Ok(self.unchecked())
     }
     /// LiveStore's input of the event, which passed its check.
     fn unchecked(&self) -> ::livestore_schema::EventInput {
         match self {
-            Event::BoltApproved(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltBranchCreated(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltClosed(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::BoltApproved(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::BoltBranchCreated(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::BoltClosed(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::BoltMergeCancelRequested(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::BoltMergeRequested(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::BoltMergeRequested(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::BoltMergeStatusChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::BoltMoved(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltOwnerRemoved(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltOwnerSet(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::BoltPolicySet(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::BoltMoved(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::BoltOwnerRemoved(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::BoltOwnerSet(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::BoltPolicySet(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::ElaborationAnswered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
+            Event::ElaborationEnded(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::ElaborationProposed(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::MilestoneReached(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::ElaborationRenamed(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ElaborationStarted(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::IntentJoined(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::IntentLeft(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::MilestoneReached(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::MilestoneTargetEnded(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::MilestonesChanged(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::ProposalAnswered(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::ProposalChanged(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::ProposalMade(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::MilestonesChanged(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ProposalAnswered(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ProposalChanged(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ProposalMade(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::ProposalPartAnswered(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::ProposalPartsSet(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::ProposalPartsSet(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::RepositoriesPlanned(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::UnitAdded(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::UnitMerged(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::UnitStarted(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::UnitWaitsSet(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::WorkAttemptAmended(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::UnitAdded(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::UnitMerged(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::UnitStarted(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::UnitWaitsSet(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::WorkAttemptAmended(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::WorkAttemptFinished(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
-            Event::WorkAttemptStarted(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::WorkRemoved(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
-            Event::WorkRetryRequested(event) => {
-                ::livestore_schema::EventInput::from(event.clone())
-            }
+            Event::WorkAttemptStarted(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::WorkRemoved(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::WorkRetryRequested(event) => ::livestore_schema::EventInput::from(event.clone()),
         }
     }
 }

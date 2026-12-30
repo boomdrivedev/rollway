@@ -13,6 +13,8 @@
 //! standing as it stands, and each is read here as the rules read it. An
 //! example test beside each property shows a reader what it holds.
 
+use std::collections::BTreeSet;
+
 use proptest::prelude::*;
 use rollway_rules::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, MoveBolt,
@@ -21,8 +23,9 @@ use rollway_rules::act::{
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, BoltState, Change, ElaborationState, Offered, OwnerSource, Part, PartState,
-    Policy, Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    judge, turns, Act, BoltState, Change, Elaboration, ElaborationState, Offered, OwnerSource,
+    Part, PartState, Policy, Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit,
+    UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -156,30 +159,44 @@ fn reaches(standing: &Standing, from: &str, target: &str, seen: &mut Vec<String>
 }
 
 /// Why the next elaborations of `after`, which `act` left from `before`,
-/// are out of shape, if they are: an intent with two waiting, an answered
-/// one whose state changed or that is gone, an elaboration's act that
+/// are out of shape, if they are: an intent with two of one name that wait or
+/// are open, one sent back or dropped that changed, one that is gone or waits
+/// again, an elaboration's act that
 /// changed the plan or the proposals, or an act on the plan or a proposal
 /// that changed an elaboration.
 fn elaborations_out_of_shape(before: &Standing, act: &Act, after: &Standing) -> Option<String> {
     for intent in INTENTS {
-        let waiting = after
-            .elaborations
-            .iter()
-            .filter(|elaboration| elaboration.waits() && elaboration.covers(intent))
-            .count();
-        if waiting > 1 {
-            return Some(format!("{intent} has {waiting} next elaborations waiting"));
+        let named = after.elaborations.iter().filter(|elaboration| {
+            use ElaborationState::{Approved, Waiting};
+            matches!(elaboration.state, Waiting | Approved) && elaboration.covers(intent)
+        });
+        let mut names = BTreeSet::new();
+        if let Some(twice) = named.into_iter().find(|each| !names.insert(&each.subject)) {
+            return Some(format!("{intent} has two named {:?}", twice.subject));
         }
     }
-    for answered in before.elaborations.iter().filter(|each| !each.waits()) {
-        if after.elaboration(&answered.elaboration) != Some(answered) {
+    for held in &before.elaborations {
+        use ElaborationState::{Dropped, SentBack};
+        let now = after.elaboration(&held.elaboration);
+        let is_over = matches!(held.state, SentBack | Dropped);
+        let waits_again = !held.waits() && now.is_some_and(Elaboration::waits);
+        if now.is_none() || waits_again || (is_over && now != Some(held)) {
             return Some(format!(
-                "elaboration {} left the state that an answer gave it",
-                answered.elaboration
+                "elaboration {} left the state that its acts gave it",
+                held.elaboration
             ));
         }
     }
-    let on_elaboration = matches!(act, Act::ProposeElaboration(_) | Act::AnswerElaboration(_));
+    let on_elaboration = matches!(
+        act,
+        Act::ProposeElaboration(_)
+            | Act::AnswerElaboration(_)
+            | Act::StartElaboration(_)
+            | Act::EndElaboration(_)
+            | Act::RenameElaboration(_)
+            | Act::JoinIntent(_)
+            | Act::LeaveIntent(_)
+    );
     if on_elaboration && (after.plan != before.plan || after.proposals != before.proposals) {
         return Some("an elaboration's act changed the plan or the proposals".to_owned());
     }
@@ -614,7 +631,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
 }
 
 /// A next elaboration of two intents, of which the second has one that
-/// waits at another version: it is refused under `intent-waits`, the words
+/// waits at another version: it is refused under `elaboration-name-taken`, the words
 /// name that intent and the one that waits and say nothing of the first
 /// intent, and the first intent alone is then taken.
 #[test]
@@ -627,6 +644,7 @@ fn an_elaboration_of_two_intents_one_of_which_waits() {
             subject: "Which acts a member signs".to_owned(),
             intents,
             kind: "research".to_owned(),
+            based_on: Vec::new(),
         })
     };
     let [first, second] = INTENTS.map(|intent| format!("{intent}@5e6f7a8b9c0d"));
@@ -637,7 +655,7 @@ fn an_elaboration_of_two_intents_one_of_which_waits() {
 
     let both = propose(vec![first.clone(), second.clone()]);
     let refusal = judge(&mut standing, &both).unwrap_err();
-    assert_eq!(refusal.rule, Rule::IntentWaits);
+    assert_eq!(refusal.rule, Rule::ElaborationNameTaken);
     let words = &refusal.words;
     let named = format!("{second} has elaboration {waiting} of {older}");
     assert!(words.contains(&named), "{words}");
@@ -663,6 +681,7 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
             elaboration_hash: elaboration_hash(standing, &first).unwrap_or_default(),
             answer,
             starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+            act: "a".repeat(64),
         })
     };
     let proposals = [
@@ -673,12 +692,14 @@ fn an_answered_elaboration_frees_its_intent_and_keeps_its_state() {
                 .map(|intent| format!("{intent}@5e6f7a8b9c0d"))
                 .into(),
             kind: "research".to_owned(),
+            based_on: Vec::new(),
         }),
         Act::ProposeElaboration(ProposeElaboration {
             elaboration: second.clone(),
             subject: "How a drive trusts an act".to_owned(),
             intents: vec![format!("{}@0a1b2c3d4e5f", INTENTS[1])],
             kind: "elaboration".to_owned(),
+            based_on: Vec::new(),
         }),
     ];
     for act in &proposals {

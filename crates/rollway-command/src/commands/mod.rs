@@ -549,10 +549,15 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::LineAfterItself
         | Rule::PointsOffScale
         | Rule::WaitsCircle
-        | Rule::IntentWaits
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
+        | Rule::ElaborationNotOpened
+        | Rule::ElaborationClosed
+        | Rule::ElaborationNameTaken
+        | Rule::IntentCovered
+        | Rule::IntentNotCovered
+        | Rule::IntentLast
         | Rule::ElaborationChangedSince
         | Rule::MilestoneExists
         | Rule::MilestoneUnknown
@@ -980,10 +985,15 @@ mod tests {
                     "line-after-itself",
                     "points-off-scale",
                     "waits-circle",
-                    "intent-waits",
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "elaboration-not-opened",
+                    "elaboration-closed",
+                    "elaboration-name-taken",
+                    "intent-covered",
+                    "intent-not-covered",
+                    "intent-last",
                     "elaboration-changed-since",
                     "act-not-counted",
                     "act-not-judged",

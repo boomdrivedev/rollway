@@ -8,6 +8,7 @@ use rollway_rules::counted::{
     checked, judge_event, judge_shown, Holder, Holders, Judged, Keys, Ledger, MemberKey, Place,
     StoreHead, Uncounted, NAMESPACE,
 };
+use rollway_rules::elaborations::first_elaboration;
 use rollway_rules::signed::{act_hash, made, part_hash, signed_bytes, Maker, ReadUpTo};
 use rollway_rules::{
     judge_event_json, judge_json, unit_brief_json, Act, PartState, ProposalState, Rule, Standing,
@@ -369,7 +370,13 @@ fn a_ledger_that_does_not_read() {
             &place,
             Keys::of_account(&holders),
         );
-        let taken = judge_shown(&mut store.standing, &act, place.number, checked.as_ref());
+        let taken = judge_shown(
+            &mut store.standing,
+            &act,
+            DRIVE,
+            place.number,
+            checked.as_ref(),
+        );
         assert_eq!(taken.ok().flatten().as_deref(), shown);
         assert_eq!(store.standing.proposals[0].waits(), shown.is_none());
     }
@@ -882,7 +889,7 @@ fn with_a_bolt_and_an_elaboration(key: &SoftKey) -> (Store, Value) {
     let proposed = json!({
         "elaboration": id(0xe1), "subject": "How a reader is greeted",
         "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
-        "kind": "elaboration", "place": null, "at": "2026-12-10T10:05:00Z",
+        "kind": "elaboration", "based_on": [], "place": null, "at": "2026-12-10T10:05:00Z",
     });
     assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
     let added = json!({
@@ -1054,6 +1061,32 @@ fn what_an_answer_to_an_elaboration_starts() {
     let sent_back = own("sent-back", Value::Null);
     let sent_back = made_by(&store, &key, "ElaborationAnswered", &sent_back);
     assert_eq!(store.takes(ANSWERED, &sent_back), Ok(()));
+}
+
+/// The accept of an intent starts that intent's first elaboration on the
+/// store's drive, and never one that was proposed under another id.
+#[test]
+fn an_intent_starts_its_first_elaboration_alone() {
+    const STARTED: &str = "v1.ElaborationStarted";
+    let intent = "readers-feel-greeted@5e6f7a8b9c0d";
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let first = first_elaboration(DRIVE, intent);
+    let proposed = json!({
+        "elaboration": first, "subject": "Readers feel greeted", "intents": [intent],
+        "kind": "research", "based_on": [], "place": null, "at": "2026-12-10T10:06:00Z",
+    });
+    assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
+    let started = |elaboration: &str| {
+        json!({
+            "elaboration": elaboration, "cause": {"type": "intent", "intent": intent},
+            "launch": "lch-e6ba5e5a62452ca753d075e043efb54d",
+            "place": id(0xf1), "at": "2026-12-10T10:07:00Z", "seq": 3,
+        })
+    };
+    let refused = store.takes(STARTED, &started(&id(0xe1))).unwrap_err();
+    assert_eq!(refused.0, Rule::ElaborationNotOpened);
+    assert_eq!(store.takes(STARTED, &started(&first)), Ok(()));
 }
 
 /// A removal drops a unit only by the signature of a member over that act in
