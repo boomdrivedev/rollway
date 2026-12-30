@@ -289,7 +289,9 @@ fn canceled(
         })
     };
     let is_held = || {
-        let command = bolts::drops_place(&*host.run, unit, &mut Clones::default());
+        let place = flume::place_name(&unit.kind, &unit.name);
+        let mut clones = Clones::default();
+        let command = bolts::drops_place(&*host.run, &mut clones, &unit.repository, &place);
         first("it runs in a place of flume's, so end that first", command)
     };
     let Some(launch) = &started.launch else {

@@ -629,10 +629,15 @@ impl Followed {
 
     /// The command `flume <act> <place> <more>` in the unit's repository.
     pub(super) fn flume(&self, act: &str, more: &str) -> String {
-        let space = if more.is_empty() { "" } else { " " };
-        let (place, folder) = (quoted(self.place.as_ref()), quoted(&self.folder));
-        format!("flume {act} {place}{space}{more} --repository {folder}")
+        flume_command(act, &self.place, more, &self.folder)
     }
+}
+
+/// The command `flume <act> <place> <more>` in the repository in `folder`.
+pub(super) fn flume_command(act: &str, place: &str, more: &str, folder: &Path) -> String {
+    let space = if more.is_empty() { "" } else { " " };
+    let (place, folder) = (quoted(place.as_ref()), quoted(folder));
+    format!("flume {act} {place}{space}{more} --repository {folder}")
 }
 
 /// `path` as a shell reads it back in one word.

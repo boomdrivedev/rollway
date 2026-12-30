@@ -490,6 +490,13 @@ impl Places {
         newest.2.as_ref()
     }
 
+    /// The launch of the place `place`, by its id in flume's store, or none where
+    /// its record does not read.
+    pub fn launch(&self, place: &str) -> Option<&Launched> {
+        let held = self.places.iter().find(|(held, _, _)| held == place)?;
+        Some(&held.1)
+    }
+
     /// The branch that the place that `ran` ran in made, where flume gives it.
     pub fn branch_of(&self, ran: &Started) -> Option<&str> {
         let place = self.place_of(ran)?;

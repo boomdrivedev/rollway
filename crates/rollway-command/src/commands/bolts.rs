@@ -41,7 +41,7 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, waits, Change, Followed, Hold, Told, What};
+use super::follow::{changes, flume_command, waits, Change, Followed, Hold, Told, What};
 use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
@@ -125,6 +125,9 @@ pub(super) struct Bolts {
     /// The ends that a follow asks for beside its passes, or none for a
     /// single pass, which waits for each.
     pub(super) endings: Option<Endings>,
+    /// The launches that a member took back and that need nothing more: flume
+    /// dropped the place that it made, or the landing was said.
+    pub(super) settled: BTreeSet<String>,
 }
 
 /// What a person calls `bolt`: the title of its goal.
@@ -1345,12 +1348,18 @@ pub(super) fn followed_unit(unit: &Unit, folder: PathBuf) -> Followed {
     }
 }
 
-/// The command by which flume drops the place of `unit`, in its repository's
-/// clone, or with no clone named where flume gives none.
-pub(super) fn drops_place(run: &dyn Run, unit: &Unit, clones: &mut Clones) -> String {
-    match clones.folder(run, &unit.repository) {
-        Ok(folder) => followed_unit(unit, folder).flume("drop", ""),
-        Err(_) => format!("flume drop {}", flume::place_name(&unit.kind, &unit.name)),
+/// The command by which flume drops the place `place`, `<kind>--<name>`, of
+/// `repository`, in the host's clone of it, or with no clone named where flume
+/// gives none.
+pub(super) fn drops_place(
+    run: &dyn Run,
+    clones: &mut Clones,
+    repository: &str,
+    place: &str,
+) -> String {
+    match clones.folder(run, repository) {
+        Ok(folder) => flume_command("drop", place, "", &folder),
+        Err(_) => format!("flume drop {place}"),
     }
 }
 

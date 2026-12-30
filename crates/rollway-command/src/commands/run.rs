@@ -32,6 +32,13 @@
 //! amendment of the work in flight that the rules let through
 //! ([`super::amendments`]).
 //!
+//! A member can have taken back a launch that flume never answered for
+//! ([`super::back::drop`]), and flume can make its place all the same. So each
+//! pass looks for each such launch by its id, right after its first read, and
+//! has flume drop the place before it asks flume for anything else. Work that
+//! landed first stands
+//! (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+//!
 //! Rollway names the branch that a unit starts from, and no field of
 //! flume's names the bolt (flume-never-names-a-bolt).
 //!
@@ -46,20 +53,22 @@ use std::path::{Path, PathBuf};
 use livestore_schema::Event as _;
 use rollway_rules::act::WorkType;
 use rollway_rules::records::{
-    base, branch, ended_unit, unread_unit, End, Fact, OfLaunch, Places, Record, Started, UnitEnd,
+    base, branch, canceled_launches, ended_unit, unread_unit, End, Fact, OfLaunch, Places, Record,
+    Started, UnitEnd,
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace, BoltStage, Due,
     Serves, Standing, TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
+use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 
 use super::amendments::{self, Judged};
 use super::back;
 use super::bolts::{
-    approval_awaited, cancel_of, change_of, drops, next_ask, started_from, taken_back, Bolts,
-    Numbered, OfMerge, LEFT_HEAD, NO_HEAD,
+    approval_awaited, cancel_of, change_of, drops, drops_place, next_ask, started_from, taken_back,
+    Bolts, Numbered, OfMerge, LEFT_HEAD, NO_HEAD,
 };
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
@@ -220,13 +229,15 @@ pub(super) async fn pass(
     // end of a started unit's place, so the position can be past them; and
     // the launch of a planning run whose proposal is answered is neither.
     // An end is matched through its launch's record, which can be older than
-    // the position, and so is the branch that a unit's last try left.
+    // the position, and so is the branch that a unit's last try left. So can the
+    // launch be that a member took back, since no read gave it then.
     let units = &plan.standing.plan.units;
     let was_tried = |unit: &Unit| unit.in_work() && !plan.standing.tries(&unit.id).is_empty();
     let mut proposals = plan.standing.proposals.iter();
     let has_places = plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open())
         || !plan.runs.started.is_empty()
         || units.iter().any(was_tried)
+        || has_canceled(&plan.standing)
         || proposals.any(|each| planned::is_answered(&plan.standing, &each.proposal));
     let after = if has_places && !bolts.read {
         0
@@ -251,6 +262,8 @@ pub(super) async fn pass(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     pass.wrote(taken);
+    // Before any launch, since a new one can have the name of the place.
+    end_canceled(host, &plan, clones, bolts, &records, &mut pass);
     // Also of each unit that came back, which a member can have tried again
     // before this pass starts anything.
     let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
@@ -598,6 +611,87 @@ async fn take_back(
             bolts.refused.insert(id.to_owned(), change);
         }
     }
+}
+
+/// Whether a member took back a launch of a unit of `standing`.
+pub(super) fn has_canceled(standing: &Standing) -> bool {
+    !canceled_launches(standing, &Places::default()).is_empty()
+}
+
+/// Has flume drop each live place of a launch of `plan` that a member took
+/// back, by the launch's id alone, and says each that it dropped. One that it
+/// did not drop is named with why and the command that drops it, and the next
+/// pass reads flume's store before it asks again
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). Where the
+/// work of a dropped unit landed first, by an end that this read gives in
+/// `records`, it says so and undoes nothing. The plan holds the end of each
+/// such launch already, so no event is written.
+fn end_canceled(
+    host: &Host,
+    plan: &Plan,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+    records: &[Record],
+    pass: &mut Pass,
+) {
+    let Bolts {
+        places, settled, ..
+    } = bolts;
+    for (unit, launch, stands) in canceled_launches(&plan.standing, places) {
+        if settled.contains(launch) {
+            continue;
+        }
+        let change = |what: What| {
+            let title = title_of(&unit.words, &unit.name);
+            Change::of(&unit.repository, &unit.name, what).titled(title)
+        };
+        if let OfLaunch::Live(place) = stands {
+            let made = "Flume made a place for its launch, which you took back";
+            let name = places.launch(place).map_or_else(
+                || flume::place_name(&unit.kind, &unit.name),
+                |made| flume::place_name(&made.kind, &made.name),
+            );
+            let change = match drop_place(&*host.run, &name, place) {
+                Ok(()) => {
+                    settled.insert(launch.to_owned());
+                    change(What::Dropped).with_words(format!("{made}, so the place is dropped"))
+                }
+                Err(why) => Change {
+                    command: Some(drops_place(&*host.run, clones, &unit.repository, &name)),
+                    ..change(What::NotEnded)
+                        .with_words(format!("{made}, and the place is not dropped: {why}"))
+                },
+            };
+            pass.of_bolt(&unit.id, change);
+            continue;
+        }
+        let landed = records.iter().find_map(|record| match &record.fact {
+            Fact::End(end) if places.made_by(launch) == Some(&record.place) => {
+                (end.outcome == "landed").then_some(end)
+            }
+            _ => None,
+        });
+        // Any other unit's landing merges it.
+        let Some(end) = landed.filter(|_| unit.state == UnitState::Dropped) else {
+            continue;
+        };
+        let mut earlier = plan.runs.earlier.iter();
+        let ran = earlier.find(|(_, ran)| ran.launch.as_deref() == Some(launch));
+        let on = ran.map_or_else(String::new, |(_, ran)| format!(" on {}", ran.branch));
+        let at = end.commit.as_ref();
+        let at = at.map_or_else(String::new, |commit| format!(" at {commit}"));
+        let words = format!("its work landed{on}{at} after it was dropped, and nothing is undone");
+        settled.insert(launch.to_owned());
+        pass.of_bolt(&unit.id, change(What::Landed).with_words(words));
+    }
+}
+
+/// Has flume drop the place on the host named `name` whose id in flume's store
+/// is `id`, or says why it is not dropped.
+fn drop_place(run: &dyn Run, name: &str, id: &str) -> Result<(), String> {
+    let found = flume::find(run, &Halt::default(), TRY_FOR, name, id)?;
+    let found = found.ok_or("flume lists no such place on this host")?;
+    flume::drop(run, &found.repository, &found.place, false)
 }
 
 /// The folder of the host's clone of each repository, asked of flume once,
@@ -3525,6 +3619,40 @@ mod again {
         )
     }
 
+    /// Where the place of `first` stands on the host.
+    const AT_FIRST: &str = "/places/1/change--first";
+
+    /// Scripts the places on the host that are named `change--first`, each by its
+    /// location and its id.
+    fn lists(flume: &Flume, places: &[(&str, &str)]) {
+        let listed = places
+            .iter()
+            .map(|(at, _)| json!({"place": at, "repository": CLONE, "name": "change--first"}));
+        let listed = json!({"list": {"places": listed.collect::<Vec<_>>()}});
+        let said = Said::code(0).stdout(listed.to_string());
+        flume.0.script("flume", &["list", "--json"], said);
+        for (at, id) in places {
+            let status = json!({"status": {"places": [{"store_id": id}]}});
+            let asked = ["status", at, "--json", "--repository", CLONE];
+            let said = Said::code(0).stdout(status.to_string());
+            flume.0.script("flume", &asked, said);
+        }
+    }
+
+    /// Scripts `answer` to the drop, with `more`, of the place at `at`.
+    fn drops(flume: &Flume, at: &str, more: &[&str], answer: Said) {
+        let asked = [&["drop", at], more, &["--json", "--repository", CLONE]].concat();
+        flume.0.script("flume", &asked, answer);
+    }
+
+    /// The JSON of the end `outcome` of the place `place` as number `number`.
+    fn an_end_of(number: i64, place: &str, outcome: &str) -> Value {
+        let mut end = landed(number, place);
+        end["end"]["outcome"] = json!(outcome);
+        end["end"]["commit"] = Value::Null;
+        end
+    }
+
     async fn state(host: &Host, n: u8) -> UnitState {
         let (standing, _) = host.store.read().await.unwrap();
         standing.plan.unit(&id(0xc0 + n)).unwrap().state
@@ -3723,7 +3851,7 @@ mod again {
 
     /// flume does not run at the launch of a unit, nor when a member drops it:
     /// one touch of the key takes the launch back and drops the unit, in one
-    /// write.
+    /// write. The place that flume makes later is dropped once, by its id.
     #[test]
     fn a_unit_dropped_that_flume_never_confirmed() {
         kit::run(Setup::default(), |kit| async move {
@@ -3760,6 +3888,33 @@ mod again {
                 "{words}"
             );
             assert_eq!(state(&host, 1).await, UnitState::Dropped);
+
+            let log = events(&kit).await;
+            let flume = next(&mut host);
+            let mut records = vec![based(1, 1, "the-bolt"), launch_of_first()];
+            flume.holds(0, 20, &records);
+            lists(&flume, &[(AT_FIRST, PLACE)]);
+            drops(&flume, AT_FIRST, &[], Said::code(0).stdout("{}"));
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(flume.asked(), ["launches 0", "list", "status", "drop"]);
+            let [change] = &answer.json["bolts"].as_array().unwrap()[..] else {
+                panic!("{}", answer.json)
+            };
+            assert_eq!(
+                (&change["unit"], &change["change"]),
+                (&json!("first"), &json!("dropped"))
+            );
+            let words =
+                "Flume made a place for its launch, which you took back, so the place is dropped";
+            assert_eq!(change["words"], words);
+
+            let flume = next(&mut host);
+            records.push(an_end_of(21, PLACE, "dropped"));
+            flume.holds(0, 21, &records);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(flume.asked(), ["launches 0"]);
+            assert_eq!(answer.json["bolts"], json!([]));
+            assert_eq!(events(&kit).await, log);
         });
     }
 
