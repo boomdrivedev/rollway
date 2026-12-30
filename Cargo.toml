@@ -61,6 +61,11 @@ weir-instance = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94d
 # store that another process holds
 # (no-try-of-weirs-call-to-a-remote-runs-past-the-familys-limit).
 weir-bounded = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
+# The patterns by which weir's check finds a path of the computer and a secret
+# in words, and the cleaner that puts a stand-in for each, which flume's words
+# for an end go through before the store takes them
+# (a-rule-two-tools-apply-has-one-owner).
+weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }
 # The check that the store's committed Rust is what weir's generator
 # writes from the published schemas that the devenv shell pins, with no weir
 # binary and no Node

@@ -36,6 +36,9 @@ weir-attach.workspace = true
 # The family's limit for a try, the longest that an opening waits for a
 # store that another process holds.
 weir-bounded.workspace = true
+# The cleaner of flume's words for the end of a launch, which leaves no path of
+# the computer and no secret in them.
+weir-words.workspace = true
 # The one way to print: each text is a page that weir's screen lays out for the
 # terminal, or plain where there is none.
 weir-terminal.workspace = true
