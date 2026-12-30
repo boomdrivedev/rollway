@@ -115,9 +115,11 @@ describe("the module reads each case of the readings as the machine's build does
 describe("the module says what is due as the machine's build does", () => {
   for (const file of table("due")) {
     test(file, () => {
-      const { standing, places } = JSON.parse(readFileSync(join(tests, "due", file), "utf8"));
+      const { standing, places, taken } = JSON.parse(
+        readFileSync(join(tests, "due", file), "utf8"),
+      );
       expectHeld(
-        () => rules.due(text(standing), text(places)),
+        () => rules.due(text(standing), text(places), taken && text(taken)),
         snapshot(snapshots, `rules__due__due@${file}`),
         refusal,
       );

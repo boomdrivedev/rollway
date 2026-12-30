@@ -24,7 +24,7 @@ use rollway_rules::amendments::{
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{launch_id, Standing, Unit, UnitState};
+use rollway_rules::{launch_id, Standing, Taken, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -32,11 +32,12 @@ use weir_resident::children::Run;
 use super::ask::KIND;
 use super::bolts::Bolts;
 use super::run::{Clones, Named};
+use super::{next_command, Host, Refused, WAITING};
 use crate::boom;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
-use crate::planning::started::started;
+use crate::planning::started::{started, taken_before};
 use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
 
@@ -226,17 +227,7 @@ pub(super) async fn looked(
         });
     };
     let drive = store.drive().as_str();
-    let mut records_unread = None;
-    if !bolts.read {
-        match flume::launches(run, drive, 0) {
-            Ok(records) => {
-                let mut places = Places::default();
-                places.take(&records.records);
-                (bolts.places, bolts.read) = (places, true);
-            }
-            Err(why) => records_unread = Some(why),
-        }
-    }
+    let records_unread = records(run, drive, bolts).err();
     let planning_runs = bolts.places.all_of(KIND).map(|place| PlanningRun {
         place: place.to_owned(),
         host: None,
@@ -302,14 +293,130 @@ pub(super) async fn looked(
     })
 }
 
+/// Gives `bolts` flume's records from their start, where it does not have them,
+/// or says why they do not read.
+fn records(run: &dyn Run, drive: &str, bolts: &mut Bolts) -> Result<(), String> {
+    if !bolts.read {
+        let records = flume::launches(run, drive, 0)?;
+        let mut places = Places::default();
+        places.take(&records.records);
+        (bolts.places, bolts.read) = (places, true);
+    }
+    Ok(())
+}
+
+/// Each amendment that the place of an ended try took, of a unit that came back
+/// or is queued again, and for which planning has not answered. The unit starts
+/// again only once it has ([`Standing::waits_for_planning`]).
+///
+/// flume says what a place took. What does not read counts as taken, so that no
+/// unit starts on words that its branch may be past. A drive with the cloud runs
+/// its places elsewhere, so there each amendment of an ended try counts. flume is
+/// asked only where such a unit has an amendment, and the store is shut meanwhile.
+/// `bolts` keeps what each place took, so that a follow asks for it once.
+pub(super) async fn before(
+    (store, run): (&DriveStore, &dyn Run),
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+) -> Result<Vec<Taken>, String> {
+    let read = store.reading(|reading| {
+        let amended = reading.amendments()?;
+        if amended.is_empty() {
+            return Ok(None);
+        }
+        let standing = reading.standing()?;
+        let written = taken_before(&standing, &amended, &BTreeSet::new());
+        if written.is_empty() {
+            return Ok(None);
+        }
+        Ok(Some((written, standing, reading.attempts()?)))
+    });
+    let Some((mut written, standing, ran)) = read.await? else {
+        return Ok(Vec::new());
+    };
+    if store.syncing().is_some() {
+        return Ok(written);
+    }
+    let drive = store.drive().as_str();
+    let is_unread = records(run, drive, bolts).is_err();
+    let mut kept = None;
+    let mut by_launch: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
+    for one in &written {
+        if by_launch.contains_key(&one.launch) {
+            continue;
+        }
+        let is_of = |unit: &&Unit| {
+            let mut tries = standing.tries(&unit.id).iter();
+            tries.any(|each| each.launch == one.launch)
+        };
+        let unit = standing.plan.units.iter().find(is_of);
+        let ran = unit.and_then(|unit| ran.get(&unit.id));
+        let ran = ran.map_or(&[][..], Vec::as_slice);
+        let at = stands((drive, &standing), unit, &one.launch, ran, &bolts.places);
+        let took = if is_unread && at.place.is_none() {
+            None
+        } else {
+            let launch = &one.launch;
+            taken(run, unit, &at, launch, clones, bolts, &mut kept, drive).ok()
+        };
+        let took = took.map(|(took, _)| took.into_iter().map(|each| each.id).collect());
+        by_launch.insert(one.launch.clone(), took);
+    }
+    written.retain(|one| {
+        let took = by_launch.get(&one.launch).and_then(Option::as_ref);
+        took.is_none_or(|took| took.contains(&one.amendment.id))
+    });
+    Ok(written)
+}
+
+/// [`before`], of a command that knows nothing of the drive's places yet.
+pub(super) async fn before_now(host: &Host) -> Result<Vec<Taken>, Refused> {
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let read = before((&host.store, &*host.run), &mut clones, &mut bolts);
+    read.await.map_err(Refused::Words)
+}
+
+/// Why `unit` of `standing` does not start again, and what lets it go on, where it
+/// waits for planning by `taken`; none where it does not. Nobody is to try it
+/// again. On a drive with no cloud a planning run starts by an ask alone, whose
+/// command the words end with.
+pub(super) fn waits_for_planning(
+    host: &Host,
+    standing: &Standing,
+    unit: &Unit,
+    taken: &[Taken],
+) -> Option<String> {
+    if !standing.waits_for_planning(unit, taken) {
+        return None;
+    }
+    let why = "it waits for planning, since a rule of it changed while its last try worked; \
+               it starts by itself once its plan rests on the rule as it stands";
+    let mut proposals = standing.proposals.iter();
+    if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
+        let read = next_command(host, WAITING);
+        return Some(format!("{why}, after the proposal that waits: {read}"));
+    }
+    if host.store.syncing().is_some() {
+        return Some(why.to_owned());
+    }
+    let taken = standing.unanswered(unit, taken).into_iter();
+    let pairs = taken.flat_map(|one| &one.amendment.claims);
+    let name = |cited: &str| cited.split('@').next().unwrap_or_default().to_owned();
+    let rules: BTreeSet<String> = pairs.map(|pair| name(&pair.claim)).collect();
+    let rules: Vec<String> = rules.into_iter().collect();
+    let ask = format!("rollway ask {} {}", unit.repository, rules.join(" "));
+    Some(format!("{why}: {}", next_command(host, &ask)))
+}
+
 /// The id of each amendment that was refused, of the present attempts of the
-/// started units of `repository`, for the brief of a planning run of a drive with
+/// started units of `repository`, and of each that the place of an ended try did
+/// not take, of its units that are to start again, for the brief of a planning run of a drive with
 /// no cloud (a-planning-launch-reads-the-drive-only-through-its-brief). So the
 /// run takes a unit to rest on what `rollway status` does.
 ///
-/// One that is refused since its work landed or ended is not given: that work
-/// takes no other amendment. One that does not read waits, so it is not given
-/// either. On a drive with the cloud the broker says which it refused, in the
+/// One of a present attempt that is refused since its work landed or ended is
+/// not given: that work takes no other amendment. One that does not read waits, so
+/// it is not given either. On a drive with the cloud the broker says which it refused, in the
 /// briefs that it composes, and none is given here. A drive with no store has
 /// none, and none is made. flume and Boom are asked only where one of the units
 /// has an amendment.
@@ -334,10 +441,30 @@ pub(crate) async fn refused_in(
     );
     let of_repository = started.iter().filter(|one| one.repository == repository);
     let present: BTreeSet<&String> = of_repository.flat_map(|one| &one.amended).collect();
-    if present.is_empty() {
+    let ended = taken_before(&standing, &amended, &BTreeSet::new());
+    let is_of_repository = |one: &&Taken| {
+        let units = standing.plan.units.iter();
+        let mut units = units.filter(|unit| unit.repository == repository);
+        units.any(|unit| {
+            let mut tries = standing.tries(&unit.id).iter();
+            tries.any(|each| each.launch == one.launch)
+        })
+    };
+    let ended: Vec<&Taken> = ended.iter().filter(is_of_repository).collect();
+    if present.is_empty() && ended.is_empty() {
         return Ok(Vec::new());
     }
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let mut not_taken = Vec::new();
+    if !ended.is_empty() {
+        let took = before((store, run), &mut clones, &mut bolts).await?;
+        let is_taken = |id: &str| took.iter().any(|one| one.amendment.id == id);
+        let ended = ended.iter().map(|one| one.amendment.id.clone());
+        not_taken.extend(ended.filter(|id| !is_taken(id)));
+    }
+    if present.is_empty() {
+        return Ok(not_taken);
+    }
     let look = looked((store, run), &mut clones, &mut bolts).await?;
     let cannot_stand = [Reason::Follows, Reason::Claims, Reason::MadeBy];
     let cannot_stand = cannot_stand.map(|reason| Some(word_of(&reason)));
@@ -346,7 +473,8 @@ pub(crate) async fn refused_in(
             && cannot_stand.contains(&each.reason)
             && present.contains(&each.id)
     });
-    Ok(refused.map(|each| each.id).collect())
+    not_taken.splice(0..0, refused.map(|each| each.id));
+    Ok(not_taken)
 }
 
 /// The unit `id`, which the plan does not have.
@@ -737,7 +865,10 @@ mod tests {
     use crate::commands::back;
     use crate::commands::follow::world::screen;
     use crate::commands::follow::{follow, passed, Told, What};
+    use crate::commands::idle::Idle;
+    use crate::commands::plan::plan;
     use crate::commands::run::{pass, run, scripts::plan_now};
+    use crate::commands::show::show;
     use crate::commands::status::status;
     use crate::commands::support::{
         self, a_key, approved, by_ledger, commit, id, logged, unit, with_a_silent_cloud, write, AT,
@@ -1349,23 +1480,161 @@ mod tests {
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["name"], name(1));
             assert_eq!(answers(&answer.json), ended);
-            let [asked] = &programs.state().launched[..] else {
-                panic!("flume was asked for one launch");
-            };
-            let after = |option: &str| {
-                let at = asked.iter().position(|each| each == option).unwrap();
-                asked[at + 1].clone()
-            };
-            assert_eq!(after("--id"), launch(1, 2));
-            assert_eq!(after("--rule"), claim(1, 2));
-            let brief = asked.iter().find(|each| each.starts_with("--brief="));
-            let brief = brief.unwrap();
+            let brief = launched_again(&programs);
             assert!(
                 brief.contains("The words that the plan has now."),
                 "{brief}"
             );
             assert!(!brief.contains("The new words of 1."), "{brief}");
             assert_eq!(programs.state().amended, Vec::<Value>::new());
+        });
+    }
+
+    /// The brief of the one launch that flume was asked for, which is of the
+    /// unit's second try and names the claim 1 at its second version.
+    fn launched_again(programs: &Programs) -> String {
+        let state = programs.state();
+        let [asked] = &state.launched[..] else {
+            panic!("flume was asked for one launch: {:?}", state.launched);
+        };
+        let after = |option: &str| {
+            let at = asked.iter().position(|each| each == option).unwrap();
+            asked[at + 1].clone()
+        };
+        assert_eq!(after("--id"), launch(1, 2));
+        assert_eq!(after("--rule"), claim(1, 2));
+        let brief = asked.iter().find(|each| each.starts_with("--brief="));
+        brief.unwrap().clone()
+    }
+
+    /// The host of a plan whose one unit, 1, was tried again after its first try
+    /// ended with nothing merged. Planning wrote the amendment 1 for that try,
+    /// and a pass handed it to flume before the end where `is_taken`.
+    async fn tried_again(kit: &Kit, is_taken: bool) -> (Host, Programs) {
+        let (mut host, programs) = planned(kit, 1, 1).await;
+        if is_taken {
+            amends(kit, 1, 1, &amendment(1, None, 1)).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answers(&answer.json), [(1, "handed_over", None)]);
+        }
+        ends(&host, &programs, 1, 1, "dropped").await;
+        if !is_taken {
+            amends(kit, 1, 1, &amendment(1, None, 1)).await;
+        }
+        retried(&host, 1, 1).await;
+        (host, programs)
+    }
+
+    /// A unit whose ended try took an amendment is tried again: no pass starts it,
+    /// and each command that shows the plan says that it waits for planning. Once a
+    /// plan that answers for it is approved it starts by itself, with that plan's
+    /// words and none that it had before.
+    #[test]
+    fn a_unit_tried_again_waits_until_planning_answered() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = tried_again(&kit, true).await;
+            let ask = format!("rollway ask {ROLLWAY} a-rule-of-1");
+            for _ in 0..2 {
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["started"], json!([]));
+                assert_eq!(answer.json["not_started"][0]["name"], name(1));
+                let why = answer.json["not_started"][0]["why"].as_str().unwrap();
+                assert!(why.starts_with("it waits for planning"), "{why}");
+                assert!(why.ends_with(&ask), "{why}");
+            }
+            assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
+
+            let shown = status(&mut host).await.unwrap();
+            let queued = &shown.json["queued"][0];
+            assert_eq!(queued["waits"], json!(["planning"]));
+            assert_eq!(queued["waits_for_planning"], json!(true));
+            assert_eq!(shown.json["waiting"], json!([]), "nobody is asked again");
+            let shown = plan(&mut host, false).await.unwrap();
+            let of_plan = &shown.json["repositories"][0]["no_bolt"][0];
+            assert_eq!(of_plan["waits_for_planning"], json!(true));
+            assert!(
+                shown.text().contains("waits for planning"),
+                "{}",
+                shown.text()
+            );
+            let shown = show(&mut host, Some("unit-1"), false).await.unwrap();
+            assert_eq!(shown.json["unit"]["waits_for_planning"], json!(true));
+            let idle = Idle::read(&host).await.unwrap().unwrap();
+            assert_eq!(idle.words(&host), None, "nothing waits for a run");
+
+            let mut changed = unit(&id(0xc1), None, &name(1), &[]);
+            changed["does"] = json!("change");
+            changed["words"] = json!("The words that planning answered with.");
+            changed["claims"] = json!([claim(1, 2), claim(2, 1), claim(3, 1)]);
+            approved(&host, id(0xa2), &[], &[changed]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answer.json["not_started"], json!([]));
+            let brief = launched_again(&programs);
+            let words = "The words that planning answered with.";
+            assert!(brief.contains(words), "{brief}");
+            assert!(!brief.contains("The words of unit-1."), "{brief}");
+            assert!(!brief.contains("The new words of 1."), "{brief}");
+        });
+    }
+
+    /// Planning answers with the same words: the unit's versions alone change, and
+    /// it starts.
+    #[test]
+    fn planning_answers_with_the_same_words() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = tried_again(&kit, true).await;
+            let mut kept = unit(&id(0xc1), None, &name(1), &[]);
+            kept["does"] = json!("change");
+            kept["claims"] = json!([claim(1, 2), claim(2, 1), claim(3, 1)]);
+            approved(&host, id(0xa2), &[], &[kept]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+            let brief = launched_again(&programs);
+            assert!(brief.contains("The words of unit-1."), "{brief}");
+        });
+    }
+
+    /// A unit whose ended try took no amendment starts at once, also where one was
+    /// written for that try and no place took it. That one is named to planning as
+    /// refused.
+    #[test]
+    fn a_unit_tried_again_that_took_no_amendment() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = tried_again(&kit, false).await;
+            assert!(before_now(&host).await.unwrap().is_empty());
+            let refused = refused_in(&host.store, &*host.run, ROLLWAY).await;
+            assert_eq!(refused.unwrap(), [id(0x61)]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+        });
+    }
+
+    /// Where flume does not say what an ended try's place took, its amendment counts
+    /// as taken, so the unit waits. A drive with no such amendment asks flume
+    /// nothing.
+    #[test]
+    fn what_an_ended_try_took_that_does_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = tried_again(&kit, false).await;
+            let silent = Scripted::default();
+            let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+            let read = before((&host.store, &silent), &mut clones, &mut bolts);
+            let ids: Vec<String> = read
+                .await
+                .unwrap()
+                .into_iter()
+                .map(|one| one.amendment.id)
+                .collect();
+            assert_eq!(ids, [id(0x61)]);
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 1, 1).await;
+            ends(&host, &programs, 1, 1, "dropped").await;
+            retried(&host, 1, 1).await;
+            programs.forgets_calls();
+            assert!(before_now(&host).await.unwrap().is_empty());
+            assert_eq!(programs.calls(""), Vec::<String>::new());
         });
     }
 

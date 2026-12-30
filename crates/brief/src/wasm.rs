@@ -50,7 +50,9 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// repository starts nothing there. A host that gives `judged` gives each
 /// rule's `intents` too. A repository that `judged` does not name is read as
 /// one in which the rule does not hold. An entry of `units` can give the
-/// `state` of its one unit, as `queued`, `started`, `came-back`, `merged`,
+/// `state` of its one unit, as `queued`, `waits-for-planning` for one
+/// that is tried again after its place took an amendment and that the rules'
+/// `due` holds back for it, `started`, `came-back`, `merged`,
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
 /// which a proposal waits, and `planned` gives `{ "repository", "boom_point" }` of each

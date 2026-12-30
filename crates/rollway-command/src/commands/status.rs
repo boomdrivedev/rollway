@@ -28,7 +28,8 @@ pub async fn status(host: &mut Host) -> Outcome {
         Ok((read, not_yet))
     });
     let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing);
+    let taken = amendments::before_now(host).await?;
+    let idle = Idle::of(host, &standing, &taken);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
@@ -76,9 +77,13 @@ pub async fn status(host: &mut Host) -> Outcome {
             if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
                 waits.insert(0, branch(&bolt.name));
             }
+            let for_planning = standing.waits_for_planning(unit, &taken);
+            if for_planning {
+                waits.insert(0, "planning".to_owned());
+            }
             let line = format!("{word:<9} {}  {}", unit.name, waits_words(&waits));
             pages.push(pages::plain(line.trim_end()));
-            json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits})
+            json!({"unit": unit.id, "repository": unit.repository, "name": unit.name, "waits": waits, "waits_for_planning": for_planning})
         });
         json[key] = Value::Array(listed.collect());
     }

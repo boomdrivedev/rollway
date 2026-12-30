@@ -12,10 +12,11 @@
 
 use std::collections::BTreeMap;
 
-use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
+use rollway_rules::{Bolt, BoltState, Plan, Standing, Taken, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
+use super::amendments::waits_for_planning;
 use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
@@ -79,8 +80,13 @@ pub(super) fn or_unit(
 }
 
 /// The answer of `found`, a unit of `standing`, with the intents of its
-/// claims as the host's `boom` gives them.
-pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
+/// claims as the host's `boom` gives them. `taken` are the amendments that the
+/// places of ended tries took.
+pub(super) fn shown(
+    host: &Host,
+    (standing, taken): (&Standing, &[Taken]),
+    found: &Found,
+) -> Answer {
     let plan = &standing.plan;
     let mut units = plan.units.iter();
     let unit = units.find(|unit| unit.id == found.unit);
@@ -108,6 +114,7 @@ pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
             stands: stands.as_ref(),
             is_slow: unanswered.is_any(),
             approvals: &found.approvals,
+            waits_for_planning: waits_for_planning(host, standing, unit, taken),
         },
         &found.merges,
         &found.over,
@@ -147,6 +154,8 @@ struct On<'a> {
     /// Whether flume was slow, so that `stands` can lack what it did not say.
     is_slow: bool,
     approvals: &'a [ApprovalColumns],
+    /// Why it waits for planning before it starts again, and what lets it go on.
+    waits_for_planning: Option<String>,
 }
 
 impl On<'_> {
@@ -157,6 +166,11 @@ impl On<'_> {
     fn add(&self, page: &mut Page) {
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
+        if let Some(why) = &self.waits_for_planning {
+            page.blank();
+            page.push(Item::new(State::Next, "It waits for planning").bold());
+            pages::add(page, Weight::Plain, 2, why);
         }
         if let Some(stands) = self.stands {
             add_hold(page, "It", stands.hold.as_ref());
@@ -533,6 +547,7 @@ fn drawn(
     shown["repository"] = json!(unit.repository);
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
+    shown["waits_for_planning"] = json!(on.waits_for_planning.is_some());
     // What is said of the merge of its bolt is none of the unit's own.
     let own = on.stands.filter(|_| unit.state == UnitState::Started);
     let said = own.into_iter().flat_map(|stands| &stands.said);

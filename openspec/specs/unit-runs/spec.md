@@ -26,12 +26,12 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: A unit's turn comes when it can start and its bolt has not come back
 
-A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands and its bolt, if it has one, has not come back. Rollway SHALL start no other unit. It SHALL start them in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
+A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands, its bolt, if it has one, has not come back, and it does not wait for planning. Rollway SHALL start no other unit. It SHALL start them in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
 
 #### Scenario: Each unit whose turn has come
 
 - **WHEN** the property runs over each standing that a sequence of acts makes from an empty plan
-- **THEN** the rules take the start of each unit whose turn has come, and each other unit whose start they take is in a bolt that came back
+- **THEN** the rules take the start of each unit whose turn has come, and each other unit whose start they take is in a bolt that came back, where no try took an amendment
 
 #### Scenario: Two bolts and a chore
 
@@ -1025,12 +1025,40 @@ An amendment's attempt SHALL be the unit's by the launch's id that the unit's st
 
 ### Requirement: An attempt whose launch Flume refused has ended
 
-Where Flume refuses the launch that a unit's start names, each amendment of that attempt SHALL be refused with `ended`. The unit's next start SHALL have what the plan says then, and no amendment of the attempt before it.
+Where Flume refuses the launch that a unit's start names, each amendment of that attempt SHALL be refused with `ended`. The unit's next start SHALL have what the plan says then, and no amendment of the attempt before it. No place took such an amendment, so the unit SHALL NOT wait for planning because of it.
 
 #### Scenario: Flume refuses the launch
 
 - **WHEN** Flume refuses the launch that an amendment waits for, the plan is changed, and the unit is tried again
 - **THEN** the amendment is refused with `ended`, and the next launch has the plan's present words and rules
+
+### Requirement: A unit whose ended try took an amendment waits for planning
+
+A queued unit SHALL wait for planning, and SHALL NOT start, while a try of it that ended with nothing merged took an amendment that replaced a version which the unit still names in the plan. It SHALL start by itself once the plan names no such version, whatever words planning answered with, and in whatever order the retry, the amendment and the answer came. Nobody SHALL be asked to try it again.
+
+#### Scenario: A try with an amendment, tried again
+
+- **WHEN** a unit's place took an amendment and ended with nothing merged, and a member tries the unit again
+- **THEN** each pass starts nothing and names the unit as not started, since it waits for planning, with the `rollway ask` that has planning answer
+
+#### Scenario: Planning answers
+
+- **WHEN** a plan that puts that unit on the rule as it stands is approved
+- **THEN** the next pass starts the unit with no other retry, and its brief holds the plan's new words, and neither its older ones nor the amendment's
+
+#### Scenario: Planning answers with the same words
+
+- **WHEN** the approved plan changes the unit's versions and keeps its words
+- **THEN** the next pass starts the unit
+
+### Requirement: Flume says what the place of an ended try took
+
+A unit whose tries took no amendment SHALL start at once when it is tried again. The place's status, or Flume's store once the place is gone, SHALL say what a place took, and an amendment of a try whose place does not read SHALL count as taken. On a drive with the cloud, `rollway` SHALL count each amendment of such a try as taken where it shows the plan, since the broker alone knows.
+
+#### Scenario: A try whose place took no amendment
+
+- **WHEN** an amendment was written for a try and its place ended without it, and a member tries the unit again
+- **THEN** the next pass starts the unit
 
 ### Requirement: An amendment waits where its place is not known
 

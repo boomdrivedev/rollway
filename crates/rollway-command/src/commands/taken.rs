@@ -15,7 +15,7 @@ use rollway_rules::waiting::{
     can_be_superseded, waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named,
     PlannedTo, Run, Stands, UnitIs,
 };
-use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
+use rollway_rules::{Change, Does, ProposalState, Standing, Taken, UnitState};
 use serde_json::json;
 
 use super::ask::{ended, planned, Ended, KIND};
@@ -49,7 +49,12 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
             ((Vec::new(), false), None)
         });
     let rests_on = units.iter().filter(|unit| {
-        let in_work = [UnitIs::Queued, UnitIs::Started, UnitIs::CameBack];
+        let in_work = [
+            UnitIs::Queued,
+            UnitIs::WaitsForPlanning,
+            UnitIs::Started,
+            UnitIs::CameBack,
+        ];
         unit.state.is_some_and(|state| in_work.contains(&state))
     });
     let rests_on: Vec<Vec<String>> = rests_on.map(|unit| unit.rules.clone()).collect();
@@ -194,17 +199,24 @@ async fn held(
         .await?;
     let drive = host.store.drive().as_str();
     let started = started::started(drive, (&standing, &starts), &amended, refused);
-    Ok((units(&standing, repository, &started), planned_to))
+    let taken = started::taken_before(&standing, &amended, refused);
+    let units = units(&standing, repository, (&started, &taken));
+    Ok((units, planned_to))
 }
 
 /// What [`waiting`] is given of the units of `repository` in `standing`, and
 /// whether a proposal waits there: each unit of the plan as the plan holds it,
-/// but one of `started` as its attempt leaves it,
+/// but one of `started` as its attempt leaves it, and one that the amendments
+/// `taken` of its ended tries have wait for planning as that,
 /// each that the waiting proposal adds or changes as the proposal leaves it,
 /// and each that a proposal added and that is in neither, as dropped. One that
 /// an approved proposal dropped from the plan is told apart, since the rules
 /// that it named lost their work with it.
-fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Named>, bool) {
+fn units(
+    standing: &Standing,
+    repository: &str,
+    (started, taken): (&[Started], &[Taken]),
+) -> (Vec<Named>, bool) {
     let named = |rules: &[String], state| Named {
         repository: repository.to_owned(),
         rules: rules.to_vec(),
@@ -227,6 +239,9 @@ fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Nam
     let mut units: Vec<Named> = of_plan()
         .map(|unit| {
             let state = match unit.state {
+                UnitState::Queued if standing.waits_for_planning(unit, taken) => {
+                    UnitIs::WaitsForPlanning
+                }
                 UnitState::Queued => UnitIs::Queued,
                 UnitState::Started => UnitIs::Started,
                 UnitState::CameBack => UnitIs::CameBack,

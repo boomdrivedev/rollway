@@ -295,7 +295,7 @@ Before it launches, an ask SHALL ask flume once, with `flume status --binding --
 
 ### Requirement: An ask names the refused amendments in its brief
 
-On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments` each amendment of the present attempt of a started unit of its repository that `rollway status` gives as refused for `follows`, `claims` or `made_by`, and no other. One that does not read SHALL NOT be named. On a drive with the cloud the brief of an ask SHALL leave the field out.
+On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments` each amendment of the present attempt of a started unit of its repository that `rollway status` gives as refused for `follows`, `claims` or `made_by`, and no other but those of ended tries that no place took. One that does not read SHALL NOT be named. On a drive with the cloud the brief of an ask SHALL leave the field out.
 
 #### Scenario: A refused amendment and one that waits
 
@@ -311,6 +311,15 @@ On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments`
 
 - **WHEN** an ask is made on a computer of a drive with the cloud, whose store holds an amendment
 - **THEN** the brief has no `refused_amendments`, and flume and Boom are not asked of the amendment
+
+### Requirement: An ask names what an ended try did not take
+
+On a drive with no cloud, `refused_amendments` of an ask's brief SHALL also name each amendment of an ended try that its place did not take, of a unit of the asked repository that came back or is tried again and that still names a version which the amendment replaced.
+
+#### Scenario: An amendment that an ended try did not take
+
+- **WHEN** an amendment was written for a try whose place ended without it, and the unit is tried again
+- **THEN** the brief names the amendment, so the find takes the unit as any queued one
 
 ### Requirement: Refused amendments that do not read refuse no ask
 

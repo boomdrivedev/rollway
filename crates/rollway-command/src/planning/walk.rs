@@ -132,6 +132,24 @@ pub struct Question {
     /// find read, by its id.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub amended: Vec<String>,
+    /// For a queued unit whose work began before and came back, what its agent was
+    /// told since the plan's words, the oldest first: its branch holds work by
+    /// them, and the plan does not. The unit starts again once the plan rests on
+    /// the rules in force, and an answer can keep to these words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amended_before: Vec<AmendedBefore>,
+}
+
+/// An amendment that an ended try of a unit took.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AmendedBefore {
+    /// Each claim that it put the work on, by its version.
+    pub claims: Vec<String>,
+    /// The unit's words by it.
+    pub words: String,
+    /// What it told the agent to change.
+    pub change: String,
 }
 
 /// A rule of a unit that stands at another version in the brief.
@@ -610,6 +628,7 @@ pub fn walk(
                         begun: false,
                         launch: None,
                         amended: Vec::new(),
+                        amended_before: Vec::new(),
                     });
                 }
             }
@@ -645,6 +664,7 @@ pub fn walk(
                 begun: false,
                 launch: None,
                 amended: Vec::new(),
+                amended_before: Vec::new(),
             });
         }
     }
@@ -925,6 +945,7 @@ mod tests {
                 begun: false,
                 launch: None,
                 amended: Vec::new(),
+                amended_before: Vec::new(),
             }]
         );
     }

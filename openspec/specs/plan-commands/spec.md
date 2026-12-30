@@ -461,6 +461,24 @@ A started unit's line SHALL say `held`, by whom, since when and until what, wher
 - **WHEN** a plan holds a queued unit whose turn has come, one that waits for it, one that waits for both, and one in a bolt that came back
 - **THEN** they say `next`, `after` with the first's title, `after` with the first's title and `and 1 more`, and `after its bolt`
 
+### Requirement: A unit that waits for planning reads so wherever the plan is shown
+
+A queued unit's line SHALL say `waits for planning` before anything else that it waits for, where it waits for planning before it starts again. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. No command SHALL count the unit among what waits for a run or among what a yes starts, nor name a command that tries it again.
+
+#### Scenario: A unit that waits for planning
+
+- **WHEN** a unit whose ended try took an amendment is tried again, and planning has not answered
+- **THEN** `rollway plan` gives its line as `waits for planning`, `rollway status` says that it waits for `planning`, `rollway show` says why, and none says that a run would start it
+
+### Requirement: The JSON of a unit says whether it waits for planning
+
+The JSON of a unit in `rollway plan`, in `rollway show` and among the queued ones of `rollway status` SHALL give it as `waits_for_planning`, true or false.
+
+#### Scenario: A queued unit that has its turn
+
+- **WHEN** `rollway --json plan` gives a queued unit that no try ended
+- **THEN** the unit has `waits_for_planning` as false
+
 ### Requirement: A unit that failed has the mark of a failure
 
 A started unit that the merge queue sent back, and whose place waits for the person, SHALL have the mark of a failure and say `came back`. So SHALL a unit whose launch ended without its work, which the counts SHALL give as come back.

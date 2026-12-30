@@ -137,7 +137,7 @@ fn next(standing: &Standing) -> Vec<Due> {
         stage: BoltStage::BranchCreated,
         head_commit: None,
     };
-    due(standing, &[place])
+    due(standing, &[place], &[])
 }
 
 /// How the end `outcome` of flume ends the unit that runs in its place.
@@ -172,7 +172,7 @@ fn comes_back(outcome: &str, as_try: TryEnd) {
     let standing = ended(outcome);
     let queued = UnitState::Queued;
     assert_eq!(states(&standing), [UnitState::CameBack, queued, queued]);
-    assert!(turns(&standing).is_empty());
+    assert!(turns(&standing, &[]).is_empty());
     assert_eq!(next(&standing), []);
     let last = standing.came_back(&id(FIRST)).unwrap();
     assert_eq!(last.outcome, as_try);
@@ -470,15 +470,15 @@ fn a_bolt_that_came_back_is_tried_again_and_then_dropped() {
         assert_eq!(last.outcome, as_try);
         assert_eq!(last.said(), format!("{words}: It ended {outcome}."));
         assert_eq!(states(&standing), [UnitState::Queued; 3]);
-        assert!(turns(&standing).is_empty());
-        assert_eq!(due(&standing, &[]), []);
+        assert!(turns(&standing, &[]).is_empty());
+        assert_eq!(due(&standing, &[], &[]), []);
         assert_eq!(next(&standing), []);
 
         takes(&mut standing, RETRY, bolt_retry(1));
         assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
         let asked = standing.bolt_tries(&id(BOLT))[0].asked.as_deref();
         assert_eq!(asked, Some("The policy is mended."));
-        assert_eq!(due(&standing, &[]), [Due::StartBolt(id(BOLT))]);
+        assert_eq!(due(&standing, &[], &[]), [Due::StartBolt(id(BOLT))]);
         assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
 
         takes(&mut standing, ENDED, bolt_end(2, outcome));

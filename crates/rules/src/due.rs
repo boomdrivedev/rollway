@@ -9,6 +9,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::again::Taken;
 use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
 use crate::turns::turns;
 
@@ -73,9 +74,13 @@ impl Plan {
 /// ask is due to be taken back, and the unit once no ask stands. Of a held
 /// bolt nothing is due, nor of one that came back, until a member's retry.
 /// Its place is then due again, also where each unit of it has merged.
-pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
+///
+/// A unit that is tried again is not due while it waits for planning
+/// ([`Standing::waits_for_planning`]), where `taken` are the amendments that the
+/// places of ended tries took.
+pub fn due(standing: &Standing, places: &[BoltPlace], taken: &[Taken]) -> Vec<Due> {
     let plan = &standing.plan;
-    let turns = turns(standing);
+    let turns = turns(standing, taken);
     let start = |unit: &&Unit| Due::StartUnit(unit.id.clone());
     let lines = plan.lines.keys().map(String::as_str);
     let repositories: BTreeSet<&str> = lines

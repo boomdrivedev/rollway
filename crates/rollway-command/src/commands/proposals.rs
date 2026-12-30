@@ -10,6 +10,7 @@ use rollway_rules::Standing;
 use serde_json::json;
 use weir_terminal::Page;
 
+use super::amendments;
 use super::idle::Idle;
 use super::{Answer, Host, Outcome, Refused};
 use crate::pages;
@@ -36,7 +37,8 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing);
+    let taken = amendments::before_now(host).await?;
+    let idle = Idle::of(host, &standing, &taken);
     if let Some(idle) = &idle {
         idle.tell(host);
     }

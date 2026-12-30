@@ -544,6 +544,15 @@ A started unit is behind a rule where it rests on another version of it, or on a
 - **WHEN** a started unit's plan names an older version, and the caller gives it on the rule's version, as its amendment leaves it
 - **THEN** the rule is planned, and nothing is started for it
 
+### Requirement: A rule waits while a unit that waits for planning is behind it
+
+A caller SHALL give a queued unit that waits for planning before it starts again as `waits-for-planning`, with the rules that the plan names. A rule that such a unit names at another version SHALL wait as one that a started unit is behind, also where a run took the rule before, but where no started unit is behind it, it SHALL be later until `a-waiting-proposal-has-ended` while a proposal waits in the repository.
+
+#### Scenario: A unit that waits for planning
+
+- **WHEN** a run wrote a plan with a rule, and a unit that is tried again waits for planning on an older version of it
+- **THEN** a run is started for the rule, and while a proposal waits in the repository none is
+
 ### Requirement: A rule that supersedes another gives its name
 
 A caller SHALL be able to give `supersedes` for a rule, the name of each claim that it took the place of. A unit that names such a claim, at any version, SHALL count as one on another version of the rule.

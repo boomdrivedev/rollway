@@ -1,0 +1,51 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "acme/atlas",
+          "name": "greeting",
+          "goal": "The goal of greeting.",
+          "state": "open"
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "acme/atlas",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "first",
+          "kind": "change",
+          "words": "Greet.",
+          "points": 3,
+          "claims": ["the-greeting-names-its-reader@9d27b6f1a053"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "acme/atlas": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [],
+    "tries": {
+      "a0000000000000000000000000000001": [
+        {
+          "launch": "lch-00000000000000000000000000000001",
+          "outcome": "dropped",
+          "words": null,
+          "head": null,
+          "asked": null
+        }
+      ]
+    }
+  },
+  "places": [
+    {
+      "bolt": "b0000000000000000000000000000001",
+      "stage": "branch-created",
+      "head_commit": null
+    }
+  ]
+}

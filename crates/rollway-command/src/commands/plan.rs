@@ -26,12 +26,13 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::records::{Places, Started};
 use rollway_rules::{
-    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
+    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Taken, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
+use super::amendments;
 use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
@@ -72,7 +73,8 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let idle = Idle::of(host, &standing);
+    let taken = amendments::before_now(host).await?;
+    let idle = Idle::of(host, &standing, &taken);
     let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
     let stands = match idle {
@@ -88,6 +90,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     };
     let glance = Glance::of(&Given {
         standing: &standing,
+        taken: &taken,
         merged: &merged,
         landed: &landed,
         stands: &stands,
@@ -101,7 +104,14 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page(&host.look)
     };
-    let mut json = as_json(&standing, &approvals, &merged, &stands, &over, &client);
+    let mut json = as_json(
+        (&standing, &taken),
+        &approvals,
+        &merged,
+        &stands,
+        &over,
+        &client,
+    );
     if unanswered.is_any() {
         json["slow"] = json!(SLOW_WORK);
     }
@@ -233,9 +243,10 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
 /// The plan of `standing` as JSON, with each bolt's owner and its approvals
 /// of `approvals`, each bolt that merged by `merged`, what flume says of an
 /// open bolt's merge and of a unit by `stands`, and the acts of `over` on no
-/// proposal, as read by the copy whose client id is `client`.
+/// proposal, as read by the copy whose client id is `client`. `taken` are the
+/// amendments that the places of ended tries took.
 fn as_json(
-    standing: &Standing,
+    (standing, taken): (&Standing, &[Taken]),
     approvals: &[ApprovalColumns],
     merged: &[MergedBolt],
     stands: &BTreeMap<String, Stands>,
@@ -243,6 +254,11 @@ fn as_json(
     client: &str,
 ) -> Value {
     let plan = &standing.plan;
+    let unit_json = |unit: &Unit, owner: &Value, said: &[Change]| {
+        let mut json = unit_json(plan, unit, owner, said);
+        json["waits_for_planning"] = json!(standing.waits_for_planning(unit, taken));
+        json
+    };
     let mut repositories: BTreeSet<&str> = plan
         .lines
         .iter()
@@ -306,7 +322,7 @@ fn as_json(
                 "merge": said_of(&bolt.bolt),
                 "units": units
                     .iter()
-                    .map(|unit| unit_json(plan, unit, &owner, changes_of(&unit.id)))
+                    .map(|unit| unit_json(unit, &owner, changes_of(&unit.id)))
                     .collect::<Vec<_>>(),
             }));
         }
@@ -328,7 +344,7 @@ fn as_json(
                         .iter()
                         .map(|unit| {
                             let mut unit =
-                                unit_json(plan, unit, &owner_json(standing, &bolt.bolt), changes_of(&unit.id));
+                                unit_json(unit, &owner_json(standing, &bolt.bolt), changes_of(&unit.id));
                             unit["why"] = json!(LANDED);
                             unit
                         })
@@ -337,7 +353,7 @@ fn as_json(
                 .collect::<Vec<_>>(),
             "no_bolt": no_bolt
                 .iter()
-                .map(|unit| unit_json(plan, unit, &Value::Null, changes_of(&unit.id)))
+                .map(|unit| unit_json(unit, &Value::Null, changes_of(&unit.id)))
                 .collect::<Vec<_>>(),
         }));
     }
@@ -603,6 +619,7 @@ mod tests {
                             "state": "queued",
                             "claims": [support::CLAIM],
                             "waits": [],
+                            "waits_for_planning": false,
                             "asks": [],
                             "hold": null,
                             "owner": null,

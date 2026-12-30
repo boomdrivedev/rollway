@@ -353,6 +353,15 @@ The module's `due` SHALL take a standing and a list of what is known of its bolt
 - **WHEN** a JavaScript host gives `due` a place whose `stage` is `landed`
 - **THEN** it throws an `Error` whose words name the stages
 
+### Requirement: The module holds back a unit that waits for planning
+
+A host SHALL be able to give `due` a third text, a list of the amendments that the places of ended tries took, each `{ "launch", "amendment" }` with the event's whole `amendment`. A unit that waits for planning by one of them SHALL NOT be due. A host that leaves the text out says that no place took any.
+
+#### Scenario: A unit that is tried again after an amendment
+
+- **WHEN** a JavaScript host gives `due` a queued unit whose dropped try took an amendment that replaced a version which the unit names
+- **THEN** `due` gives no `start_unit` of it, and gives it once the plan names the newer version
+
 ### Requirement: The module gives the brief of a unit's launch
 
 The module's `unit_brief` SHALL take a standing as JSON text, the id of a unit and the id of the launch's drive, and SHALL give the brief of the unit's launch as the machine's build gives it, in Markdown. It SHALL also take, where a host gives it, the JSON text of the intents of the unit's claims as Boom holds them, a list of `{ "intent", "words" }`. Where the plan holds no such unit it SHALL throw an `Error` that names the id.

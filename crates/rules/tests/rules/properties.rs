@@ -297,7 +297,7 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
         let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
         bolt.is_some_and(|bolt| bolt.came_back)
     };
-    let given = turns(standing);
+    let given = turns(standing, &[]);
     for unit in &plan.units {
         let times = given.iter().filter(|turn| turn.id == unit.id).count();
         let due = starts(unit) && !waits(unit);
@@ -470,7 +470,7 @@ fn two_units_in_a_bolt() -> (Standing, Vec<String>) {
 #[test]
 fn a_unit_that_waits_has_no_turn() {
     let (standing, units) = two_units_in_a_bolt();
-    let given: Vec<&str> = turns(&standing).iter().map(|unit| &*unit.id).collect();
+    let given: Vec<&str> = turns(&standing, &[]).iter().map(|unit| &*unit.id).collect();
     assert_eq!(given, units[..1]);
 }
 

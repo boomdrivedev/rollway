@@ -42,7 +42,7 @@ use rollway_rules::records::{
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Serves,
-    Standing, Unit, UnitState,
+    Standing, Taken as TakenBefore, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -200,6 +200,7 @@ pub(super) async fn pass(
         drive: drive.clone(),
         standing,
         runs,
+        taken: Vec::new(),
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -237,6 +238,10 @@ pub(super) async fn pass(
             WriteError::Failed(words) => Refused::Words(words),
         })?;
     pass.wrote(taken);
+    // Also of each unit that came back, which a member can have tried again
+    // before this pass starts anything.
+    let before = amendments::before((&host.store, &*host.run), clones, bolts).await;
+    plan.taken = before.map_err(Refused::Words)?;
 
     let closes = bolts.closes(&plan.standing, &plan.runs.entered);
     let closes: Vec<_> = closes
@@ -322,6 +327,7 @@ pub(super) async fn pass(
     }
     let next = plan.due(&places);
     pass.not_started.extend(plan.landed());
+    pass.not_started.extend(plan.wait_for_planning(host));
     let asking = Asking {
         host,
         recipient,
@@ -556,6 +562,9 @@ pub(super) struct Plan {
     pub(super) drive: String,
     pub(super) standing: Standing,
     pub(super) runs: Runs,
+    /// The amendments that the places of ended tries took, as the pass read
+    /// them, by which a unit waits for planning before it starts again.
+    pub(super) taken: Vec<TakenBefore>,
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -738,7 +747,7 @@ impl Named {
 impl Plan {
     /// What is due, where `places` is what is known of the bolts.
     pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
-        due(&self.standing, places)
+        due(&self.standing, places, &self.taken)
     }
 
     /// Each queued unit whose bolt has landed without it, with what a person
@@ -752,6 +761,21 @@ impl Plan {
         units
             .map(|unit| (Named::of(unit), LANDED.to_owned()))
             .collect()
+    }
+
+    /// Each queued unit that waits for planning before it starts again, in a bolt
+    /// that is open or in none, with what a person does about it.
+    fn wait_for_planning(&self, host: &Host) -> Vec<(Named, String)> {
+        let plan = &self.standing.plan;
+        let units = plan.units.iter().filter(|unit| {
+            let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
+            bolt.is_none_or(|bolt| bolt.is_open())
+        });
+        let waits = units.filter_map(|unit| {
+            let why = amendments::waits_for_planning(host, &self.standing, unit, &self.taken)?;
+            Some((Named::of(unit), why))
+        });
+        waits.collect()
     }
 
     /// Takes `records`, the launches and ends of one read of flume's store,
@@ -1479,6 +1503,7 @@ pub(super) mod tests {
             drive: "local".into(),
             standing,
             runs,
+            taken: Vec::new(),
         }
     }
 

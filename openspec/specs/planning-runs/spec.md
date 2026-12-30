@@ -602,6 +602,24 @@ A unit that a waiting proposal touches SHALL count both as the proposal leaves i
 - **WHEN** a proposal waits in a repository, and a queued unit and a started unit of it are on an older version of a due rule
 - **THEN** `questions.json` asks of the started unit alone, and `found.json` gives the queued one as one that stays
 
+### Requirement: A unit that waits for planning has its own question
+
+A rule SHALL be changed where a queued unit that waits for planning before it starts again names another version of it, whatever else names the due one. `questions.json` SHALL ask of that unit wherever it asks of a queued one.
+
+#### Scenario: Another unit on the due version
+
+- **WHEN** a unit that waits for planning names an older version of a due rule, another queued unit names the due one, and no proposal waits
+- **THEN** a question asks of the unit that waits, and none of the other
+
+### Requirement: A question gives what an ended try was told
+
+The question of a queued unit that waits for planning before it starts again SHALL give in `amended_before` each amendment that its ended tries took, the oldest first, with the versions that it put the work on as `claims`, its `words` and its `change`. An amendment that the brief's `refused_amendments` names SHALL NOT count as taken. A keep SHALL answer for the unit as an amend does.
+
+#### Scenario: A unit that is tried again after an amendment
+
+- **WHEN** the find reads a rule that an ended try of a queued unit was amended to, and another unit names that rule's version
+- **THEN** a question asks of the queued unit, with the amendment's versions, words and change in `amended_before`
+
 ### Requirement: A packet compares each changed rule
 
 Each of a question's `rules` SHALL give the lines that differ between its two versions as `differs`, and the question SHALL say why the change crosses a context's edge, where one of its rules binds two contexts or more or changed under units of two repositories. Where Boom does not give one of these versions, the find SHALL fail and name it.

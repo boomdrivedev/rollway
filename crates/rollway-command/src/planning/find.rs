@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::{Brief, Claim};
 use rollway_rules::waiting::{self, Until};
-use rollway_rules::{Standing, UnitState};
+use rollway_rules::{Standing, Taken, UnitState};
 use serde::{Deserialize, Serialize};
 
 use super::kinds::Runs;
@@ -19,7 +19,8 @@ use super::paths::shares;
 use super::reasons::Left;
 use super::started::Started;
 use super::walk::{
-    self, record_name, Ask, ChangedRule, DueElaboration, Question, Questions, SentBack, Unplanned,
+    self, record_name, AmendedBefore, Ask, ChangedRule, DueElaboration, Question, Questions,
+    SentBack, Unplanned,
 };
 use crate::boom::Whole;
 use crate::store::tables::PartAnswerColumns;
@@ -228,7 +229,8 @@ fn behind<'a>(
 /// rules superseded.
 ///
 /// Each unit of `started` that rests on another version makes the rule changed,
-/// whatever else covers it, since each needs its own answer.
+/// whatever else covers it, since each needs its own answer. So does each that
+/// waits for planning before it starts again, those of `again`, by their ids.
 ///
 /// A unit that the waiting proposal touches counts as the proposal leaves it
 /// and as the plan holds it, since either can stand once the proposal has
@@ -238,7 +240,7 @@ fn behind<'a>(
 pub fn due(
     brief: &Brief,
     plans: &[OpenPlan],
-    started: &[Started],
+    (started, again): (&[Started], &BTreeSet<String>),
     supersedes: &Supersedes,
 ) -> (Vec<Due>, Vec<Unplanned>) {
     let has_started = |held: &OpenUnit| started.iter().any(|one| one.unit == held.unit.id);
@@ -283,10 +285,8 @@ pub fn due(
                 if names.is_empty() && is_asked_here {
                     names.push(&claim.claim);
                 }
-                if names.is_empty()
-                    || is_covered && !is_asked_here && !is_started
-                    || !seen.insert(&held.unit.id)
-                {
+                let is_own = is_asked_here || is_started || again.contains(&held.unit.id);
+                if names.is_empty() || is_covered && !is_own || !seen.insert(&held.unit.id) {
                     continue;
                 }
                 let bolt = held.unit.bolt.as_ref();
@@ -322,12 +322,16 @@ pub struct Sorted<'a> {
     /// The due rules, as [`due`] sorts them.
     pub due: &'a [Due],
     pub started: &'a [Started],
+    /// The amendments that ended tries took, of the units that wait for planning
+    /// before they start again.
+    pub taken: &'a [Taken],
     pub supersedes: &'a Supersedes,
 }
 
 /// The packets of the changed rules: the walk's questions of what becomes
 /// of a queued unit, and one of each unit of `sorted` that the walk does not
-/// ask of: a started one, and one on a claim that a due rule superseded. Those
+/// ask of: a started one, one that waits for planning before it starts again, and
+/// one on a claim that a due rule superseded. Those
 /// of one bolt are together, numbered from 1. Beside them stands each
 /// sent-back part whose units they ask of, whole and once. `standing` has each
 /// started unit as its attempt leaves it. [`compare`] then gives them what Boom
@@ -349,6 +353,9 @@ pub fn packets(
         let mut all = brief.repositories.iter();
         all.position(|one| one.repository == repository)
     };
+    for question in questions.iter_mut() {
+        question.amended_before = amended_before(standing, sorted.taken, question);
+    }
     questions.sort_by_cached_key(|question| {
         let bolt = question.unit.as_ref().and_then(|unit| unit.bolt.clone());
         (order(&question.repository), bolt)
@@ -371,6 +378,30 @@ pub fn packets(
         .map(|part| part.whole)
         .collect();
     walked
+}
+
+/// What the ended tries of the queued unit of `question` were amended to, by
+/// `taken`, in their order: none for a question of any other unit.
+fn amended_before(standing: &Standing, taken: &[Taken], question: &Question) -> Vec<AmendedBefore> {
+    let Some(named) = &question.unit else {
+        return Vec::new();
+    };
+    let mut units = standing.plan.units.iter();
+    let unit = units.find(|unit| {
+        unit.repository == question.repository
+            && unit.name == named.name
+            && unit.state == UnitState::Queued
+    });
+    let taken = unit.map_or_else(Vec::new, |unit| standing.unanswered(unit, taken));
+    let before = taken.into_iter().map(|one| {
+        let claims = one.amendment.claims.iter();
+        AmendedBefore {
+            claims: claims.map(|pair| pair.claim.clone()).collect(),
+            words: one.amendment.words.clone(),
+            change: one.amendment.change.clone(),
+        }
+    });
+    before.collect()
 }
 
 /// Adds to `questions` those of the units of `repository` that the walk does
@@ -448,6 +479,7 @@ fn ask_more(
             begun: begun.is_some(),
             launch: begun.map(|one| one.launch.clone()),
             amended: begun.map(|one| one.amended.clone()).unwrap_or_default(),
+            amended_before: Vec::new(),
         });
     }
 }
@@ -894,11 +926,12 @@ mod tests {
         let older: Vec<String> = older.iter().map(|&older| older.to_owned()).collect();
         let asked = may_supersede(&brief, &plans).into_iter();
         let supersedes: Supersedes = asked.map(|rule| (rule.to_owned(), older.clone())).collect();
-        let (due, unplanned) = due(&brief, &plans, &started, &supersedes);
+        let (due, unplanned) = due(&brief, &plans, (&started, &BTreeSet::new()), &supersedes);
         assert_eq!(unplanned, []);
         let sorted = Sorted {
             due: &due,
             started: &started,
+            taken: &[],
             supersedes: &supersedes,
         };
         let packets = packets(&brief, &standing, 7, &[], &sorted);

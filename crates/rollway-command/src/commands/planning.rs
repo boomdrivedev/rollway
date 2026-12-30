@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
-use rollway_rules::Change;
+use rollway_rules::{Change, Taken};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -405,7 +405,8 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
                         .map(|due| OpenPlan::of(&standing, &due.repository, &part_answers))
                         .collect::<Vec<_>>();
                     let none = Supersedes::new();
-                    let (due, unplanned) = find::due(&brief, &plans, &[], &none);
+                    let (due, unplanned) =
+                        find::due(&brief, &plans, (&[], &BTreeSet::new()), &none);
                     let whole = find::planned_whole(&brief, &due, &unplanned, &walked, &[]);
                     Ok(with_planned(composed, whole, &brief, &at))
                 }
@@ -817,6 +818,13 @@ impl Held {
             &refused,
         )
     }
+
+    /// Each amendment that an ended try of a unit took and planning has not
+    /// answered for, where the brief names each that was refused.
+    fn taken_before(&self, brief: &Brief) -> Vec<Taken> {
+        let refused = brief.refused_amendments.iter().cloned().collect();
+        started::taken_before(&self.standing, &self.amended, &refused)
+    }
 }
 
 /// The run's file `file` of `folder` read as `T`, or none where it is not
@@ -1059,13 +1067,18 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let held = Held::read(&store).await?;
     let started = held.started(&brief);
+    let taken = held.taken_before(&brief);
+    let again = held.standing.plan.units.iter();
+    let again = again.filter(|unit| held.standing.waits_for_planning(unit, &taken));
+    let again = again.map(|unit| unit.id.clone()).collect();
     let standing = resting(&held.standing, &started);
     let plans = held.plans_of(&brief, &standing);
     let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
-    let (due, unplanned) = find::due(&brief, &plans, &started, &supersedes);
+    let (due, unplanned) = find::due(&brief, &plans, (&started, &again), &supersedes);
     let sorted = Sorted {
         due: &due,
         started: &started,
+        taken: &taken,
         supersedes: &supersedes,
     };
     let mut packets = find::packets(&brief, &standing, held.point, &held.answers, &sorted);

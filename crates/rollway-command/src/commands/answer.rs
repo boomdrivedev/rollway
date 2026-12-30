@@ -35,11 +35,13 @@ use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit, Read};
 use rollway_rules::records::Places;
 use rollway_rules::signed::{made, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Unit,
+    judge, turns, Act, Bolt, PartState, Proposal, ProposalPart, ProposalState, Standing, Taken,
+    Unit,
 };
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
+use super::amendments;
 use super::idle::Idle;
 use super::planned;
 use super::proposals::own;
@@ -195,10 +197,11 @@ fn proposal_words(after: &Standing, id: &str, changes: u64) -> String {
 }
 
 /// The names of the units whose turn comes with the answer, which leaves
-/// `after` of `before`.
-fn started(before: &Standing, after: &Standing) -> Vec<String> {
-    let before = turns(before);
-    let started = turns(after).into_iter().filter(|unit| {
+/// `after` of `before`, where `taken` are the amendments that the places of
+/// ended tries took.
+fn started(before: &Standing, after: &Standing, taken: &[Taken]) -> Vec<String> {
+    let before = turns(before, taken);
+    let started = turns(after, taken).into_iter().filter(|unit| {
         let mut before = before.iter();
         !before.any(|each| each.id == unit.id)
     });
@@ -392,13 +395,14 @@ pub async fn answer(
         .proposal(&id)
         .is_some_and(|proposal| proposal.state == ProposalState::Approved);
     let is_yes = approves && answering == Answering::Approve;
+    let taken = amendments::before_now(host).await?;
     let starts = if is_yes {
-        Starts::of(host, (standing, after), Some(&id))
+        Starts::of(host, (standing, after), Some(&id), &taken)
     } else {
         Starts::default()
     };
     let does = if full {
-        let starts_words = match &started(standing, after)[..] {
+        let starts_words = match &started(standing, after, &taken)[..] {
             [] => String::new(),
             names => format!(" The units that can then start: {}.", listed(names)),
         };
@@ -516,7 +520,7 @@ pub async fn answer(
         );
         unread = line.clone();
         if answering == Answering::Approve {
-            written.answer.json["starts"] = json!(started(standing, after).len());
+            written.answer.json["starts"] = json!(started(standing, after, &taken).len());
         }
         // A drop of the last part that waited approves the proposal, and
         // only a yes starts a run.

@@ -1,4 +1,4 @@
-use rollway_rules::{Approval, BoltState, Does, Proposal, ProposedUnit};
+use rollway_rules::{Approval, BoltState, Does, Proposal, ProposedUnit, Try, TryEnd};
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Kit, Setup};
 
@@ -23,6 +23,7 @@ struct Made {
     over: Vec<PassedOver>,
     is_slow: bool,
     idle: Option<String>,
+    taken: Vec<Taken>,
 }
 
 impl Made {
@@ -44,6 +45,7 @@ impl Made {
             over: Vec::new(),
             is_slow: false,
             idle: None,
+            taken: Vec::new(),
         }
     }
 
@@ -54,6 +56,7 @@ impl Made {
     fn on(&self, on_drive: &dyn Fn(&str) -> String) -> Glance {
         Glance::of(&Given {
             standing: &self.standing,
+            taken: &self.taken,
             merged: &self.merged,
             landed: &self.landed,
             stands: &self.stands,
@@ -156,6 +159,33 @@ fn unsaid() -> Stands {
 fn lines(glance: &Glance) -> Vec<(&str, &str)> {
     let lines = glance.repositories[0].lines.iter();
     lines.map(|line| (&*line.title, &*line.note)).collect()
+}
+
+/// A queued unit whose ended try took an amendment that planning has not answered
+/// says that it waits for planning, and nothing of it waits for the person.
+#[test]
+fn a_unit_that_waits_for_planning() {
+    let mut made = Made::of(Vec::new(), vec![unit(1, None, "again", &[])]);
+    let launch = "lch-1".to_owned();
+    let ended = Try {
+        launch: launch.clone(),
+        outcome: TryEnd::Dropped,
+        words: None,
+        head: None,
+        asked: None,
+    };
+    made.standing.tries.insert(id(0xc1), vec![ended]);
+    assert_eq!(lines(&made.glance()), [("again", "next")]);
+    let amendment = json!({
+        "id": id(0x61), "follows": null, "made_by": PLACE,
+        "claims": [{"claim": "a-newer-rule@222222222222", "replaces": CLAIM}],
+        "words": "The new words.", "change": "What to change.",
+    });
+    let amendment = serde_json::from_value(amendment).unwrap();
+    made.taken = vec![Taken { launch, amendment }];
+    let glance = made.glance();
+    assert_eq!(lines(&glance), [("again", "waits for planning")]);
+    assert_eq!(glance.waits, []);
 }
 
 /// Where each unit that has not ended stands: its state, its words, and what

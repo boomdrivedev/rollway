@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
+use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Taken, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::bolts::{goal_of, Stands};
@@ -32,6 +32,8 @@ const REASON: usize = 4;
 /// What the facts are found from.
 pub(super) struct Given<'a> {
     pub(super) standing: &'a Standing,
+    /// The amendments that the places of ended tries took.
+    pub(super) taken: &'a [Taken],
     /// Each bolt that merged, the newest last.
     pub(super) merged: &'a [MergedBolt],
     /// Each unit that merged, the newest last.
@@ -269,6 +271,9 @@ impl Given<'_> {
                 waits.back.push((words, self.status()));
                 Line::new(State::Failed, &title, "came back")
             }
+            UnitState::Queued if self.standing.waits_for_planning(unit, self.taken) => {
+                Line::new(State::Next, &title, "waits for planning")
+            }
             UnitState::Queued if bolt.is_some_and(|bolt| bolt.came_back) => {
                 Line::new(State::Next, &title, "after its bolt")
             }
@@ -461,7 +466,7 @@ fn without_ids(plan: &Plan, words: &str) -> String {
 impl Glance {
     pub(super) fn of(given: &Given<'_>) -> Glance {
         let plan = given.plan();
-        let with_turn: BTreeSet<&str> = turns(given.standing)
+        let with_turn: BTreeSet<&str> = turns(given.standing, given.taken)
             .into_iter()
             .map(|unit| unit.id.as_str())
             .collect();
