@@ -3475,6 +3475,7 @@ mod again {
     use crate::commands::support::{
         self, approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
     };
+    use crate::sign::soft::{Made, SoftKeys};
 
     const BASE: &str = "bolt/the-bolt";
 
@@ -3707,6 +3708,57 @@ mod again {
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["name"], "first");
             assert_eq!(count_of_starts(&kit).await, 2);
+        });
+    }
+
+    /// A member's key made in software, which `host` signs with from then on.
+    fn a_member_signs(kit: &Kit, host: &mut Host) -> (SoftKeys, PathBuf) {
+        let keys = SoftKeys::default();
+        let path = kit.state().join("id_ed25519_sk");
+        keys.make(&path, Made::Ed25519Sk);
+        host.keys = Box::new(keys.clone());
+        (keys, path)
+    }
+
+    /// flume does not run at the launch of a unit, nor when a member drops it:
+    /// one touch of the key takes the launch back and drops the unit, in one
+    /// write.
+    #[test]
+    fn a_unit_dropped_that_flume_never_confirmed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let (keys, key) = a_member_signs(&kit, &mut host);
+            // No answer is scripted to the launch, so the program is not there.
+            flume.holds(5, 5, &[]);
+            run(&mut host, None).await.unwrap();
+            assert_eq!(state(&host, 1).await, UnitState::Started);
+            let before = events(&kit).await.len();
+
+            next(&mut host);
+            let first = back::Named::Unit("first");
+            let dropped = back::drop(&mut host, first, None, Some(&key)).await;
+            dropped.unwrap();
+            assert_eq!(keys.signatures(), 1);
+            let written = events(&kit).await.split_off(before);
+            let [(end, ended), (removal, removed)] = &written[..] else {
+                panic!("{written:?}")
+            };
+            assert_eq!(
+                [&**end, removal],
+                ["v1.WorkAttemptFinished", "v1.WorkRemoved"]
+            );
+            let launch = launch_of_unit(1, 1);
+            assert_eq!([&ended["launch"], &removed["launch"]], [&launch, &launch]);
+            assert_eq!(
+                (&ended["outcome"], &ended["seq"]),
+                (&json!("canceled"), &Value::Null)
+            );
+            let words = ended["words"].as_str().unwrap();
+            assert!(
+                words.starts_with("Flume never confirmed the launch"),
+                "{words}"
+            );
+            assert_eq!(state(&host, 1).await, UnitState::Dropped);
         });
     }
 
