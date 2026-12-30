@@ -523,7 +523,7 @@ The launch of a bolt's place SHALL give flume an id. A pass SHALL ask for the bo
 
 ### Requirement: The head of a bolt's branch is the one that flume gives now
 
-A pass SHALL take the head from flume's status of the bolt's place, where a landing in flume's store, flume's newest take of the base or the newest ask names that commit. Where flume gives no head, or gives one that none names while a take is under way, the bolt SHALL wait, SHALL say which of the two it is, and SHALL NOT be asked for.
+A pass SHALL take the head from flume's status of the bolt's place, where a landing in flume's store, flume's newest take of the base or the newest ask names that commit. Where flume gives no head, or a take of the base is under way, the first one too, the bolt SHALL wait, SHALL say which of the two it is, and SHALL NOT be asked for.
 
 #### Scenario: Main taken in after the last unit
 
@@ -537,7 +537,7 @@ A pass SHALL take the head from flume's status of the bolt's place, where a land
 
 #### Scenario: Main being taken in
 
-- **WHEN** flume's status gives a head that nothing names, and a take of main is under way
+- **WHEN** a take of main into the branch is under way, whether or not a landing names the head that flume's status gives, and flume says of the place that it waits on no caller
 - **THEN** no merge is asked for, and the pass says that main is being taken in and names no policy
 
 #### Scenario: A head that flume does not say
@@ -549,6 +549,29 @@ A pass SHALL take the head from flume's status of the bolt's place, where a land
 
 - **WHEN** flume's store ends a bolt's place landed, at a commit that no ask names
 - **THEN** the bolt closes at that landing, and nothing is asked for again
+
+### Requirement: An auto bolt's merge is asked for only at a head that holds its units' work
+
+A pass SHALL ask for the merge of a bolt that is not manual only at a commit that holds each commit at which a unit of the bolt landed, as git says in the host's clone. Else the bolt SHALL wait, and SHALL name each unit whose work the branch lacks. Where git does not answer, the bolt SHALL wait and SHALL say so. An approver judges the head of a manual bolt.
+
+#### Scenario: A branch set back to an earlier landing
+
+- **WHEN** the units `first` and `second` of an auto bolt have landed, and its branch stands at the landing of `first`, which lacks that of `second`
+- **THEN** no merge is asked for, and each pass says that the branch lacks the work of `second`
+
+#### Scenario: A branch that holds the work again
+
+- **WHEN** flume then gives the landing of `second` as the head
+- **THEN** the next pass asks for the merge at that commit
+
+### Requirement: A follow waits 30 minutes for a head
+
+A follow in which nothing is at work but bolts that wait for the head of their branch SHALL end with exit 1 once each has waited for 30 minutes, and SHALL say why each waits and which command follows again. While it waits, it SHALL make a pass where flume gives another head or another take, and else once a minute.
+
+#### Scenario: A take that never ends
+
+- **WHEN** a take of main into the branch of a bolt whose units have ended stays under way, and nothing else is at work
+- **THEN** the follow ends with exit 1 after 30 minutes, says that main is being taken in, names no policy, and asks for no merge
 
 ### Requirement: A head that flume names nothing for waits for a person
 
@@ -566,16 +589,16 @@ Where the branch stands at a commit that no landing, no take and no ask names, a
 
 ### Requirement: A head that nothing names for a moment asks nobody
 
-A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, and until then SHALL wait and look again. A single pass SHALL wait where flume's newest take was withdrawn or refused, since a newer one can follow it, and SHALL name the follow. Neither SHALL wait where an approval of a manual bolt names the commit.
+A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, or for six minutes where flume's newest take was withdrawn or refused, and until then SHALL wait and look again. Each look that finds a take under way SHALL begin that time anew. A single pass SHALL wait where flume's newest take was withdrawn or refused, since a newer one can follow it, and SHALL name the follow. Neither SHALL wait where an approval of a manual bolt names the commit.
 
 #### Scenario: A take that a newer one replaces
 
-- **WHEN** flume holds the newest take of main as withdrawn, a follow with nothing else to run looks, and flume reads the newer take 20 seconds later
-- **THEN** the follow goes on, names no policy, and asks for the merge once that take landed
+- **WHEN** flume holds the newest take of main as withdrawn, a follow with nothing else to run looks, flume reads the newer take 20 seconds later, and the same happens once more some minutes later
+- **THEN** the follow goes on, names no policy, and asks for the merge once the last take landed
 
 #### Scenario: A take that stays withdrawn
 
-- **WHEN** the newest take of main stays withdrawn for longer than 60 seconds, and nothing names the head
+- **WHEN** the newest take of main stays withdrawn for longer than six minutes, and nothing names the head
 - **THEN** the follow ends with exit 1, naming the commit to look at and the command
 
 ### Requirement: An ask that found another head is made at the new one

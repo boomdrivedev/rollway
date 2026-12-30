@@ -74,7 +74,7 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 
 #### Scenario: Main being taken in
 
-- **WHEN** an approver approves a bolt with no `--artifact`, a take of main into its branch is under way, and nothing names the commit where the branch stands
+- **WHEN** an approver approves a bolt with no `--artifact`, and a take of main into its branch is under way, the first one too, where the branch still stands at its last landing
 - **THEN** the command is refused, says that main is being taken in and to approve after it, names no `--artifact`, no key is asked to sign, and nothing is written
 
 #### Scenario: No head known

@@ -41,19 +41,20 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, waits, Change, Followed, Hold, Told, What};
+use super::follow::{changes, waits, Change, Followed, Hold, Told, What, SILENT};
 use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
 use super::run::{words_of, Clones};
 use super::{command_on, moment, next_command, Host, FOLLOW, RUN, STATUS};
 use crate::background::Folder;
+use crate::commits;
 use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
-use crate::flume::{self, Kept, Launch, MergeRequest, Place, Queued, Unlaunched};
+use crate::flume::{self, Kept, Launch, MergeRequest, Place, Queued, Take, Unlaunched};
 use crate::sheet::{lands_under, title_of, titled_goal};
 use crate::sluice;
-use crate::store::drive_store::{MergeAsk, Reading, Runs};
+use crate::store::drive_store::{MergeAsk, MergedUnit, Reading, Runs};
 
 /// The kind of a bolt's base place, which Rollway's own plugin holds.
 const KIND: &str = "rollway/bolt";
@@ -77,6 +78,14 @@ const UNKNOWN_HEAD: &str = "flume does not say what put that commit there";
 /// before it asks a person: for a moment flume can hold a take of the base as
 /// withdrawn and not know the one that follows it yet.
 const LASTS: Duration = Duration::from_secs(60);
+
+/// The same where flume's newest take of the base was withdrawn or refused:
+/// flume can read the take that replaced it only some minutes later.
+const LASTS_LEFT: Duration = Duration::from_secs(6 * 60);
+
+/// How long a follow waits for the head of a bolt's branch, as long as it does
+/// for a flume that is silent.
+const NO_HEAD_FOR: Duration = SILENT;
 
 /// How many times flume is asked to take an ask back until it says whether
 /// that came in time, and how long lies between two.
@@ -115,6 +124,18 @@ pub(super) struct Bolts {
     /// The commit that flume names nothing for at which a follow finds the
     /// branch of a bolt, by the bolt's id, and since when.
     unnamed: BTreeMap<String, (String, Instant)>,
+    /// Since when the merge of a bolt waits for the head of its branch, by the
+    /// bolt's id, with what the last pass that judged it said.
+    waiting: BTreeMap<String, (Instant, Change)>,
+    /// The head and the take of the base that flume gave of each bolt whose
+    /// units have ended when a pass judged it last, by the bolt's id.
+    judged: BTreeMap<String, (Option<String>, Option<Take>)>,
+    /// The bolts whose place this pass did not read, so that it says nothing
+    /// new of their heads.
+    unlooked: BTreeSet<String>,
+    /// Each unit that merged, as Rollway's store holds it at this pass, or why
+    /// that does not read; none where the units of no open bolt have ended.
+    pub(super) merged: Option<Result<Vec<MergedUnit>, String>>,
     /// The submission of each bolt whose merge is asked for, by the bolt's
     /// id: its number in the merge queue, and the branch that it lands on.
     submissions: BTreeMap<String, (String, Option<String>)>,
@@ -251,6 +272,19 @@ fn followed(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<Followed,
     })
 }
 
+/// Whether the base is being taken into the branch of a bolt's place `place`
+/// and no ask for the bolt's merge stands. flume then says that the place
+/// waits on the merge queue, and not that nobody asked.
+fn is_taken_in_unasked(place: &Place) -> bool {
+    let is_taking = place.take.as_ref().is_some_and(Take::is_under_way);
+    let is_mended = place.fixes.iter().any(|fix| fix.ended == "live");
+    let is_free = place.submission.as_ref().is_none_or(|given| {
+        let queued = given.queued().map(|(_, queued)| queued);
+        !given.is_withdrawn() && matches!(queued, None | Some(Queued::Failed(_)))
+    });
+    is_taking && !is_mended && is_free
+}
+
 /// Where the live place `place` of a bolt stands, by its request to the
 /// merge queue.
 ///
@@ -261,7 +295,7 @@ fn followed(bolt: &Bolt, run: &dyn Run, clones: &mut Clones) -> Result<Followed,
 /// newest ask that Rollway's store holds, was taken back. One that a person
 /// withdrew waits for the person.
 fn stage(place: &Place, ask: Option<&MergeAsk>) -> BoltStage {
-    if place.is_unsubmitted() {
+    if place.is_unsubmitted() || is_taken_in_unasked(place) {
         return BoltStage::BranchCreated;
     }
     let given = place.submission.as_ref();
@@ -476,8 +510,54 @@ impl Bolts {
         self.refused.clear();
         self.headless.clear();
         self.unknown.clear();
+        self.unlooked.clear();
         self.submissions.clear();
         self.kept = None;
+    }
+
+    /// Ends the pass for the bolts whose head is not known: each goes on
+    /// waiting since it began to, and any other waits no more, but one whose
+    /// place the pass did not read.
+    pub(super) fn end(&mut self) {
+        let (headless, unlooked) = (&self.headless, &self.unlooked);
+        self.waiting
+            .retain(|bolt, _| headless.contains(bolt) || unlooked.contains(bolt));
+        for bolt in headless {
+            let Some(said) = self.refused.get(bolt) else {
+                continue;
+            };
+            let since = self.waiting.get(bolt).map(|(since, _)| *since);
+            let since = since.unwrap_or_else(Instant::now);
+            self.waiting.insert(bolt.clone(), (since, said.clone()));
+        }
+    }
+
+    /// Takes what a look of a follow found of the bolt `bolt`: its place
+    /// `place`, and whether nobody asked for its merge.
+    pub(super) fn saw(&mut self, bolt: &str, place: &Place, is_unasked: bool) {
+        // The commit from before a take says nothing of the one after it.
+        if place.take.as_ref().is_some_and(Take::is_under_way) {
+            self.unnamed.remove(bolt);
+        }
+        if !is_unasked {
+            self.waiting.remove(bolt);
+        }
+    }
+
+    /// Whether the last pass had the bolt `bolt` wait for the head of its
+    /// branch, and flume gives in `place` what that pass judged, so that a pass
+    /// now would say the same.
+    pub(super) fn is_judged(&self, bolt: &str, place: &Place) -> bool {
+        let judged = self.judged.get(bolt);
+        self.headless.contains(bolt)
+            && judged.is_some_and(|(head, take)| (head, take) == (&place.head, &place.take))
+    }
+
+    /// What was said last of the bolt `bolt`, where its merge waits for the
+    /// head of its branch for so long that a follow waits no more.
+    pub(super) fn overdue(&self, bolt: &str) -> Option<&Change> {
+        let (since, said) = self.waiting.get(bolt)?;
+        (since.elapsed() >= NO_HEAD_FOR).then_some(said)
     }
 
     /// What is known of the place of each open bolt of `standing` that has
@@ -553,10 +633,19 @@ impl Bolts {
                         if stage == BoltStage::BranchCreated
                             && standing.plan.has_ended_units(&bolt.bolt)
                         {
+                            let judged = (place.head.clone(), place.take.clone());
+                            self.judged.insert(bolt.bolt.clone(), judged);
                             let head = head_of(&self.places, bolt, &place, of.ask);
                             let take = place.take.as_ref();
                             let is_left = take.is_some_and(|take| take.is_left());
                             head_commit = self.head_to_ask((host, runs), bolt, head, is_left);
+                            let lacks = head_commit
+                                .as_deref()
+                                .and_then(|head| self.lacks(run, standing, bolt, head, clones));
+                            if let Some(why) = lacks {
+                                self.waits_for_head(bolt, &why);
+                                head_commit = None;
+                            }
                         }
                         if self.headless.contains(&bolt.bolt) {
                             BoltStage::MergeRequested
@@ -566,8 +655,12 @@ impl Bolts {
                     }
                     // Its end is the next record of flume's store, or the
                     // next look finds where it stands.
-                    Ok(None) => BoltStage::MergeRequested,
+                    Ok(None) => {
+                        self.unlooked.insert(bolt.bolt.clone());
+                        BoltStage::MergeRequested
+                    }
                     Err(why) => {
+                        self.unlooked.insert(bolt.bolt.clone());
                         self.not_known(bolt, &why);
                         BoltStage::MergeRequested
                     }
@@ -648,6 +741,73 @@ impl Bolts {
         }
     }
 
+    /// Why the merge of the auto bolt `bolt` of `standing` is not asked for at
+    /// `head`, or none where that commit holds each landing of the bolt's
+    /// units, as git says in the host's clone: a branch that was set back lacks
+    /// some. A manual bolt's approver judges its head.
+    fn lacks(
+        &self,
+        run: &dyn Run,
+        standing: &Standing,
+        bolt: &Bolt,
+        head: &str,
+        clones: &mut Clones,
+    ) -> Option<String> {
+        if bolt.policy == Some(Policy::Manual) {
+            return None;
+        }
+        let waits = |why: String| {
+            Some(format!(
+                "its branch stands at {head}, {why}, so its merge is not asked for; the next pass looks again"
+            ))
+        };
+        let not_known = |why: &str| {
+            waits(format!(
+                "and whether that holds the work of each unit is not known: {why}"
+            ))
+        };
+        let merged = match &self.merged {
+            Some(Ok(merged)) => merged,
+            Some(Err(why)) => return not_known(why),
+            None => return not_known("this pass did not read the units' landings"),
+        };
+        let folder = match clones.folder(run, &bolt.repository) {
+            Ok(folder) => folder,
+            Err(why) => return not_known(&why),
+        };
+        let units = standing.plan.units.iter().filter(|unit| {
+            unit.bolt.as_ref() == Some(&bolt.bolt) && unit.state == UnitState::Merged
+        });
+        // One whose work was there already landed nothing.
+        let landings: Vec<(&str, &str)> = units
+            .filter_map(|unit| {
+                let landing = merged.iter().rev().find(|each| each.unit == unit.id)?;
+                Some((unit.name.as_str(), landing.revision.as_str()))
+            })
+            .collect();
+        let commits: Vec<&str> = landings.iter().map(|(_, commit)| *commit).collect();
+        if commits::holds(run, &folder, head, &commits) == Some(true) {
+            return None;
+        }
+        let mut lacked = Vec::new();
+        for (unit, commit) in landings {
+            match commits::holds(run, &folder, head, &[commit]) {
+                Some(true) => {}
+                Some(false) => lacked.push(unit),
+                None => {
+                    return not_known(&format!(
+                        "git does not say it of {unit}, which landed at {commit}"
+                    ));
+                }
+            }
+        }
+        // git did not answer for all of them at once, and then did for each.
+        if lacked.is_empty() {
+            return None;
+        }
+        waits(format!("which lacks the work of {}", lacked.join(", ")))
+    }
+
     /// Why `bolt` waits though its branch stands at `head`, which flume names
     /// nothing for, or none where a person is asked about it. A follow sees
     /// whether that lasts. A single pass cannot, so it waits only where flume
@@ -668,7 +828,8 @@ impl Bolts {
         if since.0 != head {
             *since = (head.to_owned(), now);
         }
-        (now.duration_since(since.1) < LASTS).then(|| format!("{words}; the next pass looks again"))
+        let lasts = if is_left { LASTS_LEFT } else { LASTS };
+        (now.duration_since(since.1) < lasts).then(|| format!("{words}; the next pass looks again"))
     }
 
     /// Does nothing more of `bolt` in this pass, as the head of its branch is
