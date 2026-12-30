@@ -256,8 +256,7 @@ pub enum Head {
     /// flume names nothing that left the branch there, so it can hold work
     /// that the plan does not know.
     Unknown(String),
-    /// The base is being taken into the branch, and flume names nothing that
-    /// left the branch where it stands meanwhile.
+    /// The base is being taken into the branch, which moves once that lands.
     Taking,
     /// flume does not say it yet.
     Unsaid,
@@ -437,14 +436,16 @@ impl Places {
     /// it. The commit that flume gives counts as it is where it is a landing,
     /// also an earlier one: the ends say when flume read them, and not in
     /// which order the work landed. An ask at a commit that the branch has
-    /// left is turned away, and made again once flume gives the new one.
+    /// left is turned away, and made again once flume gives the new one. While
+    /// the base is being taken in, no commit counts, also none that is named:
+    /// the branch moves once that lands.
     pub fn head(&self, bolt: &Bolt, said: &Said) -> Head {
         let named = |head: &str| {
             [said.taken, said.asked].contains(&Some(head)) || self.has_landing(bolt, head)
         };
         match said.head {
-            Some(head) if named(head) => Head::At(head.to_owned()),
             _ if said.is_taking => Head::Taking,
+            Some(head) if named(head) => Head::At(head.to_owned()),
             Some(head) => Head::Unknown(head.to_owned()),
             None => Head::Unsaid,
         }
@@ -540,7 +541,7 @@ mod tests {
 
     /// The head of a bolt's branch by what flume says of it: a landing or a
     /// take left it there, a copy at an earlier landing is behind the newest,
-    /// and any other commit is unknown, or not said while a take is under way.
+    /// any other commit is unknown, and none counts while a take is under way.
     #[test]
     fn the_head_of_a_bolts_branch() {
         let bolt: Bolt = serde_json::from_value(serde_json::json!({
@@ -588,7 +589,7 @@ mod tests {
             (Some("a"), None, false, Some("a"), at("a")),
             (Some("e"), None, false, None, at("e")),
             (Some("f"), None, false, None, at("f")),
-            (Some("b"), None, true, None, at("b")),
+            (Some("b"), None, true, Some("b"), Head::Taking),
             (Some("c"), Some("c"), false, None, at("c")),
             (Some("c"), None, false, Some("c"), at("c")),
             (Some("c"), None, true, None, Head::Taking),

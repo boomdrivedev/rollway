@@ -304,6 +304,14 @@ pub(super) async fn pass(
         }
     }
 
+    // Read after the pass wrote the merges that it took.
+    let standing = &plan.standing.plan;
+    let mut open = standing.bolts.iter().filter(|bolt| bolt.is_open());
+    bolts.merged = if open.any(|bolt| standing.has_ended_units(&bolt.bolt)) {
+        Some(host.store.reading(|reading| reading.merged_units()).await)
+    } else {
+        None
+    };
     let mut places = bolts.known(host, &plan.standing, &plan.runs, clones);
     let to = (&*host, recipient);
     let any = start_bolts(to, &mut plan, clones, bolts, &mut places, &mut pass).await;
@@ -397,6 +405,7 @@ pub(super) async fn pass(
                 .for_each(|place| place.stage = BoltStage::MergeRequested);
         }
     }
+    bolts.end();
     // A follow looks at each again, and the next pass goes on by what it finds.
     for place in &mut places {
         if bolts.headless.contains(&place.bolt) {
