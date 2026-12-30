@@ -496,7 +496,7 @@ const PROPOSALS: &str = "rollway proposals --all";
 const FOLLOW: &str = "rollway run --follow";
 
 /// The command that shows the plan.
-const PLAN: &str = "rollway plan";
+pub(crate) const PLAN: &str = "rollway plan";
 
 /// The command that shows what waits for a person, and what runs.
 const STATUS: &str = "rollway status";

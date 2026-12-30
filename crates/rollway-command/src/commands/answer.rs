@@ -583,6 +583,7 @@ mod tests {
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::store::DriveId;
 
     use super::*;
     use crate::commands::propose::propose;
@@ -1226,7 +1227,7 @@ mod tests {
     async fn overtaken(kit: Kit, answering: Answering, is_change: bool) {
         let (mut host, _, path) = host_with_key(&kit);
         let (store, cloud) = support::synced(&kit).await;
-        host.store = store;
+        host.store = store.naming(Some(DriveId::new("d1").unwrap()));
         let proposal = waiting(&host).await;
         // Read before the answer, which holds the store until its push ends.
         let (read, _) = host.store.read().await.unwrap();
@@ -1271,7 +1272,7 @@ mod tests {
         }
         let words = format!("{:?}", answered.expect_err("the answer does not count"));
         assert!(words.contains("the store passed over"), "{words}");
-        assert!(words.contains("rollway show"), "{words}");
+        assert!(words.contains("`rollway show --drive d1`"), "{words}");
         assert!(!words.to_lowercase().contains("signed"), "{words}");
         assert_eq!(held.answers, []);
     }
