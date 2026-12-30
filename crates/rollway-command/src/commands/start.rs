@@ -39,6 +39,7 @@ use crate::events::v1;
 use crate::pages;
 use crate::sheet::{ledger_page, BY_ITSELF};
 use crate::sign;
+use crate::store::acts::Acts;
 use crate::store::drive_store::Reached;
 
 /// The variable that names the folder of the place that a session of
@@ -141,7 +142,7 @@ pub async fn start(
     let maker = head.acts.maker(None);
     let made = propose::made(host, &draft, place, standing, &maker)?;
     if matches!(session, Session::Place(_)) {
-        return proposed(host, &made).await;
+        return proposed(host, &made, &head.acts).await;
     }
 
     let after = made.after?;
@@ -225,8 +226,8 @@ pub async fn start(
 
 /// Writes the proposal `made` and answers it, with the command by which a
 /// person approves it.
-async fn proposed(host: &Host, made: &Resolved) -> Outcome {
-    let mut answer = propose::written(host, made).await?;
+async fn proposed(host: &Host, made: &Resolved, acts: &Acts) -> Outcome {
+    let mut answer = propose::written(host, made, acts).await?;
     let proposal = &made.proposals[0].columns.proposal;
     let approve = next_command(host, &format!("rollway approve {proposal}"));
     let mut waits = Page::new();

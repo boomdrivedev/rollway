@@ -469,6 +469,24 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     signed_by(key, yes)
 }
 
+/// Changes the proposal `proposal` by `change`, as the member of [`a_key`],
+/// who signs it.
+pub(crate) async fn a_member_changes(host: &Host, proposal: &str, change: Value) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let last = standing.proposal(proposal).unwrap().last_change();
+    let own = json!({
+        "proposal": proposal,
+        "number": last + 1,
+        "change": change,
+        "place": null,
+        "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let change = signed::made(&standing, "ProposalChanged", own, &maker).unwrap();
+    write(host, "v1.ProposalChanged", signed_by(&a_key(), change)).await;
+}
+
 /// The arguments of the `v1.BoltApproved` with its own fields `own` where the
 /// host's store stands, signed by `key`.
 pub(crate) async fn approval_of(host: &Host, own: Value, key: &SoftKey) -> Value {
