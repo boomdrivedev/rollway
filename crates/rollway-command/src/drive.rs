@@ -4,9 +4,12 @@
 //! boom-takes-its-drive-from-drive-boom-drive-or-local).
 
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 pub use weir_attach::DriveFrom;
 use weir_attach::{read_host_drives, DriveAsk, DriveError, HostDrives, TakenDrive, OWN_FORMAT};
+use weir_bounded::{Halt, TRY_FOR};
+use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
 use crate::commands::Refused;
@@ -81,6 +84,61 @@ pub fn take(
             Ok(Taken { drive, from })
         }
         taken => Err(refused(&drives, &taken)),
+    }
+}
+
+/// The repository of the current folder, `<owner>/<name>`, as the address of
+/// git's remote `origin` there names it, or none for a folder of no git
+/// repository or with no `origin`. Any other end of git is refused: the
+/// default drive in its place would take acts meant for the repository's.
+pub fn repository(run: &dyn Run) -> Result<Option<String>, Refused> {
+    let mut command = Command::new("git");
+    command
+        .args(["remote", "get-url", "origin"])
+        // The words that are read here are git's own, in no translation.
+        .env("LC_ALL", "C");
+    let unread = |why: &str| {
+        Refused::Words(format!(
+            "`git remote get-url origin` does not give this folder's repository: {why}. Name the drive with --drive"
+        ))
+    };
+    let call = Call::new("git remote get-url", command, TRY_FOR);
+    let ended = run
+        .output(call, &Halt::default())
+        .map_err(|error| unread(&format!("git does not run: {error}")))?;
+    if ended.stopped.is_some() {
+        return Err(unread("git did not answer in time"));
+    }
+    let words = String::from_utf8_lossy(&ended.stderr);
+    match ended.status.and_then(|status| status.code()) {
+        Some(0) => Ok(repository_of(String::from_utf8_lossy(&ended.stdout).trim())),
+        Some(2) => Ok(None),
+        Some(128) if words.contains("not a git repository") => Ok(None),
+        _ => Err(unread(match words.trim() {
+            "" => "git gave no reason",
+            words => words,
+        })),
+    }
+}
+
+/// The repository that `address` names, `<owner>/<name>`: the last two parts
+/// of its path, without `.git`, or none where it has no two. A URL's path
+/// follows its host, and an scp-like address's its `:`. headwater reads one
+/// so too.
+fn repository_of(address: &str) -> Option<String> {
+    let path = match address.split_once("://") {
+        Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),
+        None => match address.split_once(':') {
+            Some((host, path)) if !host.contains('/') => path,
+            _ => address,
+        },
+    };
+    let path = path.trim_end_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
+    match parts.as_slice() {
+        [.., owner, name] => Some(format!("{owner}/{name}")),
+        _ => None,
     }
 }
 
@@ -258,7 +316,125 @@ pub fn to_write(drives: &HostDrives, taken: &Result<TakenDrive, DriveError>) -> 
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::ExitStatus;
+
+    use weir_bounded::{Ended, Stopped};
+
     use super::*;
+
+    /// A git that ends as it is given: with an exit, its output and its
+    /// errors, past its limit, or without a start.
+    #[derive(Clone, Copy)]
+    enum Git {
+        Ends(i32, &'static str, &'static str),
+        Late,
+        Missing,
+    }
+
+    impl Run for Git {
+        fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
+            let command = call.command();
+            assert_eq!(command.get_program(), "git");
+            let arguments: Vec<_> = command.get_args().collect();
+            assert_eq!(arguments, ["remote", "get-url", "origin"]);
+            let c = command
+                .get_envs()
+                .any(|(name, value)| name == "LC_ALL" && value.is_some_and(|value| value == "C"));
+            assert!(c, "git's words are in the language of the host");
+            assert_eq!(call.limit(), TRY_FOR);
+            let (status, stopped, stdout, stderr) = match *self {
+                Git::Ends(exit, stdout, stderr) => (exit << 8, None, stdout, stderr),
+                Git::Late => (15, Some(Stopped::AtLimit), "", ""),
+                Git::Missing => return Err(io::ErrorKind::NotFound.into()),
+            };
+            Ok(Ended {
+                status: Some(ExitStatus::from_raw(status)),
+                stopped,
+                stdout: stdout.into(),
+                stderr: stderr.into(),
+                stdout_cut: false,
+                stderr_cut: false,
+            })
+        }
+    }
+
+    /// The last two parts of an address in each form, in its own letters,
+    /// and none of an address of one part.
+    #[test]
+    fn an_address_in_each_form() {
+        for (address, expected) in [
+            ("git@github.com:Example/Crew.git\n", Some("Example/Crew")),
+            ("https://github.com/example/crew\n", Some("example/crew")),
+            (
+                "ssh://git@github.com/example/crew.git\n",
+                Some("example/crew"),
+            ),
+            (
+                "https://github.com/example/crew.git/\n",
+                Some("example/crew"),
+            ),
+            ("git@example.com:crew.git\n", None),
+        ] {
+            let read = repository(&Git::Ends(0, address, ""));
+            assert_eq!(read, Ok(expected.map(str::to_owned)), "{address}");
+        }
+    }
+
+    /// A folder with no `origin` and one of no git repository are of none.
+    #[test]
+    fn a_folder_of_no_repository() {
+        for git in [
+            Git::Ends(2, "", "error: No such remote 'origin'\n"),
+            Git::Ends(
+                128,
+                "",
+                "fatal: not a git repository (or any of the parent directories): .git\n",
+            ),
+        ] {
+            assert_eq!(repository(&git), Ok(None));
+        }
+    }
+
+    /// A git that fails in another way, that does not start and that does
+    /// not end in time: each is refused with why and `--drive`.
+    #[test]
+    fn a_git_that_fails() {
+        let owned = "fatal: detected dubious ownership in repository at '/crew'\n";
+        for (git, why) in [
+            (Git::Ends(128, "", owned), owned.trim()),
+            (Git::Missing, "git does not run"),
+            (Git::Late, "git did not answer in time"),
+        ] {
+            match repository(&git) {
+                Err(Refused::Words(words)) => {
+                    assert!(words.contains(why), "{words}");
+                    assert!(words.contains("--drive"), "{words}");
+                }
+                other => panic!("{why}: {other:?}"),
+            }
+        }
+    }
+
+    /// A command that names a drive, by either, asks for no repository, and
+    /// one that names none is refused as the ask for it is.
+    #[test]
+    fn a_named_drive_asks_for_no_repository() {
+        let folder = tempfile::TempDir::new().unwrap();
+        let own = format!("format = \"{OWN_FORMAT}\"\n[[drives]]\nid = \"d1\"\n");
+        std::fs::write(folder.path().join("host.toml"), own).unwrap();
+        for (named, variable, from) in [
+            (Some("d1"), None, DriveFrom::Named),
+            (Some(""), Some("d1"), DriveFrom::Variable),
+        ] {
+            let taken = take(folder.path(), named, variable, || panic!("git is asked"));
+            let drive = DriveId::new("d1").unwrap();
+            assert_eq!(taken, Ok(Taken { drive, from }));
+        }
+        let refused = take(folder.path(), None, None, || repository(&Git::Late));
+        assert!(matches!(refused, Err(Refused::Words(_))), "{refused:?}");
+    }
 
     /// No `--drive`, with `ROLLWAY_DRIVE` set to `d1`, reaches `d1`; an
     /// empty `--drive` with `ROLLWAY_DRIVE` unset reaches `local`; and
