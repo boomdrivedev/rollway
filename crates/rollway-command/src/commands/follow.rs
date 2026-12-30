@@ -3052,6 +3052,28 @@ mod tests {
         });
     }
 
+    /// The launch of a bolt gives its goal as the title, and each unit's
+    /// the title of its words.
+    #[test]
+    fn the_title_of_each_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let mut first = unit(&id(0xc1), Some(&bolt), "first", &[]);
+            first["words"] = json!("Greet a friend\n\nSay hello.");
+            let mut held = made_bolt(&bolt, "the-bolt");
+            held["goal"] = json!("Friends are greeted.");
+            approved(&host, id(0xa1), &[held], &[first]).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let calls = world.calls("launch");
+            let titles = calls.iter().flatten();
+            let titles: Vec<_> = titles
+                .filter_map(|each| each.strip_prefix("--title="))
+                .collect();
+            assert_eq!(titles, ["Friends are greeted", "Greet a friend"]);
+        });
+    }
+
     /// A unit whose first submission fails is sent back with Sluice's
     /// words, and lands on its second.
     #[test]
@@ -3757,7 +3779,7 @@ mod tests {
                 let answer = super::super::run::run(&mut host, given).await.unwrap();
                 let command = format!(
                     "flume launch --kind rollway/bolt --name the-bolt \
-                     --repository /clones/rollway --drive local --recipient {named}"
+                     --title='The goal of the-bolt' --repository /clones/rollway --drive local --recipient {named}"
                 );
                 assert_eq!(answer.json["bolts"][0]["command"], command);
             });
