@@ -171,8 +171,10 @@ it replaces, the unit's words, and what to change. No amendment waits for a
 yes. The ask or the run says each unit that was amended, with its new words, or
 that its work stays as it is. A split or a cancel of such a unit comes to you as
 a question of the planning run, since only you end running work: end its place in
-Flume first. Where an amendment is refused, the claim waits again, and one more
-run answers for the unit; after that, only your ask starts one.
+Flume first. Where an amendment is refused, the claim waits again. On a drive with
+the cloud, one more run answers for the unit, and after that only your ask starts
+one. On a drive with no cloud, your next ask does, and names the refused
+amendments to its run.
 
 On a drive with no cloud, each pass of
 `rollway run` judges it, after its launches, and hands a good one to flume,

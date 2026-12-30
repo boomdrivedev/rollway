@@ -467,8 +467,11 @@ answer of `rollway ask` names each such unit in `planned.amended`, and in
 `planned.left` each that changed while the run went on, whose rules wait for
 another run. Planning never splits, cancels or moves a unit that has started:
 where one needs that, the planning run asks the member, who ends the unit's
-place in Flume first. Where an amendment is refused, the claim waits again, and
-one more run answers for the unit by itself. After that a member asks.
+place in Flume first. Where an amendment is refused, the claim waits again. On a
+drive with the cloud one more run answers for the unit by itself, and after that
+a member asks. On a drive with no cloud a member's next ask answers for it: its
+brief names each refused amendment in `refused_amendments`. Where the store does
+not read, the ask names none and says why, in JSON as `refused_unread`.
 
 A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and
