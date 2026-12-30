@@ -73,14 +73,11 @@ in
     "x86_64-linux"
   ];
 
-  # The packages each system gives: rollway, its plugin, and its rules and
-  # the planning brief's composition as WebAssembly.
+  # The packages each system gives: rollway and its plugin.
   packages = [
     "rollway"
     "default"
     "rollway-claude-plugin"
-    "rollway-rules-wasm"
-    "rollway-brief-wasm"
   ];
 
   # A failure where `holds` is false, as a list of what fails.

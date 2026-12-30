@@ -6,7 +6,7 @@ Never run `proto install` by hand, and never with a `PROTO_HOME` of your own: wh
 
 ## 1. The flake gives no module
 
-- [ ] 1.1 By decision 8, remove `rollway-rules-wasm`, `rollway-brief-wasm` and the function `wasm` from `flake.nix`, the file `nix/packages/rollway-wasm.nix`, the two names from `packages` in `nix/tests/lib.nix`, and from `nix/tests/packages.nix` the four cases of the modules with the bindings that only they use. Mend the comments of those files and of `nix/tests/typecheck.nix` that speak of a module (`nix-users-take-each-tool-from-the-boomdrive-flake@1153c086203e`). The package `rollway` and the plugin stay as they are. Checks: `grep -rn 'wasm' flake.nix nix`, which gives nothing, `sluice exec main -- moon run nix:typecheck` and `sluice exec main -- moon run nix:test`.
+- [x] 1.1 By decision 8, remove `rollway-rules-wasm`, `rollway-brief-wasm` and the function `wasm` from `flake.nix`, the file `nix/packages/rollway-wasm.nix`, the two names from `packages` in `nix/tests/lib.nix`, and from `nix/tests/packages.nix` the four cases of the modules with the bindings that only they use. Mend the comments of those files and of `nix/tests/typecheck.nix` that speak of a module (`nix-users-take-each-tool-from-the-boomdrive-flake@1153c086203e`). The package `rollway` and the plugin stay as they are. Checks: `grep -rn 'wasm' flake.nix nix`, which gives nothing, `sluice exec main -- moon run nix:typecheck` and `sluice exec main -- moon run nix:test`.
 
 ## 2. One pin for each tool
 
