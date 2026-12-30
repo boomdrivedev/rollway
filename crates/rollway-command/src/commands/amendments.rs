@@ -2140,6 +2140,91 @@ mod tests {
         });
     }
 
+    /// With no answer of Boom a pass starts each unit with no rule, and asks flume
+    /// again for the launch of a started one. It names each unit with a rule as one
+    /// that waits for Boom, with why, and asks Boom for no more versions in force
+    /// after the first call with no answer, also where that is right before a start.
+    /// The next pass, with Boom back, starts them.
+    #[test]
+    fn a_pass_with_boom_away() {
+        /// Units 1 and 2 on a rule each, unit 3 on none, and unit 4, whose start the
+        /// plan holds and whose launch flume does not.
+        async fn four(kit: &Kit) -> (Host, Programs) {
+            let (host, programs) = with_no_unit(kit).await;
+            let mut units = vec![on(4, &claim(4, 1), "add")];
+            units.extend([1, 2].map(|n| on(n, &claim(n, 1), "add")));
+            units.push(support::no_bolt(&id(0xc3), &name(3)));
+            approved(&host, id(0xa1), &[], &units).await;
+            starts_in_the_plan(&host, 4, 1).await;
+            programs.forgets_calls();
+            (host, programs)
+        }
+        /// Runs a pass that starts unit 3, asks for the launch of unit 4 and has the
+        /// units 1 and 2 wait for Boom, then one with Boom back, which starts them.
+        async fn passes(mut host: Host, programs: &Programs, asked: &[u8]) {
+            let answer = run(&mut host, None).await.unwrap();
+            let started = started_by(&answer.json);
+            assert!(started.contains(&"unit-3"), "{started:?}");
+            for waits in ["unit-1", "unit-2"] {
+                assert!(!started.contains(&waits), "{started:?}");
+            }
+            let mut left = not_started_by(&answer.json);
+            left.sort_unstable();
+            let left_units: Vec<&str> = left.iter().map(|(unit, _)| *unit).collect();
+            assert_eq!(left_units, [name(1), name(2)]);
+            for (_, why) in left {
+                let words = why.strip_prefix(WAITS_FOR_BOOM);
+                assert!(words.is_some_and(|words| words.starts_with("; ")), "{why}");
+                assert!(words.unwrap().contains("boom"), "{why}");
+            }
+            assert_eq!(launched_names(programs), [name(4), name(3)]);
+            let asked = asked.iter().map(|n| format!("a-rule-of-{n}"));
+            assert_eq!(asked_in_force(programs), asked.collect::<Vec<_>>());
+
+            programs.state().is_boom_down = false;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1), name(2)]);
+            assert_eq!(not_started_by(&answer.json), []);
+        }
+        /// The name of each launch that flume was asked for.
+        fn launched_names(programs: &Programs) -> Vec<String> {
+            let state = programs.state();
+            let name = |asked: &Vec<String>| {
+                let at = asked.iter().position(|each| each == "--name").unwrap();
+                asked[at + 1].clone()
+            };
+            state.launched.iter().map(name).collect()
+        }
+
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = four(&kit).await;
+            programs.state().is_boom_down = true;
+            passes(host, &programs, &[1]).await;
+        });
+        // Boom stops answering between the first read and the first start.
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = four(&kit).await;
+            let stops: Box<dyn FnOnce(&mut State) + Send> =
+                Box::new(|state| state.is_boom_down = true);
+            programs.state().at_launch = Some(stops);
+            passes(host, &programs, &[1, 2, 1]).await;
+        });
+        // Boom answers, and does not hold the version that the first unit names.
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = with_no_unit(&kit).await;
+            let units = [on(1, &claim(1, 7), "add"), on(2, &claim(2, 1), "add")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(2)]);
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(1));
+            assert!(why.starts_with(WAITS_FOR_BOOM), "{why}");
+            assert!(why.contains(&"7".repeat(12)), "{why}");
+        });
+    }
+
     /// Whether the unit 1 of the host's plan waits for planning.
     async fn waits(host: &Host) -> bool {
         let read = host.store.reading(|reading| reading.standing()).await;
