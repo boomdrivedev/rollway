@@ -708,6 +708,20 @@ The check SHALL refuse a unit whose outcome is empty, or holds no word besides i
 - **WHEN** the small model amends a unit with words of 401 characters
 - **THEN** the command exits 3 with the clash `words-too-long` and the count, and with that question settled in fewer it proposes
 
+### Requirement: A new bolt's name is short
+
+`rollway planning change <brief>` SHALL take at most five words as the name of a new bolt, the words that its hyphens part. It SHALL refuse a new bolt of `plan.json` over that, and an answer that makes a new bolt under a longer name SHALL clash as `words-too-long`. The refusal and the clash SHALL each give the name and the count. A bolt that the plan or a waiting proposal holds SHALL keep its name, however long.
+
+#### Scenario: A new bolt over the bound
+
+- **WHEN** a new bolt of `plan.json` has a name of six words
+- **THEN** the command exits 4 and `refused.json` names the bolt and the count, and a name of five words is taken
+
+#### Scenario: A move to a new bolt over the bound
+
+- **WHEN** an answer moves a unit into a new bolt with a name of six words
+- **THEN** the run clashes as `words-too-long` with that question, and writes nothing
+
 ### Requirement: What is missing names the units that need it
 
 Each entry of `missing` in `plan.json` SHALL give one line that says what is missing, and each new or open unit that needs it. It MAY name the due rule that leaves it open. The check SHALL refuse an entry with no words or more than one line, with no unit, with a name that is no new unit and no open unit, and with a rule that is not due. It SHALL refuse an outcome that opens with `Missing: `.

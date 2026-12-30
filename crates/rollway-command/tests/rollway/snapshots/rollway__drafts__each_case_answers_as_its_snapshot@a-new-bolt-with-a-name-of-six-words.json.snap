@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-new-bolt-with-a-name-of-six-words.json
+---
+refused: the name of the new bolt a-person-reads-each-name-whole of boomdrivedev/rollway has 6 words: it is at most 5, and its goal says the rest

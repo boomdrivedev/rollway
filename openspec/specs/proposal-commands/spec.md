@@ -51,6 +51,20 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 - **WHEN** each case of the draft's table of cases, a standing and a draft, is read
 - **THEN** each answer, the proposal that it makes or the refusal's words, equals its snapshot
 
+### Requirement: A draft names a new bolt in five words at most
+
+Rollway SHALL refuse a draft that makes a new bolt under a name of more than five words, the words that its hyphens part, naming the bolt, its repository and the count, with nothing written. A bolt that the plan or the waiting proposal holds SHALL be found by its name, however long.
+
+#### Scenario: A new bolt with a name of six words
+
+- **WHEN** a draft gives a new bolt whose name has six words, for a new proposal and for one that waits
+- **THEN** each is refused with the count, and nothing is written
+
+#### Scenario: A bolt that waits under a longer name
+
+- **WHEN** a draft gives a unit for a bolt of the waiting proposal whose name has six words
+- **THEN** the unit joins in that bolt
+
 ### Requirement: A proposal whose unit names a kind that lands nothing is refused
 
 Before it writes, `rollway propose` SHALL ask flume which kinds land in each repository for which the draft makes a proposal's units, or adds or rewords a unit of a waiting one, once for each repository. Where flume says that such a unit's kind lands nothing there, Rollway SHALL refuse the draft as `invalid_input` with nothing written, naming each such unit, its kind and its repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).

@@ -333,3 +333,12 @@ In version 10, the title of a unit SHALL stand after its lines `Missing: ` and c
 
 - **WHEN** version 10's prompts of `answer` and `settle` are read
 - **THEN** each says that the title stands after the lines `Missing: `, and when a unit keeps its title
+
+### Requirement: In version 10 a new bolt's name has five words at most
+
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent name each new bolt in kebab case with five words at most.
+
+#### Scenario: The names that the prompts show
+
+- **WHEN** the example plan and the example answers of version 10's prompts are read
+- **THEN** each new bolt in them has a name of five words or fewer

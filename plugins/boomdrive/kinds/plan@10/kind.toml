@@ -22,7 +22,8 @@
 # Version 10 is version 9 with titles. The words of each unit and the goal of
 # each new bolt open with a line of 72 characters at most and an empty line, and
 # what is so follows under it. A plan's sheet and main's history name the work by
-# that line. It is for the Rollway that reads the first line of a goal as its
+# that line. A new bolt's name has five words at most, so that a list and a branch
+# show it whole. It is for the Rollway that reads the first line of a goal as its
 # title. The flume that runs it takes a set of questions, `flume needs --set`.
 #
 # Each of its agents lists what it starts with, as `context`: the goals, the rules

@@ -19,6 +19,7 @@ use super::commit::{path, ANSWERS, SETTLED};
 use super::kinds::why_left_out;
 use super::open::{BoltStands, OpenPlan};
 use super::walk::{record_name, Ask, BackPart, ChangedRule, Question, Questions};
+use crate::sheet::{words_over, BOLT_WORDS};
 
 /// An answer to a question that asks where a claim's unit goes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -171,8 +172,8 @@ pub enum Kind {
     /// A bolt or a wait that names one of another of the brief's
     /// repositories.
     OtherRepository,
-    /// A unit's words, or the reason of a cancel or of a move, that are longer
-    /// than the run takes.
+    /// A unit's words, the reason of a cancel or of a move, or a new bolt's
+    /// name, that are longer than the run takes.
     WordsTooLong,
     /// A change that crosses a context's edge, which the larger model
     /// answers.
@@ -886,11 +887,22 @@ fn make_bolt(
             ),
         )),
         Some(made) => made.questions.push(question),
-        None => work.bolts.push(NewBolt {
-            name: name.to_owned(),
-            goal: goal.to_owned(),
-            questions: vec![question],
-        }),
+        None => {
+            if let Some(count) = words_over(name) {
+                clashes.push(Clash::new(
+                    Kind::WordsTooLong,
+                    [question],
+                    format!(
+                        "the answer to question {question} gives the new bolt {name} of {repository} a name of {count} words: it is at most {BOLT_WORDS}"
+                    ),
+                ));
+            }
+            work.bolts.push(NewBolt {
+                name: name.to_owned(),
+                goal: goal.to_owned(),
+                questions: vec![question],
+            });
+        }
     }
 }
 

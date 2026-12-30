@@ -1237,6 +1237,16 @@ pub(crate) fn title(name: &str) -> String {
     name.replace('-', " ")
 }
 
+/// The most words that the name of a new bolt has, so that a list and a branch
+/// show it whole.
+pub(crate) const BOLT_WORDS: usize = 5;
+
+/// How many words `name`, a new bolt's, has, where they are over [`BOLT_WORDS`].
+pub(crate) fn words_over(name: &str) -> Option<usize> {
+    let words = name.split(['-', ' ']).filter(|word| !word.is_empty());
+    Some(words.count()).filter(|count| *count > BOLT_WORDS)
+}
+
 /// How many characters the first line of a unit's words has at most, as its
 /// title.
 const TITLE: usize = 72;

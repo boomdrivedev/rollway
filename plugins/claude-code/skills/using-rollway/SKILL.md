@@ -109,7 +109,9 @@ The draft's fields:
 - `take_out`: a list, which you can leave out, of the units to take out
   of a plan that waits. Each is `{"repository", "name"}`.
 
-Each name is in kebab case, such as `signed-answers`. No two bolts and
+Each name is in kebab case, such as `signed-answers`. The name of a new
+bolt has five words at most, since each list and its branch show it whole:
+Rollway refuses a longer one, and the goal says the rest. No two bolts and
 no two units of one repository in a draft have one name. A new name
 must not be the name of an open bolt, or of a queued or started unit,
 of its repository.
