@@ -75,15 +75,24 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
 - **THEN** the brief holds the unit's words, the claim as `<name>@<version>` and the bolt's name, and neither the merged unit's name nor its words
 
-#### Scenario: The brief of a unit tried again
-
-- **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
-- **THEN** the brief says that its place was dropped, and holds the words of the retry
-
 #### Scenario: The same brief from both builds
 
 - **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
 - **THEN** each gives the text that the case's snapshot holds
+
+### Requirement: A brief ends with its newest retry's words and says who wrote them
+
+The words of the newest retry SHALL stand last in the brief of a unit's launch, after everything else. Wherever the brief gives a retry's words, it SHALL say who wrote them, the member by their id or the agent by its place, and that nobody approved them. It SHALL ask the agent to stop short and ask where the newest words ask for more than what was approved.
+
+#### Scenario: The brief of a unit tried again
+
+- **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
+- **THEN** the brief says that its place was dropped, who wrote the words of the retry, that nobody approved them, and that the agent stops short where they ask for more than was approved, and ends with those words
+
+#### Scenario: The brief of a unit tried again twice
+
+- **WHEN** a unit came back twice, and each retry gave words
+- **THEN** the brief gives the first retry's words with the try that they answered and who wrote them, and only the second's at its end
 
 ### Requirement: A launch's brief says what is missing
 

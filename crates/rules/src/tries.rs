@@ -43,9 +43,24 @@ pub struct Try {
     pub head: Option<String>,
     /// The words that the retry after it gave for the next try, or none.
     pub asked: Option<String>,
+    /// The member who asked for that retry, by their id, or none where an
+    /// agent did, or where a standing's text is from before the rules kept it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_member: Option<String>,
+    /// The place of the agent that asked for it, or none as above.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asked_place: Option<String>,
 }
 
 impl Try {
+    /// Keeps what the retry `retry`, which answers this try, asks of the next,
+    /// and who asked.
+    fn answered(&mut self, retry: &Retry) {
+        self.asked.clone_from(&retry.words);
+        self.asked_member.clone_from(&retry.member);
+        self.asked_place.clone_from(&retry.place);
+    }
+
     /// How it ended, in words, with those that its end gave.
     pub fn said(&self) -> String {
         let ended = match self.outcome {
@@ -333,6 +348,8 @@ fn ended(end: &FinishTry, outcome: TryEnd) -> Try {
         words: end.words.clone(),
         head: end.head.clone(),
         asked: None,
+        asked_member: None,
+        asked_place: None,
     }
 }
 
@@ -389,7 +406,7 @@ pub(crate) fn retry(standing: &mut Standing, retry: &Retry) -> Result<(), Refusa
         .get_mut(id)
         .and_then(|tries| tries.last_mut())
     {
-        last.asked.clone_from(&retry.words);
+        last.answered(retry);
     }
     set(&mut standing.plan, id, UnitState::Queued);
     Ok(())
@@ -425,7 +442,7 @@ fn retry_bolt(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
     answers_last(standing.bolt_tries(id), &named, Some(&retry.launch))?;
     let last = standing.bolt_tries.get_mut(id);
     if let Some(last) = last.and_then(|tries| tries.last_mut()) {
-        last.asked.clone_from(&retry.words);
+        last.answered(retry);
     }
     set_back(&mut standing.plan, id, false);
     Ok(())

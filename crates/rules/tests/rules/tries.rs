@@ -260,7 +260,9 @@ fn a_unit_tried_again() {
     takes(&mut standing, event, retry(FIRST, 1, Some("Read the log.")));
     assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
     let brief = unit_brief(&standing, &standing.plan.units[0], "local", None);
-    for words in ["its place was dropped", "Read the log."] {
+    assert!(brief.contains("its place was dropped"), "{brief}");
+    assert!(brief.ends_with("\n\n> Read the log."), "{brief}");
+    for words in [PLACE, "Nobody approved them"] {
         assert!(brief.contains(words), "{brief}");
     }
     let twice = retry(FIRST, 1, None);
@@ -529,6 +531,8 @@ fn a_bolt_that_came_back_is_tried_again_and_then_dropped() {
         assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
         let asked = standing.bolt_tries(&id(BOLT))[0].asked.as_deref();
         assert_eq!(asked, Some("The policy is mended."));
+        let member = standing.bolt_tries(&id(BOLT))[0].asked_member.as_deref();
+        assert_eq!(member, Some("mbr-ada"));
         assert_eq!(due(&standing, &[]), [Due::StartBolt(id(BOLT))]);
         assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
 

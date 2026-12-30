@@ -585,12 +585,12 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 
 ### Requirement: The tables hold each try that merged nothing
 
-The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the launch, the place where its start named one, and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the launch, the place where its start named one, and the branch where it ran, and the words and the time of the retry after it, with the member or the place that asked. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
 
 #### Scenario: A try read back
 
 - **WHEN** a started unit's launch ends dropped, and the unit is tried again with words
-- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its branch, the place where its start named one, and the retry's words and time
+- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its branch, the place where its start named one, and the retry's words, its time and who asked
 
 ### Requirement: An event that the rules refuse in the store's order is passed over
 

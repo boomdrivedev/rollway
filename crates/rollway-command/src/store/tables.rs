@@ -210,8 +210,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable()),
         // Each try of a unit that merged nothing, by its number from 1: its
         // launch, its outcome, the words of its end, the head that flume
-        // kept and what its retry asks, as the rules leave them, with the
-        // place that its start named, where it named one, the branch where it
+        // kept, what its retry asks and the member or the place that asked,
+        // as the rules leave them, with the place that its start named, where it named one, the branch where it
         // ran and when it was tried again
         // (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
         Table::new("unit_tries")
@@ -222,6 +222,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("words").nullable())
             .column(Column::text("head").nullable())
             .column(Column::text("asked").nullable())
+            .column(Column::text("asked_member").nullable())
+            .column(Column::text("asked_place").nullable())
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("retried").nullable()),
@@ -235,6 +237,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("words").nullable())
             .column(Column::text("head").nullable())
             .column(Column::text("asked").nullable())
+            .column(Column::text("asked_member").nullable())
+            .column(Column::text("asked_place").nullable())
             .column(Column::text("retried").nullable()),
         table_of_acts(PASSED_OVER),
         // Each act that nothing can judge, as the drive's ledger does not
@@ -493,12 +497,28 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "unit_tries",
         keys: &["unit", "number"],
-        columns: &["launch", "outcome", "words", "head", "asked"],
+        columns: &[
+            "launch",
+            "outcome",
+            "words",
+            "head",
+            "asked",
+            "asked_member",
+            "asked_place",
+        ],
     },
     Shape {
         table: "bolt_tries",
         keys: &["bolt", "number"],
-        columns: &["launch", "outcome", "words", "head", "asked"],
+        columns: &[
+            "launch",
+            "outcome",
+            "words",
+            "head",
+            "asked",
+            "asked_member",
+            "asked_place",
+        ],
     },
 ];
 
@@ -715,6 +735,8 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                         optional(each.words.as_deref()),
                         optional(each.head.as_deref()),
                         optional(each.asked.as_deref()),
+                        optional(each.asked_member.as_deref()),
+                        optional(each.asked_place.as_deref()),
                     ],
                 );
             }
@@ -1215,7 +1237,8 @@ fn tries_of<E: Display>(
     work: &str,
 ) -> Result<BTreeMap<String, Vec<Try>>, String> {
     let sql = format!(
-        "SELECT {work}, launch, outcome, words, head, asked FROM {table} ORDER BY {work}, number"
+        "SELECT {work}, launch, outcome, words, head, asked, asked_member, asked_place \
+         FROM {table} ORDER BY {work}, number"
     );
     let mut tries: BTreeMap<String, Vec<Try>> = BTreeMap::new();
     for row in read(query, table, &sql)? {
@@ -1228,6 +1251,8 @@ fn tries_of<E: Display>(
                 words: optional_of(table, &row, "words")?,
                 head: optional_of(table, &row, "head")?,
                 asked: optional_of(table, &row, "asked")?,
+                asked_member: optional_of(table, &row, "asked_member")?,
+                asked_place: optional_of(table, &row, "asked_place")?,
             });
     }
     Ok(tries)
@@ -2833,6 +2858,7 @@ pub(crate) mod tests {
                 [json!({
                     "unit": unit_id, "number": 1, "launch": first, "outcome": "dropped",
                     "words": "Not this way.", "head": null, "asked": "Read the log.",
+                    "asked_member": null, "asked_place": PLACE,
                     "place": null, "branch": branch, "retried": "2026-12-12T12:00:00Z",
                 })]
             );
