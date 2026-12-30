@@ -45,7 +45,7 @@ Rollway SHALL give Flume the kind of a start as the person typed it, and SHALL h
 #### Scenario: A kind that Flume does not know
 
 - **WHEN** Flume refuses the launch of the kind that the person typed
-- **THEN** the command gives Flume's words and exits 1, and the plan holds the unit queued with its signed yes
+- **THEN** the command gives Flume's words and exits 1, and the plan holds the unit as come back, with Flume's words and its signed yes
 
 ### Requirement: One signature of the key is the whole yes
 
