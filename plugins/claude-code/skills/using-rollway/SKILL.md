@@ -70,8 +70,9 @@ The draft's fields:
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
   - `bolt` is the name of a bolt of the draft in the same repository,
-    else the name of an open bolt of the plan there. `null` puts the
-    unit in no bolt. Give `bolt` always.
+    else of one that the plan that waits for it makes, else of an open
+    bolt of the plan there. `null` puts the unit in no bolt. Give `bolt`
+    always.
   - `kind` is the unit's kind, such as `change` or `chore`.
   - `words` may open with a title: a line of 72 characters at most, then
     an empty line. The sheet that a member reads shows that title, else
@@ -86,12 +87,15 @@ The draft's fields:
   - `claims` is a list of the claims, as `<name>@<version>`, that the
     unit makes hold.
   - `waits` is a list of the names of the units that this unit waits
-    for: a unit of the draft in the same repository, else a queued or
-    started unit of the plan there. The draft's name comes first. Each is
+    for: a unit of the draft in the same repository, else one that the
+    plan that waits for it adds, else a queued or started unit of the plan
+    there. The draft's name comes first. Each is
     in this unit's own bolt: outside it, a unit waits only for work that
     has landed. So put this unit into that open bolt, or propose it once
     that bolt has landed. A chore, a unit with no bolt, can also wait for
     a chore of its repository that has not merged.
+- `take_out`: a list, which you can leave out, of the units to take out
+  of a plan that waits. Each is `{"repository", "name"}`.
 
 Each name is in kebab case, such as `signed-answers`. No two bolts and
 no two units of one repository in a draft have one name. A new name
@@ -152,15 +156,33 @@ rollway propose --place <place id> draft.json
 ```
 
 `--place` names the place that proposes, by its id of 32 lowercase
-hexadecimal digits. Rollway answers the new proposal's id and its
-sheet.
+hexadecimal digits. Rollway answers each proposal that it made or joined,
+with its id and its sheet.
 
-A repository is in at most one proposal that needs approval. Rollway
-refuses a draft that names a repository of a waiting proposal, under
-the rule `repository-waits`. A planning run joins new work for that
-repository to the waiting proposal, marked as added, and the member's
-changes to it stay. Wait for the member's answer, or leave the work to
-the next planning run.
+A repository is in at most one plan that needs approval. A draft for a
+repository of a plan that waits joins that plan: the sheet marks
+its units as added, and the member's yes is for all of it. A draft can
+name repositories of several plans, and what no plan covers makes a new one.
+A name finds a unit or a bolt of the plan that waits by its name now, else by
+the name that you gave it.
+
+- To give a unit that you put in other words, claims, points or waits, give
+  it again whole, under its name. It keeps its id, and the units that wait
+  for it still do. A unit given as it stands changes nothing, so you can
+  propose the same draft again.
+- To take out a unit that you put in, name it in `take_out`. Such a draft
+  still gives `bolts` and `units`, as empty lists where it adds nothing.
+- You are the same proposer where `--place` gives the same place, or none
+  both times. So give the same one each time. A unit of another proposer
+  refuses the draft.
+- What a member changed, renamed, moved or dropped stays as they left it. The
+  rest of the draft is taken, and `left` names each such unit with `--json`,
+  as the text does without it. Never propose it again under another name.
+- A plan that waits keeps its own reasons and its bolts' goals. A draft's
+  `reasons` count only for a new plan.
+- A draft can't take out the last unit of a plan that waits. Give that unit
+  other words, or tell the member that they can turn the plan down with the
+  `rollway drop` that the refusal names. Never run it yourself.
 
 Claims:
 `an-agent-proposes-to-rollway-from-a-draft-that-names-bolts-and-units-by-name`,
@@ -342,7 +364,8 @@ from that key.
 `rollway start <kind> <owner/name> "<words>"` starts one unit
 from words, in the open bolt that `--bolt` names or in no bolt. A start is
 a person's act: their key signs it once, and the unit starts at once. In an agent's session, one with a place, the same command
-only proposes the unit. It asks no key and starts nothing, and it answers
+only proposes the unit, and as a draft does it joins the plan that waits for
+the repository, where one waits. It asks no key and starts nothing, and it answers
 the proposal's id, its sheet and, in `next`, the `rollway approve` that a
 person runs. You can run it there to propose one unit, with
 `--place <place id>` where you know your place's id. Never take the place
