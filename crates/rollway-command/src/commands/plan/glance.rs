@@ -288,7 +288,7 @@ impl Given<'_> {
             UnitState::Queued if self.standing.waits_for_planning(unit) => {
                 let (words, command) = goes_on(self.standing, unit, self.is_cloud);
                 Line {
-                    goes_on: Some((words.to_owned(), (self.on_drive)(&command))),
+                    goes_on: Some((words, (self.on_drive)(&command))),
                     ..Line::new(State::Next, &title, WAITS_FOR_PLANNING)
                 }
             }

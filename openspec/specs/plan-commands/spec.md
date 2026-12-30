@@ -362,7 +362,7 @@ An error that names a proposal, a bolt, a unit or a part that is not there, that
 #### Scenario: The start of a unit that waits for planning
 
 - **WHEN** the rules refuse the start of a unit under `unit-waits-for-planning`, with `--json` and no `--drive`
-- **THEN** `next` is the whole `rollway ask` of the rules that the unit waits for alone, or `rollway proposals` alone where a proposal waits in the unit's repository
+- **THEN** `next` is the whole `rollway ask` of the rules that the unit waits for alone, the unit's `rollway drop --unit` alone where no rule stands in the place of one, or `rollway proposals` alone where a proposal waits in the unit's repository
 
 #### Scenario: The start of a unit that waits for planning on a named drive
 
@@ -513,6 +513,20 @@ Where a unit waits for planning, each place that says so SHALL give the whole `r
 
 - **WHEN** `rollway plan` gives a unit that waits for planning, and no proposal waits in its repository
 - **THEN** `rollway ask <repository> <rule>` stands under the unit's line, with the name of the rule that changed
+
+### Requirement: The command of a unit that waits for planning is one that is taken
+
+The ask of a unit that waits for planning SHALL name the rules in force, and none whose place another took. Where Boom gives no rule that stands for the repository in the place of one of them, the line SHALL say so and give the `rollway drop --unit` of the unit instead. Where Boom does not say which rules stand there, the line SHALL give the ask.
+
+#### Scenario: A rule that another superseded
+
+- **WHEN** another rule superseded the one that the unit's ended try was amended to
+- **THEN** the ask names the superseding rule alone, and is taken
+
+#### Scenario: A rule that no longer stands for the repository
+
+- **WHEN** no rule stands for the unit's repository in the place of the one that changed
+- **THEN** the line says so and gives `rollway drop --unit <name>`, which is taken, and no ask
 
 ### Requirement: The JSON of a unit says whether it waits for planning
 
@@ -692,6 +706,15 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
+
+### Requirement: The line of a unit that came back names the amendment of its ended try
+
+Where an ended try of a unit that came back had an amendment that planning has not answered for, the unit's line in `rollway status` SHALL name it, with the versions that it put the work on, and say that a new try waits for planning.
+
+#### Scenario: A unit that came back from a try with an amendment
+
+- **WHEN** a unit came back whose try had an amendment, and nobody has tried it again
+- **THEN** its line names the amendment beside `rollway retry` and `rollway drop --unit`
 
 ### Requirement: rollway status names work as its commands do
 

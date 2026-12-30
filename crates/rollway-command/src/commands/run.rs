@@ -214,6 +214,7 @@ pub(super) async fn pass(
         runs,
         refused: BTreeSet::new(),
         in_force: None,
+        stands_for: BTreeMap::new(),
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -642,6 +643,9 @@ pub(super) struct Plan {
     /// Which versions are in force, as Boom said it to the pass, or none before it
     /// was asked.
     pub(super) in_force: Option<InForce>,
+    /// The rules that stand for each repository with a unit that waits for planning,
+    /// by the repository, or none where Boom was asked and did not say it.
+    pub(super) stands_for: BTreeMap<String, Option<BTreeSet<String>>>,
 }
 
 /// Why flume is not asked for a bolt that was due.
@@ -839,6 +843,25 @@ impl Plan {
         self.standing.amended = amended;
         let newest = self.in_force.as_ref().map(|said| said.newest.clone());
         self.standing.newest = newest;
+        let stands_for = self.stands_for.iter();
+        let stands_for = stands_for.filter_map(|(of, rules)| Some((of.clone(), rules.clone()?)));
+        self.standing.stands_for = stands_for.collect();
+    }
+
+    /// Asks Boom which rules stand for each repository with a unit that waits for
+    /// planning, once for each until a newer version is in force.
+    fn ask_what_stands(&mut self, run: &dyn Run) {
+        let is_silent = |said: &InForce| said.silent.is_some();
+        if self.in_force.as_ref().is_some_and(is_silent) {
+            return;
+        }
+        for repository in amendments::waits_for_an_ask(&self.standing) {
+            if !self.stands_for.contains_key(&repository) {
+                let rules = boom::rules_for(run, &repository, &self.drive);
+                self.stands_for.insert(repository, rules.ok());
+            }
+        }
+        self.amended();
     }
 
     /// Asks Boom which version is in force in the place of each of `named`, and has
@@ -846,6 +869,7 @@ impl Plan {
     /// Boom did not answer, the pass asks no more, and none of them is known.
     fn ask_boom(&mut self, run: &dyn Run, named: BTreeSet<String>) {
         let known = self.in_force.get_or_insert_default();
+        let before = known.newest.clone();
         known.newest.retain(|one| !named.contains(&one.claim));
         known.unread.retain(|claim, _| !named.contains(claim));
         if let Some(why) = &known.silent {
@@ -853,11 +877,15 @@ impl Plan {
             known.unread.extend(unread);
         } else {
             let said = boom::in_force(run, &named, &self.drive);
+            if said.newest.iter().any(|one| !before.contains(one)) {
+                self.stands_for.clear();
+            }
             known.newest.extend(said.newest);
             known.unread.extend(said.unread);
             known.silent = said.silent;
         }
         self.amended();
+        self.ask_what_stands(run);
     }
 
     /// Whether the pass has asked Boom for what is in force in the place of `claim`.
@@ -1286,6 +1314,7 @@ impl Plan {
             let mut named = amendments::named_by_queued(&self.standing);
             named.retain(|claim| !self.has_asked(claim));
             if named.is_empty() {
+                self.ask_what_stands(&*host.run);
                 return Ok(());
             }
             self.ask_boom(&*host.run, named);
@@ -1907,6 +1936,7 @@ pub(super) mod tests {
             runs: Runs::default(),
             refused: BTreeSet::new(),
             in_force: None,
+            stands_for: BTreeMap::new(),
         }
     }
 

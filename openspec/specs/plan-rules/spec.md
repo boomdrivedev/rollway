@@ -133,12 +133,30 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 
 ### Requirement: No unit that waits for planning starts
 
-A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. The refusal SHALL give as `next` the whole `rollway ask` of the rules that the unit waits for, and none where a proposal waits in its repository. No act SHALL put an amendment into the standing.
+A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. The refusal SHALL give as `next` the command that lets the unit go on, and none where a proposal waits in its repository. No act SHALL put an amendment into the standing.
 
 #### Scenario: The start of a unit that waits for planning
 
 - **WHEN** the start of a unit that is tried again is judged, and `amended` holds an amendment of its ended try that replaced a version which the unit names
 - **THEN** the rules refuse it under `unit-waits-for-planning`, with `rollway ask <repository> <rule>` as `next`, and take it once the plan names no such version
+
+### Requirement: The refused start of a unit that waits for planning gives a command that is taken
+
+The command that lets a unit go on SHALL be the whole `rollway ask` of the rules in force in the place of the versions that were replaced, by `newest`, and of no rule whose place another took. Where `newest` says nothing of a version, the rule SHALL be the last one that the amendments put in its place.
+
+#### Scenario: Another rule took the place of the amended one
+
+- **WHEN** the start of a unit is refused whose ended try was amended to a version of a rule, and `newest` gives a version of the rule that superseded it
+- **THEN** `next` is the `rollway ask` of the superseding rule alone
+
+### Requirement: The refused start of a unit gives the drop where no rule stands in the place of one
+
+A host SHALL be able to give a standing `stands_for`, for each repository the names of the rules that stand there. Where `newest` gives null for a replaced version, or `stands_for` gives the repository and lacks the rule in force, the command SHALL be the `rollway drop --unit` of the unit, and the refusal's words SHALL say that no rule stands in that one's place. A repository that `stands_for` lacks SHALL have no unit dropped for that.
+
+#### Scenario: The rule in force no longer stands for the repository
+
+- **WHEN** `stands_for` gives the unit's repository without the rule in force
+- **THEN** `next` is `rollway drop --unit <name>`, and the words name the unit's rule that has none in its place
 
 ### Requirement: A unit that has started goes on
 

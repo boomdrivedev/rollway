@@ -50,12 +50,14 @@ use crate::store::drive_store::{Reached, Runs};
 /// Each unit of `standing` that came back, by its id, with the record that
 /// says how its launch ended and the commands that answer it. Where flume
 /// refused the launch since no lock records the unit's kind, the words give the
-/// command that locks it too, which comes before a retry.
+/// command that locks it too, which comes before a retry. Where an ended try of the
+/// unit had an amendment that planning has not answered for, they name it, since the
+/// unit then waits for planning before a new try starts.
 pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
     let units = standing.plan.units.iter();
     let back = units.filter_map(|unit| Some((unit, standing.came_back(&unit.id)?)));
     back.map(|(unit, last)| {
-        let named = named_as(standing, unit);
+        let named = standing.named_as(unit);
         let bolt = unit.bolt.as_ref().and_then(|bolt| standing.plan.bolt(bolt));
         // A bolt that landed has no branch for another try.
         let takes_work = bolt.is_none_or(Bolt::is_open);
@@ -63,11 +65,41 @@ pub(super) fn units(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
         let change = Change {
             command: again.map(|again| next_command(host, &again)),
             drop_command: Some(next_command(host, &format!("rollway drop --unit {named}"))),
-            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(said(last))
+            ..Change::of(&unit.repository, &unit.name, What::CameBack).with_words(format!(
+                "{}{}",
+                said(last),
+                amended(standing, unit, takes_work)
+            ))
         };
         (unit.id.clone(), change)
     })
     .collect()
+}
+
+/// The words that name each amendment which an ended try of `unit` had and for which
+/// planning has not answered, with what it put the work on, and what that means for a
+/// new try where the unit `takes_work`; empty where there is none.
+fn amended(standing: &Standing, unit: &Unit, takes_work: bool) -> String {
+    let each = standing.unanswered(unit).into_iter().map(|one| {
+        let pairs = one.amendment.claims.iter();
+        let pairs = pairs.map(|pair| format!("{} in the place of {}", pair.claim, pair.replaces));
+        let pairs: Vec<String> = pairs.collect();
+        format!(
+            "the amendment {}, {}",
+            one.amendment.id,
+            pairs.join(" and ")
+        )
+    });
+    let each: Vec<String> = each.collect();
+    if each.is_empty() {
+        return String::new();
+    }
+    let waits = if takes_work {
+        ", so a new try waits for planning first"
+    } else {
+        ""
+    };
+    format!("; its ended try had {}{waits}", each.join(", and "))
 }
 
 /// How the launch `last` ended, with the command that locks the kind first where
@@ -95,19 +127,6 @@ pub(super) fn bolts(host: &Host, standing: &Standing) -> Vec<(String, Change)> {
         (bolt.bolt.clone(), change)
     })
     .collect()
-}
-
-/// `unit` as a command names it: its name, with its repository where a unit
-/// in work of another has the same.
-fn named_as(standing: &Standing, unit: &Unit) -> String {
-    let mut others = standing.plan.units.iter();
-    let is_shared = others
-        .any(|each| each.in_work() && each.name == unit.name && each.repository != unit.repository);
-    if is_shared {
-        format!("{} --repository {}", unit.name, unit.repository)
-    } else {
-        unit.name.clone()
-    }
 }
 
 /// The unit of `standing` that `given` names: the one whose id it is, else

@@ -1201,6 +1201,15 @@ An amendment of an ended try that is refused for `follows`, `claims` or `made_by
 - **WHEN** the one amendment of an ended try names no planning run of the drive, and a member tries the unit again
 - **THEN** the next pass starts the unit
 
+### Requirement: An amendment to a version that nobody accepted holds no unit back
+
+An amendment of an ended try whose version Boom answers that it does not hold, or holds as proposed, SHALL be refused for `claims`, and SHALL NOT have its unit wait for planning. Where Boom gives no answer, the unit SHALL wait.
+
+#### Scenario: An amendment to a version that nobody accepted
+
+- **WHEN** the one amendment of an ended try names a version that Boom does not hold, or holds as proposed, and a member tries the unit again
+- **THEN** the next pass starts the unit
+
 ### Requirement: A pass reads again whether a unit waits for planning
 
 Each read of the plan in a pass SHALL say anew which units wait for planning. A unit that was due and waits for planning by the time that its start is written SHALL NOT start, and the pass SHALL say that it waits for planning. A follow that ends SHALL say it too of each such unit that is left.
