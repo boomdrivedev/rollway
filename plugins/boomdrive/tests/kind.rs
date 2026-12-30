@@ -323,7 +323,7 @@ fn the_versions_that_ask_change_no_state_of_the_chart() {
 
 /// Each agent of version 10 lists what it starts with: the goals, the
 /// repository's rules, the intent and the brief, in that order, Boom's skill and
-/// the six tools that every stage has.
+/// the six tools that every stage has; `plan` has the web's two beside them.
 #[test]
 fn what_each_agent_of_version_10_starts_with() {
     let states = states(10);
@@ -339,9 +339,15 @@ fn what_each_agent_of_version_10_starts_with() {
             "{stage}"
         );
         assert_eq!(params["skills"], value(r#"["boom:using-boom"]"#), "{stage}");
+        let web = match stage {
+            "plan" => r#", "search", "fetch""#,
+            _ => "",
+        };
         assert_eq!(
             params["tools"],
-            value(r#"["shell", "wait", "skill", "read", "edit", "write"]"#),
+            value(&format!(
+                r#"["shell", "wait", "skill", "read", "edit", "write"{web}]"#
+            )),
             "{stage}"
         );
     }
@@ -616,6 +622,38 @@ fn what_version_10_shows_of_an_answer() {
         assert_eq!((rules, shown.len()), (1, 2), "{file}");
         for one in shown {
             assert_ne!(one.get("rule").is_some(), one.get("why").is_some(), "{one}");
+        }
+    }
+}
+
+/// The set of questions that version 10 shows an agent keeps to the text on asking:
+/// each question can stay open, and is the last line of its `text`, of at most 15
+/// words; advice and `only_if` name an option that is there.
+#[test]
+fn what_version_10_shows_of_a_question() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    let text = std::fs::read_to_string(path.join("plan@10-questions.json")).unwrap();
+    let shown: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let asked = shown["questions"].as_array().unwrap();
+    let offers = |question: &serde_json::Value, option: &serde_json::Value| {
+        let options = question["options"].as_array().unwrap();
+        options.iter().any(|one| one["id"] == *option)
+    };
+    assert!(!asked.is_empty());
+    for one in asked {
+        assert_eq!(one["optional"], true, "{one}");
+        let question = one["text"].as_str().unwrap().lines().last().unwrap();
+        assert!(question.ends_with('?'), "{question}");
+        assert!(question.split_whitespace().count() <= 15, "{question}");
+        if let Some(advice) = one.get("advice") {
+            assert!(offers(one, &advice["option"]), "{one}");
+            assert!(advice["why"].is_string(), "{one}");
+        }
+        if let Some(only_if) = one.get("only_if") {
+            let first = asked
+                .iter()
+                .find(|first| first["id"] == only_if["question"]);
+            assert!(offers(first.unwrap(), &only_if["option"]), "{one}");
         }
     }
 }

@@ -309,12 +309,12 @@ Version 10 SHALL be version 9 with a title on each unit and each goal that an ag
 
 ### Requirement: In version 10 each agent stage lists what its agent starts with
 
-In version 10, `plan`, `answer`, `answer-first` and `settle` SHALL each list the same `context`, in this order: `goals`, the invariants, decisions and assumptions of the repository from the source `boom`, `intent` and `brief`. Each SHALL list the skill `boom:using-boom` and the tools `shell`, `wait`, `skill`, `read`, `edit` and `write`, and no other. No prompt SHALL ask for `{{brief}}`.
+In version 10, `plan`, `answer`, `answer-first` and `settle` SHALL each list the same `context`, in this order: `goals`, the invariants, decisions and assumptions of the repository from the source `boom`, `intent` and `brief`. Each SHALL list the skill `boom:using-boom` and the tools `shell`, `wait`, `skill`, `read`, `edit` and `write`. `plan` SHALL list `search` and `fetch` too, since it looks on the web before it asks, and no stage SHALL list another. No prompt SHALL ask for `{{brief}}`.
 
 #### Scenario: The lists of version 10
 
 - **WHEN** the statechart of `rollway/plan@10` is read
-- **THEN** each of its four agent stages gives that context in that order, that skill and those tools
+- **THEN** each of its four agent stages gives that context in that order, that skill and those tools, and `plan` alone gives `search` and `fetch`
 
 ### Requirement: In version 10 each unit and each goal opens with a title
 
@@ -342,6 +342,15 @@ In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their age
 
 - **WHEN** the example plan and the example answers of version 10's prompts are read
 - **THEN** each holds one answer with a `rule` and one with a `why`, and none with both
+
+### Requirement: In version 10 the plan's session asks as every kind asks
+
+In version 10, the prompt of `plan` SHALL hold, word for word, the core plugin's one text on how an agent asks a person. Its own text SHALL say only what planning asks, when it asks, and how it gives the set to flume. Each question of a set SHALL be `optional`, so that the person can leave it open. What only a person can say SHALL be asked, and never stand in `missing` unasked.
+
+#### Scenario: The set that the prompt shows
+
+- **WHEN** the example set of version 10's prompt of `plan` is read
+- **THEN** each question is `optional` and is the last line of its `text`, with at most 15 words, and each advice names one of its question's options and says why
 
 ### Requirement: In version 10 an answer holds up no run and is asked for once
 
