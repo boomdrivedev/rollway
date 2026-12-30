@@ -44,6 +44,35 @@ Rollway SHALL take a place in flume's store as a bolt's only where the bolt's st
 - **WHEN** flume's store holds the landed place of an earlier bolt with a new bolt's repository and name
 - **THEN** the pass takes nothing from it, writes the new bolt's start, and asks flume by the id that the start names
 
+### Requirement: A pass records that a bolt's branch was made
+
+Once flume's store holds the launch that a bolt's start names, and did not refuse it, a pass SHALL write one `v1.BoltBranchCreated` for that launch, before the launch's end or the bolt's close. It SHALL hold `bolt/<bolt>`, and the number and the time of the launch's record (`a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended@e2c300ed6c28`). Where the store does not take it, the answer SHALL say why, and the next pass SHALL write it.
+
+#### Scenario: A bolt's place that flume's store shows
+
+- **WHEN** a pass starts a bolt, flume's store then holds the launch, and a second pass runs
+- **THEN** Rollway's store holds one `v1.BoltBranchCreated`, with the bolt, the start's launch, `bolt/<bolt>`, and the number and the time of that launch in flume's store
+
+#### Scenario: A bolt's launch that made no place
+
+- **WHEN** flume refuses a bolt's launch, in its answer or in its store
+- **THEN** no `v1.BoltBranchCreated` is written
+
+#### Scenario: A place that ended before a pass saw it
+
+- **WHEN** a bolt's place was made and then landed or dropped before any pass read its launch
+- **THEN** the pass writes the `v1.BoltBranchCreated` first, and the bolt's close or its end after it
+
+#### Scenario: A second try of a bolt
+
+- **WHEN** a bolt whose place was dropped is tried again, and flume's store holds both launches
+- **THEN** the store holds one `v1.BoltBranchCreated` for each of the two launches
+
+#### Scenario: A launch whose record does not read
+
+- **WHEN** the record of a bolt's launch in flume's store does not read
+- **THEN** none is written, the answer names the bolt as not recorded with why, and the bolt goes on
+
 ### Requirement: A bolt's start whose launch flume does not hold is asked for again
 
 A pass SHALL ask flume for the place of each open bolt whose start names a launch that flume's store does not hold, by the same id and from the branch that the start holds, before it starts a unit of the bolt. It SHALL write no second start. Where flume did not run or gave no answer, the bolt SHALL stay started, and the answer SHALL name it as not started, with why.
@@ -270,7 +299,7 @@ Wherever a run stops, runs that begin after it SHALL bring the plan to the same 
 #### Scenario: Each point of a run, for its bolt
 
 - **WHEN** a run over a bolt of two units is stopped before or after any one of its calls to another program, and is started again until nothing is left
-- **THEN** the bolt is closed, the plan holds one start of it, and flume holds one launch of it
+- **THEN** the bolt is closed, the plan holds one start of it, the store one record that its branch was made, and flume one launch of it
 
 #### Scenario: A stop after a refusal of a bolt
 

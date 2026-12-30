@@ -19,10 +19,10 @@ See proposal.md for why. The change `a-start-is-written-before-flume-is-asked` (
 - Rollway's store alone says that a bolt started, in which try and by which launch.
 - A run that stops at any point goes on with no bolt lost and none started twice.
 - One way for units and bolts wherever the two do the same.
+- Rollway's store holds that a bolt's branch was made, by the launch that made its place.
 
 **Non-Goals:**
 
-- `v1.BoltBranchCreated`. Whether a bolt's branch stands is read from flume's store at each pass, as today.
 - Ending the place of a bolt that leaves the plan. The unit `a-yes-that-drops-a-bolt-with-a-place-ends-the-place` holds it. A removal of a bolt that has started is taken as today, while none of its units runs, and the answer of `rollway drop --bolt` goes on giving the `flume drop`.
 - A landing of a bolt's place after the same place was dropped. The first end of a place counts for a bolt, as today.
 - A change of the schema, and any act on a drive with the cloud.
@@ -95,6 +95,7 @@ sequenceDiagram
     participant F as flume
     P->>F: launches and ends
     P->>S: each end of a unit
+    P->>S: v1.BoltBranchCreated of each bolt whose place flume holds
     P->>S: each end of a bolt that merged nothing
     P->>S: v1.BoltClosed of each bolt that landed
     Note over P,F: each bolt whose place is due
@@ -106,7 +107,8 @@ sequenceDiagram
     P->>S: the end, where flume refused
     Note over P,F: the units, then the merges, as today
     P->>F: launches and ends since the first read
-    P->>S: each end of a unit and of a bolt
+    P->>S: each end of a unit
+    P->>S: v1.BoltBranchCreated, then each end of a bolt
 ```
 
 1. What other programs give comes first, then the plan is read again and `due` judges the bolt once more, then the start is written by `DriveStore::write`, which judges it at the head.
@@ -171,9 +173,34 @@ A command can meet such a bolt before a pass does. `take_ask_back` then knows no
 
 ### 10. The proof
 
-`commands::run::stopped` stops a run before and after each of its calls. Its check that each ask has its start holds each launch, a bolt's too. It counts the bolt's starts and launches at the end, and gains a third way beside its two: a flume that refuses the bolt's launch. It is one test that takes every point (`a-rule-over-every-input-is-one-property-test@e907c4f925b9`, `code-behaves-correctly-under-load@7802bfe8bd6c`).
+`commands::run::stopped` stops a run before and after each of its calls. Its check that each ask has its start holds each launch, a bolt's too. It counts the bolt's starts, launches and records of its branch at the end, and gains a third way beside its two: a flume that refuses the bolt's launch. It is one test that takes every point (`a-rule-over-every-input-is-one-property-test@e907c4f925b9`, `code-behaves-correctly-under-load@7802bfe8bd6c`).
 
 The tests' flumes give launch ids and the default branch already: `World` in `commands/follow.rs`, the scripts of `commands/run.rs` and the stand-ins of `tests/end_to_end`.
+
+### 11. The record that a bolt's branch was made
+
+A pass writes `v1.BoltBranchCreated` of a bolt once flume's records hold the launch that its start names, and that launch was not refused, since a refused one made no place. It is written once for each launch: the place of a second try takes up the branch, and its units start by that place.
+
+```json
+{"bolt": "b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1b1", "launch": "lch-7034704878bf24b504bbad616e392bb4", "branch": "bolt/the-bolt", "seq": 103, "at": "2026-12-30T09:02:03Z"}
+```
+
+`branch` is `records::branch` of the bolt's name, `seq` the number of the launch's own record in flume's store, never an end's, and `at` its `launched_at`. `Places` keeps the number with the launch, and gives both:
+
+```rust
+/// The number and the time of the record of the launch `launch`, which made a
+/// place; none where flume's store holds no such launch or refused it, or why
+/// the record does not say.
+pub fn made(&self, launch: &str) -> Result<Option<(i64, &str)>, String>
+```
+
+- **Where.** `Plan::end_bolts` writes it for each bolt before it looks at the bolt's end, so after the first read and after the last. `start_bolts` writes it where flume's records hold the launch already, as of a bolt from before this change (decision 8). An end or a close takes the bolt out of `Runs::bolts`, so the record comes first.
+- **Once.** The event is no act: it joins `NO_ACTS` in `store/drive_store.rs`, changes nothing of the plan, and moves no position. `Runs` gains `branches: BTreeSet<String>`, the launches that the log's `v1.BoltBranchCreated` name, as `merge_asks` is read from the log. A pass writes none for a launch that stands there, and adds each that it wrote. One run at a time holds the drive's lock, so no two write the same.
+- **A write that fails.** The bolt is named as not recorded, with why and that the next pass tries again. Neither its end nor its close is written in that pass, so the record is not lost. A live place goes on: its units and its merge wait for flume's word alone.
+- **A launch whose own record does not read.** It gives no time, so nothing is written in its place (`a-figure-a-tool-cannot-measure-is-absent-with-its-reason`). The bolt goes on, with its end and its close, and each command names it once as not recorded, with why: `Bolts` keeps the launches that it said this of.
+- **What reads it.** Whether a bolt's units have their turn is still judged by the place in flume's store, which the record only repeats. A bolt that left the plan gains no record.
+
+Not taken: a column of `bolts`. No view shows the record, and a pass asks the log for it as it does for the asks.
 
 ## The other rules that bind this work
 
@@ -184,7 +211,9 @@ The tests' flumes give launch ids and the default branch already: `World` in `co
 | `rollways-tables-take-each-event-as-its-rules-judge-it-in-the-stores-order@ad3a4a950847` | The materializer judges the start by `judging`, as today |
 | `a-stores-materializers-write-what-a-view-reads@1ae076e20c17` | The launch and the base are columns, written once for the event |
 | `no-event-stops-a-stores-tables@f83c9deecc3f` | A start that the rules refuse is a row of `passed_over` |
-| `a-reader-keeps-its-own-position@a8917cf2f18c` | A bolt's start and end move no position |
+| `a-reader-keeps-its-own-position@a8917cf2f18c` | A bolt's start, its end and the record of its branch move no position |
+| `a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended@e2c300ed6c28` | The branch is recorded as made once flume's store shows the bolt's place (decision 11) |
+| `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` | The one part left out is held by a queued unit, which the Non-Goals name |
 | `a-reader-names-each-event-by-its-stores-generated-definition@0f28ed886071` | Each event is named by its generated type |
 | `each-wait-names-whom-or-what-it-waits-on@0976537a1238` | A bolt that is not started, or came back, and its units, are named with why |
 | `a-recorded-time-is-rfc-3339-in-a-field-named-at@3033ec0a79ec` | `at` is `moment(clock)`, or the time of flume's end |
