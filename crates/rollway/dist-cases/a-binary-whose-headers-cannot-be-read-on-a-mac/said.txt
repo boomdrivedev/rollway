@@ -1,0 +1,5 @@
+dist: objdump or readelf shows no header of rollway for x86_64-linux, so it may not be static; it packed nothing: target/dist/x86_64-unknown-linux-musl/release/rollway: file format elf64
+cargo ran: cargo zigbuild --release --locked -p rollway --target x86_64-unknown-linux-musl --message-format=json-render-diagnostics
+cargo was given CARGO_ZIGBUILD_ZIG_PATH=<tree>/bin/zig
+archive: dist.sh packed none
+exit 1
