@@ -1543,6 +1543,34 @@ mod tests {
         });
     }
 
+    /// On a drive with the cloud the broker takes an offer back, so the rules
+    /// refuse the drop of a started unit: no key signs, and flume is asked
+    /// nothing.
+    #[test]
+    fn a_started_unit_dropped_on_a_drive_with_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let _cloud = support::with_the_cloud(&kit, &mut host).await;
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys.clone());
+            let flume = Scripted::default();
+            host.run = Box::new(flume.clone());
+            let bolt = id(0xb1);
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            starts(&host, 1, "bolt/the-bolt").await;
+            let refused = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
+            let Err(Refused::Rules(refusal)) = refused else {
+                panic!("{refused:?}")
+            };
+            assert_eq!(refusal.rule, Rule::UnitNotQueued);
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(flume.calls().len(), 0);
+        });
+    }
+
     /// A key that a member's hand does not touch in time.
     struct Untouched(PublicKey);
 
