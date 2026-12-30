@@ -930,7 +930,7 @@ mod tests {
                 json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
             support::write(&host, "v1.UnitStarted", started).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
-            waits["waits"] = json!([first]);
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;

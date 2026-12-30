@@ -512,7 +512,7 @@ mod tests {
                 });
                 support::write(&host, "v1.UnitStarted", started).await;
                 let planned = json!({
-                    "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+                    "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "no_work": [], "at": support::AT,
                 });
                 support::write(&host, "v1.RepositoriesPlanned", planned).await;
                 let programs = flume(None);

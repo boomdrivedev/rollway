@@ -2435,8 +2435,8 @@ mod pass {
             });
             let tables = rusqlite::Connection::open(tables.unwrap()).unwrap();
             let written = tables.execute(
-                "INSERT INTO units (unit, repository, bolt, name, kind, words, points, state, proposal, entered) \
-                 SELECT ?1, repository, bolt, 'second', kind, words, points, 'queued', proposal, entered FROM units",
+                "INSERT INTO units (unit, repository, bolt, name, kind, words, points, state, waits_set, proposal, entered) \
+                 SELECT ?1, repository, bolt, 'second', kind, words, points, 'queued', 0, proposal, entered FROM units",
                 [id(0xc2)],
             );
             assert_eq!(written, Ok(1));

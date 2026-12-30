@@ -238,6 +238,8 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let came_back = !units_in(standing, UnitState::CameBack).is_empty()
         || open.iter().any(|bolt| bolt.came_back);
     let kind = match seed.kind % 25 {
+        // An intent is handed on with no plan.
+        16 if seed.d >= 0xe0 => 16,
         16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         17 | 18 | 20 if !waiting => 0,
         13 if standing.elaborations.is_empty() => 12,
