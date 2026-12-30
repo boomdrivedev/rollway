@@ -85,7 +85,7 @@
           "head": "c67c50ed106d3fb250ed539784ef8e7e5762f44e6e3fb53a1859c39724bf7478"
         },
         "signers_last_act": "d7413fd8869f5e58e273c9ad99d9b9c8046faa1afbf7d6baed8f05454e550d8a",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEDHsnsP4ssldSDMCGGInLCHpLn4RzcS0HN+JodfJzdJlxZoAqRAcrfu83xLs4\nfPtdd7DOEbZdLkRTRrGVyslM8I\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBQdO2Tx6uyaQMHT6ud7fiomJ1FToLwlL+918Bv2sZ2ZifuRXoGJUoHazvMI5\no4zZi46yJADKyO8VheHnFdjPgK\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-13T09:00:00Z"
       }
     },
@@ -135,7 +135,7 @@
           "head": "dc673845561c3356b5a8ab93fa5e137ca890cf5e9023823285dd8d02b5c1ed08"
         },
         "signers_last_act": "d6281db3f92fbd247c2f0d5a659d8f1452b718e32d7df14eda0cc06417f090a6",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECPWmllp495Oe4ZOAv6g1OpnbzN+/cSNC9wpaDfRhzVybH/ZPm99ESLBh22Yr\nCYyS9T1wb3Ky5bx9G++xJ8nUoJ\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEATaD52yHbJO83CPbSR3GGBWutcfF93cVTEpQ7yI+gcyzssIurtlug42TwtHQ\nb5/yQewI0FIkaL3TeCUM8TFVkN\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-13T09:10:00Z"
       }
     },
@@ -154,7 +154,7 @@
           "head": "156633f9c929cfdfa9ddce68726f0da40635df22a7cde9d8221a9cfecc411cf7"
         },
         "signers_last_act": "a9fb2764daad7edb3724412d90a474129ac8b7142f603e56e6c4983bc384a20b",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAED4ytVqPE2C10jA6AHwbXmIpAwK31vQ6RiHt75M9Cer8S+bQTHaVlqrHEVrZh\nRpaQM4H69rOVR3Cywiq50Naj0B\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEB+oLpvwaXRZ35cuZ+zCzlU37iSoVhPO6rYr1yVxLl5Ig2jfp9f8ggc7VERoq\nQFP9yel3cI9V9WAFXhF6oCia4M\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-14T09:00:00Z"
       }
     },
@@ -202,7 +202,7 @@
           "head": "6445b784e08b42c1d4fa7fa4b6500e7fbeb416a84d7280aa9a984441051d61e1"
         },
         "signers_last_act": "28b799010c8c449e73deac27d4b5a5595514466ca2ba57c885907e52574a1c7f",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECBunPxczYmiM9AmYVrqeO8muR9zQfYTETT9DjSDRMWO+HuO6VK4Lc6e1RWJw\nUVvC+xW5EaBmXiyGG7WKIUHsEJ\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAZUzmOt8p5FCQXKIlGGCDy49PJJdHDQmpj5r6PVJVVJAKscRAUtb54vdCnHz\nhqaJwCfHDwyRuBnAwgWjakGxIN\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-15T10:00:00Z"
       }
     }
@@ -437,6 +437,11 @@
           "milestones": {
             "new": [
               {
+                "milestone": "d27c6a0f4b8e1c3a5f7092b4d6e8fa1c",
+                "name": "codes-are-sent",
+                "says": "The server sends each code within a minute."
+              },
+              {
                 "milestone": "b10491eacae080e350872a78c41be5b5",
                 "name": "sign-in-by-code",
                 "says": "A person signs in with a code."
@@ -446,7 +451,7 @@
               {
                 "type": "installation",
                 "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
-                "milestone": "b10491eacae080e350872a78c41be5b5",
+                "milestone": "d27c6a0f4b8e1c3a5f7092b4d6e8fa1c",
                 "target": "3eb54ccacdbfeaed8cddf43a78d3d24e",
                 "repository": "acme/api",
                 "component": "api",
@@ -484,45 +489,124 @@
       }
     }
   ],
-  "withdrawal": {
-    "name": "v1.ProposalWithdrawn",
-    "args": {
-      "proposal": "5af3edf50f8d495d4442969063410e6e",
-      "proposal_hash": "ca63d8f4b0ecbc35a686f42ab30d1680818f2c6db94a9637b7dd1a88cc9659bd",
-      "place": "aceb977ec82994ff5343cef7f3b69cd2",
-      "words": "Each rule holds on main since yesterday's merge.",
-      "no_work": [
-        {
-          "repository": "acme/api",
-          "claim": "a-code-is-sent-within-a-minute@5d0c1e2f3a4b",
-          "why": "A merge of yesterday sends the code.",
-          "looked_at": {
-            "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
-            "paths": ["src/mail/code.ts"]
+  "withdrawal": [
+    {
+      "name": "v1.ProposalMade",
+      "args": {
+        "proposal": "7b3e9d1f5a2c4e6088b0d2f4a6c8e0a2",
+        "repositories": ["acme/site"],
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "point": 71,
+        "reasons": [
+          {
+            "why": "not-holding",
+            "link": "an-order-shows-its-receipt@2f4b6d8e0a1c"
           }
+        ],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "3d5f7092b4c6e8fa1c3e50729b4d6f81",
+            "repository": "acme/site",
+            "bolt": null,
+            "name": "show-the-receipt",
+            "kind": "change",
+            "words": "Show the receipt of an order, and name each of its lines.",
+            "points": 2,
+            "claims": [
+              "an-order-shows-its-receipt@2f4b6d8e0a1c",
+              "a-receipt-names-each-line@9a7c5e3b1d0f"
+            ],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": []
         },
-        {
-          "repository": "acme/client",
-          "claim": "a-person-signs-in-with-a-code@1f0c2b3a4d5e",
-          "why": "The client signs in with the code since yesterday.",
-          "looked_at": {
-            "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
-            "paths": ["src/screens/sign-in.ts"]
+        "at": "2026-12-29T10:30:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalWithdrawn",
+      "args": {
+        "proposal": "7b3e9d1f5a2c4e6088b0d2f4a6c8e0a2",
+        "proposal_hash": "053d4a7951e41c3a19ebe05334b542ec2d9a2c4aa020585eb606488354a1277f",
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "words": "Each rule holds on main since yesterday's merge.",
+        "no_work": [
+          {
+            "repository": "acme/site",
+            "claim": "an-order-shows-its-receipt@2f4b6d8e0a1c",
+            "why": "A merge of yesterday shows the receipt.",
+            "looked_at": {
+              "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+              "paths": ["src/orders/receipt.ts"]
+            }
+          },
+          {
+            "repository": "acme/site",
+            "claim": "a-receipt-names-each-line@9a7c5e3b1d0f",
+            "why": "The same merge names each line.",
+            "looked_at": {
+              "revision": "4f2a9c1e0b7d3a5f6c8e9d0a1b2c3d4e5f6a7b8c",
+              "paths": ["src/orders/receipt.ts"]
+            }
           }
+        ],
+        "at": "2026-12-29T11:00:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalMade",
+      "args": {
+        "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+        "repositories": ["boomdrivedev/flume"],
+        "place": null,
+        "point": 57,
+        "reasons": [
+          {
+            "why": "signal",
+            "link": "https://github.com/boomdrivedev/flume/issues/12"
+          }
+        ],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "6b8d0f2a4c6e8b1d3f5a7c9e0b2d4f6a",
+            "repository": "boomdrivedev/flume",
+            "bolt": null,
+            "name": "move-to-the-next-version-of-its-parser",
+            "kind": "chore",
+            "words": "Move to the next version of its parser.",
+            "points": 1,
+            "claims": [],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": []
         },
-        {
-          "repository": "acme/client",
-          "claim": "a-wrong-code-says-what-to-do@7a8b9c0d1e2f",
-          "why": "The same merge says that a code is wrong.",
-          "looked_at": {
-            "revision": "8d1e07b3c4f5a6978869504132b3c4d5e6f70819",
-            "paths": ["src/screens/sign-in.ts"]
-          }
-        }
-      ],
-      "at": "2026-12-29T11:00:00Z"
+        "at": "2026-12-10T09:05:00Z"
+      }
+    },
+    {
+      "name": "v1.ProposalWithdrawn",
+      "args": {
+        "proposal": "e1f2a3b4c5d6e7f8091a2b3c4d5e6f70",
+        "proposal_hash": "5f8beaa2f5d59c2cd043983b62cedac22fb5c0fdd3abea30c7ee66d16b3f25b0",
+        "place": null,
+        "words": "The parser is at its next version already.",
+        "no_work": [],
+        "at": "2026-12-14T09:30:00Z"
+      }
     }
-  },
+  ],
   "part": [
     {
       "name": "v1.ProposalPartsSet",
@@ -553,9 +637,9 @@
         "act": "ProposalPartAnswered",
         "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "proposal": "5af3edf50f8d495d4442969063410e6e",
-        "proposal_hash": "ca63d8f4b0ecbc35a686f42ab30d1680818f2c6db94a9637b7dd1a88cc9659bd",
+        "proposal_hash": "89158e142722c44db9ed17679908a37efc3972e7f7af53dfad90095033a2d34a",
         "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
-        "part_hash": "c9cb7c9a8bf6059c02b215bf04559dd58e32c533d49448cdf33ef981d0eed3ac",
+        "part_hash": "669bf4640d56bf8b03f40c324bf49c4adbacc909ed7d6a292c292827f4cc4ada",
         "answer": "approved",
         "changes": 3,
         "units": [
@@ -574,7 +658,7 @@
           "head": "2cbdff552e09a8726c62a163bbb3ff0c09aec442d233f77de47cca33876791b5"
         },
         "signers_last_act": "f8621aacb00b4833fbe99ed12a46fbe825e487b45bcf56b4a646daea140da418",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBoQdtJDiD7Of2yw7+w8lZX/vAXBfw1uXHNygHYwmxr482r4qmSjTcl839DyD\nGE5D11vWHfg+LwOElD5BS3U78I\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAj8WfE9WGdIrEPR6Srg1r4fbKJJRH82Mlq2/SwJBQpbDxTCV+2D3ORmDK1tQ\n+h43PwI5PqBY0A3UtotsvE+bkG\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-29T10:00:00Z"
       }
     }

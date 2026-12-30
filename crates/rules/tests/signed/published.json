@@ -139,7 +139,7 @@
           "head": "fdd49a2e440ba6d61b3c14a716d9fbcd3160940e782f4fc4778fb914dc14452c"
         },
         "signers_last_act": null,
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEBDeVZStb0ADVE5YkBRDuDYEiQucP3Pw5nqyOa7nm0x00GEhH1zy17K6KiXP5\n5Bjdgec75aACnlQ6Ximq43jbMM\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECWDh5aYTU7jVgCKIk1xLjwzXpbr98cZVemB3PvGLTrx8wkLcbTKejuQKzKRb\n34v3fihTissEIMljU4Ca7wZecE\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-24T08:55:00Z"
       }
     },
@@ -180,7 +180,7 @@
           "head": "c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178"
         },
         "signers_last_act": "144ebda9b2a7b626ba6ba8f2d78871fdaef1693fb7a5883b5f3a39d7d1cc1180",
-        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEB8SRoNrxhq9STgm9VpdefdRN5mCh3zcM/CfUvx/Tar/t+MbRGsCOMitzzxhu\nlUlNiJWNuCBZ12YmrFT65jnlAH\n-----END SSH SIGNATURE-----\n",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECj57J3ikKSlMX1Xgtfy8V4bs7xahOe2vCxn1sYniSBDZFpY/xMu5Vxq/4/7X\nMcp4dge+UgRGc1thdjCNMPf3kC\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-24T08:58:00Z"
       }
     }
@@ -196,13 +196,13 @@
     "answer": "sent-back",
     "changes": 0,
     "units": [],
-    "notes": "Fix the header in the same chore.",
+    "notes": "Fix the header in the same unit.",
     "read_up_to": {
       "number": 40,
       "head": "f399a2ea0b04022e108b92f7929afe6b6c4f5571af8921da86b24059bb43df0f"
     },
     "signers_last_act": "f8621aacb00b4833fbe99ed12a46fbe825e487b45bcf56b4a646daea140da418",
-    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgFMFgfMa4L+mnMM4dzQwNR1dnlg\nN4Jt/gEN2qxSH7yBoAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEDGUI0MbkFFxqNqPq6QYVQcO+t+PLDhxYaVcOQSoqEjeMXVALWyIxn5kI1QKP\nZ+4TJHrX1RrWACgccchC6Jp5MM\n-----END SSH SIGNATURE-----\n",
+    "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECZsl6uAZgt2hOl7LmhanbHq5+u89zCGqhL8FO0HHvwMH0SFpdj8Y/SnqCZY9\nW0EEg/CRUZia1V4Q0aUUFASoMK\n-----END SSH SIGNATURE-----\n",
     "at": "2026-12-24T09:10:00Z"
   }
 }

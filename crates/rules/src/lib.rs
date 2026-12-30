@@ -24,13 +24,13 @@ mod brief;
 mod changes;
 pub mod counted;
 mod due;
+pub mod elaborations;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
 // --rust crates/rules/src/events` writes. The command line's `lib.rs` gives
 // this module as its own `events`. command:test checks it byte for byte, so
 // neither rustfmt nor a person edits it
 // (each-stores-events-have-one-schema-and-one-generator).
 #[rustfmt::skip]
-pub mod elaborations;
 pub mod events;
 #[cfg(feature = "generate")]
 pub mod generate;
