@@ -16,6 +16,7 @@ use super::find::{differing, same_rule, Due, Found, Is, Read};
 use super::open::{MembersChange, OpenPlan, UnitStands};
 use super::walk::{record_name, BackPart, WholeUnit};
 use crate::boom::{self, Intent, IntentVersion};
+use crate::sheet::titled_goal;
 
 /// What Boom gives of the drive and of the due rules.
 #[derive(Clone, Debug, Default)]
@@ -223,7 +224,7 @@ fn rest(text: &mut String, giving: &Giving<'_>) {
             text.push_str(&format!(
                 "- {repository}, bolt {}: {} ({})\n",
                 bolt.name,
-                bolt.goal.trim(),
+                titled_goal(&bolt.goal).0,
                 bolt.stands.words()
             ));
         }
@@ -241,7 +242,11 @@ fn whole_plan(text: &mut String, giving: &Giving<'_>, plan: &OpenPlan) {
     }
     for bolt in &plan.bolts {
         text.push_str(&format!("\n### Bolt {}\n\n", bolt.name));
-        text.push_str(&format!("- goal: {}\n", bolt.goal.trim()));
+        // The lines of a goal after its title stay in the item of the list.
+        text.push_str(&format!(
+            "- goal: {}\n",
+            bolt.goal.trim().replace('\n', "\n  ")
+        ));
         text.push_str(&format!("- state: {}\n", bolt.stands.words()));
         let owner = bolt.owner.as_deref().unwrap_or("nobody");
         text.push_str(&format!("- owner: {owner}\n"));

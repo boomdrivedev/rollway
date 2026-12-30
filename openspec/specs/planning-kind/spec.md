@@ -1,17 +1,17 @@
 # planning-kind Specification
 
 ## Purpose
-The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@5`, `rollway/plan@7` and `rollway/plan@8`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets. The number 6 is not used here.
+The kinds of Rollway's Boomdrive plugin: `rollway/bolt@1`, the base place of a bolt, and `rollway/plan`, which the plugin holds as a package for each version, `rollway/plan@1` to `rollway/plan@5` and `rollway/plan@7` to `rollway/plan@10`, that flume reads from the source `rollway`: a planning run whose stages climb the ladder from code to a small model to a larger model, and whose code writes what the run proposes into Rollway. From version 3 it plans new work in one session of the larger model, and changed work by the small model's packets. The number 6 is not used here.
 
 ## Requirements
 
 ### Requirement: The plugin holds a package for each version of the planning kind
 
-Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@5/` and `kinds/plan@7/` to `kinds/plan@9/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
+Rollway's Boomdrive plugin SHALL hold the packages `kinds/plan@1/` to `kinds/plan@5/` and `kinds/plan@7/` to `kinds/plan@10/`. The `kind.toml` of each SHALL declare one statechart kind, `plan`, at the package's version, that does not land, and every part of each SHALL lie inside its package, so that flume reads each as `rollway/plan@<version>`. Each requirement here that names no version holds for versions 1 and 2, and each other one for the versions that it names.
 
 #### Scenario: Each package read as flume reads it
 
-- **WHEN** the packages `plan@1`, `plan@2`, `plan@3`, `plan@4`, `plan@5`, `plan@7`, `plan@8` and `plan@9` of `plugins/boomdrive/kinds/` are read through weir's kinds crate, each as `rollway/plan@<version>`
+- **WHEN** the packages `plan@1`, `plan@2`, `plan@3`, `plan@4`, `plan@5`, `plan@7`, `plan@8`, `plan@9` and `plan@10` of `plugins/boomdrive/kinds/` are read through weir's kinds crate, each as `rollway/plan@<version>`
 - **THEN** each reads as one statechart kind `plan` at its version that does not land, and names no part outside its package
 
 ### Requirement: A version that a drive has taken never changes
@@ -297,3 +297,30 @@ In version 9, the prompts of `answer` and `settle` SHALL have their agent write 
 
 - **WHEN** version 9's prompts of `answer` and `settle` are read
 - **THEN** each says what `words` and `change` never hold
+
+### Requirement: Version 10 is version 9 with titles
+
+Version 10 SHALL be version 9 with a title on each unit and each goal that an agent writes, for the Rollway that reads a goal's first line as its title. Each requirement here that holds for version 9 SHALL hold for version 10 too. Rollway SHALL launch version 9 until a change makes it launch version 10.
+
+#### Scenario: The statechart of version 10
+
+- **WHEN** the statecharts of `rollway/plan@9` and `rollway/plan@10` are read
+- **THEN** they are the same, state for state
+
+### Requirement: In version 10 each unit and each goal opens with a title
+
+In version 10, the prompts of `plan`, `answer` and `settle` SHALL have their agent open each unit's words and each new bolt's goal with a title: one line of at most 72 characters, in sentence case, with no full stop at its end, then an empty line, then the words. The title SHALL say by itself what the work is, and hold no name of a rule, no file, no id, no secret and no private name.
+
+#### Scenario: What the prompts show
+
+- **WHEN** the example plan and the example answers of version 10's prompts are read
+- **THEN** each unit's words and each goal in them open with a line of at most 72 characters with no full stop, an empty line, and words under it
+
+### Requirement: In version 10 a title stands with the unit's words
+
+In version 10, the title of a unit SHALL stand after its lines `Missing: ` and count toward the 400 characters of its words. An agent that writes new words for a unit SHALL keep the title that the unit has, unless its work is another now.
+
+#### Scenario: What the prompts say of a unit's title
+
+- **WHEN** version 10's prompts of `answer` and `settle` are read
+- **THEN** each says that the title stands after the lines `Missing: `, and when a unit keeps its title

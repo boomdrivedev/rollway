@@ -17,7 +17,7 @@ use weir_kinds::{read_package_dir, Identity};
 const VERSIONS: [u32; 2] = [1, 2];
 /// The versions that plan new work by reasoning and changed work by
 /// packets.
-const REASONS: [u32; 6] = [3, 4, 5, 7, 8, 9];
+const REASONS: [u32; 7] = [3, 4, 5, 7, 8, 9, 10];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -200,11 +200,12 @@ fn each_package_is_read() {
     held.sort();
     let plans = VERSIONS.into_iter().chain(REASONS);
     let plans = plans.map(|version| format!("plan@{version}"));
-    let kinds: Vec<String> = ["bolt@1".to_owned()].into_iter().chain(plans).collect();
+    let mut kinds: Vec<String> = ["bolt@1".to_owned()].into_iter().chain(plans).collect();
+    kinds.sort();
     assert_eq!(held, kinds);
 }
 
-/// Versions 3 to 9 read through weir's kinds crate: each one statechart kind
+/// Versions 3 to 10 read through weir's kinds crate: each one statechart kind
 /// at its version that does not land, with its seven states.
 #[test]
 fn the_versions_that_reason_read_as_flume_reads_them() {
@@ -236,7 +237,7 @@ fn the_versions_that_reason_read_as_flume_reads_them() {
     }
 }
 
-/// The two commands of versions 3 to 9: the walk's exit takes the run to the model
+/// The two commands of versions 3 to 10: the walk's exit takes the run to the model
 /// that what is due needs, and each refusal of `propose` to the session
 /// that wrote what it refuses. No transition reads another failure.
 #[test]
@@ -265,7 +266,7 @@ fn the_commands_of_the_versions_that_reason() {
     }
 }
 
-/// The agent stages of versions 3 to 9: each its model, its window, its prompt inside
+/// The agent stages of versions 3 to 10: each its model, its window, its prompt inside
 /// the package, its deliverable and where its pass goes.
 #[test]
 fn the_agents_of_the_versions_that_reason() {
@@ -299,12 +300,12 @@ fn the_agents_of_the_versions_that_reason() {
     }
 }
 
-/// Versions 4 to 9 run as version 3 does, state for state: their session
+/// Versions 4 to 10 run as version 3 does, state for state: their session
 /// stops short for an answer inside `plan`, which moves no state and counts
 /// against no bound.
 #[test]
 fn the_versions_that_ask_change_no_state_of_the_chart() {
-    for version in [4, 5, 7, 8, 9] {
+    for version in [4, 5, 7, 8, 9, 10] {
         assert_eq!(states(version), states(3), "version {version}");
     }
 }
@@ -450,12 +451,12 @@ fn what_version_4_writes_is_read_by_the_rollway_of_version_3() {
     }
 }
 
-/// Each example answer of version 9's two prompts that answer packets holds no
+/// Each example answer of the two prompts of versions 9 and 10 that answer packets holds no
 /// field but those of the versions before and `change`; one of each prompt is an
 /// amend of a started unit with its words and its change; and `settle` is told of
 /// the clash of a started unit.
 #[test]
-fn what_version_9_says_of_a_started_unit() {
+fn what_versions_9_and_10_say_of_a_started_unit() {
     let read = |file: &str| -> serde_json::Value {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
         serde_json::from_str(&std::fs::read_to_string(path.join(file)).unwrap()).unwrap()
@@ -466,7 +467,12 @@ fn what_version_9_says_of_a_started_unit() {
         "answers[].why",
         "answers[].change",
     ];
-    for file in ["plan@9-answers.json", "plan@9-settled.json"] {
+    for file in [
+        "plan@9-answers.json",
+        "plan@9-settled.json",
+        "plan@10-answers.json",
+        "plan@10-settled.json",
+    ] {
         let shown = read(file);
         let mut found = BTreeSet::new();
         fields(&shown, "", &mut found);
@@ -483,9 +489,62 @@ fn what_version_9_says_of_a_started_unit() {
         assert_eq!(changes[0]["answer"], "amend", "{file}");
         assert!(changes[0]["words"].is_string(), "{file}");
     }
-    let clashes = read("plan@9-clashes.json");
-    let clashes = clashes.as_array().unwrap();
-    assert!(clashes.iter().any(|kind| kind == "unit-started"));
+    for file in ["plan@9-clashes.json", "plan@10-clashes.json"] {
+        let clashes = read(file);
+        let clashes = clashes.as_array().unwrap();
+        assert!(clashes.iter().any(|kind| kind == "unit-started"), "{file}");
+    }
+}
+
+/// Adds to `found` each text that `value` holds under one of `names`.
+fn texts<'a>(value: &'a serde_json::Value, names: &[&str], found: &mut Vec<&'a str>) {
+    match value {
+        serde_json::Value::Object(held) => {
+            for (name, inner) in held {
+                if names.contains(&name.as_str()) {
+                    found.extend(inner.as_str());
+                }
+                texts(inner, names, found);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for item in items {
+                texts(item, names, found);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Each unit's words and each new bolt's goal that version 10 shows an agent open
+/// with a title: a line of at most 72 characters with no full stop, an empty line,
+/// and words under it. Its plan holds no field but those of version 4's and `begun`.
+#[test]
+fn what_version_10_shows_opens_with_a_title() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    for (file, count) in [
+        ("plan@10-plan.json", 2),
+        ("plan@10-answers.json", 4),
+        ("plan@10-settled.json", 4),
+    ] {
+        let text = std::fs::read_to_string(path.join(file)).unwrap();
+        let shown: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let mut found = Vec::new();
+        texts(&shown, &["outcome", "goal", "words"], &mut found);
+        assert_eq!(found.len(), count, "{file}");
+        for words in found {
+            let (title, rest) = words.split_once("\n\n").expect(words);
+            assert!(!title.is_empty() && title.chars().count() <= 72, "{words}");
+            assert!(!title.contains('\n') && !title.ends_with('.'), "{words}");
+            assert!(!rest.trim().is_empty(), "{words}");
+        }
+        if file == "plan@10-plan.json" {
+            let mut held = BTreeSet::new();
+            fields(&shown, "", &mut held);
+            held.retain(|field| !PLAN_FIELDS.contains(&field.as_str()));
+            assert_eq!(held, BTreeSet::from(["plan.begun".to_owned()]));
+        }
+    }
 }
 
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its

@@ -1424,17 +1424,22 @@ mod tests {
         std::iter::successors(Some(Kind::Unreadable), |kind| next(*kind)).collect()
     }
 
-    /// Each answer that the prompts of version 9 show reads, for a started unit
+    /// Each answer that the prompts of versions 9 and 10 show reads, for a started unit
     /// where it says what to change; and the kinds of clash that its `settle` is
     /// told of are those that the code writes, since its agent finds none
     /// elsewhere. The examples are files that the prompts' writers keep the
     /// prompts equal to (no-task-reads-markdown).
     #[test]
-    fn each_answer_that_version_9_shows_reads() {
+    fn each_answer_that_versions_9_and_10_show_reads() {
         let examples =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/boomdrive/tests/examples");
         let read = |name: &str| std::fs::read_to_string(examples.join(name)).unwrap();
-        for name in ["plan@9-answers.json", "plan@9-settled.json"] {
+        for name in [
+            "plan@9-answers.json",
+            "plan@9-settled.json",
+            "plan@10-answers.json",
+            "plan@10-settled.json",
+        ] {
             let file: File = serde_json::from_str(&read(name)).unwrap();
             let mut changes = 0;
             for answer in file.answers {
@@ -1457,7 +1462,9 @@ mod tests {
             }
             assert_eq!(changes, 1, "{name}");
         }
-        let told: Vec<Kind> = serde_json::from_str(&read("plan@9-clashes.json")).unwrap();
-        assert_eq!(told, kinds());
+        for name in ["plan@9-clashes.json", "plan@10-clashes.json"] {
+            let told: Vec<Kind> = serde_json::from_str(&read(name)).unwrap();
+            assert_eq!(told, kinds(), "{name}");
+        }
     }
 }

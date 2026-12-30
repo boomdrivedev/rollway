@@ -1244,7 +1244,7 @@ const TITLE: usize = 72;
 /// The title that `words`, a unit's words after what they say is missing,
 /// open with, and the words after it: their first line, where an empty line follows it and it is of
 /// [`TITLE`] characters at most; else none, and all of them.
-fn opened(words: &str) -> (Option<&str>, &str) {
+pub(crate) fn opened(words: &str) -> (Option<&str>, &str) {
     let split = words.split_once('\n').and_then(|(first, rest)| {
         let (blank, body) = rest.split_once('\n').unwrap_or((rest, ""));
         let first = first.trim();
@@ -1260,6 +1260,18 @@ pub(crate) fn title_of(words: &str, name: &str) -> String {
     opened(missing(&words).1)
         .0
         .map_or_else(|| title(name), str::to_owned)
+}
+
+/// The title of `goal`, a bolt's goal, with no full stop at its end, and the
+/// words after it: its first line, as [`opened`] reads a unit's; else the whole
+/// goal, and none.
+pub(crate) fn titled_goal(goal: &str) -> (&str, &str) {
+    let goal = goal.trim();
+    let (title, words) = match opened(goal) {
+        (Some(title), words) => (title, words.trim()),
+        (None, whole) => (whole, ""),
+    };
+    (title.trim_end_matches('.'), words)
 }
 
 /// The most characters that flume takes of the title of a launch.
@@ -1413,10 +1425,11 @@ struct Drawing<'a> {
     cut: bool,
 }
 
-/// The goal of `shown`, or its name in plain words where it has none.
-fn goal_of(shown: &BoltChange) -> String {
-    match shown.goal.trim().trim_end_matches('.') {
-        "" => title(&shown.name),
+/// The title of `goal`, or `name`, the bolt's, in plain words where it has
+/// none.
+fn goal_title(goal: &str, name: &str) -> String {
+    match titled_goal(goal).0 {
+        "" => title(name),
         goal => goal.to_owned(),
     }
 }
@@ -1427,11 +1440,16 @@ fn kind_words(unit: &ProposedUnit) -> String {
 }
 
 impl Drawing<'_> {
-    /// Adds the bolt `shown` of `repository` to `page`: its goal, and under it
-    /// whether it is new, and its name, and on the full sheet its id and its
-    /// owner.
-    fn bolt(&self, page: &mut Page, standing: &Standing, repository: &str, shown: &BoltChange) {
-        put(page, &goal_of(shown));
+    /// Adds the bolt `shown` of `repository` to `page`: its goal's title, and
+    /// under it the goal's other words, two lines of them at most but on the
+    /// full sheet, whether it is new, and its name, and on the full sheet its id
+    /// and its owner.
+    fn bolt(&mut self, page: &mut Page, standing: &Standing, repository: &str, shown: &BoltChange) {
+        put(page, &goal_title(&shown.goal, &shown.name));
+        let words = titled_goal(&shown.goal).1;
+        let two = first_two(words, 0, &self.look.terminal).filter(|_| !self.look.full);
+        self.cut |= two.is_some();
+        put(page, two.as_deref().unwrap_or(words));
         let made = if shown.is == BoltIs::New {
             "new"
         } else {
@@ -1470,10 +1488,8 @@ impl Drawing<'_> {
                     bolt: Some(id),
                     name,
                 }) => {
-                    let held = self.plan.bolt(id);
-                    let goal = held.map(|bolt| bolt.goal.trim().trim_end_matches('.'));
-                    let goal = goal.filter(|goal| !goal.is_empty()).map(str::to_owned);
-                    let from = goal.unwrap_or_else(|| title(name.as_deref().unwrap_or(id)));
+                    let goal = self.plan.bolt(id).map_or("", |bolt| bolt.goal.as_str());
+                    let from = goal_title(goal, name.as_deref().unwrap_or(id));
                     format!("moved here from {from}")
                 }
                 Some(CameFrom { bolt: None, .. }) => "moved here from no bolt".to_owned(),
