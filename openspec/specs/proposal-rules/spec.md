@@ -170,7 +170,7 @@ An added unit SHALL join the waiting proposal whole, judged as a unit that the p
 
 ### Requirement: A yes applies the proposal as the change that it names leaves it, all or none
 
-A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that a unit's drop in it leaves with nothing to do and nothing merged SHALL be dropped at the yes.
+A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that the drop of a unit in it, or a unit's move out of it, leaves with nothing to do and nothing merged SHALL be dropped at the yes.
 
 #### Scenario: A yes that drops the only unit of a bolt
 
@@ -181,6 +181,16 @@ A yes SHALL apply the proposal as its change numbered as the yes names leaves it
 
 - **WHEN** a proposal drops a queued unit of an open bolt that holds another unit, queued or merged, or gets one by the same proposal, and a member approves it
 - **THEN** the unit is dropped, and the bolt stays open
+
+#### Scenario: A yes that moves the last unit out of a bolt
+
+- **WHEN** a proposal moves each unit of an open bolt to another bolt, and a member approves it, whole or by its last part
+- **THEN** the units are queued in the other bolt, and the bolt that they left is dropped and leaves its repository's line
+
+#### Scenario: A yes that moves a unit from beside one that stays
+
+- **WHEN** a proposal moves a queued unit out of an open bolt that holds another unit, queued or merged, and a member approves it
+- **THEN** the unit is queued in the other bolt, and the bolt that it left stays open
 
 #### Scenario: A yes after a unit that it moves has started
 
