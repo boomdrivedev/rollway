@@ -71,6 +71,7 @@ pub(super) async fn drafted(
     let against = Against {
         standing: &read.standing,
         maker: &read.acts.maker(None),
+        named: host.named.as_ref(),
         columns: &read.columns,
         place,
         at: &at,
@@ -105,6 +106,7 @@ pub(super) fn made(
     let against = Against {
         standing,
         maker,
+        named: host.named.as_ref(),
         columns: &[],
         place: None,
         at: &at,

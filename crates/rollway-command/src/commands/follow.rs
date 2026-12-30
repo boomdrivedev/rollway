@@ -51,7 +51,6 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::time::Instant;
-use weir_resident::children::Run;
 use weir_terminal::{LiveLine, Page};
 
 use super::back;
@@ -1319,7 +1318,7 @@ async fn run_under(
 ) -> Outcome {
     screen.lines = Some(Lines::of(folder));
     let outcome = passes(host, recipient, screen).await;
-    screen.keeps(&last_value(&outcome, host.store.drive().as_str()));
+    screen.keeps(&last_value(&outcome, host.named.as_ref()));
     screen.lines = None;
     drop(lock);
     outcome
@@ -1507,7 +1506,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         }
         let mut cursor = made.last;
         loop {
-            let units = running(&made, &bolts, &mut clones, &*host.run);
+            let units = running(&made, &bolts, &mut clones, host);
             if units.is_empty() {
                 // The place of an answered planning run ends with the follow.
                 let is_ending = || bolts.endings.as_ref().is_some_and(Endings::is_under_way);
@@ -1842,7 +1841,8 @@ struct Running {
 /// The places of the plan that run: each started unit's whose launch flume
 /// holds or took and that has not ended, and that of each bolt whose merge was
 /// asked for.
-fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Vec<Running> {
+fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, host: &Host) -> Vec<Running> {
+    let run = &*host.run;
     let mut of = |id: &str,
                   repository: &str,
                   (name, title): (String, String),
@@ -1910,7 +1910,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, run: &dyn Run) -> Ve
                 name,
                 Some(at),
                 None,
-                Some(drops(bolt, &made.plan.drive)),
+                Some(drops(bolt, host.named.as_ref())),
             ));
         }
     }
@@ -2200,7 +2200,7 @@ pub(super) mod world {
     use std::sync::{Arc, Mutex};
 
     use weir_bounded::{Halt, Stopped};
-    use weir_resident::children::{Call, Ended};
+    use weir_resident::children::{Call, Ended, Run};
     use weir_resident::kit;
 
     use super::*;

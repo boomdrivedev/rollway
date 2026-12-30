@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::children::Run;
+use weir_resident::store::DriveId;
 use weir_terminal::{Look, Page};
 
 use crate::not_judged;
@@ -65,6 +66,10 @@ pub mod watch;
 pub struct Host {
     /// The drive's store.
     pub store: DriveStore,
+    /// The drive where `--drive` or `ROLLWAY_DRIVE` named it, which each
+    /// command that is printed to run next then names too, or none where the
+    /// folder or the computer's default gave it.
+    pub named: Option<DriveId>,
     /// Standard input, read whole.
     pub stdin: Box<dyn FnMut() -> std::io::Result<String>>,
     /// The variables that a command reads.
@@ -307,7 +312,7 @@ pub enum Stdout {
 }
 
 /// What `outcome` prints, as JSON where `json` holds, for a command that
-/// was given no `--drive`: see [`printed_on`].
+/// named no drive: see [`printed_on`].
 pub fn printed(outcome: &Outcome, json: bool) -> Printed {
     printed_on(outcome, json, None)
 }
@@ -316,10 +321,10 @@ pub fn printed(outcome: &Outcome, json: bool) -> Printed {
 /// standard output with exit 0; and an error on standard error, or on
 /// standard output as the JSON of [`error`], with exit 3 where a planning
 /// run's answers clash and 1 for any other. An error's text is a page in the
-/// plain look, so a file that takes the errors holds no code. `drive` is what
-/// `--drive` gave the command, an empty one taken as none, which each command of Rollway's
-/// that helps then names.
-pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed {
+/// plain look, so a file that takes the errors holds no code. `named` is
+/// the drive that the command named, which each command of Rollway's that helps
+/// then names by its id.
+pub fn printed_on(outcome: &Outcome, json: bool, named: Option<&DriveId>) -> Printed {
     let refused = match outcome {
         Ok(answer) => {
             return Printed {
@@ -340,7 +345,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
             let answer = Answer::new(pages::plain(words), value.clone());
             return Printed {
                 exit: *exit,
-                ..printed_on(&Ok(answer), json, drive)
+                ..printed_on(&Ok(answer), json, named)
             };
         }
         Err(refused) => refused,
@@ -351,7 +356,7 @@ pub fn printed_on(outcome: &Outcome, json: bool, drive: Option<&str>) -> Printed
     };
     if json {
         Printed {
-            stdout: Stdout::Json(pretty(&json!({"error": error(refused, drive)}))),
+            stdout: Stdout::Json(pretty(&json!({"error": error(refused, named)}))),
             stderr: String::new(),
             exit,
         }
@@ -391,10 +396,10 @@ fn text(refused: &Refused) -> String {
 
 /// `refused` as the object `error` of the family's one form
 /// (every-tool-prints-an-error-in-one-json-form): its `kind`, its `message`
-/// and `next`, the commands that help, each on `drive` where it is
-/// Rollway's. The rules' refusal has its `rule` and its `offer` beside
+/// and `next`, the commands that help, each naming the drive `named` where it
+/// is Rollway's. The rules' refusal has its `rule` and its `offer` beside
 /// them, and clashing answers have what the run committed.
-fn error(refused: &Refused, drive: Option<&str>) -> Value {
+fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
     let (kind, message, next) = match refused {
         Refused::Rules(refusal) => (
             "refused",
@@ -420,7 +425,7 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
     };
     let next: Vec<String> = next
         .into_iter()
-        .map(|command| on_drive(command, drive))
+        .map(|command| command_on(named, &command))
         .collect();
     let mut error = json!({"kind": kind, "message": message, "next": next});
     match refused {
@@ -438,14 +443,12 @@ fn error(refused: &Refused, drive: Option<&str>) -> Value {
     error
 }
 
-/// The last value of `outcome` on `drive`, as `--json` prints it.
-pub(crate) fn last_value(outcome: &Outcome, drive: &str) -> Value {
+/// The last value of `outcome`, whose command named the drive `named` or none,
+/// as `--json` prints it.
+pub(crate) fn last_value(outcome: &Outcome, named: Option<&DriveId>) -> Value {
     match outcome {
         Ok(answer) => answer.json.clone(),
-        Err(refused) => {
-            let drive = Some(drive).filter(|drive| *drive != "local");
-            json!({"error": error(refused, drive)})
-        }
+        Err(refused) => json!({"error": error(refused, named)}),
     }
 }
 
@@ -466,12 +469,14 @@ fn word(rule: Rule) -> String {
     json!(rule).as_str().unwrap_or_default().to_owned()
 }
 
-/// `command` on the drive `drive`, which `--drive` named, where it is a
-/// command of Rollway's. Another program's names its drive itself.
-fn on_drive(command: String, drive: Option<&str>) -> String {
-    match drive.filter(|drive| !drive.is_empty()) {
-        Some(drive) if command.starts_with("rollway ") => format!("{command} --drive {drive}"),
-        _ => command,
+/// `command`, naming the drive `named` by its id where one is given and it is
+/// a command of Rollway's. Another program's names its drive itself.
+pub(crate) fn command_on(named: Option<&DriveId>, command: &str) -> String {
+    match named {
+        Some(drive) if command.starts_with("rollway ") => {
+            format!("{command} --drive {}", drive.as_str())
+        }
+        _ => command.to_owned(),
     }
 }
 
@@ -562,16 +567,11 @@ fn pretty(value: &Value) -> String {
     text
 }
 
-/// `command`, a command of Rollway's, on the drive of `host`, for a person
-/// to run next. The drive `local` goes unnamed.
+/// `command`, a command of Rollway's, for a person to run next: it reaches
+/// the drive of `host`, which it names unless the folder or the default gives
+/// it.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
-    command_on(host.store.drive().as_str(), command)
-}
-
-/// The same on the drive `drive`.
-pub(crate) fn command_on(drive: &str, command: &str) -> String {
-    let drive = Some(drive).filter(|drive| *drive != "local");
-    on_drive(command.to_owned(), drive)
+    command_on(host.named.as_ref(), command)
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,
@@ -775,6 +775,7 @@ mod tests {
 
     use super::support::{self, id, kind, made_bolt, unit, ROLLWAY};
     use super::*;
+    use crate::drive::{DriveFrom, Taken};
 
     fn refusal() -> Refused {
         Refused::Rules(Refusal {
@@ -986,9 +987,9 @@ mod tests {
         }
     }
 
-    /// `--drive d1`: each command of Rollway's that helps names it, and one
-    /// of Boom's stays as it is; with no `--drive`, or an empty one, each
-    /// stays as it is.
+    /// A named drive, `d1` or `local`, which is named like any other: each
+    /// command of Rollway's that helps names it, and one of Boom's stays as it
+    /// is; with none named, each stays as it is.
     #[test]
     fn the_commands_that_help_name_the_drive() {
         let boom = "boom repo show --drive d1";
@@ -996,18 +997,50 @@ mod tests {
             words: "it is not there".into(),
             next: vec!["rollway proposals --all".into(), boom.into()],
         });
-        let next = |drive: Option<&str>| {
-            let printed = printed_on(&refused, true, drive);
+        let next = |named: Option<&str>| {
+            let named = named.map(|drive| DriveId::new(drive).unwrap());
+            let printed = printed_on(&refused, true, named.as_ref());
             let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
             value["error"]["next"].clone()
         };
-        assert_eq!(
-            next(Some("d1")),
-            json!(["rollway proposals --all --drive d1", boom])
-        );
-        for none in [None, Some("")] {
-            assert_eq!(next(none), json!(["rollway proposals --all", boom]));
+        for drive in ["d1", "local"] {
+            let named = format!("rollway proposals --all --drive {drive}");
+            assert_eq!(next(Some(drive)), json!([named, boom]));
         }
+        assert_eq!(next(None), json!(["rollway proposals --all", boom]));
+    }
+
+    /// A command that is printed to run next names the drive that `--drive` or
+    /// the variable gave, `local` like any other, and none that the folder's
+    /// repository or the default gave. So does a run's last value.
+    #[test]
+    fn a_printed_command_names_a_named_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (from, is_named) in [
+                (DriveFrom::Named, true),
+                (DriveFrom::Variable, true),
+                (DriveFrom::Repository, false),
+                (DriveFrom::Default, false),
+            ] {
+                for id in ["d1", "local"] {
+                    let drive = DriveId::new(id).unwrap();
+                    host.named = Taken { drive, from }.named().cloned();
+                    let expected = if is_named {
+                        format!("{FOLLOW} --drive {id}")
+                    } else {
+                        FOLLOW.to_owned()
+                    };
+                    assert_eq!(next_command(&host, FOLLOW), expected, "{from:?}");
+                    let refused = Err(Refused::NotFound {
+                        words: "it is not there".into(),
+                        next: vec![FOLLOW.into()],
+                    });
+                    let last = last_value(&refused, host.named.as_ref());
+                    assert_eq!(last["error"]["next"], json!([expected]), "{from:?}");
+                }
+            }
+        });
     }
 
     /// An answer is its text, or its JSON, on standard output, with exit 0.

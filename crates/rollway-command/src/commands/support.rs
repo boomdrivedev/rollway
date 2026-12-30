@@ -102,6 +102,7 @@ pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
     let counter = Rc::new(Cell::new(0xe0u32));
     Host {
         store,
+        named: None,
         stdin: Box::new(move || Ok(stdin.clone())),
         vars: Vars::default(),
         clock: Box::new(|| {

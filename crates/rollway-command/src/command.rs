@@ -411,7 +411,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
         cli.json,
         cli.command,
     );
-    let printed = printed_on(&outcome, cli.json, named.as_ref().map(DriveId::as_str));
+    let printed = printed_on(&outcome, cli.json, named.as_ref());
     if is_background {
         // A run's last words are in the drive's file, and a head that was not
         // taken is in the drive's folder of them.
@@ -462,7 +462,7 @@ fn run(
     match taken(drive) {
         Ok(taken) => {
             let named = taken.named().cloned();
-            let outcome = run_on(build, ledger, offset, terminal, taken.drive, json, command);
+            let outcome = run_on(build, ledger, offset, terminal, taken, json, command);
             (named, outcome)
         }
         Err(refused) => (None, Err(refused)),
@@ -496,14 +496,14 @@ fn programs() -> Programs {
     Programs::new(state)
 }
 
-/// Runs `command`, which is no step of a planning run, on the store of
-/// `drive`.
+/// Runs `command`, which is no step of a planning run, on the store of the
+/// drive that it took, `taken`.
 fn run_on(
     build: Build,
     ledger: Option<Arc<dyn Ledger>>,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
-    drive: DriveId,
+    taken: Taken,
     json: bool,
     command: Command,
 ) -> Outcome {
@@ -526,8 +526,8 @@ fn run_on(
                 priority,
             };
             let runtime = runtime()?;
-            let (mut answer, planning) = ask(drive.clone(), &asked)?;
-            let mut host = host(build, ledger, offset, terminal, drive, json);
+            let (mut answer, planning) = ask(taken.drive.clone(), &asked)?;
+            let mut host = host(build, ledger, offset, terminal, taken, json);
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
@@ -539,11 +539,11 @@ fn run_on(
                 commands::as_read(&host.store, outcome)
             });
         }
-        Command::GiveHead => return give_head(build, drive),
+        Command::GiveHead => return give_head(build, taken.drive),
         command => command,
     };
     let runtime = runtime()?;
-    let mut host = host(build, ledger, offset, terminal, drive, json);
+    let mut host = host(build, ledger, offset, terminal, taken, json);
     let outcome = runtime.block_on(dispatch(&mut host, terminal, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
@@ -700,7 +700,8 @@ fn tell_wait(words: &str) {
     let _ = writeln!(out, "{clears}{words}");
 }
 
-/// What a command reads of this host, with the store of `drive`, by `ledger`
+/// What a command reads of this host, with the store of the drive that it took,
+/// `taken`, by `ledger`
 /// where one is given. With
 /// `json` it warns a person of nothing.
 fn host(
@@ -708,9 +709,11 @@ fn host(
     ledger: Option<Arc<dyn Ledger>>,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
-    drive: DriveId,
+    taken: Taken,
     json: bool,
 ) -> Host {
+    let named = taken.named().cloned();
+    let drive = taken.drive;
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
     let look = terminal.borrow().look();
@@ -736,6 +739,7 @@ fn host(
     let timber = OnHost::beside(store.state());
     Host {
         store,
+        named,
         stdin: Box::new(|| {
             let mut text = String::new();
             std::io::stdin().read_to_string(&mut text).map(|_| text)

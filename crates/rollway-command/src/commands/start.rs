@@ -914,6 +914,7 @@ mod tests {
             let accounts = accounts(&kit.state().join("accounts"));
             attach(accounts.folder(), "a", &[("d1", ROLLWAYS)]);
             host.store = store(Some(accounts));
+            host.named = Some(DriveId::new("d1").unwrap());
             let starting = starting(&kit, "chore", WORDS);
             let (said, outcome) = followed(&kit, &world, &mut host, &starting).await;
             assert!(said.is_empty(), "{said:?}");

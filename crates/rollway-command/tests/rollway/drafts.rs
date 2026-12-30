@@ -92,6 +92,7 @@ fn answer(case: &Case) -> String {
     let against = Against {
         standing: &case.standing,
         maker: &maker,
+        named: None,
         columns: &columns,
         place: case.place.as_deref(),
         at: AT,
