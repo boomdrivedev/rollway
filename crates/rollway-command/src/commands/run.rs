@@ -4656,6 +4656,7 @@ mod of_bolts {
         kit::run(Setup::default(), move |kit| async move {
             let (mut host, world) = of_an_older(&kit, first()).await;
             first_merged(&host).await;
+            world.0.lock().unwrap().head = Some(ITS_END);
             let ask = json!({
                 "bolt": id(0xb1), "launch": first(), "request_number": 1,
                 "head": ITS_END, "at": support::NOW,
