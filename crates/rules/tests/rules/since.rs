@@ -1,5 +1,13 @@
 //! What came into a waiting proposal since it was made: the mark of each
 //! unit, and the units taken out, by who made each change.
+//!
+//! Each case of `tests/since/` is a standing and the signed changes,
+//! `{ "standing", "signed" }`, read by the JSON form, and its snapshot under
+//! `snapshots/` holds the text, or `error: ` and the words
+//! (wrong-input-is-one-table-of-cases-for-each-input). A string is given as it
+//! is, so that a case can hold text that is no JSON. The WebAssembly module's
+//! `since_made` is held to the same snapshots in bun
+//! (tests/wasm/cases.test.mjs).
 
 use std::collections::BTreeMap;
 
@@ -9,6 +17,7 @@ use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
     judge, Act, Change, Does, NewUnit, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
 };
+use serde_json::Value;
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 const PROPOSAL: &str = "e0000000000000000000000000000001";
@@ -280,4 +289,22 @@ fn a_new_bolt_that_taken_out_units_left_empty() {
     };
     let bolts = ["b1", "b2", "b3"].map(bolt);
     assert_eq!(since.emptied_bolts(&bolts, &[unit_in("a3", "b2")]), ["b1"]);
+}
+
+/// The text that a case gives the JSON form for `value`: a string as it is,
+/// and any other value as its JSON.
+fn text(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        value => value.to_string(),
+    }
+}
+
+#[test]
+fn each_case_reads_as_its_snapshot() {
+    insta::glob!("../since", "*.json", |path| {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let read = rollway_rules::since_made_json(&text(&case["standing"]), &text(&case["signed"]));
+        insta::assert_snapshot!(read.unwrap_or_else(|words| format!("error: {words}")));
+    });
 }

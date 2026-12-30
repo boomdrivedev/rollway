@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/since.rs
+expression: "read.unwrap_or_else(|words| format!(\"error: {words}\"))"
+input_file: crates/rules/tests/since/a-changed-proposal-that-the-signed-changes-do-not-name.json
+---
+error: the signed changes do not name the proposal e0000000000000000000000000000001, which waits and has changes

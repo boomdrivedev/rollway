@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/since.rs
+expression: "read.unwrap_or_else(|words| format!(\"error: {words}\"))"
+input_file: crates/rules/tests/since/a-standing-that-lacks-its-proposals.json
+---
+error: the standing cannot be read: missing field `proposals` at line 1 column 49

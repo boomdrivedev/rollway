@@ -85,8 +85,9 @@ in
 
   # Biome lays out biome.json, the brief's tables of cases and the test of
   # its WebAssembly module, the rules' tables of cases, of the judge, of
-  # what is due, of a unit's brief and of the readings, and the test of their WebAssembly
-  # module, the command line's tables of cases of a planning run's answers,
+  # what is due, of a unit's brief, of the readings and of what came in since
+  # a proposal was made, and the test of their WebAssembly module, the
+  # command line's tables of cases of a planning run's answers,
   # of a draft and of the settings, the examples of what an agent of a
   # planning run writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
@@ -110,6 +111,7 @@ in
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/due/*.json"
       "crates/rules/tests/readings/*.json"
+      "crates/rules/tests/since/*.json"
       "crates/rules/tests/waiting/*.json"
       "crates/rules/tests/signed/*.json"
       "crates/rules/tests/starts/*.json"
