@@ -121,7 +121,7 @@ The comment in `pass` that a slow read of Boom holds back no launch is true of t
 
 - In `find` of `src/commands/planning.rs`, `again` holds each queued unit and each one that came back, so each has its own question. While a proposal waits, `found.json` gives it as one that stays, as it does for a unit tried again.
 - The standing of the run gets `newest` from the brief's own rules and what they supersede, through `behind` of `src/planning/find.rs`. The find judges no start, so it needs no entry for the other versions. It reads the accepted versions from the brief alone (`a-planning-launch-reads-the-drive-only-through-its-brief@ddf8c56736be`).
-- `walk::awaited` gives the names of `replaced` too, both of `claim` and of `in_force`. So an ask plans the rule whatever its intents (`an-intents-state-steers-what-planning-plans@c48eb3f0f9f7`).
+- `walk::awaited` gives the names of `replaced` too, both of `claim` and of `in_force`. So an ask plans the rule whatever its intents (`an-intents-state-steers-what-planning-plans@26274a98a650`).
 - `may_supersede` asks, in a repository that was `asked` for, also of a rule with no intent in progress. `awaited` needs the answer, so `find` first takes the plans, then what the rules supersede, and then the plans again with `newest`.
 - `asked_in` and `taken.rs` fill `newest` for the queued units of the repository by decision 5. `taken.rs` then gives each such unit as `UnitIs::WaitsForPlanning`. What Boom does not give goes to the words that these commands have for what did not read.
 

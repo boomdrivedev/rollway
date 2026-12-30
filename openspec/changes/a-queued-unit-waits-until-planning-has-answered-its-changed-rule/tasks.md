@@ -66,3 +66,4 @@ What binds every task:
 - [x] 8.1 The rules lint clean for the machine and for the browser. Check: `sluice exec main -- moon run rules:lint`.
 - [x] 8.2 The brief's crate, which compiles `rules/src/waiting.rs`, lints clean. Check: `sluice exec main -- moon run brief:lint`.
 - [x] 8.3 The command's library lints clean. Check: `sluice exec main -- moon run command:lint`.
+- [x] 8.4 The command's library stands as its formatters lay it out. treefmt laid out the seven files that `verify.md` names, and nothing but their layout changed. Check: `sluice exec main -- moon run command:format`.

@@ -56,7 +56,9 @@ None.
 
 ## Left out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks for a planned piece of work for each of these before the change lands. Neither brief nor plan of this unit names one:
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that the plan holds a unit for each of these before the change lands, or that a person agreed to leave the part out.
 
-- The cloud's broker gives the versions in force to the module, in its own repository. Until it does, a drive with the cloud starts such a unit as it does now (`a-changed-claim-reaches-work-in-flight-as-an-amendment@4956387d6110`).
-- A milestone's target moves to the new version once planning has answered (`a-target-moves-to-its-claims-new-version-once-planning-has-answered@5437484da85b`). Rollway keeps no milestone yet.
+| Part | Its rule | Until it is built | Its unit |
+|---|---|---|---|
+| The cloud's broker gives the versions in force to the module, in its own repository. | `a-changed-claim-reaches-work-in-flight-as-an-amendment@4956387d6110`, point 5 | A drive with the cloud starts a queued unit on a replaced rule, as it does now. | None is known. The change does not land before a unit holds this part, or a person agreed to leave it out. |
+| A milestone's target moves to the new version once planning has answered. | `a-target-moves-to-its-claims-new-version-once-planning-has-answered@5437484da85b` | Rollway keeps no milestone, so no target stands on an older version. | `rollway-keeps-each-milestone`, queued for this repository in the plan that crew keeps. It names `a-target-with-no-work-asks-for-it-once@f0ac15ba6be9`, which speaks of a target that moves, and does not name this part's rule yet. |
