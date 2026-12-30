@@ -3769,10 +3769,11 @@ mod fails {
             });
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["number"], 20);
-            // flume is asked four times, and Boom once for the claim.
+            // flume is asked four times, and Boom once for the claim's intents and
+            // twice for its version in force.
             let read = read.lock().unwrap();
             let units = read.iter().map(|(_, plan)| plan.plan.units.len());
-            assert_eq!(units.collect::<Vec<_>>(), [1; 5]);
+            assert_eq!(units.collect::<Vec<_>>(), [1; 7]);
         });
     }
 }

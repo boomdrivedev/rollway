@@ -1424,6 +1424,7 @@ mod tests {
         programs.state().is_launch_down = true;
         starts_in_the_plan(&host, 1, 1).await;
         amends(kit, 1, 1, &amendment(1, None, 1)).await;
+        accepts(&programs, 1);
         (host, programs)
     }
 
@@ -1736,6 +1737,7 @@ mod tests {
             amends(kit, 1, 1, &amendment(1, None, 1)).await;
         }
         retried(&host, 1, 1).await;
+        accepts(&programs, 1);
         (host, programs)
     }
 
@@ -2363,7 +2365,7 @@ mod tests {
             retried(&host, 1, 1).await;
             programs.forgets_calls();
             assert!(!waits(&host).await);
-            assert_eq!(programs.calls(""), Vec::<String>::new());
+            assert_eq!(programs.calls("flume"), Vec::<String>::new());
         });
     }
 

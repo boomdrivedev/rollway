@@ -3157,6 +3157,8 @@ mod tests {
             second["claims"] = json!(["a-rule@ba9876543210"]);
             let bolts = [made_bolt(&bolt, "the-bolt")];
             approved(&host, id(0xa1), &bolts, &[first, second]).await;
+            let in_force = ["b-rule@0123456789ab", "a-rule@ba9876543210"];
+            world.0.lock().unwrap().in_force = in_force.map(str::to_owned).to_vec();
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
             world.goes("bolt--the-bolt", &[Step::Lands(C)]);
