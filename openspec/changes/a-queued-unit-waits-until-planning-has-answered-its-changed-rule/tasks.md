@@ -58,7 +58,7 @@ What binds every task:
 
 ## 7. What a reader is told
 
-- [ ] 7.1 `README.md` says, where it says that a unit tried again waits for planning, that each queued unit does whose rule was replaced, that its line gives the ask, and that no unit with a rule starts while Boom does not answer. No test reads it (`no-task-reads-markdown@a25dda6425d7`). Check: `sluice exec main -- treefmt --no-cache --fail-on-change README.md`.
+- [x] 7.1 `README.md` says, where it says that a unit tried again waits for planning, that each queued unit does whose rule was replaced, that its line gives the ask, and that no unit with a rule starts while Boom does not answer. No test reads it (`no-task-reads-markdown@a25dda6425d7`). Check: `sluice exec main -- treefmt --no-cache --fail-on-change README.md`.
 - [ ] 7.2 The skill `plugins/claude-code/skills/using-rollway/SKILL.md` says the same to an agent, with `rules_unread`, and that nobody tries such a unit again. Check: `sluice exec main -- treefmt --no-cache --fail-on-change plugins/claude-code/skills/using-rollway/SKILL.md`.
 
 ## 8. The lints of what changed
