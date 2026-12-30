@@ -13,7 +13,7 @@
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
 //! good (a-call-that-can-wait-never-holds-a-queue): a read, a done or an amendment at the
 //! family's limit for a try, a launch at [`LAUNCH_FOR`], the ask for a bolt's merge,
-//! or its cancel, at [`SUBMIT_FOR`], and a follow's read of a place, which holds
+//! or its cancel, at [`SUBMIT_FOR`], the drop of a place at [`DROP_FOR`], and a follow's read of a place, which holds
 //! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
 //! ([`line`]) first, which costs flume a tenth of its whole status. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
@@ -52,6 +52,10 @@ pub const LAUNCH_FOR: Duration = Duration::from_secs(60 * 60);
 /// The most that the ask for a bolt's merge, or its cancel, may take. It runs no setup, and
 /// flume waits up to 60 seconds for each line of the merge queue's answer.
 pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// The most that the drop of a place may take: flume can wait there for the
+/// merge queue to end the place's submission.
+pub const DROP_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// The most that a read of one place may take where nothing waits for it: on
 /// a busy host flume's whole status of a place takes more than the family's
@@ -1031,6 +1035,38 @@ pub fn list(run: &dyn Run) -> Result<Vec<Listed>, String> {
     command.args(["list", "--json"]);
     let answer = asked(run, Call::new(LIST, command, TRY_FOR))?;
     read::<Answer>(LIST, answer).map(|answer| answer.list.places)
+}
+
+/// The place on the host named `name`, `<kind>--<name>`, whose id in flume's
+/// store is `id`, or none where flume lists none. Another place can have the
+/// name, so flume says of each within `limit`, and until the caller's `halt`,
+/// which it is (a-launch-belongs-to-the-unit-whose-start-names-its-id).
+pub fn find(
+    run: &dyn Run,
+    halt: &Halt,
+    limit: Duration,
+    name: &str,
+    id: &str,
+) -> Result<Option<Listed>, String> {
+    for listed in list(run)?.into_iter().filter(|listed| listed.name == name) {
+        let status = status_within(run, halt, limit, &listed.repository, &listed.place)?;
+        if status.is_some_and(|status| status.store_id.as_deref() == Some(id)) {
+            return Ok(Some(listed));
+        }
+    }
+    Ok(None)
+}
+
+/// Has flume drop the place `place` of the repository in `folder`, also while
+/// its agent works where `force`. flume keeps the branch.
+pub fn drop(run: &dyn Run, folder: &Path, place: &str, force: bool) -> Result<(), String> {
+    let mut command = Command::new(FLUME);
+    command.args(["drop", place]);
+    if force {
+        command.arg("--force");
+    }
+    command.args(["--json", "--repository"]).arg(folder);
+    asked(run, Call::new("flume drop", command, DROP_FOR)).map(|_| ())
 }
 
 /// Declares done the work of the place `place`, whose kind does not land, of
@@ -2234,7 +2270,7 @@ mod tests {
     }
 
     /// Each read has the family's limit, the launch an hour, and the ask for a
-    /// merge and its cancel five minutes; and a read and a launch that are stopped at their
+    /// merge, its cancel and the drop of a place five minutes; and a read and a launch that are stopped at their
     /// limits each name the call and its limit.
     #[test]
     fn the_limit_of_each_call() {
@@ -2271,10 +2307,19 @@ mod tests {
         merge_requests(&run, "d1").unwrap_err();
         list(&run).unwrap_err();
         done(&run, Path::new("/clones/rollway"), "plan--ask-1").unwrap_err();
+        let place = "/places/1/change--first";
+        let why = drop(&run, Path::new("/clones/rollway"), place, false).unwrap_err();
+        assert!(
+            why.contains("flume drop") && why.contains("300s") && !is_slow(&why),
+            "{why}"
+        );
         let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
         assert_eq!(
             *run.0.lock().unwrap(),
-            [TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, minutes, TRY_FOR, TRY_FOR, TRY_FOR]
+            [
+                TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, minutes, TRY_FOR, TRY_FOR, TRY_FOR,
+                minutes
+            ]
         );
     }
 }
