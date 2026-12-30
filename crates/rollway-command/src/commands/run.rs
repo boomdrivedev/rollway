@@ -166,6 +166,26 @@ pub(super) struct Made {
     /// What is known of the bolts' places after it.
     pub(super) places: Vec<BoltPlace>,
     pub(super) last: i64,
+    /// Each launch that a member took back whose live place the pass did not
+    /// have dropped, with why and the command that drops it.
+    pub(super) not_dropped: Vec<(String, Change)>,
+}
+
+impl Made {
+    /// Each launch that a member took back and that is not settled by what
+    /// `bolts` knows, with whether its place is live: flume does not hold it, or
+    /// has not dropped its place.
+    pub(super) fn unsettled<'a>(
+        &'a self,
+        bolts: &'a Bolts,
+    ) -> impl Iterator<Item = (&'a str, bool)> {
+        let canceled = canceled_launches(&self.plan.standing, &bolts.places).into_iter();
+        canceled.filter_map(|(_, launch, stands)| match stands {
+            OfLaunch::NotHeld => Some((launch, false)),
+            OfLaunch::Live(_) if !bolts.settled.contains(launch) => Some((launch, true)),
+            _ => None,
+        })
+    }
 }
 
 /// Why a pass did nothing.
@@ -267,7 +287,8 @@ pub(super) async fn pass(
         })?;
     pass.wrote(taken);
     // Before any launch, since a new one can have the name of the place.
-    end_canceled(host, &plan, clones, bolts, &records, &mut pass).await;
+    let not_dropped = end_canceled(host, &plan, clones, bolts, &mut pass).await;
+    say_landed(&plan, bolts, &records, &mut pass);
     // Also of each unit that came back, which a member can have tried again
     // before this pass starts anything.
     let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
@@ -426,6 +447,7 @@ pub(super) async fn pass(
                 bolts.places.take(&second.records);
                 pass.numbered(&plan, &second.records);
                 pass.found(bolts, &plan);
+                say_landed(&plan, bolts, &second.records, &mut pass);
                 let taken = plan.take(&bolts.places, &second.records);
                 match host.store.write_all(&taken.events).await {
                     Ok(_) => pass.wrote(taken),
@@ -472,6 +494,7 @@ pub(super) async fn pass(
         plan,
         places,
         last,
+        not_dropped,
     })
 }
 
@@ -624,49 +647,65 @@ pub(super) fn has_canceled(standing: &Standing) -> bool {
 
 /// Has flume drop each live place of a launch of `plan` that a member took
 /// back, by the launch's id alone, and says each that it dropped. One that it
-/// did not drop is named with why and the command that drops it, and the next
-/// pass reads flume's store before it asks again
-/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). Where the
-/// work of a dropped unit landed first, by an end that this read gives in
-/// `records`, it says so and undoes nothing. The plan holds the end of each
-/// such launch already, so no event is written.
+/// did not drop is named with why and the command that drops it, and given by
+/// its launch, and the next pass reads flume's store before it asks again
+/// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). The plan
+/// holds the end of each such launch already, so no event is written.
 async fn end_canceled(
     host: &Host,
     plan: &Plan,
     clones: &mut Clones,
     bolts: &mut Bolts,
-    records: &[Record],
     pass: &mut Pass,
-) {
+) -> Vec<(String, Change)> {
+    const MADE: &str = "Flume made a place for its launch, which you took back";
     let Bolts {
         places, settled, ..
     } = bolts;
+    let mut left = Vec::new();
     for (unit, launch, stands) in canceled_launches(&plan.standing, places) {
+        let OfLaunch::Live(place) = stands else {
+            continue;
+        };
         if settled.contains(launch) {
             continue;
         }
-        let change = |what: What| {
-            let title = title_of(&unit.words, &unit.name);
-            Change::of(&unit.repository, &unit.name, what).titled(title)
-        };
-        if let OfLaunch::Live(place) = stands {
-            let made = "Flume made a place for its launch, which you took back";
-            let name = places.launch(place).map_or_else(
-                || flume::place_name(&unit.kind, &unit.name),
-                |made| flume::place_name(&made.kind, &made.name),
-            );
-            let change = match drop_place(&*host.run, &name, place).await {
-                Ok(()) => {
-                    settled.insert(launch.to_owned());
-                    change(What::Dropped).with_words(format!("{made}, so the place is dropped"))
-                }
-                Err(why) => Change {
+        let name = places.launch(place).map_or_else(
+            || flume::place_name(&unit.kind, &unit.name),
+            |made| flume::place_name(&made.kind, &made.name),
+        );
+        let change = match drop_place(&*host.run, &name, place).await {
+            Ok(()) => {
+                settled.insert(launch.to_owned());
+                let words = format!("{MADE}, so the place is dropped");
+                of_canceled(unit, What::Dropped, words)
+            }
+            Err(why) => {
+                let words = format!("{MADE}, and the place is not dropped: {why}");
+                let change = Change {
                     command: Some(drops_place(&*host.run, clones, &unit.repository, &name)),
-                    ..change(What::NotEnded)
-                        .with_words(format!("{made}, and the place is not dropped: {why}"))
-                },
-            };
-            pass.of_bolt(&unit.id, change);
+                    ..of_canceled(unit, What::NotEnded, words)
+                };
+                left.push((launch.to_owned(), change.clone()));
+                change
+            }
+        };
+        pass.of_bolt(&unit.id, change);
+    }
+    left
+}
+
+/// Says each dropped unit of `plan` whose work landed all the same, by the
+/// launch that a member took back and an end that a read gives in `records`.
+/// Nothing is undone and no event is written: the landing of any other unit
+/// merges it
+/// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+fn say_landed(plan: &Plan, bolts: &mut Bolts, records: &[Record], pass: &mut Pass) {
+    let Bolts {
+        places, settled, ..
+    } = bolts;
+    for (unit, launch, _) in canceled_launches(&plan.standing, places) {
+        if unit.state != UnitState::Dropped || settled.contains(launch) {
             continue;
         }
         let landed = records.iter().find_map(|record| match &record.fact {
@@ -675,10 +714,7 @@ async fn end_canceled(
             }
             _ => None,
         });
-        // Any other unit's landing merges it.
-        let Some(end) = landed.filter(|_| unit.state == UnitState::Dropped) else {
-            continue;
-        };
+        let Some(end) = landed else { continue };
         let mut earlier = plan.runs.earlier.iter();
         let ran = earlier.find(|(_, ran)| ran.launch.as_deref() == Some(launch));
         let on = ran.map_or_else(String::new, |(_, ran)| format!(" on {}", ran.branch));
@@ -686,8 +722,15 @@ async fn end_canceled(
         let at = at.map_or_else(String::new, |commit| format!(" at {commit}"));
         let words = format!("its work landed{on}{at} after it was dropped, and nothing is undone");
         settled.insert(launch.to_owned());
-        pass.of_bolt(&unit.id, change(What::Landed).with_words(words));
+        pass.of_bolt(&unit.id, of_canceled(unit, What::Landed, words));
     }
+}
+
+/// The record of `unit`, a launch of which a member took back.
+fn of_canceled(unit: &Unit, change: What, words: String) -> Change {
+    let title = title_of(&unit.words, &unit.name);
+    let change = Change::of(&unit.repository, &unit.name, change);
+    change.titled(title).with_words(words)
 }
 
 /// Has flume drop the place on the host named `name` whose id in flume's store
