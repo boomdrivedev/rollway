@@ -572,11 +572,13 @@ pub(crate) fn next_command(host: &Host, command: &str) -> String {
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,
 /// where it is none, of the one that waits: refused naming each where
-/// several wait, and where none does.
+/// several wait, and where none does, with the command that asks for one on
+/// the drive `drive`, where the command named it.
 pub fn one_waiting(
     standing: &Standing,
     given: Option<&str>,
     never: &[String],
+    drive: Option<&DriveId>,
 ) -> Result<String, Refused> {
     if let Some(given) = given {
         return named(standing, given, never);
@@ -586,7 +588,10 @@ pub fn one_waiting(
     match waiting.as_slice() {
         [one] => Ok((*one).to_owned()),
         [] => Err(Refused::NotFound {
-            words: "no proposal waits: `rollway ask` asks for one".to_owned(),
+            words: format!(
+                "no proposal waits: `{}` asks for one",
+                command_on(drive, "rollway ask")
+            ),
             next: vec![PROPOSALS.to_owned()],
         }),
         several => Err(Refused::Ambiguous {
@@ -1035,6 +1040,36 @@ mod tests {
                     });
                     let last = last_value(&refused, host.store.named());
                     assert_eq!(last["error"]["next"], json!([expected]), "{from:?}");
+                }
+            }
+        });
+    }
+
+    /// An approval and a sheet where no proposal waits: the words name the
+    /// command that asks for one, on `d1` where the command named it, and with
+    /// no option where it named none.
+    #[test]
+    fn no_proposal_waits_on_a_named_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (named, ask) in [
+                (Some("d1"), "`rollway ask --drive d1` asks for one"),
+                (None, "`rollway ask` asks for one"),
+            ] {
+                let named = named.map(|drive| DriveId::new(drive).unwrap());
+                host.store = host.store.clone().naming(named);
+                let approve = answer::Answering::Approve;
+                let approved = answer::answer(&mut host, approve, None, None, None, None, false)
+                    .await
+                    .map(|_| ());
+                let shown = show::show(&mut host, None, false).await.map(|_| ());
+                for outcome in [approved, shown] {
+                    match outcome {
+                        Err(Refused::NotFound { words, .. }) => {
+                            assert!(words.contains(ask), "{words}");
+                        }
+                        other => panic!("{ask}: {other:?}"),
+                    }
                 }
             }
         });

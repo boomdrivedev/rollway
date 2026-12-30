@@ -329,11 +329,12 @@ pub async fn answer(
             idle.tell(host);
         }
     }
+    let named = host.store.named();
     let read = host
         .store
         .reading_to_sign(|reading| {
             let head = reading.head()?;
-            let id = match one_waiting(&head.standing, given, &[]) {
+            let id = match one_waiting(&head.standing, given, &[], named) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };

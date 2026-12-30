@@ -28,12 +28,14 @@ use crate::store::tables::PassedOver;
 /// ends with the command of each answer. Where `given` names no proposal and
 /// names a unit of the plan, it gives what that unit is part of.
 pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
+    let named = host.store.named();
     let read = host
         .store
         .reading(|reading| {
             let standing = reading.standing()?;
             let over = reading.passed_over()?;
-            let id = match one_waiting(&standing, given, &never_taken(&standing, &over)) {
+            let never = never_taken(&standing, &over);
+            let id = match one_waiting(&standing, given, &never, named) {
                 Ok(id) => id,
                 Err(refused) => {
                     let found = unit::or_unit(reading, &standing, given, refused)?;
