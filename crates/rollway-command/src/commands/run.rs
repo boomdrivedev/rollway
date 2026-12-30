@@ -4367,8 +4367,9 @@ mod stopped {
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-    /// The words by which flume refuses the launch of a unit.
-    const WHY: &str = "flume knows no kind change";
+    /// The kind of a unit, and that of a bolt's place.
+    const UNIT: &str = "change";
+    const BOLT: &str = "rollway/bolt";
 
     /// A point of a run: before or after its call of that number, from 1.
     type Point = (usize, bool);
@@ -4422,38 +4423,37 @@ mod stopped {
         }
     }
 
-    /// Fails where flume was asked for a unit's launch whose start the plan does
-    /// not hold. The id alone hides that from the end of a run, since flume
+    /// Fails where flume was asked for a launch, a bolt's or a unit's, whose start
+    /// the plan does not hold. The id alone hides that from the end of a run, since flume
     /// makes one place of it however often it is asked.
     async fn each_ask_has_its_start(kit: &Kit, world: &World, at: Option<Point>) {
         let log = events(kit).await.into_iter();
         let starts = log.filter(|(name, _)| name == "v1.WorkAttemptStarted");
         let starts: Vec<Value> = starts.map(|(_, args)| args["launch"].clone()).collect();
         for call in world.calls("launch") {
-            if call.contains(&"change".to_owned()) {
-                let id = call.iter().position(|each| each == "--id").unwrap() + 1;
-                assert!(starts.contains(&json!(call[id])), "{at:?}: {call:?}");
-            }
+            let id = call.iter().position(|each| each == "--id").unwrap() + 1;
+            assert!(starts.contains(&json!(call[id])), "{at:?}: {call:?}");
         }
     }
 
-    /// Whether no pass takes the plan of `host` further: its bolt is closed, or
-    /// its first unit came back.
+    /// Whether no pass takes the plan of `host` further: its bolt is closed or
+    /// came back, or its first unit came back.
     async fn is_left_as_it_is(host: &Host) -> bool {
         let (standing, _) = host.store.read().await.unwrap();
         let plan = &standing.plan;
-        !plan.bolts[0].is_open() || plan.units[0].state == UnitState::CameBack
+        let bolt = &plan.bolts[0];
+        !bolt.is_open() || bolt.came_back || plan.units[0].state == UnitState::CameBack
     }
 
     /// Runs a bolt of two units, the second waiting for the first, to its end,
     /// stopped once at `at`, where flume takes each launch, or refuses each of
-    /// a unit. Gives how many calls it made.
-    fn ends(at: Option<Point>, refuses: bool) -> usize {
+    /// the kind `refused`. Gives how many calls it made.
+    fn ends(at: Option<Point>, refused: Option<&'static str>) -> usize {
         let calls = Arc::new(Mutex::new(0));
         let counted = Arc::clone(&calls);
         kit::run(Setup::default(), move |kit| async move {
             let world = World::default();
-            world.0.lock().unwrap().unknown = refuses.then_some("change");
+            world.0.lock().unwrap().unknown = refused;
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(A)]);
             world.goes("bolt--the-bolt", &[Step::Lands(B)]);
@@ -4498,40 +4498,43 @@ mod stopped {
             };
             let starts = of("v1.WorkAttemptStarted").into_iter();
             let starts: Vec<_> = starts.map(|args| args["launch"].clone()).collect();
-            let mut launched = world.launched();
-            launched.retain(|place| place.starts_with("change--"));
+            let launched = world.launched();
             assert_eq!(of("v1.UnitStarted"), Vec::<&Value>::new(), "{at:?}");
-            let ends = of("v1.WorkAttemptFinished");
-            if refuses {
-                assert_eq!(states, [UnitState::CameBack, UnitState::Queued], "{at:?}");
-                assert_eq!(
-                    starts,
-                    [launch_of_bolt(1, 1), launch_of_unit(1, 1)],
-                    "{at:?}"
-                );
-                let [end] = ends[..] else {
-                    panic!("{at:?}: {ends:?}")
-                };
-                assert_eq!(
-                    (&end["outcome"], &end["words"]),
-                    (&json!("refused"), &json!(WHY))
-                );
-                assert_eq!(launched, Vec::<String>::new(), "{at:?}");
-            } else {
+            let ends: Vec<_> = of("v1.WorkAttemptFinished")
+                .into_iter()
+                .map(|end| (&end["launch"], &end["outcome"], &end["words"]))
+                .collect();
+            let of_bolt = launch_of_bolt(1, 1);
+            let [of_first, of_second] = [1, 2].map(|n| launch_of_unit(n, 1));
+            let [bolt] = &standing.plan.bolts[..] else {
+                panic!("{at:?}: {:?}", standing.plan.bolts)
+            };
+            let Some(kind) = refused else {
                 assert_eq!(states, [UnitState::Merged; 2], "{at:?}");
-                assert_eq!(
-                    starts,
-                    [
-                        launch_of_bolt(1, 1),
-                        launch_of_unit(1, 1),
-                        launch_of_unit(2, 1)
-                    ],
-                    "{at:?}"
-                );
-                assert_eq!(ends, Vec::<&Value>::new(), "{at:?}");
-                assert_eq!(launched, ["change--first", "change--second"], "{at:?}");
-                let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
+                assert_eq!(starts, [of_bolt, of_first, of_second], "{at:?}");
+                assert_eq!(ends, [], "{at:?}");
+                let places = ["bolt--the-bolt", "change--first", "change--second"];
+                assert_eq!(launched, places, "{at:?}");
                 assert!(!bolt.is_open(), "{at:?}");
+                return;
+            };
+            let (why, outcome) = (
+                json!(format!("flume knows no kind {kind}")),
+                json!("refused"),
+            );
+            assert!(bolt.is_open(), "{at:?}");
+            if kind == BOLT {
+                assert_eq!(states, [UnitState::Queued; 2], "{at:?}");
+                assert_eq!(starts, [json!(of_bolt)], "{at:?}");
+                assert_eq!(ends, [(&starts[0], &outcome, &why)], "{at:?}");
+                assert_eq!(launched, Vec::<String>::new(), "{at:?}");
+                assert!(bolt.came_back && !bolt.started, "{at:?}: {bolt:?}");
+            } else {
+                assert_eq!(states, [UnitState::CameBack, UnitState::Queued], "{at:?}");
+                assert_eq!(starts, [of_bolt, of_first], "{at:?}");
+                assert_eq!(ends, [(&starts[1], &outcome, &why)], "{at:?}");
+                assert_eq!(launched, ["bolt--the-bolt"], "{at:?}");
+                assert!(bolt.started && !bolt.came_back, "{at:?}: {bolt:?}");
             }
         });
         let count = *counted.lock().unwrap();
@@ -4539,23 +4542,25 @@ mod stopped {
     }
 
     /// A run stopped before or after any one of its calls, and started again
-    /// until nothing is left, ends as one that never stopped: one start of
-    /// each unit in the plan and one launch of each in flume, or where flume
-    /// refuses the launch one end of it, with flume's words.
+    /// until nothing is left, ends as one that never stopped: one start of the
+    /// bolt and of each unit in the plan, each there before flume was asked for
+    /// its launch, and one launch of each in flume. Where flume refuses the first
+    /// unit's launch or the bolt's, one end of it, with flume's words, and
+    /// nothing after it.
     #[test]
     fn stopped_at_each_point_and_started_again() {
-        let each = |refuses: bool| {
-            let count = ends(None, refuses);
+        let each = |refused: Option<&'static str>| {
+            let count = ends(None, refused);
             assert!(count > 0);
             for number in 1..=count {
                 for is_before in [true, false] {
-                    ends(Some((number, is_before)), refuses);
+                    ends(Some((number, is_before)), refused);
                 }
             }
         };
         std::thread::scope(|threads| {
-            for refuses in [false, true] {
-                threads.spawn(move || each(refuses));
+            for refused in [None, Some(UNIT), Some(BOLT)] {
+                threads.spawn(move || each(refused));
             }
         });
     }
