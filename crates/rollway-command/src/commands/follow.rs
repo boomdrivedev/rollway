@@ -2341,6 +2341,9 @@ pub(super) mod world {
         /// Where the branch of the bolt `the-bolt` stands, where that is not
         /// its newest landing.
         pub(in crate::commands) head: Option<&'static str>,
+        /// The commit that its status gives instead until the next request to
+        /// merge it, as flume's copy of the branch is behind, or none.
+        pub(in crate::commands) behind: Option<&'static str>,
         /// The newest take of `main` into that branch, as its status gives
         /// it, or null.
         pub(in crate::commands) take: Value,
@@ -2563,6 +2566,8 @@ pub(super) mod world {
                     (self.requests.len() - 1, true)
                 }
             };
+            // flume reads the branch anew at each request.
+            self.behind = None;
             if let Some(moved) = self.moves.take_if(|_| head.is_some()) {
                 self.takes_main(moved);
             }
@@ -2864,7 +2869,8 @@ pub(super) mod world {
                         let name = arguments[1].as_str();
                         let is_bolt = name.starts_with("bolt--");
                         if is_bolt && !place["waiting_on"].is_null() && !state.no_head {
-                            place["head"] = json!(state.stands_at(name));
+                            let behind = state.behind.map(str::to_owned);
+                            place["head"] = json!(behind.unwrap_or_else(|| state.stands_at(name)));
                             place["take"] = state.take.clone();
                         }
                     }
@@ -3588,6 +3594,117 @@ mod tests {
         (host, world)
     }
 
+    /// The bolt `the-bolt` whose two units landed in one push, `first` at `A`
+    /// and `second` on top of it at `B`. Flume read the end of `first` last,
+    /// and no pass asked for the merge yet.
+    async fn landed_in_one_push(kit: &Kit) -> (Host, World) {
+        let (mut host, world) = host(kit);
+        world.0.lock().unwrap().merges = true;
+        let bolt = id(0xb1);
+        let units = [
+            unit(&id(0xc1), Some(&bolt), "first", &[]),
+            unit(&id(0xc2), Some(&bolt), "second", &[]),
+        ];
+        approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        world.goes("change--first", &[Step::Lands(A)]);
+        world.goes("change--second", &[Step::Lands(B)]);
+        world.goes("bolt--the-bolt", &[queued("1", json!("under_test"))]);
+        super::super::run::run(&mut host, None).await.unwrap();
+        for place in ["change--second", "change--first"] {
+            let _ = flume::status(&world, "/clones/rollway".as_ref(), place);
+        }
+        world.0.lock().unwrap().head = Some(B);
+        (host, world)
+    }
+
+    /// Two units landed in one push and their ends were read in the wrong
+    /// order: the merge is asked for once, where the branch stands.
+    #[test]
+    fn a_merge_of_two_units_that_landed_in_one_push() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = landed_in_one_push(&kit).await;
+            for _ in 0..2 {
+                super::super::run::run(&mut host, None).await.unwrap();
+            }
+            assert_eq!(merges(&world), [merge_of("1", Some(B))]);
+        });
+    }
+
+    /// Flume's copy of the branch still stands at the earlier landing: flume
+    /// turns the ask there away, and the next pass asks at the head of now.
+    #[test]
+    fn a_merge_asked_for_by_a_copy_that_is_behind() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = landed_in_one_push(&kit).await;
+            world.0.lock().unwrap().behind = Some(A);
+            for _ in 0..3 {
+                super::super::run::run(&mut host, None).await.unwrap();
+            }
+            let both = [merge_of("1", Some(A)), merge_of("2", Some(B))];
+            assert_eq!(merges(&world), both);
+        });
+    }
+
+    /// Main landed again while a take of it waited, so flume holds that take
+    /// as withdrawn before it reads the newer one: a single pass and a follow
+    /// wait, and neither names the policy. The follow then asks by itself.
+    #[test]
+    fn a_take_that_a_newer_one_replaces() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = landed_unasked(&kit).await;
+            {
+                let mut state = world.0.lock().unwrap();
+                state.head = Some(B);
+                state.take = json!({"number": 2, "state": "withdrawn"});
+            }
+            let steps = [queued("1", json!("under_test")), Step::Lands(C)];
+            world.goes("bolt--the-bolt", &steps);
+            let made = super::super::run::run(&mut host, None).await.unwrap();
+            let text = made.text();
+            assert!(text.contains("the next pass looks again"), "{text}");
+            assert!(!text.contains("manual"), "{text}");
+            let newer = async {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                let open = json!({"number": 3, "state": "open"});
+                world.0.lock().unwrap().take = open;
+                tokio::time::sleep(Duration::from_secs(300)).await;
+                assert_eq!(merges(&world), Vec::<Vec<String>>::new());
+                world.0.lock().unwrap().takes_main(C);
+            };
+            let ((said, outcome), ()) = tokio::join!(followed(&mut host), newer);
+            assert!(!said.contains("manual"), "{said}");
+            done(outcome);
+            assert_eq!(merges(&world), [merge_of("1", Some(C))]);
+        });
+    }
+
+    /// The newest take stays withdrawn: the follow ends and names the commit
+    /// to look at, and once an approval names it, one pass asks there.
+    #[test]
+    fn a_take_that_stays_withdrawn() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = landed_unasked(&kit).await;
+            {
+                let mut state = world.0.lock().unwrap();
+                state.head = Some(B);
+                state.take = json!({"number": 2, "state": "withdrawn"});
+            }
+            let words = left(followed(&mut host).await.1);
+            for part in [B, "look at that commit first", "policy the-bolt manual"] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": support::PLACE, "at": support::AT});
+            support::write(&host, "v1.BoltPolicySet", policy).await;
+            let yes = json!({
+                "bolt": id(0xb1), "artifact": B, "approver": "mbr-ada", "at": support::AT,
+            });
+            let yes = support::approval_of(&host, yes, &support::a_key()).await;
+            support::write(&host, "v1.BoltApproved", yes).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            assert_eq!(merges(&world), [merge_of("1", Some(B))]);
+        });
+    }
+
     /// Flume took main into the bolt's branch after its last unit landed: the
     /// next pass asks for the merge at the head of now, and none after it asks
     /// again.
@@ -3687,7 +3804,7 @@ mod tests {
                         support::ROLLWAY
                     )
                 };
-                for part in [&*next, C, "flume names no landing"] {
+                for part in [&*next, C, "flume does not say what put that commit there"] {
                     assert!(words.contains(part), "{part}: {words}");
                 }
                 assert_eq!(merges(&world), Vec::<Vec<String>>::new());
@@ -3711,7 +3828,13 @@ mod tests {
                 }
                 let made = super::super::run::run(&mut host, None).await.unwrap();
                 let text = made.text();
-                assert!(text.contains("flume does not say yet"), "{text}");
+                let why = if is_taking {
+                    "main is being taken into its branch"
+                } else {
+                    "flume does not say yet"
+                };
+                assert!(text.contains(why), "{text}");
+                assert!(!text.contains("manual"), "{text}");
                 assert_eq!(merges(&world), Vec::<Vec<String>>::new());
                 {
                     let mut state = world.0.lock().unwrap();

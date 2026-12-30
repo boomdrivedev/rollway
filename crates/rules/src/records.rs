@@ -247,7 +247,7 @@ pub struct Said<'a> {
     /// The commit at which the newest take of the branch's base landed.
     pub taken: Option<&'a str>,
     /// Whether a take of the base is under way, so that an earlier one is
-    /// not told any more.
+    /// not told any more, and the branch moves once it lands.
     pub is_taking: bool,
     /// The head of the newest ask for the merge, which was judged before.
     pub asked: Option<&'a str>,
@@ -261,6 +261,9 @@ pub enum Head {
     /// flume names nothing that left the branch there, so it can hold work
     /// that the plan does not know.
     Unknown(String),
+    /// The base is being taken into the branch, and flume names nothing that
+    /// left the branch where it stands meanwhile.
+    Taking,
     /// flume does not say it yet.
     Unsaid,
 }
@@ -435,38 +438,29 @@ impl Places {
     }
 
     /// The head that the branch of `bolt` has now, by what flume `said` of
-    /// it. A copy of the branch that still stands at an earlier landing is
-    /// behind flume's own records, whose newest landing then counts.
+    /// it. The commit that flume gives counts as it is where it is a landing,
+    /// also an earlier one: the ends say when flume read them, and not in
+    /// which order the work landed. An ask at a commit that the branch has
+    /// left is turned away, and made again once flume gives the new one.
     pub fn head(&self, bolt: &Bolt, said: &Said) -> Head {
-        let Some(head) = said.head else {
-            return Head::Unsaid;
+        let named = |head: &str| {
+            [said.taken, said.asked].contains(&Some(head)) || self.has_landing(bolt, head)
         };
-        let mut landings = self.landings(bolt);
-        landings.sort_unstable();
-        if let Some((_, newest)) = landings.last() {
-            if landings.iter().any(|(_, commit)| *commit == head) {
-                return Head::At((*newest).to_owned());
-            }
-        }
-        if [said.taken, said.asked].contains(&Some(head)) {
-            Head::At(head.to_owned())
-        } else if said.is_taking {
-            Head::Unsaid
-        } else {
-            Head::Unknown(head.to_owned())
+        match said.head {
+            Some(head) if named(head) => Head::At(head.to_owned()),
+            _ if said.is_taking => Head::Taking,
+            Some(head) => Head::Unknown(head.to_owned()),
+            None => Head::Unsaid,
         }
     }
 
-    /// When each place landed on the branch of `bolt`, and the commit.
-    fn landings(&self, bolt: &Bolt) -> Vec<(&str, &str)> {
-        let landed = self.places.iter().filter(|(_, launch, _)| {
+    /// Whether a place landed on the branch of `bolt` at `commit`.
+    fn has_landing(&self, bolt: &Bolt, commit: &str) -> bool {
+        self.places.iter().any(|(_, launch, end)| {
             launch.base == branch(&bolt.name)
                 && launch.repository.as_ref() == Some(&bolt.repository)
-        });
-        landed
-            .filter_map(|(_, _, end)| end.as_ref())
-            .filter_map(|end| Some((end.ended_at.as_str(), end.commit.as_deref()?)))
-            .collect()
+                && end.as_ref().and_then(|end| end.commit.as_deref()) == Some(commit)
+        })
     }
 
     /// The end of the newest place named `name` on the branch `base` of
@@ -603,15 +597,22 @@ mod tests {
         let mut places = Places::default();
         places.take(&on_it(1, "one", "a", "2026-12-29T11:00:00Z"));
         places.take(&on_it(3, "two", "b", "2026-12-29T12:00:00Z"));
+        // These landed in one push, and their ends were read in one second.
+        places.take(&on_it(5, "three", "f", "2026-12-29T13:00:00Z"));
+        places.take(&on_it(7, "four", "e", "2026-12-29T13:00:00Z"));
         let at = |head: &str| Head::At(head.to_owned());
         let unknown = |head: &str| Head::Unknown(head.to_owned());
         for (head, taken, is_taking, asked, expected) in [
             (None, Some("c"), false, None, Head::Unsaid),
             (Some("b"), None, false, None, at("b")),
-            (Some("a"), None, false, Some("a"), at("b")),
+            (Some("a"), None, false, Some("a"), at("a")),
+            (Some("e"), None, false, None, at("e")),
+            (Some("f"), None, false, None, at("f")),
+            (Some("b"), None, true, None, at("b")),
             (Some("c"), Some("c"), false, None, at("c")),
             (Some("c"), None, false, Some("c"), at("c")),
-            (Some("c"), None, true, None, Head::Unsaid),
+            (Some("c"), None, true, None, Head::Taking),
+            (None, None, true, None, Head::Taking),
             (Some("d"), Some("c"), false, Some("b"), unknown("d")),
         ] {
             let said = Said {
