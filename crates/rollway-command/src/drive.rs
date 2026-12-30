@@ -14,6 +14,7 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::{Call, Run};
 use weir_resident::store::DriveId;
 
+use crate::address;
 use crate::commands::Refused;
 
 /// The drive that each command took by itself before a computer listed its
@@ -106,8 +107,9 @@ pub fn of_brief(folder: &Path, drive: &DriveId) -> Result<DriveId, Refused> {
 }
 
 /// The repository of the current folder, `<owner>/<name>`, as the address of
-/// git's remote `origin` there names it, or none for a folder of no git
-/// repository or with no `origin`. Any other end of git is refused: the
+/// git's remote `origin` there names it by flume's reading, or none for a
+/// folder of no git repository, with no `origin`, or whose `origin` names no
+/// repository of a host. Any other end of git is refused: the
 /// default drive in its place would take acts meant for the repository's.
 pub fn repository(run: &dyn Run) -> Result<Option<String>, Refused> {
     let mut command = Command::new("git");
@@ -129,34 +131,15 @@ pub fn repository(run: &dyn Run) -> Result<Option<String>, Refused> {
     }
     let words = String::from_utf8_lossy(&ended.stderr);
     match ended.status.and_then(|status| status.code()) {
-        Some(0) => Ok(repository_of(String::from_utf8_lossy(&ended.stdout).trim())),
+        Some(0) => Ok(address::of_origin(
+            String::from_utf8_lossy(&ended.stdout).trim(),
+        )),
         Some(2) => Ok(None),
         Some(128) if words.contains("not a git repository") => Ok(None),
         _ => Err(unread(match words.trim() {
             "" => "git gave no reason",
             words => words,
         })),
-    }
-}
-
-/// The repository that `address` names, `<owner>/<name>`: the last two parts
-/// of its path, without `.git`, or none where it has no two. A URL's path
-/// follows its host, and an scp-like address's its `:`. headwater reads one
-/// so too.
-fn repository_of(address: &str) -> Option<String> {
-    let path = match address.split_once("://") {
-        Some((_, rest)) => rest.split_once('/').map_or("", |(_, path)| path),
-        None => match address.split_once(':') {
-            Some((host, path)) if !host.contains('/') => path,
-            _ => address,
-        },
-    };
-    let path = path.trim_end_matches('/');
-    let path = path.strip_suffix(".git").unwrap_or(path);
-    let parts: Vec<&str> = path.split('/').filter(|part| !part.is_empty()).collect();
-    match parts.as_slice() {
-        [.., owner, name] => Some(format!("{owner}/{name}")),
-        _ => None,
     }
 }
 
@@ -378,8 +361,9 @@ mod tests {
         }
     }
 
-    /// The last two parts of an address in each form, in its own letters,
-    /// and none of an address of one part.
+    /// The two parts of an address in each form, in its own letters, and
+    /// none of a path on the computer, of a `file://` URL and of a path of one
+    /// part or of three.
     #[test]
     fn an_address_in_each_form() {
         for (address, expected) in [
@@ -394,6 +378,9 @@ mod tests {
                 Some("example/crew"),
             ),
             ("git@example.com:crew.git\n", None),
+            ("/srv/git/example/crew.git\n", None),
+            ("file:///srv/git/example/crew.git\n", None),
+            ("https://git.example.org/group/example/crew.git\n", None),
         ] {
             let read = repository(&Git::Ends(0, address, ""));
             assert_eq!(read, Ok(expected.map(str::to_owned)), "{address}");
