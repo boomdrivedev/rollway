@@ -18,9 +18,14 @@ claims that it includes, and the code follows those claims.
 
 `rollway` asks for work that a member names, reads a drive's plan and its
 proposals, takes an agent's proposal, and records each member's signed
-answer. Each command takes
-its drive from `--drive`, else `ROLLWAY_DRIVE`, else `local`, and with
-`--json` it answers with one JSON object.
+answer. With `--json` a command answers with one JSON object. Each command
+takes the first drive that one of these gives:
+
+1. `--drive`, by the drive's id or its name.
+2. The variable `ROLLWAY_DRIVE`, by either too.
+3. The repository of the folder that the command runs in, by git's remote
+   `origin`: the drive that keeps it.
+4. The computer's default drive.
 
 | Command | What it does |
 |---|---|
@@ -204,7 +209,27 @@ reads one form of each event. Where a store holds an event in another
 form, each command is refused and says what to do: move the store's
 folder to another place and start over with an empty plan, or, where the
 cloud keeps the drive, make a new drive.
-It syncs with its object in the cloud while an account's `host.toml`
+
+A computer's drives are those that its `host.toml` files list: its own, and
+one for each account in flume's accounts. Its own is
+`$XDG_CONFIG_HOME/flume/host.toml`, else `~/.config/flume/host.toml`. It
+names the default drive, and lists each drive that no account holds, with
+the repositories that the drive keeps:
+
+```toml
+format = "weir-host-drives/1"
+default_drive = "work"
+
+[[drives]]
+id = "work"
+repositories = ["example/crew"]
+```
+
+A drive that no file lists is refused before a store is opened, `local`
+among them. The refusal names the file to write, and the lines that go in
+it.
+
+A store syncs with its object in the cloud while an account's `host.toml`
 in flume's accounts names the drive and lists `rollway` among the
 drive's `stores`, and stays on the host otherwise. The drive `local`
 takes the same rule. A command opens the store only to read it or to write it, and
@@ -284,7 +309,9 @@ family prints this form
 
 `kind` names the error for a program, `message` gives the reason for a
 person, and `next` lists the commands that help, each a whole command
-line, on the drive that `--drive` named. It is empty where none helps.
+line. Each of Rollway's names its drive with `--drive`, unless the folder's
+repository or the computer's default gave the drive, which the next command
+takes too. `next` is empty where none helps.
 Without `--json`, the reason is text on standard error.
 
 | `kind` | What it means |
