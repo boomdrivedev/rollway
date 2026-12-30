@@ -10,7 +10,13 @@ use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit};
 
+use weir_bounded::Halt;
+use weir_resident::children::{Call, Ended, Run as Runs};
+
 use super::*;
+use crate::commands::amendments::asked_in;
+use crate::commands::ask::{ask, Asked as ToAsk, Asking};
+use crate::commands::Refused;
 use crate::events::v1::WorkAttemptAmended;
 use crate::planning::answers::moved;
 use crate::planning::find::{self, Is as Sorted, Supersedes};
@@ -728,5 +734,135 @@ fn an_ask_answers_for_a_unit_with_no_intent_in_progress() {
         assert_eq!(packets.questions.len(), usize::from(is_asked), "{why}");
         assert_eq!(unplanned.is_empty(), is_asked, "{why}");
         assert_eq!(packets.unplanned.is_empty(), is_asked, "{why}");
+    }
+}
+
+/// The programs of an ask: `flume launch` gives a place whatever its arguments,
+/// and the script answers every other call.
+#[derive(Clone)]
+struct Launches(Scripted);
+
+impl Runs for Launches {
+    fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+        let arguments = call.command().get_args();
+        let arguments: Vec<&str> = arguments.map(|one| one.to_str().unwrap()).collect();
+        if arguments.first() == Some(&"launch") {
+            let place = json!({"launched": {"place": {
+                "place": "/places/own", "store_id": id(0x71), "identity": "rollway/plan@9",
+            }}});
+            let said = Said::code(0).stdout(place.to_string());
+            self.0.script("flume", &arguments, said);
+        }
+        self.0.output(call, halt)
+    }
+}
+
+/// Programs over which a member asks for [`CLAIM`] in [`ROLLWAY`]: the rule's one
+/// intent is done, and Boom has the versions `held`, the first of each name in force.
+fn asks_for_a_done_rule(held: &[&str]) -> Launches {
+    let programs = flume(None);
+    let gives = |program: &str, arguments: &[&str], answer: Value| {
+        let said = Said::code(0).stdout(answer.to_string());
+        programs.script(program, arguments, said);
+    };
+    let (name, version) = CLAIM.split_once('@').unwrap();
+    let remote = format!("github.com/{ROLLWAY}");
+    let registers = json!({"repositories": [{"name": "rollway", "remote": remote}]});
+    gives("boom", &["repo", "show", "--json"], registers);
+    let stands = json!({"claims": [{
+        "name": name, "kind": "decision", "version": version, "statement": "The rule's words.",
+    }]});
+    gives("boom", &["query", "--repository", "rollway", "--json"], stands);
+    let whole = json!({
+        "statement": "The rule's words.", "decided_in": 4725,
+        "intents": [{
+            "intent": "a-reader-is-greeted", "version": "5e6f7a8b9c0d",
+            "subject": "A reader is greeted.", "state": "done",
+        }],
+    });
+    gives("boom", &["show", CLAIM, "--json"], whole);
+    let kinds = json!({"status": {"places": [], "repositories": [
+        {"repository": FOLDER, "kinds": [{"kind": "flume/chore@2", "lands": true}]},
+    ]}});
+    let bound = ["status", "--binding", "--json", "--repository", FOLDER];
+    gives("flume", &bound, kinds);
+    support::holds_in_boom(&programs, held);
+    let (code, none) = support::boom_shows(held, record_name(OTHER));
+    let said = Said::code(code).stdout(none.to_string());
+    programs.script("boom", &["show", record_name(OTHER), "--json"], said);
+    Launches(programs)
+}
+
+/// An ask for a rule whose one intent is done, where a unit that never started is on
+/// an older version of it: its run is launched, and the ask says nothing of the run
+/// that planned the rule before. Where Boom gives no word of another rule of the
+/// unit, the ask goes on and says so. Where it does not have the version that the
+/// unit names, nothing is launched, and the words say what Boom does not give.
+#[test]
+fn an_ask_for_the_rule_of_a_queued_unit() {
+    let name = record_name(CLAIM);
+    let older = format!("{name}@000000000000");
+    for (named, held, is_on_another, is_launched) in [
+        ("both are read", vec![CLAIM, &older], false, true),
+        ("another rule is not read", vec![CLAIM, &older], true, true),
+        ("its version is not read", vec![CLAIM], false, false),
+    ] {
+        let older = older.clone();
+        let programs = asks_for_a_done_rule(&held);
+        kit::run(Setup::default(), move |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(programs.clone());
+            let mut waits = support::no_bolt(&id(0xc1), "tidy");
+            waits["claims"] = json!([older]);
+            if is_on_another {
+                waits["claims"] = json!([older, OTHER]);
+            }
+            let mut beside = support::no_bolt(&id(0xc2), "tidy-again");
+            beside["claims"] = json!([CLAIM]);
+            support::approved(&host, id(0xa1), &[], &[waits, beside]).await;
+            let planned = json!({
+                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+            });
+            support::write(&host, "v1.RepositoriesPlanned", planned).await;
+
+            let read = asked_in(&host.store, &*host.run, ROLLWAY).await;
+            let mut asking = Asking {
+                drive: crate::drive::local(),
+                run: Box::new(programs.clone()),
+                ids: Box::new(|| Ok(id(0x70))),
+                refused: Box::new(move |_| read.clone()),
+            };
+            let asked = ToAsk {
+                repository: ROLLWAY.to_owned(),
+                claims: vec![record_name(CLAIM).to_owned()],
+                folder: Some(FOLDER.into()),
+                ..ToAsk::default()
+            };
+            let outcome = ask(&mut asking, &asked);
+            if !is_launched {
+                let Err(Refused::Words(words)) = outcome else {
+                    panic!("{named}: it is not refused");
+                };
+                assert!(words.contains("nothing was launched"), "{named}: {words}");
+                let says = "it is not known whether a unit waits for the plan of one";
+                assert!(words.contains(says), "{named}: {words}");
+                assert!(words.contains("gives no version 000000000000"), "{named}: {words}");
+                return;
+            }
+            let Ok((mut answer, run)) = outcome else {
+                panic!("{named}: nothing was launched");
+            };
+            told(&host, &mut answer, &run).await;
+            assert_eq!(answer.json["already"], json!([]), "{named}");
+            let text = answer.text();
+            assert!(!text.contains("planned already in"), "{named}: {text}");
+            let unread = &answer.json["already_unread"];
+            if is_on_another {
+                let why = format!("no claim has the name {}", record_name(OTHER));
+                assert!(unread.as_str().unwrap().contains(&why), "{named}: {unread}");
+            } else {
+                assert_eq!(*unread, Value::Null, "{named}");
+            }
+        });
     }
 }

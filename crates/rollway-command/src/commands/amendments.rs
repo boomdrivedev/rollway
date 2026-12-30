@@ -426,12 +426,16 @@ impl Known {
 
 /// Each version that a queued unit of `standing` names.
 pub(super) fn named_by_queued(standing: &Standing) -> BTreeSet<String> {
-    let queued = standing.plan.units.iter();
-    let queued = queued.filter(|unit| unit.state == UnitState::Queued);
+    named_by(standing.plan.units.iter())
+}
+
+/// Each version that a queued one of `units` names.
+fn named_by<'a>(units: impl Iterator<Item = &'a Unit>) -> BTreeSet<String> {
+    let queued = units.filter(|unit| unit.state == UnitState::Queued);
     queued.flat_map(|unit| unit.claims.iter().cloned()).collect()
 }
 
-/// The same, and each version of a unit that a waiting proposal adds or changes,
+/// The same as [`named_by_queued`], and each version of a unit that a waiting proposal adds or changes,
 /// which its yes would queue.
 fn named_to_start(standing: &Standing) -> BTreeSet<String> {
     let mut named = named_by_queued(standing);
@@ -441,6 +445,28 @@ fn named_to_start(standing: &Standing) -> BTreeSet<String> {
     let to_come = to_come.filter(|unit| matches!(unit.does, Does::Add | Does::Change));
     named.extend(to_come.flat_map(|unit| unit.claims));
     named
+}
+
+/// `standing` with what is in force in the place of each version that a queued unit
+/// of `repository` names, for the drive `drive`, and why Boom does not say it of
+/// one, in its words.
+pub(super) fn with_newest_in(
+    run: &dyn Run,
+    standing: Standing,
+    repository: &str,
+    drive: &str,
+) -> (Standing, Option<String>) {
+    let of_it = standing.plan.units.iter();
+    let of_it = of_it.filter(|unit| unit.repository == repository);
+    let in_force = boom::in_force(run, &named_by(of_it), drive);
+    // One silence of Boom is why of each version that is left.
+    let why: BTreeSet<String> = in_force.unread.into_values().collect();
+    let why: Vec<String> = why.into_iter().collect();
+    let standing = Standing {
+        newest: Some(in_force.newest),
+        ..standing
+    };
+    (standing, (!why.is_empty()).then(|| why.join("; ")))
 }
 
 /// `standing`, the plan of the host's store, as a command knows it that knows
@@ -603,9 +629,10 @@ pub(crate) async fn refused_in(
     Ok(refused)
 }
 
-/// What an ask in `repository` reads of the amendments of its units: those that were
-/// refused, for its brief, and the rules for whose plan a unit waits before it
-/// starts again. A drive with no store has neither, and none is made.
+/// What an ask in `repository` reads of its units: the amendments that were refused,
+/// for its brief, and the rules for whose plan a unit waits before it starts, with
+/// why Boom does not say it of each. A drive with no store has none of them, and
+/// none is made.
 pub(crate) async fn asked_in(
     store: &DriveStore,
     run: &dyn Run,
@@ -618,8 +645,13 @@ pub(crate) async fn asked_in(
     let read = store.reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
     let (standing, written) = read.await?;
     let known = standing.amended_tries(&written, &refused.iter().cloned().collect());
-    let awaited = awaited(&standing.with_amended(&known), repository);
-    Ok(Amendments { refused, awaited })
+    let standing = standing.with_amended(&known);
+    let (standing, unread) = with_newest_in(run, standing, repository, store.drive().as_str());
+    Ok(Amendments {
+        refused,
+        awaited: awaited(&standing, repository),
+        unread,
+    })
 }
 
 /// The unit `id`, which the plan does not have.
