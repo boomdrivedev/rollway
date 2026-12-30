@@ -34,11 +34,13 @@ runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm
 setup = "proto"
 
 # While nobody uses Rollway, a merge checks format, lint, types and specs, and
-# the tests, tagged check-fast alone, run by hand.
+# the tests, tagged check-fast alone, run by hand. The two modules' tasks alone
+# run cases of a test, since each packs the module that passed them.
 #
 # A bolt requires each output task that main requires, so a fault on one system
 # shows before main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main).
-# A merge into either waits about six minutes for the three archives.
+# A merge into either waits about six minutes for the program's three archives. A
+# WebAssembly module is the same for every system, so one builds it.
 [branches."bolt/*"]
 require = [
   "#check-static",
@@ -46,6 +48,8 @@ require = [
   "rollway:dist-x86_64-linux",
   "rollway:dist-aarch64-linux",
   "rollway:dist-aarch64-darwin",
+  "rules:dist-wasm",
+  "brief:dist-wasm",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
@@ -59,6 +63,8 @@ remote = "origin"
 "rollway:dist-x86_64-linux" = ["linux-x64"]
 "rollway:dist-aarch64-linux" = ["linux-arm64"]
 "rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+"rules:dist-wasm" = ["linux-x64"]
+"brief:dist-wasm" = ["linux-x64"]
 
 [branches.main]
 require = [
@@ -67,6 +73,8 @@ require = [
   "rollway:dist-x86_64-linux",
   "rollway:dist-aarch64-linux",
   "rollway:dist-aarch64-darwin",
+  "rules:dist-wasm",
+  "brief:dist-wasm",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
@@ -83,6 +91,8 @@ reviews = 0
 "rollway:dist-x86_64-linux" = ["linux-x64"]
 "rollway:dist-aarch64-linux" = ["linux-arm64"]
 "rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+"rules:dist-wasm" = ["linux-x64"]
+"brief:dist-wasm" = ["linux-x64"]
 
 # A key names a check as a branch requires it, a tag or a task.
 [place]
@@ -91,4 +101,6 @@ reviews = 0
 "rollway:dist-x86_64-linux" = ["forge"]
 "rollway:dist-aarch64-linux" = ["forge"]
 "rollway:dist-aarch64-darwin" = ["forge"]
+"rules:dist-wasm" = ["forge"]
+"brief:dist-wasm" = ["forge"]
 "nix:*" = ["hosts"]
