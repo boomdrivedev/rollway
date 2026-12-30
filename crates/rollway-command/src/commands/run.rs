@@ -2782,8 +2782,16 @@ mod pass {
                 "branch": "bolt/the-bolt",
                 "at": support::NOW,
             });
+            let made = json!({
+                "bolt": id(0xb1), "launch": launch_of_bolt(1, 1),
+                "branch": "bolt/the-bolt", "seq": 1, "at": "2026-12-12T10:00:00Z",
+            });
             let written = events(&kit).await.split_off(3);
-            assert_eq!(written, [("v1.WorkAttemptStarted".to_owned(), start)]);
+            let expected = [
+                ("v1.BoltBranchCreated".to_owned(), made),
+                ("v1.WorkAttemptStarted".to_owned(), start),
+            ];
+            assert_eq!(written, expected);
             // A start carries no number of flume's, so the position stays.
             let position = host.store.reading(|reading| reading.position()).await;
             assert_eq!(position, Ok(0));
@@ -3127,7 +3135,8 @@ mod pass {
             assert_eq!(answer.json["not_started"], json!([]));
             assert_eq!(answer.json["unrecorded"], json!([]));
             assert_eq!(flume.asked(), ["launches 0"]);
-            assert_eq!(runs(&kit).await, ["v1.WorkAttemptStarted"; 2]);
+            let start = "v1.WorkAttemptStarted";
+            assert_eq!(runs(&kit).await, [start, start, "v1.BoltBranchCreated"]);
             assert_eq!(state(&host, &id(0xc1)).await, UnitState::Started);
         });
     }
@@ -3152,7 +3161,8 @@ mod pass {
             let asked = ["launches 0", "clone", "status"];
             assert_eq!(flume.asked(), [asked, asked].concat());
             let start = "v1.WorkAttemptStarted";
-            assert_eq!(runs(&kit).await, [start, start, "v1.UnitMerged"]);
+            let ends = ["v1.UnitMerged", "v1.BoltBranchCreated"];
+            assert_eq!(runs(&kit).await, [[start, start], ends].concat());
         });
     }
 
@@ -3528,12 +3538,16 @@ mod again {
             assert!(launch.unwrap().arguments.contains(&launch_of_unit(1, 1)));
 
             let written = events(&kit).await.split_off(3);
-            let [(start, _), (end, args)] = &written[..] else {
+            let [(made, _), (start, _), (end, args)] = &written[..] else {
                 panic!("{written:?}")
             };
             assert_eq!(
-                [&**start, end],
-                ["v1.WorkAttemptStarted", "v1.WorkAttemptFinished"]
+                [&**made, start, end],
+                [
+                    "v1.BoltBranchCreated",
+                    "v1.WorkAttemptStarted",
+                    "v1.WorkAttemptFinished"
+                ]
             );
             assert_eq!(args["launch"], launch_of_unit(1, 1));
             assert_eq!(
@@ -3596,12 +3610,16 @@ mod again {
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(state(&host, 1).await, UnitState::CameBack);
             let written = events(&kit).await.split_off(3);
-            let [(start, _), (end, args)] = &written[..] else {
+            let [(made, _), (start, _), (end, args)] = &written[..] else {
                 panic!("{written:?}")
             };
             assert_eq!(
-                [&**start, end],
-                ["v1.WorkAttemptStarted", "v1.WorkAttemptFinished"]
+                [&**made, start, end],
+                [
+                    "v1.BoltBranchCreated",
+                    "v1.WorkAttemptStarted",
+                    "v1.WorkAttemptFinished"
+                ]
             );
             assert_eq!((&args["words"], &args["seq"]), (&json!(why), &Value::Null));
         });
