@@ -472,12 +472,13 @@ impl Bolts {
 
     /// Asks flume for the place of `bolt` in its repository's clone at `folder`,
     /// by the launch and from the branch that its start `started` names, or says
-    /// why flume did not take the launch. The launch makes the bolt's branch.
+    /// why flume did not take the launch. The launch makes the bolt's branch, or
+    /// takes up the one at `take_up`.
     pub(super) fn start(
         &mut self,
         host: &Host,
         (bolt, started): (&Bolt, &Started),
-        folder: PathBuf,
+        (folder, take_up): (PathBuf, Option<String>),
         recipient: Option<&str>,
     ) -> Result<Change, Unlaunched> {
         let launch = Launch {
@@ -488,6 +489,7 @@ impl Bolts {
             title: Some(launch_title(bolt)),
             base: Some(started.branch.clone()),
             recipient: recipient.map(str::to_owned),
+            take_up,
             id: started.launch.clone(),
             priority: host.priority,
             ..Launch::default()
@@ -1342,7 +1344,7 @@ mod tests {
                 };
                 let of = (&bolt(1, "the-bolt"), &started);
                 let mut bolts = Bolts::default();
-                let why = bolts.start(&host, of, "/clones/rollway".into(), None);
+                let why = bolts.start(&host, of, ("/clones/rollway".into(), None), None);
                 let why = why.unwrap_err();
                 assert!(why.is_refusal && why.words.contains(words), "{why:?}");
                 let asked = asked.lock().unwrap();

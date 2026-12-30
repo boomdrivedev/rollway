@@ -2358,7 +2358,7 @@ pub(super) mod world {
         /// not since.
         lined: BTreeMap<String, Value>,
         /// The head of the branch of each place, where its status gave one.
-        heads: BTreeMap<String, String>,
+        pub(in crate::commands) heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
         pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,

@@ -38,7 +38,7 @@ use std::path::{Path, PathBuf};
 use livestore_schema::Event as _;
 use rollway_rules::act::WorkType;
 use rollway_rules::records::{
-    base, ended_unit, unread_unit, End, Fact, OfLaunch, Places, Record, Started, UnitEnd,
+    base, branch, ended_unit, unread_unit, End, Fact, OfLaunch, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace, BoltStage, Due,
@@ -464,8 +464,9 @@ async fn start_bolts(
         let Some(bolt) = plan.standing.plan.bolt(&id).cloned() else {
             continue;
         };
-        let folder = match plan.start_bolt(host, &bolt, clones, places, pass).await {
-            Ok(folder) => folder,
+        let known = (&bolts.places, &**places);
+        let given = match plan.start_bolt(host, &bolt, clones, known, pass).await {
+            Ok(given) => given,
             Err(Unasked::Over(why)) => {
                 pass.of_bolt(&id, change_of(&bolt, What::NotStarted).with_words(why));
                 continue;
@@ -486,7 +487,7 @@ async fn start_bolts(
             continue;
         }
         any = true;
-        match bolts.start(host, (bolt, started), folder, recipient) {
+        match bolts.start(host, (bolt, started), given, recipient) {
             Ok(change) => {
                 pass.of_bolt(&id, change);
                 places.push(BoltPlace {
@@ -1075,22 +1076,23 @@ impl Plan {
     }
 
     /// Has the plan hold a start of `bolt`, whose place is due, right before
-    /// flume is asked for it, and gives the folder of its repository's clone.
-    /// Where it holds none, the next try's is written, from the default branch
+    /// flume is asked for it, and gives the folder of its repository's clone and
+    /// the head that the launch takes up. Where it holds none, the next try's is written, from the default branch
     /// that flume names. The plan is read again after what other programs give,
-    /// since they can take their time, and once more after the write. `places`
-    /// is what is known of the bolts.
+    /// since they can take their time, and once more after the write. `made` is
+    /// what flume's records give, and `places` what is known of the bolts.
     async fn start_bolt(
         &mut self,
         host: &Host,
         bolt: &Bolt,
         clones: &mut Clones,
-        places: &[BoltPlace],
+        (made, places): (&Places, &[BoltPlace]),
         pass: &mut Pass,
-    ) -> Result<PathBuf, Unasked> {
+    ) -> Result<(PathBuf, Option<String>), Unasked> {
         let (run, id) = (&*host.run, &bolt.bolt);
         let folder = clones.folder(run, &bolt.repository);
         let folder = folder.map_err(Unasked::Fails)?;
+        let take_up = self.kept_of_bolt(run, made, bolt, &folder);
         if !self.runs.bolts.contains_key(id) {
             let branch = flume::default_branch(run, &folder).map_err(Unasked::Fails)?;
             self.is_still_due(host, id, places).await?;
@@ -1100,7 +1102,7 @@ impl Plan {
             }
         }
         self.is_still_due(host, id, places).await?;
-        Ok(folder)
+        Ok((folder, take_up))
     }
 
     /// Reads the plan again, and says why flume is not asked for the place of
@@ -1332,6 +1334,36 @@ impl Plan {
             let (_, ran) = earlier.find(|(id, _)| *id == unit.id)?;
             commits::head(run, folder, places.branch_of(ran)?)
         })
+    }
+
+    /// The head of the branch of `bolt`, where a try before the next one made
+    /// it, or none. The clone at `folder` comes first, since a unit can land on
+    /// the branch after the bolt's place ended, and then the last try's end.
+    /// Where no try made a place, a branch that stands is another's, and flume
+    /// refuses the launch for it.
+    fn kept_of_bolt(
+        &self,
+        run: &dyn Run,
+        places: &Places,
+        bolt: &Bolt,
+        folder: &Path,
+    ) -> Option<String> {
+        let tries = self.standing.bolt_tries(&bolt.bolt);
+        let made_a_place = |launch: &str| {
+            !matches!(
+                places.of_launch(launch),
+                OfLaunch::NotHeld
+                    | OfLaunch::CameBack {
+                        outcome: TryEnd::Refused,
+                        ..
+                    }
+            )
+        };
+        if !tries.iter().any(|each| made_a_place(&each.launch)) {
+            return None;
+        }
+        let head = commits::head(run, folder, &branch(&bolt.name));
+        head.or_else(|| tries.last()?.head.clone())
     }
 }
 
@@ -4029,6 +4061,110 @@ mod of_bolts {
             assert_eq!(answer.json["started"], json!([]));
             assert_eq!(the_end(&kit).await["words"], "Another command's words.");
         });
+    }
+
+    /// A member's retry of `the-bolt` after its try `attempt`.
+    async fn retried(host: &Host, attempt: usize) {
+        let retry = json!({
+            "work": {"type": "bolt", "id": id(0xb1)},
+            "launch": launch_of_bolt(1, attempt), "words": null,
+            "member": "mbr-ada", "place": null, "request_number": null,
+            "at": support::NOW,
+        });
+        support::write(host, "v1.WorkRetryRequested", retry).await;
+    }
+
+    /// What `option` gives of each launch of `the-bolt` that flume was asked for.
+    fn given(world: &World, option: &str) -> Vec<Option<String>> {
+        let launches = world.calls("launch").into_iter();
+        let launches = launches.filter(|call| call.contains(&"the-bolt".to_owned()));
+        let given = launches.map(|call| {
+            let at = call.iter().position(|each| each == option)?;
+            Some(call[at + 1].clone())
+        });
+        given.collect()
+    }
+
+    /// The number and the launch of each start of `the-bolt` in the log.
+    async fn starts_of(kit: &Kit) -> Vec<(Value, Value)> {
+        let starts = written(kit).await.into_iter().filter(|(name, args)| {
+            name == "v1.WorkAttemptStarted" && args["work"]["type"] == "bolt"
+        });
+        let starts = starts.map(|(_, args)| (args["attempt"].clone(), args["launch"].clone()));
+        starts.collect()
+    }
+
+    /// The start of each of the first two tries of `the-bolt`.
+    fn two_starts() -> Vec<(Value, Value)> {
+        let of = |attempt| (json!(attempt), json!(launch_of_bolt(1, attempt)));
+        vec![of(1), of(2)]
+    }
+
+    const NEWER: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const ITS_END: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+
+    /// The first try of `the-bolt` made its place, which was dropped at the head
+    /// [`ITS_END`]; and the second takes up `head`, where the clone gives the
+    /// branch at `clones`.
+    fn takes_up(clones: Option<&'static str>, head: &'static str) {
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = of_a_world(&kit).await;
+            run(&mut host, None).await.unwrap();
+            {
+                let mut state = world.0.lock().unwrap();
+                let place = "bolt--the-bolt";
+                state.end(place, "dropped", None);
+                state.records.last_mut().unwrap()["end"]["head"] = json!(ITS_END);
+                let clones = clones.map(|head| (place.to_owned(), head.to_owned()));
+                state.heads.extend(clones);
+            }
+            run(&mut host, None).await.unwrap();
+            retried(&host, 1).await;
+            run(&mut host, None).await.unwrap();
+            assert_eq!(starts_of(&kit).await, two_starts());
+            let ids = [1, 2].map(|attempt| Some(launch_of_bolt(1, attempt)));
+            assert_eq!(given(&world, "--id"), ids);
+            assert_eq!(given(&world, "--take-up"), [None, Some(head.to_owned())]);
+        });
+    }
+
+    #[test]
+    fn a_second_try_of_a_bolt_takes_up_its_branch() {
+        takes_up(Some(NEWER), NEWER);
+    }
+
+    #[test]
+    fn a_second_try_of_a_bolt_whose_clone_gives_no_head() {
+        takes_up(None, ITS_END);
+    }
+
+    /// Where flume refused the first launch, with a record of it or none, no head
+    /// is named, though a branch of the bolt's name stands.
+    #[test]
+    fn a_second_try_of_a_bolt_whose_first_made_no_place() {
+        for has_record in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = of_a_world(&kit).await;
+                let place = "bolt--the-bolt";
+                let heads = [(place.to_owned(), NEWER.to_owned())];
+                world.0.lock().unwrap().heads.extend(heads);
+                if !has_record {
+                    world.0.lock().unwrap().unlocked_kind = Some("rollway/bolt");
+                }
+                run(&mut host, None).await.unwrap();
+                if has_record {
+                    world.0.lock().unwrap().end(place, "refused", None);
+                    run(&mut host, None).await.unwrap();
+                }
+                world.0.lock().unwrap().unlocked_kind = None;
+                retried(&host, 1).await;
+                run(&mut host, None).await.unwrap();
+                assert_eq!(starts_of(&kit).await, two_starts());
+                let ids = [1, 2].map(|attempt| Some(launch_of_bolt(1, attempt)));
+                assert_eq!(given(&world, "--id"), ids);
+                assert_eq!(given(&world, "--take-up"), [None, None]);
+            });
+        }
     }
 
     /// The place of an earlier bolt of the same repository and name, landed or
