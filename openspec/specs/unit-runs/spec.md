@@ -302,7 +302,7 @@ Where a started unit's place ended and Rollway holds no run for that end, each p
 
 ### Requirement: A unit that flume does not start stops no other
 
-Where flume refuses to run a unit, also since no lock records its kind or since flume does not know an option of the launch, the unit SHALL come back, and the answer SHALL name it with flume's words and the command that locks the kind, where that is why. Where flume did not run, broke or gave no answer, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. Rollway SHALL go on to the next unit whose turn has come.
+Where flume refuses to run a unit, also since no lock records its kind or since flume does not know an option of the launch, the unit SHALL come back, and the answer SHALL name it with flume's words and the command that locks the kind, where that is why. Rollway SHALL go on to the next unit whose turn has come.
 
 #### Scenario: A bolt whose branch does not stand
 
@@ -314,10 +314,24 @@ Where flume refuses to run a unit, also since no lock records its kind or since 
 - **WHEN** flume refuses a unit's launch because no lock records its kind, a person locks it, and another pass runs
 - **THEN** the first answer says that the unit came back, with flume's words and the command that locks the kind, the second pass asks flume for nothing of it, and a pass after `rollway retry` starts it by the id of a second try
 
+### Requirement: A unit whose launch got no answer stays started
+
+Where flume did not run, broke or gave no answer, or says that its host was not reached, did not run the launch or gave no answer, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. A follow SHALL make that pass by itself, also where nothing else runs. Rollway SHALL go on to the next unit whose turn has come.
+
 #### Scenario: A flume that did not run
 
 - **WHEN** flume does not run at a unit's launch, and runs at the next pass
 - **THEN** no end is written, the first answer names the unit as not started with why, and the next pass asks by the same id and starts it
+
+#### Scenario: A flume whose host broke off
+
+- **WHEN** flume answers a unit's launch with exit 1 and the reason that its host was given the command and gave no answer, or that its host answers on no socket, and takes the launch at the next pass
+- **THEN** no end is written, the first answer names the unit as not started with flume's words, and the next pass asks by the same id and starts it
+
+#### Scenario: A follow whose launch gets no answer
+
+- **WHEN** flume's host does not answer the one launch of a follow, and nothing else runs
+- **THEN** the follow says once that the unit is not started, with flume's words, and asks by the same id until flume takes the launch
 
 ### Requirement: Each launch is asked for by the plan as it stands then
 
@@ -733,7 +747,7 @@ Where an account's `host.toml` attaches the drive's store of Rollway to the clou
 
 ### Requirement: A pass that cannot read flume first does nothing
 
-Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, the starts SHALL stand, and the answer SHALL give each unit that flume launched as started, and flume's words once. The next pass SHALL read again. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
+Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, the starts SHALL stand, and the answer SHALL give each unit that flume launched as started, and flume's words once. The next pass SHALL read again.
 
 #### Scenario: flume does not answer
 
@@ -745,10 +759,19 @@ Where flume does not answer the first read of a pass, or refuses it, `rollway ru
 - **WHEN** flume takes a unit's launch and refuses the read after it
 - **THEN** the answer gives the unit as started with a null number, and flume's words, and the next pass asks for no second launch
 
+### Requirement: A follow asks again where flume does not answer its first read
+
+With `--follow`, a read that gets no answer in time SHALL be asked again, and SHALL not refuse the follow. Where flume says at a follow's first read that its host is not up, the follow SHALL say so once with flume's words, and SHALL ask again every 30 seconds, for as long as it does where flume stays silent.
+
 #### Scenario: A follow whose first read is slow
 
 - **WHEN** flume gives no answer in time to the first read of a follow, and answers the next
 - **THEN** the follow is not refused, and its next pass does what is due
+
+#### Scenario: A follow that begins before flume is up
+
+- **WHEN** flume says at a follow's first reads that its host answers on no socket, and answers a later one
+- **THEN** the follow says so once, and starts what is due once flume answers
 
 ### Requirement: The store is shut while flume works
 
@@ -1602,7 +1625,7 @@ Once flume's store holds the launch that a bolt's start names, and did not refus
 
 ### Requirement: A bolt's start whose launch flume does not hold is asked for again
 
-A pass SHALL ask flume for the place of each open bolt whose start names a launch that flume's store does not hold, by the same id and from the branch that the start holds, before it starts a unit of the bolt. It SHALL write no second start. Where flume did not run or gave no answer, the bolt SHALL stay started, and the answer SHALL name it as not started, with why.
+A pass SHALL ask flume for the place of each open bolt whose start names a launch that flume's store does not hold, by the same id and from the branch that the start holds, before it starts a unit of the bolt. It SHALL write no second start. Where flume did not run or gave no answer, or says that its host was not reached, did not run the launch or gave no answer, the bolt SHALL stay started, and the answer SHALL name it as not started, with why.
 
 #### Scenario: A stop between a bolt's start and the ask
 
@@ -1613,6 +1636,11 @@ A pass SHALL ask flume for the place of each open bolt whose start names a launc
 
 - **WHEN** flume makes a bolt's place, and the pass is stopped before it gets the answer
 - **THEN** the next pass finds the launch in flume's store, asks for none, and starts the bolt's first unit
+
+#### Scenario: A flume whose host broke off at a bolt's launch
+
+- **WHEN** flume answers a bolt's launch with exit 1 and the reason that its host was given the command and gave no answer, or that its host answers on no socket, and takes the launch at the next pass
+- **THEN** no end is written, the first answer names the bolt as not started with flume's words, and the next pass asks by the same id and starts it
 
 #### Scenario: A flume that did not run at a bolt's launch
 

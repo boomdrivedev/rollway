@@ -30,6 +30,13 @@ use crate::store::open::{
 use crate::store::DriveStore;
 use crate::timber::script::Script;
 
+/// What flume says of a call that its host did not answer: that nothing answers
+/// on the host's socket, and that the host broke off.
+pub(super) const NO_ANSWERS: [&str; 2] = [
+    "flume host answers on no socket at /tmp/flume-501/host-0123456789.sock (No such file or directory (os error 2)); the host's service manager runs flume host",
+    "flume host was given the command and gave no answer, so whether it was done is not known: flume host closed the connection before its answer. Read flume status before you run it again",
+];
+
 pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
     as_made, client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
