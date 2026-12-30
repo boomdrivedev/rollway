@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::{Brief, Claim};
 use rollway_rules::waiting::{self, Until};
-use rollway_rules::{Standing, UnitState};
+use rollway_rules::{Newest, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
 use super::kinds::Runs;
@@ -225,6 +225,40 @@ fn behind<'a>(
     each
 }
 
+/// The rule of `brief` that took the place of each version that a queued unit of
+/// `standing` names, where one did, `supersedes` giving what the rules superseded.
+/// The brief gives the accepted versions, so nobody asks Boom for them. It has no
+/// entry for another version, since a find judges no start.
+pub fn newest(brief: &Brief, standing: &Standing, supersedes: &Supersedes) -> Vec<Newest> {
+    let mut newest: Vec<Newest> = Vec::new();
+    for repository in &brief.repositories {
+        let units = standing.plan.units.iter();
+        let queued = units.filter(|unit| {
+            unit.state == UnitState::Queued && unit.repository == repository.repository
+        });
+        for (claim, names) in
+            queued.flat_map(|unit| behind(&repository.claims, &unit.claims, supersedes))
+        {
+            if !newest.iter().any(|one| one.claim == *names) {
+                newest.push(Newest {
+                    claim: names.clone(),
+                    in_force: Some(claim.claim.clone()),
+                });
+            }
+        }
+    }
+    newest
+}
+
+/// The ids of the units of `standing` that have not started and that each need an
+/// answer of their own where a rule of them changed, as [`due`] takes them: each
+/// queued one, which waits for planning until then, and each that came back.
+pub fn asked_of_each(standing: &Standing) -> BTreeSet<String> {
+    let units = standing.plan.units.iter();
+    let waits = |unit: &&Unit| matches!(unit.state, UnitState::Queued | UnitState::CameBack);
+    units.filter(waits).map(|unit| unit.id.clone()).collect()
+}
+
 /// Each due rule of `brief` over `plans`, the plan of each due repository in
 /// the brief's order, with the rules that are not planned. `plans` have each
 /// unit of `started` as its attempt leaves it, and `supersedes` gives what the
@@ -232,8 +266,8 @@ fn behind<'a>(
 ///
 /// Each unit of `started` that rests on another version makes the rule changed,
 /// whatever else covers it, since each needs its own answer. So does each of
-/// `again`, by its id: one that waits for planning before it starts again, and one
-/// that came back, which stays until a member answers for it.
+/// `again`, by its id ([`asked_of_each`]): one that waits for planning before it
+/// starts, and one that came back, which stays until a member answers for it.
 ///
 /// A unit that the waiting proposal touches counts as the proposal leaves it
 /// and as the plan holds it, since either can stand once the proposal has
@@ -331,7 +365,7 @@ pub struct Sorted<'a> {
 
 /// The packets of the changed rules: the walk's questions of what becomes
 /// of a queued unit, and one of each unit of `sorted` that the walk does not
-/// ask of: a started one, one that waits for planning before it starts again, and
+/// ask of: a started one, one that waits for planning before it starts, and
 /// one on a claim that a due rule superseded. Those
 /// of one bolt are together, numbered from 1. Beside them stands each
 /// sent-back part whose units they ask of, whole and once. `standing` has each
