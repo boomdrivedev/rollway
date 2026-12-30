@@ -130,8 +130,9 @@ pub enum Rule {
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
-    /// A start of a unit that waits for planning, since an ended try of it had an
-    /// amendment that planning has not answered for in the plan.
+    /// A start of a unit that waits for planning, since a rule of it was replaced,
+    /// or an ended try of it had an amendment, and planning has not answered for
+    /// that in the plan. The unit can be one that was never tried.
     UnitWaitsForPlanning,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
