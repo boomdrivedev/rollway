@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::act::WorkType;
 use rollway_rules::amendments::rests_on;
 use rollway_rules::records;
-use rollway_rules::{launch_id, Standing, Taken, TryEnd, UnitState};
+use rollway_rules::{launch_id, Standing, UnitState};
 
 use super::reasons::Left;
 use super::walk::{newer, Questions};
@@ -80,37 +80,6 @@ pub fn started(
             }
         })
         .collect()
-}
-
-/// Each amendment of `amended`, those of the drive's store in its order, that a
-/// place of an ended try took, as far as the store says it, and for which
-/// planning has not answered in `standing`: its try had a place, and `refused`,
-/// the ids of those that no place took, does not name it. Each is of a unit that
-/// came back or is queued again, which waits for planning before it starts
-/// ([`Standing::waits_for_planning`]).
-pub fn taken_before(
-    standing: &Standing,
-    amended: &[WorkAttemptAmended],
-    refused: &BTreeSet<String>,
-) -> Vec<Taken> {
-    // A launch that was refused or canceled made no place.
-    let had_place = |one: &&WorkAttemptAmended| {
-        let mut tries = standing.tries(&one.unit.0).iter();
-        tries.any(|each| each.launch == one.launch.0 && each.outcome == TryEnd::Dropped)
-    };
-    let mut seen = BTreeSet::new();
-    let of_ended = amended.iter().filter(had_place);
-    let of_ended = of_ended.filter(|one| !refused.contains(&one.amendment.id));
-    let of_ended = of_ended.filter(|one| seen.insert(&one.amendment.id));
-    let taken = of_ended.map(|one| Taken {
-        launch: one.launch.0.clone(),
-        amendment: one.amendment.clone(),
-    });
-    let taken: Vec<Taken> = taken.collect();
-    let units = standing.plan.units.iter();
-    let units = units.filter(|unit| matches!(unit.state, UnitState::Queued | UnitState::CameBack));
-    let unanswered = units.flat_map(|unit| standing.unanswered(unit, &taken));
-    unanswered.cloned().collect()
 }
 
 /// Each unit of `walked` that had started at the find and that is not as the

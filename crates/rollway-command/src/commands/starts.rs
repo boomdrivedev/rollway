@@ -3,7 +3,7 @@
 //! starts takes up both, so the person reads the second kind by name before
 //! their key signs, whichever command asks for the yes.
 
-use rollway_rules::{turns, Standing, Taken};
+use rollway_rules::{turns, Standing};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
@@ -32,21 +32,15 @@ impl Starts {
     /// What the yes that leaves `after` of `before` starts, `proposal`
     /// being the one that it approves, or none. A unit whose turn had come
     /// already starts with it only where nothing runs the plan now, neither a
-    /// run at work nor the cloud. `taken` are the amendments that the places of
-    /// ended tries took.
+    /// run at work nor the cloud.
     pub(super) fn of(
         host: &Host,
         (before, after): (&Standing, &Standing),
         proposal: Option<&str>,
-        taken: &[Taken],
     ) -> Starts {
         let is_run =
             host.store.syncing().is_some() || host.store.run().is_ok_and(|folder| folder.is_held());
-        let running = if is_run {
-            turns(before, taken)
-        } else {
-            Vec::new()
-        };
+        let running = if is_run { turns(before) } else { Vec::new() };
         let proposed = proposal.and_then(|id| {
             let changes = after.proposal(id)?.last_change();
             after.proposed(id, changes)
@@ -56,7 +50,7 @@ impl Starts {
             units.any(|unit| unit.id == id)
         };
         let mut starts = Starts::default();
-        for unit in turns(after, taken) {
+        for unit in turns(after) {
             if running.iter().any(|each| each.id == unit.id) {
                 continue;
             }

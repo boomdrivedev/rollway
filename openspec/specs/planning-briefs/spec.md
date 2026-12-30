@@ -434,7 +434,7 @@ Where an intent, a unit, a proposal or a missing ask keeps a run from planning a
 
 ### Requirement: A rule is later until a unit that came back has ended
 
-A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit came back and waits for a member's answer, and no started unit is behind the rule. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting where no proposal waits in the repository.
+A rule of which a unit of the repository names another version SHALL be later until `a-started-unit-has-ended`, where the unit came back and waits for a member's answer, and no unit that has started or waits for planning is behind the rule, whatever run or other unit took the rule. Where no intent of the rule is in progress either, `until` SHALL say that first. A queued unit SHALL leave the rule waiting where no proposal waits in the repository.
 
 #### Scenario: A started unit on another version
 
@@ -589,6 +589,25 @@ A rule that two or more runs took, and that a started unit is still behind, SHAL
 
 - **WHEN** two runs wrote a plan with a rule, and a started unit is still behind it
 - **THEN** the rule is later until a member asks, and nothing is started for it
+
+### Requirement: The runs are counted since the newest unit that is behind
+
+A caller SHALL be able to give `since` for a unit, when it started or, where it waits for planning, when it was tried again, and `began_at` for a run, both in RFC 3339. Of the runs that took a rule, those that began before the newest `since` of the units that planning answers for SHALL NOT count to the two. A run with no `began_at` SHALL count, and where none of those units gives `since` each run SHALL count.
+
+#### Scenario: A third unit on the older version
+
+- **WHEN** two runs took a rule, and a unit started on an older version of it since they began
+- **THEN** a run is started for the rule
+
+#### Scenario: A unit from before the runs
+
+- **WHEN** two runs took a rule, and the units on an older version of it all started before them
+- **THEN** the rule is later until a member asks
+
+#### Scenario: A unit that came back beside one that was amended
+
+- **WHEN** a started unit was amended to a rule's version, and another unit that names an older one came back
+- **THEN** the rule is later until that unit has ended, and is not given as planned
 
 ### Requirement: A brief names the amendments that were refused
 

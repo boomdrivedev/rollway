@@ -295,7 +295,7 @@ Before it launches, an ask SHALL ask flume once, with `flume status --binding --
 
 ### Requirement: An ask names the refused amendments in its brief
 
-On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments` each amendment of the present attempt of a started unit of its repository that `rollway status` gives as refused for `follows`, `claims` or `made_by`, and no other but those of ended tries that no place took. One that does not read SHALL NOT be named. On a drive with the cloud the brief of an ask SHALL leave the field out.
+On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments` each amendment of the present attempt of a started unit of its repository that `rollway status` gives as refused for `follows`, `claims` or `made_by` there, and no other but those of ended tries. One that does not read SHALL NOT be named. On a drive with the cloud the brief of an ask SHALL leave the field out.
 
 #### Scenario: A refused amendment and one that waits
 
@@ -312,14 +312,28 @@ On a drive with no cloud, the brief of an ask SHALL name in `refused_amendments`
 - **WHEN** an ask is made on a computer of a drive with the cloud, whose store holds an amendment
 - **THEN** the brief has no `refused_amendments`, and flume and Boom are not asked of the amendment
 
-### Requirement: An ask names what an ended try did not take
+### Requirement: An ask names the refused amendments of ended tries
 
-On a drive with no cloud, `refused_amendments` of an ask's brief SHALL also name each amendment of an ended try that its place did not take, of a unit of the asked repository that came back or is tried again and that still names a version which the amendment replaced.
+On a drive with no cloud, `refused_amendments` of an ask's brief SHALL also name each amendment of an ended try that is refused for `follows`, `claims` or `made_by`, judged as if the try worked still, of a unit of the asked repository that came back or is tried again and that still names a version which the amendment replaced.
 
-#### Scenario: An amendment that an ended try did not take
+#### Scenario: An amendment that no planning run made
 
-- **WHEN** an amendment was written for a try whose place ended without it, and the unit is tried again
+- **WHEN** the amendment of an ended try names no planning run of the drive, and the unit is tried again
 - **THEN** the brief names the amendment, so the find takes the unit as any queued one
+
+#### Scenario: An amendment that no place took
+
+- **WHEN** an amendment that a planning run made was written for a try whose place ended without it, and the unit is tried again
+- **THEN** the brief does not name it, and the find asks of the unit
+
+### Requirement: An ask says of no rule that a unit is behind that it needs no work
+
+Where a unit that has started, that came back or that waits for planning is behind a rule, an ask SHALL NOT say that an earlier planning run found that the rule needs no work, nor that the rule is planned already.
+
+#### Scenario: A run that found no work before
+
+- **WHEN** a run found that a rule needs no work, a unit waits for planning on an older version of it, and a member asks for the rule
+- **THEN** the ask launches its run and says nothing of the earlier one
 
 ### Requirement: Refused amendments that do not read refuse no ask
 

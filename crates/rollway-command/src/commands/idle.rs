@@ -8,7 +8,7 @@
 //! A run that dies says nothing, so the moment is the last at which its
 //! lock was seen in use.
 
-use rollway_rules::{turns, Bolt, Policy, Standing, Taken, UnitState};
+use rollway_rules::{turns, Bolt, Policy, Standing, UnitState};
 use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
@@ -33,10 +33,9 @@ pub(super) struct Idle {
 }
 
 impl Idle {
-    /// What runs on the drive of `host`, whose plan is that of `standing`,
-    /// where `taken` are the amendments that the places of ended tries took:
+    /// What runs on the drive of `host`, whose plan is that of `standing`:
     /// None on a drive with the cloud, which runs its work itself.
-    pub(super) fn of(host: &Host, standing: &Standing, taken: &[Taken]) -> Option<Idle> {
+    pub(super) fn of(host: &Host, standing: &Standing) -> Option<Idle> {
         if host.store.syncing().is_some() {
             return None;
         }
@@ -48,7 +47,7 @@ impl Idle {
             let is_let_through = bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty();
             bolt.is_open() && plan.has_ended_units(&bolt.bolt) && is_let_through
         };
-        let with_turn = turns(standing, taken).into_iter();
+        let with_turn = turns(standing).into_iter();
         let started = plan.units.iter();
         Some(Idle {
             at_work,
@@ -68,8 +67,8 @@ impl Idle {
         }
         let read = host.store.reading(|reading| reading.standing());
         let standing = read.await.map_err(Refused::Words)?;
-        let taken = amendments::before_now(host).await?;
-        Ok(Idle::of(host, &standing, &taken))
+        let standing = amendments::known(host, &standing).await?;
+        Ok(Idle::of(host, &standing))
     }
 
     /// Whether approved work is left and nothing runs it.

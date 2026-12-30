@@ -31,7 +31,7 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 #### Scenario: Each unit whose turn has come
 
 - **WHEN** the property runs over each standing that a sequence of acts makes from an empty plan
-- **THEN** the rules take the start of each unit whose turn has come, and each other unit whose start they take is in a bolt that came back, where no try took an amendment
+- **THEN** the rules take the start of each unit whose turn has come, and each other unit whose start they take is in a bolt that came back, where no ended try had an amendment
 
 #### Scenario: Two bolts and a chore
 
@@ -1025,20 +1025,20 @@ An amendment's attempt SHALL be the unit's by the launch's id that the unit's st
 
 ### Requirement: An attempt whose launch Flume refused has ended
 
-Where Flume refuses the launch that a unit's start names, each amendment of that attempt SHALL be refused with `ended`. The unit's next start SHALL have what the plan says then, and no amendment of the attempt before it. No place took such an amendment, so the unit SHALL NOT wait for planning because of it.
+Where Flume refuses the launch that a unit's start names, each amendment of that attempt SHALL be refused with `ended`. The unit's next start SHALL have what the plan says then, and no amendment of the attempt before it.
 
 #### Scenario: Flume refuses the launch
 
 - **WHEN** Flume refuses the launch that an amendment waits for, the plan is changed, and the unit is tried again
 - **THEN** the amendment is refused with `ended`, and the next launch has the plan's present words and rules
 
-### Requirement: A unit whose ended try took an amendment waits for planning
+### Requirement: A unit whose ended try had an amendment waits for planning
 
-A queued unit SHALL wait for planning, and SHALL NOT start, while a try of it that ended with nothing merged took an amendment that replaced a version which the unit still names in the plan. It SHALL start by itself once the plan names no such version, whatever words planning answered with, and in whatever order the retry, the amendment and the answer came. Nobody SHALL be asked to try it again.
+A queued unit SHALL wait for planning, and SHALL NOT start, while a try of it that ended with nothing merged had an amendment that replaced a version which the unit still names in the plan. It SHALL start by itself once the plan names no such version, whatever words planning answered with, and in whatever order the retry, the amendment and the answer came. Nobody SHALL be asked to try it again.
 
 #### Scenario: A try with an amendment, tried again
 
-- **WHEN** a unit's place took an amendment and ended with nothing merged, and a member tries the unit again
+- **WHEN** a unit's try had an amendment and ended with nothing merged, and a member tries the unit again
 - **THEN** each pass starts nothing and names the unit as not started, since it waits for planning, with the `rollway ask` that has planning answer
 
 #### Scenario: Planning answers
@@ -1051,14 +1051,37 @@ A queued unit SHALL wait for planning, and SHALL NOT start, while a try of it th
 - **WHEN** the approved plan changes the unit's versions and keeps its words
 - **THEN** the next pass starts the unit
 
-### Requirement: Flume says what the place of an ended try took
+### Requirement: An amendment that no place took counts as one that a place took
 
-A unit whose tries took no amendment SHALL start at once when it is tried again. The place's status, or Flume's store once the place is gone, SHALL say what a place took, and an amendment of a try whose place does not read SHALL count as taken. On a drive with the cloud, `rollway` SHALL count each amendment of such a try as taken where it shows the plan, since the broker alone knows.
+Whether a place took the amendment of an ended try SHALL make no difference: one whose launch was refused, whose place ended before it, or that Flume did not keep SHALL have the unit wait too. What does not read SHALL NOT let the unit start.
 
-#### Scenario: A try whose place took no amendment
+#### Scenario: A place that ended before the amendment
 
-- **WHEN** an amendment was written for a try and its place ended without it, and a member tries the unit again
+- **WHEN** an amendment was written for a try whose place ended without it, and a member tries the unit again
+- **THEN** each pass starts nothing, and says that the unit waits for planning
+
+#### Scenario: A launch that Flume refused
+
+- **WHEN** a unit has an amendment, Flume refuses the launch that its start names, and a member tries the unit again
+- **THEN** each pass starts nothing, and says that the unit waits for planning
+
+### Requirement: An amendment that was refused for what it is holds no unit back
+
+An amendment of an ended try that is refused for `follows`, `claims` or `made_by`, judged as if the try worked still, SHALL NOT have its unit wait for planning. A version that a later one replaced since SHALL count as in force there. On a drive with the cloud, `rollway` SHALL count each amendment of an ended try where it shows the plan, since the broker alone knows which it refused.
+
+#### Scenario: An amendment that no planning run made
+
+- **WHEN** the one amendment of an ended try names no planning run of the drive, and a member tries the unit again
 - **THEN** the next pass starts the unit
+
+### Requirement: A pass reads again whether a unit waits for planning
+
+Each read of the plan in a pass SHALL say anew which units wait for planning. A unit that was due and waits for planning by the time that its start is written SHALL NOT start, and the pass SHALL say that it waits for planning. A follow that ends SHALL say it too of each such unit that is left.
+
+#### Scenario: An amendment that comes before the start
+
+- **WHEN** a unit is due that is tried again, and an amendment of its ended try is in the store when the pass reads the plan before the start
+- **THEN** the pass starts nothing of it, and gives as its reason that it waits for planning
 
 ### Requirement: An amendment waits where its place is not known
 

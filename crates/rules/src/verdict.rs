@@ -125,6 +125,9 @@ pub enum Rule {
     /// A start of a unit that waits for a unit that has not merged, or that
     /// merged into another bolt that has not landed.
     WaitNotMerged,
+    /// A start of a unit that waits for planning, since an ended try of it had an
+    /// amendment that planning has not answered for in the plan.
+    UnitWaitsForPlanning,
     /// A next elaboration whose id names one already proposed.
     ElaborationExists,
     /// A next elaboration that covers an intent, by its name, whose next
@@ -166,7 +169,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 47] = [
+    pub const ALL: [Rule; 48] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -200,6 +203,7 @@ impl Rule {
         Rule::WaitsCircle,
         Rule::UnitWaitedFor,
         Rule::WaitNotMerged,
+        Rule::UnitWaitsForPlanning,
         Rule::ElaborationExists,
         Rule::IntentWaits,
         Rule::ElaborationUnknown,

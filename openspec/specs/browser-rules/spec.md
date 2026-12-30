@@ -355,11 +355,11 @@ The module's `due` SHALL take a standing and a list of what is known of its bolt
 
 ### Requirement: The module holds back a unit that waits for planning
 
-A host SHALL be able to give `due` a third text, a list of the amendments that the places of ended tries took, each `{ "launch", "amendment" }` with the event's whole `amendment`. A unit that waits for planning by one of them SHALL NOT be due. A host that leaves the text out says that no place took any.
+A host SHALL be able to give `due` a third text, a list of the amendments of ended tries, each `{ "launch", "amendment" }` with the event's whole `amendment`. A unit that waits for planning by one of them SHALL NOT be due. Where the host leaves the text out, the `amended` of its standing SHALL stand, by which `judge` and `judge_event` refuse the unit's start too.
 
 #### Scenario: A unit that is tried again after an amendment
 
-- **WHEN** a JavaScript host gives `due` a queued unit whose dropped try took an amendment that replaced a version which the unit names
+- **WHEN** a JavaScript host gives `due` a queued unit whose ended try had an amendment that replaced a version which the unit names
 - **THEN** `due` gives no `start_unit` of it, and gives it once the plan names the newer version
 
 ### Requirement: The module gives the brief of a unit's launch

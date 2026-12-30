@@ -504,7 +504,13 @@ answer of `rollway ask` names each such unit in `planned.amended`, and in
 `planned.left` each that changed while the run went on, whose rules wait for
 another run. Planning never splits, cancels or moves a unit that has started:
 where one needs that, the planning run asks the member, who ends the unit's
-place in Flume first. Where an amendment is refused, the claim waits again. On a
+place in Flume first. Where an amendment is refused for `follows`, `claims` or
+`made_by`, the claim waits again. Where it is refused for `landed` or `ended`, the
+claim does not wait for it. A unit that came back after a try with an amendment
+and is tried again then `waits for planning`, whether or not its place took the
+amendment: it starts by itself once an approved plan rests on the rule as it
+stands. Do not try it again. On a drive with no cloud, `rollway show <unit>` gives
+the `rollway ask` that has planning answer. On a
 drive with the cloud one more run answers for the unit by itself, and after that
 a member asks. On a drive with no cloud a member's next ask answers for it: its
 brief names each refused amendment in `refused_amendments`. Where the store does

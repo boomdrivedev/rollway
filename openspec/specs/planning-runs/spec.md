@@ -562,7 +562,7 @@ The find SHALL mark each open bolt of a due repository with a unit that names a 
 
 ### Requirement: The find sorts each due rule
 
-A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version or a started unit rests on another, and else left out. `found.json` SHALL give each unit that stays on another version with why no question asks of it: it came back, or a proposal waits in its repository. A rule of a unit that a sent-back part changes, moves or drops SHALL be changed where the unit is asked of at it, at whatever version.
+A rule SHALL be new where no unit in work or waiting for a yes names it, changed where one names it at another version, or a started unit or one that came back rests on another, and else left out. `found.json` SHALL give each unit that stays on another version with why no question asks of it: it came back, or a proposal waits in its repository. A rule of a unit that a sent-back part changes, moves or drops SHALL be changed where the unit is asked of at it, at whatever version.
 
 #### Scenario: A started unit
 
@@ -613,7 +613,7 @@ A rule SHALL be changed where a queued unit that waits for planning before it st
 
 ### Requirement: A question gives what an ended try was told
 
-The question of a queued unit that waits for planning before it starts again SHALL give in `amended_before` each amendment that its ended tries took, the oldest first, with the versions that it put the work on as `claims`, its `words` and its `change`. An amendment that the brief's `refused_amendments` names SHALL NOT count as taken. A keep SHALL answer for the unit as an amend does.
+The question of a queued unit that waits for planning before it starts again SHALL give in `amended_before` each amendment that its ended tries had, the oldest first, with the versions that it put the work on as `claims`, its `words` and its `change`. One that the brief's `refused_amendments` names SHALL NOT be among them. A keep SHALL answer for the unit as an amend does.
 
 #### Scenario: A unit that is tried again after an amendment
 

@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
-use rollway_rules::{Change, Taken};
+use rollway_rules::{Change, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -819,11 +819,12 @@ impl Held {
         )
     }
 
-    /// Each amendment that an ended try of a unit took and planning has not
-    /// answered for, where the brief names each that was refused.
-    fn taken_before(&self, brief: &Brief) -> Vec<Taken> {
+    /// The plan with each amendment of an ended try that planning has not answered
+    /// for, where the brief names each that was refused.
+    fn known(&self, brief: &Brief) -> rollway_rules::Standing {
         let refused = brief.refused_amendments.iter().cloned().collect();
-        started::taken_before(&self.standing, &self.amended, &refused)
+        let amended = self.standing.amended_tries(&self.amended, &refused);
+        self.standing.with_amended(&amended)
     }
 }
 
@@ -1067,18 +1068,18 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let held = Held::read(&store).await?;
     let started = held.started(&brief);
-    let taken = held.taken_before(&brief);
-    let again = held.standing.plan.units.iter();
-    let again = again.filter(|unit| held.standing.waits_for_planning(unit, &taken));
+    let known = held.known(&brief);
+    let again = known.plan.units.iter();
+    let own = |unit: &&Unit| known.waits_for_planning(unit) || unit.state == UnitState::CameBack;
+    let again = again.filter(own);
     let again = again.map(|unit| unit.id.clone()).collect();
-    let standing = resting(&held.standing, &started);
+    let standing = resting(&known, &started);
     let plans = held.plans_of(&brief, &standing);
     let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
     let (due, unplanned) = find::due(&brief, &plans, (&started, &again), &supersedes);
     let sorted = Sorted {
         due: &due,
         started: &started,
-        taken: &taken,
         supersedes: &supersedes,
     };
     let mut packets = find::packets(&brief, &standing, held.point, &held.answers, &sorted);

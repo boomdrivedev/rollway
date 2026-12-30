@@ -28,8 +28,8 @@ pub async fn status(host: &mut Host) -> Outcome {
         Ok((read, not_yet))
     });
     let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
-    let taken = amendments::before_now(host).await?;
-    let idle = Idle::of(host, &standing, &taken);
+    let standing = amendments::known(host, &standing).await?;
+    let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }
@@ -77,7 +77,7 @@ pub async fn status(host: &mut Host) -> Outcome {
             if let Some(bolt) = bolt.and_then(|bolt| plan.bolt(bolt)) {
                 waits.insert(0, branch(&bolt.name));
             }
-            let for_planning = standing.waits_for_planning(unit, &taken);
+            let for_planning = standing.waits_for_planning(unit);
             if for_planning {
                 waits.insert(0, "planning".to_owned());
             }

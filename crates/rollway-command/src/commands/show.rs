@@ -56,8 +56,8 @@ pub async fn show(host: &mut Host, given: Option<&str>, full: bool) -> Outcome {
         Ok(proposal) => proposal,
         Err((standing, found)) => {
             let found = found?;
-            let taken = amendments::before_now(host).await?;
-            return Ok(unit::shown(host, (&standing, &taken), &found));
+            let standing = amendments::known(host, &standing).await?;
+            return Ok(unit::shown(host, &standing, &found));
         }
     };
     let (over, client, ledger, not_yet) = read;

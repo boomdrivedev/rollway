@@ -1200,6 +1200,8 @@ pub fn standing<E: Display>(
         owners,
         tries,
         bolt_tries,
+        // The store proves none of them, so the caller says which there are.
+        amended: Vec::new(),
     };
     standing.normalize();
     Ok(standing)

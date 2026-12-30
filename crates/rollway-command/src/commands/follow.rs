@@ -54,7 +54,7 @@ use tokio::time::Instant;
 use weir_resident::children::Run;
 use weir_terminal::{LiveLine, Page};
 
-use super::amendments::Became;
+use super::amendments::{self, Became};
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
 use super::idle::Idle;
@@ -2168,6 +2168,9 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 None => why.clone(),
             },
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
+            None if standing.waits_for_planning(unit) => {
+                amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
+            }
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }

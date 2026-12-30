@@ -24,7 +24,7 @@ use rollway_rules::amendments::{
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{launch_id, Standing, Taken, Unit, UnitState};
+use rollway_rules::{launch_id, AmendedTry, Standing, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -37,7 +37,8 @@ use crate::boom;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
-use crate::planning::started::{started, taken_before};
+use crate::planning::find::same_rule;
+use crate::planning::started::started;
 use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
 
@@ -87,6 +88,13 @@ impl Judged {
         let words = self.words.as_deref().map(flume::plainly);
         let words = words.map_or_else(String::new, |words| format!(": {words}"));
         format!("the amendment {}{words}", self.id)
+    }
+
+    /// Whether it was refused for what it is, and not since its work was over.
+    fn cannot_stand(&self) -> bool {
+        let reasons = [Reason::Follows, Reason::Claims, Reason::MadeBy];
+        let mut reasons = reasons.iter().map(word_of);
+        self.answer == Became::Refused && reasons.any(|one| self.reason.as_ref() == Some(&one))
     }
 
     /// What became of it, in words.
@@ -220,13 +228,40 @@ pub(super) async fn looked(
         let plan = (reading.standing()?, reading.attempts()?);
         Ok(Some((amended, plan, reading.ledger())))
     });
-    let Some((amended, (standing, ran), ledger)) = read.await? else {
+    let Some((amended, plan, ledger)) = read.await? else {
         return Ok(Look {
             attempts: Vec::new(),
             ledger: None,
         });
     };
-    let drive = store.drive().as_str();
+    let of = (store.drive().as_str(), run);
+    let attempts = attempts(of, amended, &plan, clones, bolts, Judges::AsItEnded);
+    Ok(Look {
+        attempts,
+        ledger: Some(ledger),
+    })
+}
+
+/// How a look judges the amendments of an attempt that is over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Judges {
+    /// Each is refused, since that work takes no more.
+    AsItEnded,
+    /// Each by what it is, as if the attempt's place were open still.
+    AsItWorked,
+}
+
+/// Each attempt of `amended`, the amendments of the drive's store in its order,
+/// with what flume and Boom say of it, where the plan gives where each attempt
+/// ran.
+fn attempts(
+    (drive, run): (&str, &dyn Run),
+    amended: Vec<WorkAttemptAmended>,
+    (standing, ran): &(Standing, BTreeMap<String, Vec<Ran>>),
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+    judges: Judges,
+) -> Vec<Attempt> {
     let records_unread = records(run, drive, bolts).err();
     let planning_runs = bolts.places.all_of(KIND).map(|place| PlanningRun {
         place: place.to_owned(),
@@ -240,7 +275,7 @@ pub(super) async fn looked(
     for ((unit_id, launch), written) in by_attempt(amended) {
         let unit = standing.plan.unit(&unit_id);
         let ran = ran.get(&unit_id).map_or(&[][..], Vec::as_slice);
-        let at = stands((drive, &standing), unit, &launch, ran, &bolts.places);
+        let at = stands((drive, standing), unit, &launch, ran, &bolts.places);
         let mut attempt = Attempt {
             unit: unit.map_or_else(|| unknown(&unit_id), Named::of),
             is_known: at.is_known,
@@ -257,10 +292,13 @@ pub(super) async fn looked(
                 accepts: Vec::new(),
             },
             // Only flume's records say which place a launch made, and so what
-            // the place of work that is over took.
-            unread: records_unread
-                .clone()
-                .filter(|_| !is_over(at.stands) || at.is_known && at.place.is_none()),
+            // the place of work that is over took. They say too which planning
+            // runs there are.
+            unread: records_unread.clone().filter(|_| {
+                judges == Judges::AsItWorked
+                    || !is_over(at.stands)
+                    || at.is_known && at.place.is_none()
+            }),
             claims_unread: BTreeMap::new(),
             launch,
         };
@@ -282,15 +320,22 @@ pub(super) async fn looked(
                 Err(why) => attempt.unread = Some(why),
             }
         }
-        if attempt.unread.is_none() && !is_over(at.stands) {
+        let as_it_worked = judges == Judges::AsItWorked && at.is_known;
+        if as_it_worked {
+            attempt.works_again();
+        }
+        if attempt.unread.is_none() && !is_over(attempt.given.attempt.stands) {
             boom.reads(run, drive, &mut attempt);
+        }
+        if as_it_worked {
+            // A version that a later one replaced since was in force.
+            let versions = attempt.given.versions.iter_mut();
+            let replaced = versions.filter(|version| version.status == "superseded");
+            replaced.for_each(|version| version.status = "accepted".to_owned());
         }
         attempts.push(attempt);
     }
-    Ok(Look {
-        attempts,
-        ledger: Some(ledger),
-    })
+    attempts
 }
 
 /// Gives `bolts` flume's records from their start, where it does not have them,
@@ -305,91 +350,74 @@ fn records(run: &dyn Run, drive: &str, bolts: &mut Bolts) -> Result<(), String> 
     Ok(())
 }
 
-/// Each amendment that the place of an ended try took, of a unit that came back
-/// or is queued again, and for which planning has not answered. The unit starts
-/// again only once it has ([`Standing::waits_for_planning`]).
+/// The id of each amendment of an ended try that was refused for what it is,
+/// `follows`, `claims` or `made_by`, of a unit that came back or is queued again.
+/// Each other one has its unit wait for planning before it starts again
+/// ([`Standing::amended_tries`]), whether or not a place took it: one whose
+/// launch was refused, or whose place ended before it, is lost in the same way.
 ///
-/// flume says what a place took. What does not read counts as taken, so that no
-/// unit starts on words that its branch may be past. A drive with the cloud runs
-/// its places elsewhere, so there each amendment of an ended try counts. flume is
+/// Each is judged as if its try worked still. What does not read refuses nothing,
+/// so that no unit starts on words that its branch may be past. On a drive with
+/// the cloud the broker judges them, so there none is given. flume and Boom are
 /// asked only where such a unit has an amendment, and the store is shut meanwhile.
 /// `bolts` keeps what each place took, so that a follow asks for it once.
-pub(super) async fn before(
+pub(super) async fn refused_before(
     (store, run): (&DriveStore, &dyn Run),
     clones: &mut Clones,
     bolts: &mut Bolts,
-) -> Result<Vec<Taken>, String> {
+) -> Result<BTreeSet<String>, String> {
+    if store.syncing().is_some() {
+        return Ok(BTreeSet::new());
+    }
     let read = store.reading(|reading| {
-        let amended = reading.amendments()?;
+        let mut amended = reading.amendments()?;
         if amended.is_empty() {
             return Ok(None);
         }
         let standing = reading.standing()?;
-        let written = taken_before(&standing, &amended, &BTreeSet::new());
-        if written.is_empty() {
+        let ended = standing.amended_tries(&amended, &BTreeSet::new());
+        if ended.is_empty() {
             return Ok(None);
         }
-        Ok(Some((written, standing, reading.attempts()?)))
+        let is_of = |one: &WorkAttemptAmended| ended.iter().any(|try_| try_.launch == one.launch.0);
+        amended.retain(is_of);
+        let plan = (standing, reading.attempts()?);
+        Ok(Some((amended, plan, reading.ledger())))
     });
-    let Some((mut written, standing, ran)) = read.await? else {
-        return Ok(Vec::new());
+    let Some((amended, plan, ledger)) = read.await? else {
+        return Ok(BTreeSet::new());
     };
-    if store.syncing().is_some() {
-        return Ok(written);
-    }
-    let drive = store.drive().as_str();
-    let is_unread = records(run, drive, bolts).is_err();
-    let mut kept = None;
-    let mut by_launch: BTreeMap<String, Option<BTreeSet<String>>> = BTreeMap::new();
-    for one in &written {
-        if by_launch.contains_key(&one.launch) {
-            continue;
-        }
-        let is_of = |unit: &&Unit| {
-            let mut tries = standing.tries(&unit.id).iter();
-            tries.any(|each| each.launch == one.launch)
-        };
-        let unit = standing.plan.units.iter().find(is_of);
-        let ran = unit.and_then(|unit| ran.get(&unit.id));
-        let ran = ran.map_or(&[][..], Vec::as_slice);
-        let at = stands((drive, &standing), unit, &one.launch, ran, &bolts.places);
-        let took = if is_unread && at.place.is_none() {
-            None
-        } else {
-            let launch = &one.launch;
-            taken(run, unit, &at, launch, clones, bolts, &mut kept, drive).ok()
-        };
-        let took = took.map(|(took, _)| took.into_iter().map(|each| each.id).collect());
-        by_launch.insert(one.launch.clone(), took);
-    }
-    written.retain(|one| {
-        let took = by_launch.get(&one.launch).and_then(Option::as_ref);
-        took.is_none_or(|took| took.contains(&one.amendment.id))
-    });
-    Ok(written)
+    let of = (store.drive().as_str(), run);
+    let look = Look {
+        attempts: attempts(of, amended, &plan, clones, bolts, Judges::AsItWorked),
+        ledger: Some(ledger),
+    };
+    let refused = look.given().into_iter().filter(Judged::cannot_stand);
+    Ok(refused.map(|each| each.id).collect())
 }
 
-/// [`before`], of a command that knows nothing of the drive's places yet.
-pub(super) async fn before_now(host: &Host) -> Result<Vec<Taken>, Refused> {
+/// `standing`, the plan of the host's store, with the amendments of ended tries
+/// for which planning has not answered, of a command that knows nothing of the
+/// drive's places yet. The rules then start no unit that waits for planning.
+pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Standing, Refused> {
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-    let read = before((&host.store, &*host.run), &mut clones, &mut bolts);
-    read.await.map_err(Refused::Words)
+    let refused = refused_before((&host.store, &*host.run), &mut clones, &mut bolts);
+    let refused = refused.await.map_err(Refused::Words)?;
+    let read = host.store.reading(|reading| reading.amendments()).await;
+    let written = read.map_err(Refused::Words)?;
+    Ok(standing.with_amended(&standing.amended_tries(&written, &refused)))
 }
 
 /// Why `unit` of `standing` does not start again, and what lets it go on, where it
-/// waits for planning by `taken`; none where it does not. Nobody is to try it
+/// waits for planning; none where it does not. Nobody is to try it
 /// again. On a drive with no cloud a planning run starts by an ask alone, whose
 /// command the words end with.
-pub(super) fn waits_for_planning(
-    host: &Host,
-    standing: &Standing,
-    unit: &Unit,
-    taken: &[Taken],
-) -> Option<String> {
-    if !standing.waits_for_planning(unit, taken) {
+pub(super) fn waits_for_planning(host: &Host, standing: &Standing, unit: &Unit) -> Option<String> {
+    if !standing.waits_for_planning(unit) {
         return None;
     }
-    let why = "it waits for planning, since a rule of it changed while its last try worked; \
+    let why =
+        "it waits for planning, since a rule of it changed while an earlier try had its work; \
                it starts by itself once its plan rests on the rule as it stands";
     let mut proposals = standing.proposals.iter();
     if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
@@ -399,8 +427,8 @@ pub(super) fn waits_for_planning(
     if host.store.syncing().is_some() {
         return Some(why.to_owned());
     }
-    let taken = standing.unanswered(unit, taken).into_iter();
-    let pairs = taken.flat_map(|one| &one.amendment.claims);
+    let amended = standing.unanswered(unit).into_iter();
+    let pairs = amended.flat_map(|one| &one.amendment.claims);
     let name = |cited: &str| cited.split('@').next().unwrap_or_default().to_owned();
     let rules: BTreeSet<String> = pairs.map(|pair| name(&pair.claim)).collect();
     let rules: Vec<String> = rules.into_iter().collect();
@@ -409,8 +437,8 @@ pub(super) fn waits_for_planning(
 }
 
 /// The id of each amendment that was refused, of the present attempts of the
-/// started units of `repository`, and of each that the place of an ended try did
-/// not take, of its units that are to start again, for the brief of a planning run of a drive with
+/// started units of `repository` and of the ended tries of its units that are to
+/// start again, for the brief of a planning run of a drive with
 /// no cloud (a-planning-launch-reads-the-drive-only-through-its-brief). So the
 /// run takes a unit to rest on what `rollway status` does.
 ///
@@ -441,8 +469,8 @@ pub(crate) async fn refused_in(
     );
     let of_repository = started.iter().filter(|one| one.repository == repository);
     let present: BTreeSet<&String> = of_repository.flat_map(|one| &one.amended).collect();
-    let ended = taken_before(&standing, &amended, &BTreeSet::new());
-    let is_of_repository = |one: &&Taken| {
+    let ended = standing.amended_tries(&amended, &BTreeSet::new());
+    let is_of_repository = |one: &AmendedTry| {
         let units = standing.plan.units.iter();
         let mut units = units.filter(|unit| unit.repository == repository);
         units.any(|unit| {
@@ -450,31 +478,21 @@ pub(crate) async fn refused_in(
             tries.any(|each| each.launch == one.launch)
         })
     };
-    let ended: Vec<&Taken> = ended.iter().filter(is_of_repository).collect();
-    if present.is_empty() && ended.is_empty() {
-        return Ok(Vec::new());
-    }
+    let ended = ended.into_iter().filter(is_of_repository);
+    let ended: Vec<String> = ended.map(|one| one.amendment.id).collect();
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-    let mut not_taken = Vec::new();
+    let mut refused = Vec::new();
+    if !present.is_empty() {
+        let look = looked((store, run), &mut clones, &mut bolts).await?;
+        let given = look.given().into_iter();
+        let given = given.filter(|each| each.cannot_stand() && present.contains(&each.id));
+        refused.extend(given.map(|each| each.id));
+    }
     if !ended.is_empty() {
-        let took = before((store, run), &mut clones, &mut bolts).await?;
-        let is_taken = |id: &str| took.iter().any(|one| one.amendment.id == id);
-        let ended = ended.iter().map(|one| one.amendment.id.clone());
-        not_taken.extend(ended.filter(|id| !is_taken(id)));
+        let before = refused_before((store, run), &mut clones, &mut bolts).await?;
+        refused.extend(ended.into_iter().filter(|id| before.contains(id)));
     }
-    if present.is_empty() {
-        return Ok(not_taken);
-    }
-    let look = looked((store, run), &mut clones, &mut bolts).await?;
-    let cannot_stand = [Reason::Follows, Reason::Claims, Reason::MadeBy];
-    let cannot_stand = cannot_stand.map(|reason| Some(word_of(&reason)));
-    let refused = look.given().into_iter().filter(|each| {
-        each.answer == Became::Refused
-            && cannot_stand.contains(&each.reason)
-            && present.contains(&each.id)
-    });
-    not_taken.splice(0..0, refused.map(|each| each.id));
-    Ok(not_taken)
+    Ok(refused)
 }
 
 /// The unit `id`, which the plan does not have.
@@ -626,6 +644,24 @@ impl Boom {
 }
 
 impl Attempt {
+    /// Has it judged as if its place were open still. The plan can have answered
+    /// for one rule of an amendment and not for another, so the unit rests again
+    /// on each version of a rule of it that one of the amendments replaced.
+    fn works_again(&mut self) {
+        let attempt = &mut self.given.attempt;
+        attempt.stands = Stands::Open;
+        let written = self.given.amendments.iter();
+        let pairs = written.flat_map(|written| &written.amendment.claims);
+        let rests: Vec<String> = pairs.map(|pair| pair.replaces.clone()).collect();
+        for replaced in rests {
+            let mut held = attempt.claims.iter();
+            if held.any(|claim| same_rule(claim, &replaced)) && !attempt.claims.contains(&replaced)
+            {
+                attempt.claims.push(replaced);
+            }
+        }
+    }
+
     /// The answer to each of its amendments that its place did not take. Where
     /// something did not read, an amendment that needs it waits with those
     /// words.
@@ -1509,7 +1545,8 @@ mod tests {
 
     /// The host of a plan whose one unit, 1, was tried again after its first try
     /// ended with nothing merged. Planning wrote the amendment 1 for that try,
-    /// and a pass handed it to flume before the end where `is_taken`.
+    /// and a pass handed it to flume before the end where `is_taken`, and else the
+    /// place ended before it.
     async fn tried_again(kit: &Kit, is_taken: bool) -> (Host, Programs) {
         let (mut host, programs) = planned(kit, 1, 1).await;
         if is_taken {
@@ -1525,7 +1562,7 @@ mod tests {
         (host, programs)
     }
 
-    /// A unit whose ended try took an amendment is tried again: no pass starts it,
+    /// A unit whose ended try had an amendment is tried again: no pass starts it,
     /// and each command that shows the plan says that it waits for planning. Once a
     /// plan that answers for it is approved it starts by itself, with that plan's
     /// words and none that it had before.
@@ -1595,45 +1632,103 @@ mod tests {
         });
     }
 
-    /// A unit whose ended try took no amendment starts at once, also where one was
-    /// written for that try and no place took it. That one is named to planning as
-    /// refused.
+    /// Whether the unit 1 of the host's plan waits for planning.
+    async fn waits(host: &Host) -> bool {
+        let read = host.store.reading(|reading| reading.standing()).await;
+        let standing = known(host, &read.unwrap()).await.unwrap();
+        standing.waits_for_planning(standing.plan.unit(&id(0xc1)).unwrap())
+    }
+
+    /// A unit whose ended try had an amendment that no place took waits as one
+    /// whose place took it: the place ended first, or flume refused the launch.
+    /// The amendment isn't named to planning as refused.
     #[test]
-    fn a_unit_tried_again_that_took_no_amendment() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, _) = tried_again(&kit, false).await;
-            assert!(before_now(&host).await.unwrap().is_empty());
+    fn a_unit_tried_again_whose_amendment_no_place_took() {
+        async fn is_held(mut host: Host, programs: &Programs) {
+            assert!(waits(&host).await);
             let refused = refused_in(&host.store, &*host.run, ROLLWAY).await;
-            assert_eq!(refused.unwrap(), [id(0x61)]);
+            assert_eq!(refused.unwrap(), Vec::<String>::new());
+            programs.state().launched.clear();
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answer.json["started"], json!([]));
+            let why = answer.json["not_started"][0]["why"].as_str().unwrap();
+            assert!(why.starts_with("it waits for planning"), "{why}");
+            assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = tried_again(&kit, false).await;
+            is_held(host, &programs).await;
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = not_confirmed(&kit).await;
+            programs.state().is_launch_down = false;
+            programs.state().refuses_launch = Some("the disk is full");
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["came_back"][0]["name"], name(1));
+            programs.state().refuses_launch = None;
+            retried(&host, 1, 1).await;
+            is_held(host, &programs).await;
         });
     }
 
-    /// Where flume does not say what an ended try's place took, its amendment counts
-    /// as taken, so the unit waits. A drive with no such amendment asks flume
+    /// A version that a later one replaced since the amendment was written was in
+    /// force, so the amendment counts.
+    #[test]
+    fn a_unit_tried_again_whose_amendment_is_of_a_replaced_version() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = tried_again(&kit, false).await;
+            let of = claim(1, 2).split_once('@').unwrap().0.to_owned();
+            programs.state().stands.insert(of, "superseded");
+            assert!(waits(&host).await);
+        });
+    }
+
+    /// An amendment that was refused for what it is holds no unit back, so the unit
+    /// starts at once, and planning is told of it as refused: one that no planning
+    /// run made, one that does not follow the last, and one of a claim that no
+    /// member accepted.
+    #[test]
+    fn a_unit_tried_again_whose_amendment_was_refused() {
+        let forged = |change: fn(&mut Value)| {
+            let mut written = amendment(1, None, 1);
+            change(&mut written);
+            written
+        };
+        for written in [
+            forged(|one| one["made_by"] = json!("0".repeat(32))),
+            forged(|one| one["follows"] = json!(id(0x69))),
+            forged(|one| one["claims"][0]["claim"] = json!(claim(2, 2))),
+        ] {
+            kit::run(Setup::default(), |kit| async move {
+                let (mut host, programs) = planned(&kit, 1, 1).await;
+                amends(&kit, 1, 1, &written).await;
+                ends(&host, &programs, 1, 1, "dropped").await;
+                retried(&host, 1, 1).await;
+                assert!(!waits(&host).await, "{written}");
+                let refused = refused_in(&host.store, &*host.run, ROLLWAY).await;
+                assert_eq!(refused.unwrap(), [id(0x61)], "{written}");
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["started"][0]["name"], name(1), "{written}");
+            });
+        }
+    }
+
+    /// Where flume does not say what is behind the amendment of an ended try, it
+    /// counts, so the unit waits. A drive with no such amendment asks flume
     /// nothing.
     #[test]
-    fn what_an_ended_try_took_that_does_not_read() {
+    fn what_is_behind_an_ended_trys_amendment_does_not_read() {
         kit::run(Setup::default(), |kit| async move {
-            let (host, _) = tried_again(&kit, false).await;
-            let silent = Scripted::default();
-            let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-            let read = before((&host.store, &silent), &mut clones, &mut bolts);
-            let ids: Vec<String> = read
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|one| one.amendment.id)
-                .collect();
-            assert_eq!(ids, [id(0x61)]);
+            let (mut host, _) = tried_again(&kit, false).await;
+            host.run = Box::new(Scripted::default());
+            assert!(waits(&host).await);
         });
         kit::run(Setup::default(), |kit| async move {
             let (host, programs) = planned(&kit, 1, 1).await;
             ends(&host, &programs, 1, 1, "dropped").await;
             retried(&host, 1, 1).await;
             programs.forgets_calls();
-            assert!(before_now(&host).await.unwrap().is_empty());
+            assert!(!waits(&host).await);
             assert_eq!(programs.calls(""), Vec::<String>::new());
         });
     }

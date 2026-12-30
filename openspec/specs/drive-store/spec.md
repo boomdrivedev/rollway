@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v1.RepositoriesPlanned`, the start of the plan's work, an amendment of that work and the events of a bolt's branch and merge read as no act, and each example of each other event reads as the act of its event
+- **THEN** `v1.RepositoriesPlanned`, an amendment of that work and the events of a bolt's branch and merge read as no act, and each example of each other event reads as the act of its event
+
+### Requirement: An amendment's words may name a path
+
+The store SHALL take an amendment whose words, or whose text of what to change, name a file or a folder of a computer by its whole path, and SHALL keep them as they were written. It SHALL refuse one that holds a secret in either.
+
+#### Scenario: A unit whose words name a path
+
+- **WHEN** planning amends a started unit whose words name a file by its whole path
+- **THEN** the store takes the amendment, with that path in its words
 
 ### Requirement: The store holds each ask for a bolt's merge by its number
 

@@ -37,8 +37,8 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let taken = amendments::before_now(host).await?;
-    let idle = Idle::of(host, &standing, &taken);
+    let standing = amendments::known(host, &standing).await?;
+    let idle = Idle::of(host, &standing);
     if let Some(idle) = &idle {
         idle.tell(host);
     }

@@ -536,7 +536,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
-        | Rule::WaitNotMerged => Some(PLAN),
+        | Rule::WaitNotMerged
+        | Rule::UnitWaitsForPlanning => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers

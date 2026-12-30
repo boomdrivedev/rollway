@@ -243,10 +243,7 @@ fn a_turn_comes_once_the_other_bolt_has_landed() {
     let waits = in_state(unit(WAITS, Some(NEXT), "waits", &[BASE]), "queued");
     let mut standing = planned(&[waits]);
     let turn = |standing: &Standing| -> Vec<String> {
-        turns(standing, &[])
-            .iter()
-            .map(|unit| unit.id.clone())
-            .collect()
+        turns(standing).iter().map(|unit| unit.id.clone()).collect()
     };
     let refusal = refuses(&standing, "v1.UnitStarted", start(WAITS));
     assert_eq!(refusal.rule, Rule::WaitNotMerged);

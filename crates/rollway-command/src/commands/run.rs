@@ -32,7 +32,7 @@
 //! ([`crate::background`]), so a `rollway run` beside one says that a run is
 //! at work, and makes none.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
@@ -42,7 +42,7 @@ use rollway_rules::records::{
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Serves,
-    Standing, Taken as TakenBefore, Unit, UnitState,
+    Standing, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -200,7 +200,7 @@ pub(super) async fn pass(
         drive: drive.clone(),
         standing,
         runs,
-        taken: Vec::new(),
+        refused: BTreeSet::new(),
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -240,8 +240,9 @@ pub(super) async fn pass(
     pass.wrote(taken);
     // Also of each unit that came back, which a member can have tried again
     // before this pass starts anything.
-    let before = amendments::before((&host.store, &*host.run), clones, bolts).await;
-    plan.taken = before.map_err(Refused::Words)?;
+    let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
+    plan.refused = refused.map_err(Refused::Words)?;
+    plan.amended();
 
     let closes = bolts.closes(&plan.standing, &plan.runs.entered);
     let closes: Vec<_> = closes
@@ -562,9 +563,10 @@ pub(super) struct Plan {
     pub(super) drive: String,
     pub(super) standing: Standing,
     pub(super) runs: Runs,
-    /// The amendments that the places of ended tries took, as the pass read
-    /// them, by which a unit waits for planning before it starts again.
-    pub(super) taken: Vec<TakenBefore>,
+    /// The ids of the amendments of ended tries that were refused for what they
+    /// are, as the pass read them once. Each other one has its unit wait for
+    /// planning, also one that was written since.
+    pub(super) refused: BTreeSet<String>,
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -745,9 +747,18 @@ impl Named {
 }
 
 impl Plan {
+    /// Gives the plan the amendments of its ended tries, so that the rules start
+    /// no unit that waits for planning.
+    fn amended(&mut self) {
+        let amended = self
+            .standing
+            .amended_tries(&self.runs.amended, &self.refused);
+        self.standing.amended = amended;
+    }
+
     /// What is due, where `places` is what is known of the bolts.
     pub(super) fn due(&self, places: &[BoltPlace]) -> Vec<Due> {
-        due(&self.standing, places, &self.taken)
+        due(&self.standing, places)
     }
 
     /// Each queued unit whose bolt has landed without it, with what a person
@@ -772,7 +783,7 @@ impl Plan {
             bolt.is_none_or(|bolt| bolt.is_open())
         });
         let waits = units.filter_map(|unit| {
-            let why = amendments::waits_for_planning(host, &self.standing, unit, &self.taken)?;
+            let why = amendments::waits_for_planning(host, &self.standing, unit)?;
             Some((Named::of(unit), why))
         });
         waits.collect()
@@ -961,13 +972,14 @@ impl Plan {
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
         let read = host.store.reading(|reading| reading.plan()).await?;
         (self.standing, self.runs) = read;
+        self.amended();
         Ok(())
     }
 
     /// Why nothing is asked of flume for `unit`, which was due as an earlier
     /// read of the plan gave it, now that the plan stands as it does; none
     /// where it is due as it was. `places` is what is known of the bolts.
-    fn passed_over(&self, unit: &Unit, places: &[BoltPlace]) -> Option<String> {
+    fn passed_over(&self, host: &Host, unit: &Unit, places: &[BoltPlace]) -> Option<String> {
         let Some(now) = self.standing.plan.unit(&unit.id) else {
             return Some(DROPPED.to_owned());
         };
@@ -984,6 +996,9 @@ impl Plan {
             }
             UnitState::Queued if now != unit => {
                 format!("it was changed in the plan {before}, so a later pass starts it as it stands now")
+            }
+            UnitState::Queued if self.standing.waits_for_planning(now) => {
+                return amendments::waits_for_planning(host, &self.standing, now);
             }
             UnitState::Queued => {
                 let is_due = self.due(places).contains(&Due::StartUnit(unit.id.clone()));
@@ -1066,7 +1081,7 @@ impl Plan {
     ) -> Result<(), String> {
         let read = self.read_again(host).await;
         read.map_err(|why| unread_plan(&why))?;
-        if let Some(why) = self.passed_over(unit, places) {
+        if let Some(why) = self.passed_over(host, unit, places) {
             return Err(why);
         }
         let attempt = self.standing.tries(&unit.id).len() + 1;
@@ -1503,7 +1518,7 @@ pub(super) mod tests {
             drive: "local".into(),
             standing,
             runs,
-            taken: Vec::new(),
+            refused: BTreeSet::new(),
         }
     }
 
@@ -1553,7 +1568,28 @@ pub(super) mod tests {
 mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
-    use crate::commands::support::{id, CLAIM};
+    use crate::commands::support::{self, id, CLAIM, PLACE};
+    use weir_resident::kit::{self, Setup};
+
+    /// Has the unit 1 of `plan` be tried again after a try that had an amendment.
+    fn amended_before(plan: &mut Plan) {
+        let launch = launch_id("local", WorkType::Unit, &id(0xc1), 1);
+        let ended = json!({
+            "launch": launch, "outcome": "dropped", "words": null, "head": null, "asked": null,
+        });
+        let ended = serde_json::from_value(ended).unwrap();
+        plan.standing.tries.insert(id(0xc1), vec![ended]);
+        let amended = json!({
+            "unit": id(0xc1), "launch": launch, "host": null, "at": super::tests::LATER,
+            "amendment": {
+                "id": id(0x61), "follows": null, "made_by": PLACE,
+                "claims": [{"claim": "a-newer-rule@222222222222", "replaces": CLAIM}],
+                "words": "The new words.", "change": "What to change.",
+            },
+        });
+        plan.runs.amended = vec![serde_json::from_value(amended).unwrap()];
+        plan.amended();
+    }
 
     fn launch(plan: &Plan, unit: &Unit) -> Launch {
         let folder = PathBuf::from("/clones/rollway");
@@ -1645,7 +1681,7 @@ mod launches {
     #[test]
     fn a_unit_that_is_due_no_more() {
         type Change = fn(&mut Plan);
-        let cases: [(Change, Option<&str>); 6] = [
+        let cases: [(Change, Option<&str>); 7] = [
             (|_| {}, None),
             (
                 |plan| plan.standing.plan.units[0].state = UnitState::Dropped,
@@ -1667,23 +1703,27 @@ mod launches {
                 |plan| plan.standing.plan.units[0].state = UnitState::Started,
                 Some("the plan holds it as started"),
             ),
+            (amended_before, Some("it waits for planning")),
         ];
-        for (changes, why) in cases {
-            let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other-bolt")];
-            let mut plan = plan(bolts, vec![unit(1, Some(1), "first", &[])]);
-            let places = [1, 2].map(|n| BoltPlace {
-                bolt: id(0xb0 + n),
-                stage: BoltStage::BranchCreated,
-                head_commit: None,
-            });
-            let read = plan.standing.plan.units[0].clone();
-            changes(&mut plan);
-            let said = plan.passed_over(&read, &places);
-            match why {
-                None => assert_eq!(said, None),
-                Some(why) => assert!(said.as_ref().unwrap().starts_with(why), "{said:?}"),
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            for (changes, why) in cases {
+                let bolts = vec![bolt(1, "the-bolt"), bolt(2, "other-bolt")];
+                let mut plan = plan(bolts, vec![unit(1, Some(1), "first", &[])]);
+                let places = [1, 2].map(|n| BoltPlace {
+                    bolt: id(0xb0 + n),
+                    stage: BoltStage::BranchCreated,
+                    head_commit: None,
+                });
+                let read = plan.standing.plan.units[0].clone();
+                changes(&mut plan);
+                let said = plan.passed_over(&host, &read, &places);
+                match why {
+                    None => assert_eq!(said, None),
+                    Some(why) => assert!(said.as_ref().unwrap().starts_with(why), "{said:?}"),
+                }
             }
-        }
+        });
     }
 
     /// The launch of a unit with no bolt names the branch that its start holds.

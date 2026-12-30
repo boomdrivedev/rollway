@@ -48,7 +48,7 @@
       "head_commit": null
     }
   ],
-  "taken": [
+  "amended": [
     {
       "launch": "lch-00000000000000000000000000000002",
       "amendment": {

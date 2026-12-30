@@ -467,7 +467,7 @@ A queued unit's line SHALL say `waits for planning` before anything else that it
 
 #### Scenario: A unit that waits for planning
 
-- **WHEN** a unit whose ended try took an amendment is tried again, and planning has not answered
+- **WHEN** a unit whose ended try had an amendment is tried again, and planning has not answered
 - **THEN** `rollway plan` gives its line as `waits for planning`, `rollway status` says that it waits for `planning`, `rollway show` says why, and none says that a run would start it
 
 ### Requirement: The JSON of a unit says whether it waits for planning

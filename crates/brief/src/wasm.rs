@@ -51,7 +51,7 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// rule's `intents` too. A repository that `judged` does not name is read as
 /// one in which the rule does not hold. An entry of `units` can give the
 /// `state` of its one unit, as `queued`, `waits-for-planning` for one
-/// that is tried again after its place took an amendment and that the rules'
+/// that is tried again after a try that had an amendment and that the rules'
 /// `due` holds back for it, `started`, `came-back`, `merged`,
 /// `dropped`, or `sent-back` for one that a proposal adds or changes in a part
 /// whose send back stands. `proposal_waits_in` can give each repository of
@@ -80,7 +80,14 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 ///
 /// A rule `waits` while a started unit rests on another version of it, or on a
 /// claim of `supersedes`, whatever unit names the rule and whatever proposal
-/// waits. Once two runs took it, it is `later` until `a-member-asks`.
+/// waits. So it does while a unit that `waits-for-planning` does, unless a
+/// proposal waits there. Once two runs took it, it is `later` until
+/// `a-member-asks`. An entry of `units` can give `since`, when its started unit
+/// started or its unit that `waits-for-planning` was tried again, and an entry of
+/// `runs` can give `began_at`, both in RFC 3339: of those runs, only the ones that
+/// began since the newest such unit did are then counted. While a unit that
+/// `came-back` rests on another version, and no such unit does, the rule is
+/// `later` until `a-started-unit-has-ended`, whatever took it.
 ///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
 /// }], "starts_at", "rules": [{ "rule", "repository", "is", "held" }] }`:

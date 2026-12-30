@@ -1,4 +1,4 @@
-use rollway_rules::{Approval, BoltState, Does, Proposal, ProposedUnit, Try, TryEnd};
+use rollway_rules::{AmendedTry, Approval, BoltState, Does, Proposal, ProposedUnit, Try, TryEnd};
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Kit, Setup};
 
@@ -23,7 +23,6 @@ struct Made {
     over: Vec<PassedOver>,
     is_slow: bool,
     idle: Option<String>,
-    taken: Vec<Taken>,
 }
 
 impl Made {
@@ -45,7 +44,6 @@ impl Made {
             over: Vec::new(),
             is_slow: false,
             idle: None,
-            taken: Vec::new(),
         }
     }
 
@@ -56,7 +54,6 @@ impl Made {
     fn on(&self, on_drive: &dyn Fn(&str) -> String) -> Glance {
         Glance::of(&Given {
             standing: &self.standing,
-            taken: &self.taken,
             merged: &self.merged,
             landed: &self.landed,
             stands: &self.stands,
@@ -161,7 +158,7 @@ fn lines(glance: &Glance) -> Vec<(&str, &str)> {
     lines.map(|line| (&*line.title, &*line.note)).collect()
 }
 
-/// A queued unit whose ended try took an amendment that planning has not answered
+/// A queued unit whose ended try had an amendment that planning has not answered
 /// says that it waits for planning, and nothing of it waits for the person.
 #[test]
 fn a_unit_that_waits_for_planning() {
@@ -182,7 +179,7 @@ fn a_unit_that_waits_for_planning() {
         "words": "The new words.", "change": "What to change.",
     });
     let amendment = serde_json::from_value(amendment).unwrap();
-    made.taken = vec![Taken { launch, amendment }];
+    made.standing.amended = vec![AmendedTry { launch, amendment }];
     let glance = made.glance();
     assert_eq!(lines(&glance), [("again", "waits for planning")]);
     assert_eq!(glance.waits, []);

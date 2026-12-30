@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use rollway_rules::{Bolt, BoltState, Plan, Standing, Taken, Unit, UnitState};
+use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
@@ -80,13 +80,8 @@ pub(super) fn or_unit(
 }
 
 /// The answer of `found`, a unit of `standing`, with the intents of its
-/// claims as the host's `boom` gives them. `taken` are the amendments that the
-/// places of ended tries took.
-pub(super) fn shown(
-    host: &Host,
-    (standing, taken): (&Standing, &[Taken]),
-    found: &Found,
-) -> Answer {
+/// claims as the host's `boom` gives them.
+pub(super) fn shown(host: &Host, standing: &Standing, found: &Found) -> Answer {
     let plan = &standing.plan;
     let mut units = plan.units.iter();
     let unit = units.find(|unit| unit.id == found.unit);
@@ -114,7 +109,7 @@ pub(super) fn shown(
             stands: stands.as_ref(),
             is_slow: unanswered.is_any(),
             approvals: &found.approvals,
-            waits_for_planning: waits_for_planning(host, standing, unit, taken),
+            waits_for_planning: waits_for_planning(host, standing, unit),
         },
         &found.merges,
         &found.over,

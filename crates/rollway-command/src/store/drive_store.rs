@@ -147,7 +147,7 @@ pub struct MergeAsk {
 
 /// What the store holds of the runs of the plan's units beside the
 /// standing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default)]
 pub struct Runs {
     /// The launch or the place, and the branch, of each started unit, by its
     /// id.
@@ -158,6 +158,9 @@ pub struct Runs {
     pub earlier: Vec<(String, Started)>,
     /// The newest ask for the merge of each bolt, by its id.
     pub merge_asks: BTreeMap<String, MergeAsk>,
+    /// Each amendment of a unit's attempt, in the store's order
+    /// ([`Reading::amendments`]).
+    pub amended: Vec<v1::WorkAttemptAmended>,
 }
 
 /// What the store holds of where one attempt of a unit ran.
@@ -934,6 +937,7 @@ impl Reading<'_> {
     pub fn runs(&self) -> Result<Runs, String> {
         let mut runs = Runs {
             merge_asks: self.merge_asks()?,
+            amended: self.amendments()?,
             ..Runs::default()
         };
         for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {

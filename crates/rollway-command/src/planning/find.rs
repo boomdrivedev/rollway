@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::{Brief, Claim};
 use rollway_rules::waiting::{self, Until};
-use rollway_rules::{Standing, Taken, UnitState};
+use rollway_rules::{Standing, UnitState};
 use serde::{Deserialize, Serialize};
 
 use super::kinds::Runs;
@@ -229,8 +229,9 @@ fn behind<'a>(
 /// rules superseded.
 ///
 /// Each unit of `started` that rests on another version makes the rule changed,
-/// whatever else covers it, since each needs its own answer. So does each that
-/// waits for planning before it starts again, those of `again`, by their ids.
+/// whatever else covers it, since each needs its own answer. So does each of
+/// `again`, by its id: one that waits for planning before it starts again, and one
+/// that came back, which stays until a member answers for it.
 ///
 /// A unit that the waiting proposal touches counts as the proposal leaves it
 /// and as the plan holds it, since either can stand once the proposal has
@@ -322,9 +323,6 @@ pub struct Sorted<'a> {
     /// The due rules, as [`due`] sorts them.
     pub due: &'a [Due],
     pub started: &'a [Started],
-    /// The amendments that ended tries took, of the units that wait for planning
-    /// before they start again.
-    pub taken: &'a [Taken],
     pub supersedes: &'a Supersedes,
 }
 
@@ -354,7 +352,7 @@ pub fn packets(
         all.position(|one| one.repository == repository)
     };
     for question in questions.iter_mut() {
-        question.amended_before = amended_before(standing, sorted.taken, question);
+        question.amended_before = amended_before(standing, question);
     }
     questions.sort_by_cached_key(|question| {
         let bolt = question.unit.as_ref().and_then(|unit| unit.bolt.clone());
@@ -381,8 +379,8 @@ pub fn packets(
 }
 
 /// What the ended tries of the queued unit of `question` were amended to, by
-/// `taken`, in their order: none for a question of any other unit.
-fn amended_before(standing: &Standing, taken: &[Taken], question: &Question) -> Vec<AmendedBefore> {
+/// `standing`, in their order: none for a question of any other unit.
+fn amended_before(standing: &Standing, question: &Question) -> Vec<AmendedBefore> {
     let Some(named) = &question.unit else {
         return Vec::new();
     };
@@ -392,8 +390,8 @@ fn amended_before(standing: &Standing, taken: &[Taken], question: &Question) -> 
             && unit.name == named.name
             && unit.state == UnitState::Queued
     });
-    let taken = unit.map_or_else(Vec::new, |unit| standing.unanswered(unit, taken));
-    let before = taken.into_iter().map(|one| {
+    let amended = unit.map_or_else(Vec::new, |unit| standing.unanswered(unit));
+    let before = amended.into_iter().map(|one| {
         let claims = one.amendment.claims.iter();
         AmendedBefore {
             claims: claims.map(|pair| pair.claim.clone()).collect(),
@@ -931,7 +929,6 @@ mod tests {
         let sorted = Sorted {
             due: &due,
             started: &started,
-            taken: &[],
             supersedes: &supersedes,
         };
         let packets = packets(&brief, &standing, 7, &[], &sorted);

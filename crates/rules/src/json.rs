@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
-use crate::again::Taken;
+use crate::again::AmendedTry;
 use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
@@ -366,15 +366,19 @@ pub fn owners_json(
 /// `{ "bolt", "stage", "head_commit" }`. It gives the text of a list, each
 /// `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge":
 /// <id> }` or `{ "cancel_merge": <id> }`, or the words that say why a text cannot be read.
-/// The text `taken` is a list of the amendments that the places of ended tries
-/// took, each `{ "launch", "amendment" }`, or none where no place took any.
-pub fn due_json(standing: &str, places: &str, taken: Option<&str>) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+/// The text `amended` is a list of the amendments of ended tries, each
+/// `{ "launch", "amendment" }`, which takes the place of the standing's own; with
+/// none given, the standing's own `amended` stands.
+pub fn due_json(standing: &str, places: &str, amended: Option<&str>) -> Result<String, String> {
+    let mut standing = read_standing(standing)?;
     let places: Vec<BoltPlace> =
         serde_json::from_str(places).map_err(|error| unread("the bolts' places", &error))?;
-    let taken: Vec<Taken> = serde_json::from_str(taken.unwrap_or("[]"))
-        .map_err(|error| unread("the amendments taken", &error))?;
-    Ok(written(&due(&standing, &places, &taken)))
+    if let Some(amended) = amended {
+        let amended: Vec<AmendedTry> = serde_json::from_str(amended)
+            .map_err(|error| unread("the amendments of ended tries", &error))?;
+        standing.amended = amended;
+    }
+    Ok(written(&due(&standing, &places)))
 }
 
 /// Gives the brief of the launch on `drive` of the unit whose id is `unit`,

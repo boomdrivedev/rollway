@@ -172,7 +172,11 @@ it replaces, the unit's words, and what to change. No amendment waits for a
 yes. The ask or the run says each unit that was amended, with its new words, or
 that its work stays as it is. A split or a cancel of such a unit comes to you as
 a question of the planning run, since only you end running work: end its place in
-Flume first. Where an amendment is refused, the claim waits again. On a drive with
+Flume first. Where an amendment is refused for `follows`, `claims` or `made_by`,
+the claim waits again. Where the work was over first, `landed` or `ended`, that
+amendment is done with, and the claim does not wait for it: a unit that came back
+and is tried again waits for planning, and starts by itself once an approved plan
+rests on the rule as it stands. On a drive with
 the cloud, one more run answers for the unit, and after that only your ask starts
 one. On a drive with no cloud, your next ask does, and names the refused
 amendments to its run.

@@ -246,19 +246,20 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// `{ "cancel_merge": <id> }`, in the order in which each is done
 /// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
 ///
-/// `taken` is the JSON text of a list of the amendments that the places of
-/// ended tries took, each `{ "launch", "amendment" }` with the event's whole
-/// `amendment`, by the caller's own record of what each place kept. A unit that
-/// is tried again after such a try is not due until planning has answered for
-/// it: until its plan names no version that the amendment replaced. The caller
-/// gives each such amendment for as long as the unit is in work, and gives the
-/// unit to `waiting` as `waits-for-planning` meanwhile. One that leaves `taken`
-/// out says that no place took any, and the unit then starts on words that its
-/// branch is past. Throws an `Error` whose words say why where a text cannot be
-/// read.
+/// `amended` is the JSON text of a list of the amendments that ended tries had,
+/// each `{ "launch", "amendment" }` with the event's whole `amendment`, whether or
+/// not a place took it. A unit that is tried again after such a try is not due
+/// until planning has answered for it: until its plan names no version that the
+/// amendment replaced. The caller leaves out each that it refused for `follows`,
+/// `claims` or `made_by`, and gives each other for as long as the unit is in work.
+/// It gives the unit to `waiting` as `waits-for-planning` meanwhile. The same list
+/// as `amended` in a standing has `judge` and `judge_event` refuse the unit's start
+/// under `unit-waits-for-planning`, and stands here where this one is left out.
+/// With neither, the unit starts on words that its branch can be past. Throws an
+/// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
-pub fn due(standing: &str, places: &str, taken: Option<String>) -> Result<String, JsError> {
-    crate::due_json(standing, places, taken.as_deref()).map_err(|words| JsError::new(&words))
+pub fn due(standing: &str, places: &str, amended: Option<String>) -> Result<String, JsError> {
+    crate::due_json(standing, places, amended.as_deref()).map_err(|words| JsError::new(&words))
 }
 
 /// Gives the brief of the launch on `drive`, by its id, of the unit whose id
