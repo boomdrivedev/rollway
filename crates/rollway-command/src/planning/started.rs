@@ -37,7 +37,7 @@ pub struct Started {
 
 /// Each started unit of `standing`, the plan of `drive`, where `amended` are
 /// the amendments of the drive's store in its order and `refused` the ids of
-/// those that were refused.
+/// those that were refused, as the run's brief names them.
 pub fn started(
     drive: &str,
     standing: &Standing,
@@ -88,14 +88,6 @@ pub fn left(walked: &Questions, started: &[Started]) -> Vec<(u32, Left)> {
             }
             Some(now) if now.amended.iter().any(|id| !question.amended.contains(id)) => {
                 "it was amended since the run read it"
-            }
-            Some(now)
-                if question
-                    .rules
-                    .iter()
-                    .any(|rule| !now.claims.contains(&rule.names)) =>
-            {
-                "an amendment of it was refused since the run read it"
             }
             Some(_) => return None,
         };

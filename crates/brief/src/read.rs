@@ -33,10 +33,10 @@ pub struct Brief {
     pub repositories: Vec<Repository>,
     /// The intents whose next elaboration is due.
     pub intents: Vec<DueIntent>,
-    /// The id of each amendment of the drive that its broker refused, 32
+    /// The id of each amendment of the drive that was refused, 32
     /// lowercase hexadecimal digits: planning answers for its unit again.
-    /// None where a launcher gives none, or on a drive with no cloud, whose run
-    /// asks its host.
+    /// None where the launch names none. The run reads it from nowhere else
+    /// (a-planning-launch-reads-the-drive-only-through-its-brief).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub refused_amendments: Vec<String>,
 }

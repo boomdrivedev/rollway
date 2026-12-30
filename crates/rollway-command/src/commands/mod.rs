@@ -30,7 +30,7 @@ use crate::store::drive_store::WriteError;
 use crate::store::DriveStore;
 use crate::timber::Ask;
 
-mod amendments;
+pub(crate) mod amendments;
 pub mod answer;
 pub mod approval;
 pub mod ask;

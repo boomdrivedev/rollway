@@ -36,7 +36,7 @@ use crate::boom;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
-use crate::planning::started::{self, Started};
+use crate::planning::started::started;
 use crate::store::DriveStore;
 
 /// Why an amendment is refused whose launch Rollway never made.
@@ -278,40 +278,48 @@ pub(super) async fn looked(
     })
 }
 
-/// Each started unit of `standing`, as the amendments `amended` of its present
-/// attempt leave it, both as one read of `store` gave them.
+/// The id of each amendment that was refused, of the present attempts of the
+/// started units of `repository`, for the brief of a planning run of a drive with
+/// no cloud (a-planning-launch-reads-the-drive-only-through-its-brief). So the
+/// run takes a unit to rest on what `rollway status` does.
 ///
-/// An amendment that was refused leaves nothing. On a drive with no cloud
-/// [`looked`] says which was, so that planning takes a unit to rest on what
-/// `rollway status` does; on one with the cloud the broker does, and `by_broker`
-/// gives its word, the ids in the run's brief. One that is refused since its
-/// work landed or ended is not left out: that work takes no other amendment.
-/// flume and Boom are asked only where a started unit has an amendment.
-pub(super) async fn started(
-    (store, run): (&DriveStore, &dyn Run),
-    standing: &Standing,
-    amended: &[WorkAttemptAmended],
-    by_broker: &[String],
-) -> Result<Vec<Started>, String> {
-    let drive = store.drive().as_str();
-    let is_any = started::started(drive, standing, amended, &BTreeSet::new());
-    if is_any.iter().all(|one| one.amended.is_empty()) {
-        return Ok(is_any);
+/// One that is refused since its work landed or ended is not given: that work
+/// takes no other amendment. One that does not read waits, so it is not given
+/// either. On a drive with the cloud the broker says which it refused, in the
+/// briefs that it composes, and none is given here. A drive with no store has
+/// none, and none is made. flume and Boom are asked only where one of the units
+/// has an amendment.
+pub(crate) async fn refused_in(
+    store: &DriveStore,
+    run: &dyn Run,
+    repository: &str,
+) -> Result<Vec<String>, String> {
+    if store.syncing().is_some() || !store.is_there() {
+        return Ok(Vec::new());
     }
-    let refused = if store.syncing().is_some() {
-        by_broker.iter().cloned().collect()
-    } else {
-        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-        let look = looked((store, run), &mut clones, &mut bolts).await?;
-        let cannot_stand = [Reason::Follows, Reason::Claims, Reason::MadeBy];
-        let cannot_stand = cannot_stand.map(|reason| Some(word_of(&reason)));
-        let refused = look
-            .given()
-            .into_iter()
-            .filter(|each| each.answer == Became::Refused && cannot_stand.contains(&each.reason));
-        refused.map(|each| each.id).collect()
-    };
-    Ok(started::started(drive, standing, amended, &refused))
+    let read = store.reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
+    let (standing, amended) = read.await?;
+    let started = started(
+        store.drive().as_str(),
+        &standing,
+        &amended,
+        &BTreeSet::new(),
+    );
+    let of_repository = started.iter().filter(|one| one.repository == repository);
+    let present: BTreeSet<&String> = of_repository.flat_map(|one| &one.amended).collect();
+    if present.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let look = looked((store, run), &mut clones, &mut bolts).await?;
+    let cannot_stand = [Reason::Follows, Reason::Claims, Reason::MadeBy];
+    let cannot_stand = cannot_stand.map(|reason| Some(word_of(&reason)));
+    let refused = look.given().into_iter().filter(|each| {
+        each.answer == Became::Refused
+            && cannot_stand.contains(&each.reason)
+            && present.contains(&each.id)
+    });
+    Ok(refused.map(|each| each.id).collect())
 }
 
 /// The unit `id`, which the plan does not have.
@@ -709,6 +717,7 @@ mod tests {
     use crate::commands::Host;
     use crate::planning::acts::{self, Amending};
     use crate::planning::answers::{Checked, ToAmend, Work};
+    use crate::planning::started::Started;
     use crate::planning::walk::ChangedRule;
     use crate::store::open::tests::folders;
 
@@ -1117,55 +1126,49 @@ mod tests {
         });
     }
 
-    /// The first started unit of `host`, where the drive's broker refused
-    /// `by_broker`.
-    async fn rests(host: &Host, by_broker: &[String]) -> Started {
+    /// The first started unit of `host`, where the amendments `refused` were
+    /// refused.
+    async fn rests(host: &Host, refused: &[String]) -> Started {
         let read = host
             .store
             .reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
         let (standing, amended) = read.await.unwrap();
-        let by = (&host.store, &*host.run);
-        let all = super::started(by, &standing, &amended, by_broker).await;
-        all.unwrap().remove(0)
+        let refused = refused.iter().cloned().collect();
+        started("local", &standing, &amended, &refused).remove(0)
     }
 
     /// What a started unit rests on: the plan's versions and words where its
-    /// attempt has no amendment, and also after one that was refused, by the
-    /// look on a drive with no cloud and by the brief on one with it; those of
-    /// an amendment that waits; and the plan's again at a second attempt.
+    /// attempt has no amendment, and also after one that was refused; those of an
+    /// amendment that counts; and the plan's again at a second attempt.
     #[test]
     fn what_a_started_unit_rests_on() {
-        let of_plan = || Started {
-            unit: id(0xc1),
-            repository: ROLLWAY.to_owned(),
-            name: name(1),
-            launch: launch(1, 1),
-            amended: Vec::new(),
-            claims: vec![claim(1, 1), claim(2, 1), claim(3, 1)],
-            words: "The words of unit-1.".to_owned(),
-            last: None,
-        };
-        let with_one = || Started {
-            amended: vec![id(0x61)],
-            ..of_plan()
-        };
-        let amended = || Started {
-            claims: vec![claim(1, 2), claim(2, 1), claim(3, 1)],
-            words: "The new words of 1.".to_owned(),
-            last: Some(id(0x61)),
-            ..with_one()
-        };
-
         kit::run(Setup::default(), |kit| async move {
             let (host, programs) = planned(&kit, 1, 1).await;
+            let of_plan = || Started {
+                unit: id(0xc1),
+                repository: ROLLWAY.to_owned(),
+                name: name(1),
+                launch: launch(1, 1),
+                amended: Vec::new(),
+                claims: vec![claim(1, 1), claim(2, 1), claim(3, 1)],
+                words: "The words of unit-1.".to_owned(),
+                last: None,
+            };
             assert_eq!(rests(&host, &[]).await, of_plan());
-            assert_eq!(programs.calls(""), Vec::<String>::new());
 
             amends(&kit, 1, 1, &amendment(1, None, 1)).await;
-            programs.state().is_boom_down = true;
-            assert_eq!(rests(&host, &[]).await, amended(), "one that waits");
-            programs.state().is_boom_down = false;
-            assert_eq!(rests(&host, &[]).await, amended(), "one that is due");
+            let with_one = Started {
+                amended: vec![id(0x61)],
+                ..of_plan()
+            };
+            assert_eq!(rests(&host, &[id(0x61)]).await, with_one, "refused");
+            let amended = Started {
+                claims: vec![claim(1, 2), claim(2, 1), claim(3, 1)],
+                words: "The new words of 1.".to_owned(),
+                last: Some(id(0x61)),
+                ..with_one
+            };
+            assert_eq!(rests(&host, &[]).await, amended, "it counts");
 
             ends(&host, &programs, 1, 1, "dropped").await;
             retried(&host, 1, 1).await;
@@ -1176,21 +1179,52 @@ mod tests {
             };
             assert_eq!(rests(&host, &[]).await, second, "a second attempt");
         });
+    }
+
+    /// Each amendment that an ask names in its brief as refused: one of a started
+    /// unit's present attempt in the asked repository alone. One that waits is
+    /// not, nor any on a drive with the cloud, whose broker says it, and there and
+    /// where no unit has one no program is asked.
+    #[test]
+    fn the_refused_amendments_of_a_repository() {
+        async fn refused(host: &Host, repository: &str) -> Vec<String> {
+            refused_in(&host.store, &*host.run, repository)
+                .await
+                .unwrap()
+        }
+        let none = Vec::<String>::new;
+
         kit::run(Setup::default(), |kit| async move {
-            let (host, _) = planned(&kit, 1, 1).await;
+            let host = support::host(&kit, "");
+            assert_eq!(refused(&host, ROLLWAY).await, none(), "no store");
+            assert!(!host.store.is_there());
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 2, 2).await;
+            assert_eq!(refused(&host, ROLLWAY).await, none(), "no amendment");
+            assert_eq!(programs.calls(""), none());
+
             let mut of_no_rule = amendment(1, None, 1);
             of_no_rule["claims"] = json!([{"claim": claim(1, 2), "replaces": claim(9, 1)}]);
             amends(&kit, 1, 1, &of_no_rule).await;
-            assert_eq!(rests(&host, &[]).await, with_one(), "refused for claims");
-        });
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, programs) = planned(&kit, 1, 1).await;
-            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            amends(&kit, 2, 1, &amendment(2, None, 2)).await;
+            assert_eq!(refused(&host, ROLLWAY).await, [id(0x61)], "for claims");
+            let elsewhere = refused(&host, "boomdrivedev/another").await;
+            assert_eq!(elsewhere, none(), "another repository");
+            programs.state().is_boom_down = true;
+            let waits = "one waits for Boom, and one replaces no version of its unit";
+            assert_eq!(refused(&host, ROLLWAY).await, [id(0x61)], "{waits}");
+            programs.state().is_boom_down = false;
+
+            ends(&host, &programs, 1, 1, "dropped").await;
+            retried(&host, 1, 1).await;
+            starts(&host, &programs, 1, 2).await;
+            assert_eq!(refused(&host, ROLLWAY).await, none(), "an earlier attempt");
+
+            let asked = programs.calls("").len();
             with_a_silent_cloud(&kit, &mut host);
-            assert_eq!(rests(&host, &[]).await, amended(), "none in the brief");
-            let refused = [id(0x61)];
-            assert_eq!(rests(&host, &refused).await, with_one(), "by the brief");
-            assert_eq!(programs.calls(""), Vec::<String>::new());
+            assert_eq!(refused(&host, ROLLWAY).await, none(), "a cloud");
+            assert_eq!(programs.calls("").len(), asked);
         });
     }
 

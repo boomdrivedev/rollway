@@ -9,13 +9,16 @@
 //! as the launch's parameters. So a drive with no cloud gets work planned
 //! (no-open-source-tool-needs-the-cloud).
 //!
-//! The launch opens no store: the run that it makes reads the plan. Once it
-//! is launched, [`super::taken`] says which of the claims were planned
-//! already. [`wait`]
-//! then follows the run by its status, says each of its stages and what its
-//! agent does as a follow says a unit's, with the last line of a terminal and
-//! the same wait for a slow flume ([`super::follow`]), and reads Rollway's
-//! store once the run ends, for the proposal that it made. Each program runs through weir-resident's child call
+//! The run that it launches reads the plan. The ask reads Rollway's store
+//! before that only for the amendments that were refused, on a drive with no
+//! cloud, since it composes the brief that names them
+//! ([`super::amendments::refused_in`]), and it makes no store. Once the run is
+//! launched, [`super::taken`] says which of the claims were planned already.
+//! [`wait`] then follows the run by its status, says each of its stages and
+//! what its agent does as a follow says a unit's, with the last line of a
+//! terminal and the same wait for a slow flume ([`super::follow`]), and reads
+//! Rollway's store once the run ends, for the proposal that it made. Each
+//! program runs through weir-resident's child call
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call).
 
 use std::ffi::OsStr;
@@ -54,8 +57,12 @@ use crate::programs;
 /// The kind that an ask launches, at the version that flume's locks give.
 pub(super) const KIND: &str = "rollway/plan";
 
+/// Gives, of the repository that it is given, the amendments of its started
+/// units that were refused, by their ids, or why they do not read.
+pub type Refusals<'a> = dyn Fn(&str) -> Result<Vec<String>, String> + 'a;
+
 /// What an ask takes from the host.
-pub struct Asking {
+pub struct Asking<'a> {
     /// The drive that the ask is of, in flume, in the brief and, but for
     /// `local`, in Boom ([`boom::drive_options`]).
     pub drive: DriveId,
@@ -63,6 +70,8 @@ pub struct Asking {
     pub run: Box<dyn Run>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// What gives the refused amendments of a repository.
+    pub refused: Box<Refusals<'a>>,
 }
 
 /// What a member asks for.
@@ -143,7 +152,12 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
         None => cloned(asking, &asked.repository)?,
     };
     let kinds = kinds(asking, asked, &folder)?;
-    let text = composed(asking, asked, &due, &kinds)?;
+    // What does not read refuses nothing: the run takes each amendment to count.
+    let (refused, unread) = match (asking.refused)(&asked.repository) {
+        Ok(refused) => (refused, None),
+        Err(why) => (Vec::new(), Some(why)),
+    };
+    let text = composed(asking, asked, (&due, &kinds), &refused)?;
     let brief = rollway_brief::read(&text).map_err(Refused::InvalidInput)?;
     is_planned(asking, &brief)?;
     let claims = claims(&brief);
@@ -183,6 +197,12 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
             .pages
             .extend(not_given(priority, &words).answer().pages);
         answer.json["priority_refused"] = json!(why);
+    }
+    if let Some(why) = unread {
+        answer.then(pages::plain(&format!(
+            "it is not known which amendments were refused, so the run takes each to count: {why}"
+        )));
+        answer.json["refused_unread"] = json!(why);
     }
     let run = Followed {
         repository: asked.repository.clone(),
@@ -500,13 +520,13 @@ fn kinds(asking: &Asking, asked: &Asked, folder: &Path) -> Result<Vec<String>, R
 }
 
 /// The text of the brief of `asked`: its repository, due because a member
-/// asked, with `claims`, `kinds`, no member for its new bolts, and no
-/// intent whose next elaboration is due.
+/// asked, with `claims`, `kinds`, no member for its new bolts, no intent
+/// whose next elaboration is due, and the amendments `refused`.
 fn composed(
     asking: &Asking,
     asked: &Asked,
-    claims: &[Value],
-    kinds: &[String],
+    (claims, kinds): (&[Value], &[String]),
+    refused: &[String],
 ) -> Result<String, Refused> {
     let due = json!({
         "drive": asking.drive.as_str(),
@@ -518,6 +538,7 @@ fn composed(
             "claims": claims,
         }],
         "intents": [],
+        "refused_amendments": refused,
     });
     rollway_brief::compose(&due.to_string()).map_err(Refused::InvalidInput)
 }
@@ -841,7 +862,7 @@ mod tests {
     /// The host of a test, whose programs `run` answers for, with ids of
     /// one minute: their first digits are the same, and a counter is their
     /// last.
-    fn asking(run: impl Run + 'static) -> Asking {
+    fn asking(run: impl Run + 'static) -> Asking<'static> {
         let counter = Cell::new(0xe0u32);
         Asking {
             drive: local(),
@@ -850,6 +871,7 @@ mod tests {
                 counter.set(counter.get() + 1);
                 Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
+            refused: Box::new(|_| Ok(Vec::new())),
         }
     }
 
@@ -957,7 +979,7 @@ mod tests {
     fn briefed(asking: &Asking, asked: &Asked) -> Result<String, Refused> {
         let (claims, _) = claimed(asking, asked)?;
         let kinds = ["change", "chore"].map(str::to_owned);
-        composed(asking, asked, &claims, &kinds)
+        composed(asking, asked, (&claims, &kinds), &[])
     }
 
     mod brief {
@@ -1437,6 +1459,37 @@ mod tests {
             );
             assert_eq!(asks[0].parameters, briefed(&asking(boom()), &work).unwrap());
             assert!(!Path::new(file).exists());
+        }
+
+        /// The brief names the refused amendments of the asked repository, and
+        /// has no such field where there is none. Where they do not read, the
+        /// run is launched all the same, and the ask says why.
+        #[test]
+        fn the_refused_amendments_of_an_ask() {
+            let ids = ["6".repeat(32), "7".repeat(32)];
+            for (refused, named, unread) in [
+                (Ok(ids.to_vec()), Some(json!(ids)), None),
+                (Ok(Vec::new()), None, None),
+                (
+                    Err("no store reads".to_owned()),
+                    None,
+                    Some("no store reads"),
+                ),
+            ] {
+                let flume = host(Some(FOLDER), place());
+                let mut asking = asking(flume.clone());
+                asking.refused = Box::new(move |repository| {
+                    assert_eq!(repository, REPOSITORY);
+                    refused.clone()
+                });
+                let (answer, _) = ask(&mut asking, &asked(&[GREETS])).unwrap();
+                let parameters = flume.asks.lock().unwrap()[0].parameters.clone();
+                let brief: Value = serde_json::from_str(&parameters).unwrap();
+                assert_eq!(brief.get("refused_amendments"), named.as_ref());
+                let said = answer.json.get("refused_unread");
+                assert_eq!(said, unread.map(|why| json!(why)).as_ref());
+                assert_eq!(answer.text().contains("no store reads"), unread.is_some());
+            }
         }
 
         #[test]

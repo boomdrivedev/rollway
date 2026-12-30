@@ -24,7 +24,7 @@ use time::OffsetDateTime;
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::{amendments, moment, Answer, Outcome, Refused};
+use super::{moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -803,18 +803,11 @@ impl Held {
             .collect()
     }
 
-    /// Each started unit as its attempt leaves it.
-    async fn started(
-        &self,
-        planning: &Planning,
-        store: &DriveStore,
-        brief: &Brief,
-    ) -> Result<Vec<Started>, Refused> {
-        let by = (store, &*planning.run);
-        let refused = &brief.refused_amendments;
-        amendments::started(by, &self.standing, &self.amended, refused)
-            .await
-            .map_err(Refused::Words)
+    /// Each started unit as its attempt leaves it, where the brief names each
+    /// amendment that was refused.
+    fn started(&self, brief: &Brief) -> Vec<Started> {
+        let refused = brief.refused_amendments.iter().cloned().collect();
+        started::started(&brief.drive, &self.standing, &self.amended, &refused)
     }
 }
 
@@ -1057,7 +1050,7 @@ fn able(planning: &Planning, brief: &Brief, repositories: &[&str]) -> Result<Vec
 pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let held = Held::read(&store).await?;
-    let started = held.started(planning, &store, &brief).await?;
+    let started = held.started(&brief);
     let standing = resting(&held.standing, &started);
     let plans = held.plans_of(&brief, &standing);
     let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
@@ -1216,7 +1209,7 @@ async fn changing(
     // A unit that is not as the find read it is left as it is.
     let is_any = walked.questions.iter().any(|question| question.begun);
     let started = if is_any {
-        held.started(planning, store, brief).await?
+        held.started(brief)
     } else {
         Vec::new()
     };

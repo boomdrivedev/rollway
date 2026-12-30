@@ -9,9 +9,10 @@ use wasm_bindgen::prelude::*;
 /// Composes the brief of what is due, whose JSON text is `due`, the brief's
 /// form with no `place`, and gives the brief's JSON text, which the host
 /// gives as a launch's parameters as it is. `refused_amendments` can give the
-/// id of each amendment that the drive's broker refused for `follows`,
-/// `claims` or `made_by`, so that the run answers for its unit again. Throws an `Error` whose words
-/// name the field that is refused, or the brief's length and the bound.
+/// id of each amendment that was refused for `follows`,
+/// `claims` or `made_by`, so that the run answers for its unit again. Throws
+/// an `Error` whose words name the field that is refused, or the brief's length
+/// and the bound.
 #[wasm_bindgen]
 pub fn compose(due: &str) -> Result<String, JsError> {
     crate::compose(due).map_err(|words| JsError::new(&words))

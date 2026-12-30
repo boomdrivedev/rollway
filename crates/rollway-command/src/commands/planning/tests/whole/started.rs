@@ -89,8 +89,8 @@ async fn written(kit: &Kit) -> usize {
 }
 
 /// The find asks of a started unit that is behind; of one with an amendment to
-/// the due version it asks nothing; and of one whose amendment flume's records
-/// refuse, since no planning run made it, it asks again, with the plan's words.
+/// the due version it asks nothing; and of one whose amendment the brief names as
+/// refused it asks again, with the plan's words, and asks flume of none.
 #[test]
 fn a_find_over_a_started_unit() {
     for (named, has_one, is_refused) in [
@@ -104,20 +104,9 @@ fn a_find_over_a_started_unit() {
                 is_amended(&kit).await;
             }
             if is_refused {
-                let programs = boom(&[], "none@000000000000");
-                holds(&programs, &run.folder, RUNS);
-                let none = json!({"launches": {"launches": [], "last": 0}});
-                let read = ["launches", "--json", "--drive", "local", "--after", "0"];
-                programs.script("flume", &read, gives(&none));
-                let clone = json!({"clone": {"folder": "/clones/rollway"}});
-                programs.script("flume", &["clone", "--json", ROLLWAY], gives(&clone));
-                let name = "change--name-the-reader";
-                let status = json!({"status": {"places": [{
-                    "store_id": support::PLACE, "place": "/places/one", "amendments": [],
-                }]}});
-                let asks = ["status", name, "--json", "--repository", "/clones/rollway"];
-                programs.script("flume", &asks, gives(&status));
-                run.host.run = Box::new(programs);
+                let mut brief = brief_of(vec![due(ROLLWAY, &[NAMES])], vec![]);
+                brief["refused_amendments"] = json!([support::id(0x61)]);
+                run.file = params(&kit, &brief);
             }
             let shown = run.finds().await;
             let found = run_file(&run.folder, "found.json");

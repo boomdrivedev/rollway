@@ -21,13 +21,13 @@ use serde_json::json;
 use super::ask::{ended, planned, Ended, KIND};
 use super::follow::Followed;
 use super::planning::Proposed;
-use super::{amendments, Answer, Host};
+use super::{Answer, Host};
 use crate::boom;
 use crate::flume::{self, Listed};
 use crate::pages;
 use crate::planning::commit::{self, FOUND, PROPOSED};
 use crate::planning::find::{same_rule, Found};
-use crate::planning::started::Started;
+use crate::planning::started::{self, Started};
 use crate::planning::walk::{record_name, sent_back};
 
 /// Adds to `answer`, that of an ask which launched `run`, each of its claims
@@ -37,8 +37,14 @@ use crate::planning::walk::{record_name, sent_back};
 pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let claims = run.given.as_ref().map_or(&[][..], |given| &given.claims);
     let mut unread = Vec::new();
-    let ((units, a_proposal_waits), planned_to) =
-        held(host, &run.repository).await.unwrap_or_else(|why| {
+    // The ask's answer holds the brief that it launched, with what Boom says of
+    // each claim's intents and each amendment that was refused.
+    let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
+    let refused = brief.iter().flat_map(|brief| &brief.refused_amendments);
+    let refused = refused.cloned().collect();
+    let ((units, a_proposal_waits), planned_to) = held(host, &run.repository, &refused)
+        .await
+        .unwrap_or_else(|why| {
             unread.push(why);
             ((Vec::new(), false), None)
         });
@@ -51,9 +57,6 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
         unread.push(why);
         Vec::new()
     });
-    // The ask's answer holds the brief that it launched, with what Boom says of
-    // each claim's intents.
-    let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
     let briefed = brief.iter().flat_map(|brief| &brief.repositories);
     let briefed: Vec<&Claim> = briefed
         .filter(|due| due.repository == run.repository)
@@ -171,8 +174,13 @@ fn accepted(
 
 /// What [`units`] gives of `repository`, and the entry of Boom's store to
 /// which a run planned every due rule of it, or none. A drive with no store
-/// has neither, and none is made.
-async fn held(host: &Host, repository: &str) -> Result<((Vec<Named>, bool), Option<u64>), String> {
+/// has neither, and none is made. `refused` are the amendments that were
+/// refused, as the ask's brief names them.
+async fn held(
+    host: &Host,
+    repository: &str,
+    refused: &BTreeSet<String>,
+) -> Result<((Vec<Named>, bool), Option<u64>), String> {
     if !host.store.is_there() {
         return Ok(((Vec::new(), false), None));
     }
@@ -183,10 +191,8 @@ async fn held(host: &Host, repository: &str) -> Result<((Vec<Named>, bool), Opti
             Ok((reading.standing()?, reading.amendments()?, planned_to))
         })
         .await?;
-    // The broker's refusals are in the briefs that it composes, and no ask of a
-    // computer has them.
-    let by = (&host.store, &*host.run);
-    let started = amendments::started(by, &standing, &amended, &[]).await?;
+    let drive = host.store.drive().as_str();
+    let started = started::started(drive, &standing, &amended, refused);
     Ok((units(&standing, repository, &started), planned_to))
 }
 

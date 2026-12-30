@@ -21,6 +21,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use crate::background;
+use crate::commands::amendments;
 use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Named;
@@ -476,8 +477,12 @@ fn run(
                 priority,
             };
             let runtime = runtime()?;
-            let (mut answer, planning) = ask(drive.clone(), &asked)?;
-            let mut host = host(build, ledger, offset, terminal, drive, json);
+            let mut host = host(build, ledger, offset, terminal, drive.clone(), json);
+            let refused = |repository: &str| {
+                let refused = amendments::refused_in(&host.store, &*host.run, repository);
+                runtime.block_on(refused)
+            };
+            let (mut answer, planning) = ask(drive, &asked, refused)?;
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
@@ -714,15 +719,20 @@ fn host(
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
-/// the `flume` on `PATH`, each through the child call of [`Programs`]. It
-/// opens no store.
-fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
+/// the `flume` on `PATH`, each through the child call of [`Programs`], where
+/// `refused` gives the refused amendments of a repository.
+fn ask(
+    drive: DriveId,
+    asked: &Asked,
+    refused: impl Fn(&str) -> Result<Vec<String>, String>,
+) -> Result<(Answer, Followed), Refused> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
     let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
         drive,
         run: Box::new(Programs::new(state)),
         ids: Box::new(commands::new_id),
+        refused: Box::new(refused),
     };
     commands::ask::ask(&mut asking, asked)
 }
