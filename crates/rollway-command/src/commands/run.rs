@@ -635,6 +635,7 @@ impl Taken {
             number,
             branch,
             commit,
+            launch: None,
         });
     }
 }
@@ -658,6 +659,8 @@ pub(super) struct Moved {
     pub(super) branch: Option<String>,
     /// The commit that it landed at.
     pub(super) commit: Option<String>,
+    /// The launch that it started by.
+    pub(super) launch: Option<String>,
 }
 
 /// What flume did with a unit that Rollway's store does not hold, by the
@@ -1243,6 +1246,7 @@ impl Pass {
             number,
             branch: Some(started.branch.clone()),
             commit: None,
+            launch: started.launch.clone(),
         });
     }
 
