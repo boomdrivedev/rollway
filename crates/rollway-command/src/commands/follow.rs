@@ -53,9 +53,9 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_terminal::{LiveLine, Page};
 
-use super::amendments::{self, Became};
+use super::amendments::Became;
 use super::back;
-use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts};
+use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts, OfMerge};
 use super::idle::Idle;
 use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
@@ -71,7 +71,7 @@ use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
 use crate::sheet::title_of;
-use crate::store::drive_store::{MergeAsk, Reading};
+use crate::store::drive_store::Reading;
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -82,8 +82,9 @@ const LATE: Duration = Duration::from_secs(10);
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
 
-/// How long after a pass the next one is made where an amendment waits: what it
-/// waits for, such as an accept in Boom, is in no store that a look reads.
+/// How long after a pass the next one is made where an amendment waits, or a unit
+/// waits for Boom: what they wait for, such as an accept in Boom or an answer of it,
+/// is in no store that a look reads.
 const AGAIN: Duration = Duration::from_secs(60);
 
 /// That flume is slow while nothing waits for it.
@@ -635,7 +636,7 @@ impl Followed {
 }
 
 /// `path` as a shell reads it back in one word.
-pub(super) fn quoted(path: &Path) -> String {
+fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+@%".contains(c);
     if path.chars().all(plain) {
@@ -665,7 +666,8 @@ pub struct Told {
     waits: Option<Change>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
-    /// The launch after which it was last said that the unit came back.
+    /// The launch after which it was last said that the unit or the bolt came
+    /// back.
     back: Option<String>,
     /// What was last said of each of its amendments, by the amendment's id.
     amendments: BTreeMap<String, Change>,
@@ -1534,7 +1536,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         }
         let mut cursor = made.last;
         let mut amendments = made.pass.amendments.iter();
-        let has_waiting = amendments.any(|each| each.answer == Became::Waits);
+        let has_waiting =
+            amendments.any(|each| each.answer == Became::Waits) || made.plan.waits_for_boom();
         let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, host);
@@ -1769,8 +1772,10 @@ pub(super) fn passed(host: &Host, made: &Made, told: &mut BTreeMap<String, Told>
         told.entry(unit.clone()).or_default().is_watched = true;
     }
     let mut back: BTreeMap<String, Change> = BTreeMap::new();
-    for (id, change) in back::units(host, &made.plan.standing) {
-        let last = made.plan.standing.came_back(&id);
+    let standing = &made.plan.standing;
+    let of_units = back::units(host, standing).into_iter();
+    for (id, change) in of_units.chain(back::bolts(host, standing)) {
+        let last = standing.came_back(&id).or(standing.bolt_came_back(&id));
         let last = last.map(|last| last.launch.clone());
         let told = told.entry(id.clone()).or_default();
         if told.back != last {
@@ -1869,19 +1874,16 @@ fn amended(answer: Became) -> What {
 }
 
 /// Whether something is due that the pass did not try: its last read freed
-/// it.
+/// it, or left the end or the close of a bolt to write.
 fn turned(made: &Made, bolts: &Bolts) -> bool {
     let named = |unit: &str| {
         let mut refused = made.pass.not_started.iter();
         let mut unrecorded = made.pass.unrecorded.iter();
         refused.any(|(each, _)| each.unit == unit) || unrecorded.any(|each| each.unit.unit == unit)
     };
-    let standing = &made.plan.standing;
-    let mut closes = bolts
-        .closes(standing, &made.plan.runs.entered)
-        .into_iter()
-        .filter(|(bolt, _)| !bolts.refused.contains_key(&bolt.bolt));
-    closes.next().is_some()
+    let runs = &made.plan.runs;
+    let mut started = runs.bolts.keys();
+    started.any(|bolt| !bolts.refused.contains_key(bolt) && bolts.has_ended(runs, bolt))
         || made.plan.due(&made.places).iter().any(|next| match next {
             Due::StartUnit(unit) => !named(unit),
             Due::StartBolt(bolt) | Due::RequestMerge(bolt) => !bolts.refused.contains_key(bolt),
@@ -1960,7 +1962,7 @@ fn running(made: &Made, bolts: &Bolts, clones: &mut Clones, host: &Host) -> Vec<
         );
         let bolt = standing.plan.bolt(&place.bolt).filter(|_| asked);
         let Some(bolt) = bolt else { continue };
-        if let Some(at) = bolts.places.live(standing, &made.plan.runs.entered, bolt) {
+        if let Some(at) = bolts.live(&made.plan.runs, &bolt.bolt) {
             let name = flume::place_name("bolt", &bolt.name);
             running.push(of(
                 &bolt.bolt,
@@ -2025,12 +2027,12 @@ async fn look(
         };
         let told_of = told.entry(id.clone()).or_default();
         let is_watched = told_of.is_watched;
-        let ask = made.plan.runs.merge_asks.get(id);
-        let read_of = read(host, id, unit, ask, told_of, reads, &mut looked).await;
+        let of = OfMerge::of(&made.plan.runs, id);
+        let read_of = read(host, id, unit, of, told_of, reads, &mut looked).await;
         if let Some((place, is_unasked)) = read_of {
             looked.is_unsubmitted |= is_unasked;
             looked.is_freed |=
-                due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, ask);
+                due.contains(&Due::CancelMerge(id.clone())) && bolts.is_freed(id, &place, of.ask);
             if let (Some(bolts), None) = (&mut bolts.looked, &unit.given) {
                 bolts.insert(id.clone(), place);
             }
@@ -2047,7 +2049,16 @@ async fn look(
                 is_watched,
                 ..Told::default()
             });
-            read(host, &fix.place, &of_fix, None, told, reads, &mut looked).await;
+            read(
+                host,
+                &fix.place,
+                &of_fix,
+                OfMerge::default(),
+                told,
+                reads,
+                &mut looked,
+            )
+            .await;
             if !fixes.iter().any(|each| each.unit == of_fix) {
                 fixes.push(LiveFix {
                     unit: of_fix,
@@ -2063,13 +2074,13 @@ async fn look(
 
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
 /// changed. It gives the place, with whether nobody asked for its merge, or
-/// none where flume gives no place of it, or none yet. `ask` is the newest
-/// ask for the merge of a bolt.
+/// none where flume gives no place of it, or none yet. `of` is what the store
+/// holds of the merge of a bolt.
 async fn read(
     host: &Host,
     name: &str,
     unit: &Followed,
-    ask: Option<&MergeAsk>,
+    of: OfMerge<'_>,
     told: &mut Told,
     reads: &mut Reads,
     looked: &mut Looked,
@@ -2104,7 +2115,7 @@ async fn read(
     };
     // Until flume says which requests it holds, the place can read as one
     // that waits for the person, so nothing of it is said.
-    let is_unasked = match is_unasked(&*host.run, host.store.drive().as_str(), &place, ask) {
+    let is_unasked = match is_unasked(&*host.run, host.store.drive().as_str(), &place, of) {
         Ok(is_unasked) => is_unasked,
         Err(why) if flume::is_slow(&why) => {
             (looked.is_slow, looked.is_whole) = (true, false);
@@ -2143,6 +2154,7 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         .map(|each| format!("{}: {}", each.unit.name, each.why))
         .collect();
     let back = back::units(host, standing).into_iter();
+    let back = back.chain(back::bolts(host, standing));
     left.splice(0..0, back.map(|(_, change)| left_of(&change)));
     // A started unit whose launch flume does not have waits as a queued one
     // does, since only its launch makes a place.
@@ -2159,12 +2171,11 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let unrecorded = unrecorded.map(|each| (&each.unit.unit, &each.why));
         let why = refused.chain(unrecorded).find(|(id, _)| **id == unit.id);
         let bolt = unit.bolt.as_deref().and_then(|id| standing.plan.bolt(id));
-        let why = match why {
-            Some((_, why)) => why.clone(),
+        let why = why.map(|(_, why)| why.clone());
+        let why = match why.or_else(|| made.plan.why_waits(host, unit)) {
+            Some(why) => why,
             None if unit.state == UnitState::Started => "flume holds no launch of it".to_owned(),
-            None if standing.waits_for_planning(unit) => {
-                amendments::waits_for_planning(host, standing, unit).unwrap_or_default()
-            }
+            None if bolt.is_some_and(|bolt| bolt.came_back) => "its bolt came back".to_owned(),
             None if bolt.is_some_and(|bolt| bolts.refused.contains_key(&bolt.bolt)) => {
                 "its bolt does not go on".to_owned()
             }
@@ -2308,8 +2319,13 @@ pub(super) mod world {
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
         pub(in crate::commands) again: Vec<Step>,
-        /// Each call's words.
+        /// Each call's words, but Boom's.
         pub(in crate::commands) calls: Vec<Vec<String>>,
+        /// The versions that Boom holds before [`support::CLAIM`], the one in
+        /// force of each name first.
+        pub(in crate::commands) in_force: Vec<String>,
+        /// Whether Boom does not run.
+        pub(in crate::commands) is_boom_away: bool,
         /// The repository that flume gives of a launch, or none.
         pub(in crate::commands) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
@@ -2363,7 +2379,7 @@ pub(super) mod world {
         /// not since.
         lined: BTreeMap<String, Value>,
         /// The head of the branch of each place, where its status gave one.
-        heads: BTreeMap<String, String>,
+        pub(in crate::commands) heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
         pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
@@ -2480,6 +2496,15 @@ pub(super) mod world {
             let mut records = self.records.iter();
             let held = records.find(|each| each["launch"]["launch_id"] == id)?;
             Some((id.to_owned(), held["place"].clone()))
+        }
+
+        /// The id of the live place named `place`, or none.
+        fn live(&self, place: &str) -> Option<String> {
+            let mut launches = self.records.iter().filter_map(|each| each.get("launch"));
+            let id = self.id_now(place);
+            let has_ended = |each: &Value| each["place"] == *id && each.get("end").is_some();
+            let is_made = launches.any(|launch| place_of(launch) == place);
+            (is_made && !self.records.iter().any(has_ended)).then_some(id)
         }
 
         /// Whether this call of `act`, which is not kept yet, is stopped.
@@ -2644,6 +2669,10 @@ pub(super) mod world {
                         return Err(format!(
                             "the kind {kind}@1 is recorded in no lock: record it"
                         ));
+                    }
+                    let place = flume::place_name(&kind, &after("--name").unwrap());
+                    if let Some(id) = self.live(&place) {
+                        return Err(format!("the place {place} stands already as {id}"));
                     }
                     if self.nobody && after("--recipient").is_none() {
                         return Err(
@@ -2892,8 +2921,24 @@ pub(super) mod world {
                         state.withdraws(&arguments)
                     }
                 }
-                // This host has no Boom, so each brief goes without an intent.
-                "boom" => return Err(io::ErrorKind::NotFound.into()),
+                // This Boom says which version of a rule is in force, and no more,
+                // so each brief goes without an intent.
+                "boom" => match (&arguments[..], state.is_boom_away) {
+                    ([show, name, ..], false) if show == "show" && !name.contains('@') => {
+                        let held = state.in_force.iter().map(String::as_str);
+                        let held: Vec<&str> = held.chain([support::CLAIM]).collect();
+                        let (code, shown) = support::boom_shows(&held, name);
+                        return Ok(Ended {
+                            status: Some(ExitStatus::from_raw(code << 8)),
+                            stopped: None,
+                            stdout: shown.to_string().into_bytes(),
+                            stderr: Vec::new(),
+                            stdout_cut: false,
+                            stderr_cut: false,
+                        });
+                    }
+                    _ => return Err(io::ErrorKind::NotFound.into()),
+                },
                 other => panic!("{other} was asked"),
             };
             state.calls.push(arguments);
@@ -3064,6 +3109,7 @@ mod tests {
     };
     use super::*;
     use crate::background::{Line, Reader};
+    use crate::commands::amendments;
     use crate::commands::record::{Scroll, Shown};
     use crate::commands::start::Session;
     use crate::commands::support::{
@@ -3187,6 +3233,8 @@ mod tests {
             second["claims"] = json!(["a-rule@ba9876543210"]);
             let bolts = [made_bolt(&bolt, "the-bolt")];
             approved(&host, id(0xa1), &bolts, &[first, second]).await;
+            let in_force = ["b-rule@0123456789ab", "a-rule@ba9876543210"];
+            world.0.lock().unwrap().in_force = in_force.map(str::to_owned).to_vec();
             world.goes("change--first", &[Step::Lands(A)]);
             world.goes("change--second", &[Step::Lands(B)]);
             world.goes("bolt--the-bolt", &[Step::Lands(C)]);
@@ -3924,26 +3972,32 @@ mod tests {
         });
     }
 
-    /// A bolt whose place stands already is given no second one, and its
-    /// units start from its branch.
+    /// A place that a person launched under the bolt's name is not the bolt's:
+    /// flume refuses the bolt's own launch for it, and the follow says that the
+    /// bolt came back, with flume's words, and starts no unit of it.
     #[test]
-    fn a_bolt_whose_place_stands() {
+    fn a_bolt_whose_place_was_launched_by_hand() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             let launch = Launch {
-                kind: "bolt".into(),
+                kind: "rollway/bolt".into(),
                 name: "the-bolt".into(),
                 ..Launch::default()
             };
             flume::launch(&world, &launch).unwrap();
-            super::super::run::run(&mut host, None).await.unwrap();
-            assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
+            let (said, outcome) = followed(&mut host).await;
+            let words = "its launch was refused: the place bolt--the-bolt stands already as ";
+            assert_eq!(said.matches(words).count(), 1, "{said}");
+            let left = left(outcome);
+            assert!(left.contains(&format!("bolt/the-bolt: {words}")), "{left}");
+            assert_eq!(world.launched(), ["bolt--the-bolt"]);
         });
     }
 
     /// The tests' flume makes one place for one id, as flume does: asked again
-    /// it names that place, and its records give the id.
+    /// it names that place, and its records give the id. While that place stands
+    /// it takes no launch by another id.
     #[test]
     fn a_launch_asked_twice_by_one_id_makes_one_place() {
         let world = World::default();
@@ -3960,6 +4014,13 @@ mod tests {
         let mut places = rollway_rules::records::Places::default();
         places.take(&flume::launches(&world, "local", 0).unwrap().records);
         assert!(places.holds("lch-1") && !places.holds("lch-2"));
+        let why = flume::launch(&world, &launch("lch-2")).unwrap_err().words;
+        assert!(why.contains("change--first stands already"), "{why}");
+        world
+            .0
+            .lock()
+            .unwrap()
+            .end("change--first", "dropped", None);
         flume::launch(&world, &launch("lch-2")).unwrap();
         assert_eq!(world.launched().len(), 2);
     }
@@ -4127,21 +4188,62 @@ mod tests {
         });
     }
 
-    /// A bolt whose kind no lock records starts nothing: the follow ends
-    /// and names the command that locks it.
+    /// A bolt whose kind no lock records comes back and starts nothing: the
+    /// follow says so once and ends, with the command that locks the kind and
+    /// the two that answer the bolt.
     #[test]
     fn a_bolt_whose_kind_is_not_locked() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
             two_units(&host).await;
             world.0.lock().unwrap().unlocked = true;
-            let (_, outcome) = followed(&mut host).await;
-            let Err(Refused::Words(words)) = outcome else {
-                panic!("{outcome:?}");
-            };
-            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
-            assert!(words.contains(lock), "{words}");
+            let (said, outcome) = followed(&mut host).await;
+            let lock = "lock its kind first: flume kinds lock --host rollway/plan@9 rollway/bolt@1";
+            assert_eq!(said.matches(lock).count(), 1, "{said}");
+            assert!(said.starts_with("came back "), "{said}");
+            let words = left(outcome);
+            for part in [
+                lock,
+                "rollway retry --bolt the-bolt",
+                "first: its bolt came back",
+            ] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.bolt_came_back(&id(0xb1)).is_some());
             assert_eq!(world.launched(), Vec::<String>::new());
+        });
+    }
+
+    /// A retry of a bolt that came back starts no unit on a replaced rule, so the
+    /// follow says of that unit that it waits for planning, and of one with no rule
+    /// that its bolt came back.
+    #[test]
+    fn a_bolt_that_came_back_with_a_unit_on_a_replaced_rule() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let ruled = unit(&id(0xc1), Some(&bolt), "ruled", &[]);
+            let mut free = unit(&id(0xc2), Some(&bolt), "free", &[]);
+            free["claims"] = json!([]);
+            let bolts = [made_bolt(&bolt, "the-bolt")];
+            approved(&host, id(0xa1), &bolts, &[ruled, free]).await;
+            let (rule, _) = support::CLAIM.split_once('@').unwrap();
+            {
+                let mut world = world.0.lock().unwrap();
+                world.unlocked = true;
+                world.in_force = vec![format!("{rule}@222222222222")];
+            }
+            let words = left(followed(&mut host).await.1);
+            for part in [
+                "  bolt/the-bolt: ",
+                &format!("  ruled: {}", amendments::WAITS_FOR_PLANNING),
+                &format!("rollway ask {} {rule}", support::ROLLWAY),
+                "  free: its bolt came back",
+            ] {
+                assert!(words.contains(part), "{part}: {words}");
+            }
+            assert_eq!(words.matches("its bolt came back").count(), 1, "{words}");
         });
     }
 
@@ -4236,28 +4338,72 @@ mod tests {
         });
     }
 
-    /// The command that starts a bolt's dropped place again runs in any
-    /// folder: it names the repository, the drive and the recipient.
+    /// A bolt whose place is dropped while its unit is queued: the follow says
+    /// once that it came back, however many passes it makes, and ends once
+    /// nothing runs, with the bolt first in what is left and its unit after it.
+    /// Nothing that it says has a person ask flume for the place.
     #[test]
     fn a_bolt_whose_place_was_dropped() {
-        for (given, named) in [(None, "rollway"), (Some("a/role"), "a/role")] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                one_unit(&host).await;
-                super::super::run::run(&mut host, None).await.unwrap();
-                world
-                    .0
-                    .lock()
-                    .unwrap()
-                    .end("bolt--the-bolt", "dropped", None);
-                let answer = super::super::run::run(&mut host, given).await.unwrap();
-                let command = format!(
-                    "flume launch --kind rollway/bolt --name the-bolt \
-                     --title='The goal of the-bolt' --repository /clones/rollway --drive local --recipient {named}"
-                );
-                assert_eq!(answer.json["bolts"][0]["command"], command);
-            });
-        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let bolt = id(0xb1);
+            let units = [
+                unit(&id(0xc1), Some(&bolt), "first", &[]),
+                no_bolt(&id(0xc2), "tidy"),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            run::scripts::starts_bolt(&host, 1, 1).await;
+            let place = "bolt--the-bolt";
+            let launch = Launch {
+                kind: "rollway/bolt".into(),
+                name: "the-bolt".into(),
+                id: Some(run::scripts::launch_of_bolt(1, 1)),
+                ..Launch::default()
+            };
+            flume::launch(&world, &launch).unwrap();
+            world.0.lock().unwrap().end(place, "dropped", None);
+            world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
+            let (said, outcome) = followed(&mut host).await;
+            let named = format!("--bolt the-bolt --repository {}", support::ROLLWAY);
+            let line = format!(
+                "its place was dropped; try it again: rollway retry {named}, \
+                 or drop it: rollway drop {named}"
+            );
+            assert_eq!(said.matches(&line).count(), 1, "{said}");
+            assert_eq!(said.matches("came back").count(), 1, "{said}");
+            let words = left(outcome);
+            let left = format!("  bolt/the-bolt: {line}\n  first: its bolt came back\n");
+            assert!(words.contains(&left), "{words}");
+            assert!(!format!("{said}{words}").contains("flume launch"));
+            assert_eq!(world.launched(), [place, "chore--tidy"]);
+        });
+    }
+
+    /// The record of a bolt's launch does not read: a follow says once that
+    /// nothing holds when the branch was made, however many passes it makes, and
+    /// the bolt lands.
+    #[test]
+    fn a_follow_names_an_unread_launch_of_a_bolt_once() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            run::scripts::starts_bolt(&host, 1, 1).await;
+            let launch = Launch {
+                kind: "rollway/bolt".into(),
+                name: "the-bolt".into(),
+                id: Some(run::scripts::launch_of_bolt(1, 1)),
+                ..Launch::default()
+            };
+            flume::launch(&world, &launch).unwrap();
+            world.0.lock().unwrap().records[0]["launch"]["launched_at"] = json!(7);
+            world.goes("change--first", &[works(1), Step::Lands(A)]);
+            world.goes("change--second", &[works(1), Step::Lands(B)]);
+            world.goes("bolt--the-bolt", &[Step::Lands(C)]);
+            let (said, outcome) = followed(&mut host).await;
+            let words = "does not hold when its branch was made";
+            assert_eq!(flat(&said).matches(words).count(), 1, "{said}");
+            done(outcome);
+        });
     }
 
     /// A plan with nothing to run, beside a proposal that waits: the follow
@@ -4337,8 +4483,8 @@ mod tests {
         });
     }
 
-    /// The command that starts a bolt's dropped place again carries the
-    /// run's priority.
+    /// The launch of the second try of a bolt whose place was dropped carries the
+    /// run's priority, as that of the first does.
     #[test]
     fn a_dropped_bolt_keeps_its_priority() {
         kit::run(Setup::default(), |kit| async move {
@@ -4348,12 +4494,26 @@ mod tests {
             super::super::run::run(&mut host, None).await.unwrap();
             let dropped = "bolt--the-bolt";
             world.0.lock().unwrap().end(dropped, "dropped", None);
-            let answer = super::super::run::run(&mut host, None).await.unwrap();
-            let command = answer.json["bolts"][0]["command"].as_str().unwrap();
-            assert!(
-                command.ends_with("--recipient rollway --priority 5"),
-                "{command}"
-            );
+            super::super::run::run(&mut host, None).await.unwrap();
+            let launch = |attempt| run::scripts::launch_of_bolt(1, attempt);
+            let retry = json!({
+                "work": {"type": "bolt", "id": id(0xb1)}, "launch": launch(1),
+                "words": null, "member": "mbr-ada", "place": null,
+                "request_number": null, "at": support::NOW,
+            });
+            support::write(&host, "v1.WorkRetryRequested", retry).await;
+            super::super::run::run(&mut host, None).await.unwrap();
+            let launches = world.calls("launch").into_iter();
+            let launches = launches.filter(|call| call.contains(&"the-bolt".to_owned()));
+            let given = launches.map(|call| {
+                let after = |option: &str| {
+                    let at = call.iter().position(|each| each == option).unwrap();
+                    call[at + 1].clone()
+                };
+                (after("--id"), after("--priority"))
+            });
+            let expected = [1, 2].map(|attempt| (launch(attempt), "5".to_owned()));
+            assert_eq!(given.collect::<Vec<_>>(), expected);
         });
     }
 
@@ -5703,6 +5863,56 @@ mod tests {
                 assert_eq!(world.launched(), ["chore--tidy"]);
             });
         }
+    }
+
+    /// While another unit's agent works on, a follow starts a unit that waits for
+    /// Boom within two minutes of its first pass, once Boom answers, though nothing
+    /// else changes. Where nothing else runs it ends, and names the unit with why.
+    #[test]
+    fn a_follow_while_a_unit_waits_for_boom() {
+        let with_a_rule = || {
+            let mut unit = no_bolt(&id(0xc2), "ruled");
+            unit["claims"] = json!([support::CLAIM]);
+            unit
+        };
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = host(&kit);
+            let units = [no_bolt(&id(0xc1), "tidy"), with_a_rule()];
+            approved(&host, id(0xa1), &[], &units).await;
+            world.goes("chore--tidy", &[works(1)]);
+            world.goes("chore--ruled", &[works(1)]);
+            world.0.lock().unwrap().is_boom_away = true;
+            let stand_in = world.clone();
+            let (mut screen, told) = screen(async move {
+                tokio::time::sleep(Duration::from_secs(20)).await;
+                assert_eq!(stand_in.launched(), ["chore--tidy"]);
+                stand_in.0.lock().unwrap().is_boom_away = false;
+                tokio::time::sleep(Duration::from_secs(100)).await;
+            });
+            follow(&mut host, None, &mut screen).await.unwrap();
+            assert_eq!(world.launched(), ["chore--tidy", "chore--ruled"]);
+            let said = records(&told.lock().unwrap());
+            assert_eq!(
+                said.matches(amendments::WAITS_FOR_BOOM).count(),
+                1,
+                "{said}"
+            );
+            assert_eq!(said.matches("started   ruled").count(), 1, "{said}");
+        });
+        kit::run(Setup::default(), move |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[with_a_rule()]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let (_, outcome) = followed(&mut host).await;
+            let words = format!("ruled: {}; ", amendments::WAITS_FOR_BOOM);
+            let Err(refused) = outcome else {
+                panic!("the unit is left");
+            };
+            let printed = crate::commands::printed(&Err(refused), false);
+            assert_eq!(printed.exit, 1);
+            assert!(printed.stderr.contains(&words), "{}", printed.stderr);
+            assert_eq!(world.launched(), Vec::<String>::new());
+        });
     }
 
     /// A read after a launch, a clone and a first read that get no answer

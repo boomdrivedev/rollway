@@ -6,6 +6,7 @@
 //! is read by the crate `rollway-brief`.
 
 pub mod acts;
+pub mod answered;
 pub mod answers;
 pub mod change;
 pub mod commit;

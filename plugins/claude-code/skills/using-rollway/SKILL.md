@@ -73,6 +73,8 @@ The draft's fields:
   `null` where there is none.
 - `bolts`: the new bolts. Each is
   `{"repository": <owner/name>, "name": <name>, "goal": <words>}`.
+  A `goal` may open with a title as `words` may, below. The sheet, the plan
+  and the history of main name the bolt by that title, else by the whole goal.
 - `units`: the new units, in a bolt or in none. Each is `{"repository",
   "bolt", "name", "kind", "words", "points"}`, with `claims` and
   `waits` too where they hold.
@@ -107,7 +109,9 @@ The draft's fields:
 - `take_out`: a list, which you can leave out, of the units to take out
   of a plan that waits. Each is `{"repository", "name"}`.
 
-Each name is in kebab case, such as `signed-answers`. No two bolts and
+Each name is in kebab case, such as `signed-answers`. The name of a new
+bolt has five words at most, since each list and its branch show it whole:
+Rollway refuses a longer one, and the goal says the rest. No two bolts and
 no two units of one repository in a draft have one name. A new name
 must not be the name of an open bolt, or of a queued or started unit,
 of its repository.
@@ -123,7 +127,7 @@ a unit with no bolt to `boomdrivedev/flume`:
     {
       "repository": "boomdrivedev/rollway",
       "name": "a-drive-plans-in-rollway",
-      "goal": "A drive plans with Rollway's commands."
+      "goal": "Plan a drive in Rollway\n\nA drive plans with Rollway's commands."
     }
   ],
   "units": [
@@ -404,10 +408,13 @@ On a drive with no cloud, `rollway run` runs the plan's units through
 flume. One call is one pass:
 
 1. It reads the launches and ends that flume's store holds since the last
-   pass, and records the end of each unit's launch.
+   pass, and records the end of each unit's launch, and of each bolt's that
+   ended with nothing merged.
 2. It closes in the plan each bolt that has merged.
-3. It asks flume for the place of each new bolt, which makes the bolt's
-   branch.
+3. It starts each new bolt: it writes the start into the plan, with the id
+   of the launch, and then asks flume for the bolt's place by that id. The
+   place makes the bolt's branch. Where a bolt has started and flume does
+   not hold its launch, the pass asks again by the same id.
 4. It asks flume again for the launch of each started unit that flume
    does not hold, by the same id.
 5. It starts each unit whose turn has come: it writes the start into the
@@ -422,7 +429,10 @@ flume. One call is one pass:
 So a unit can read as started while flume has no launch of it yet, but
 only where flume did not run or gave no answer. The answer names it as
 not started, with why, and each later pass asks for the same launch
-again. A unit whose launch flume refuses comes back. A place that
+again. The same holds of a bolt. A unit or a bolt whose launch flume
+refuses comes back. A place that a person launched by hand under a bolt's
+name is not the bolt's: flume then refuses the bolt's own launch, and the
+bolt comes back with flume's words, which name that place. A place that
 somebody launched by hand under a unit's name is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
@@ -500,8 +510,10 @@ The answer names each unit started, merged and back. It names each
 unit that did not start for another reason, with why, and the next pass
 asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
-until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. A
+until flume has made the bolt's place. A bolt whose kind no lock records
+comes back: a person first runs
+`flume kinds lock --host rollway/plan@9 rollway/bolt@1`, and a member's
+`rollway retry --bolt <bolt>` then starts it. No pass starts it before that. A
 unit whose own kind no lock records comes back, with the command that locks
 the kind in its words. No pass starts it by itself after that: once a person
 has locked the kind, `rollway retry <unit>` starts it again.
@@ -524,6 +536,16 @@ drive with the cloud one more run answers for the unit by itself, and after that
 a member asks. On a drive with no cloud a member's next ask answers for it: its
 brief names each refused amendment in `refused_amendments`. Where the store does
 not read, the ask names none and says why, in JSON as `refused_unread`.
+
+Each queued unit `waits for planning` in the same way once another version took the
+place of one that it names, also where it never started and where another rule
+superseded its own: `waits_for_planning` is true in the JSON of `rollway plan`,
+`status` and `show`. Nobody tries such a unit again. Its line gives the
+`rollway ask`, which a member gives, and it starts by itself once an approved plan
+rests on the rule as it stands. No unit with a rule starts while Boom on this
+computer does not say which version is in force: its line says that it
+`waits for Boom`, and `rules_unread` beside `waits_for_planning` holds Boom's words, else null.
+See to it that `boom show <rule>` answers. The next pass then starts the unit.
 
 A pass judges each after its launches and hands a
 good one to flume, which gives it to the agent. The JSON of `rollway run` and

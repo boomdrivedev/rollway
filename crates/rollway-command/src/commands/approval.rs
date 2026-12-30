@@ -74,12 +74,11 @@ pub async fn approve(
                 .map(|unit| unit.id.as_str())
                 .collect();
             let has_landed = reading.landed(&units)?.is_some();
-            let ask = reading.merge_asks()?.remove(&bolt.bolt);
-            Ok(Ok((head, bolt, has_landed, reading.entered()?, ask)))
+            Ok(Ok((head, bolt, has_landed, reading.runs()?)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (head, bolt, has_landed, entered, ask) = read?;
+    let (head, bolt, has_landed, runs) = read?;
     let standing = &head.standing;
     let (artifact, from) = match (artifact, has_landed) {
         (Some(artifact), _) if is_commit(artifact) => (
@@ -91,10 +90,7 @@ pub async fn approve(
                 "the artifact {artifact:?} is no full commit id: 40 or 64 lowercase hexadecimal digits"
             )));
         }
-        (None, true) => {
-            let head = head_to_approve(host, &bolt, standing, (&entered, ask.as_ref()));
-            head.map_err(Refused::Words)?
-        }
+        (None, true) => head_to_approve(host, &bolt, &runs).map_err(Refused::Words)?,
         (None, false) => {
             return Err(Refused::Words(format!(
                 "no unit of bolt {} ({}) has merged, so no head is known: give --artifact <commit>",
@@ -129,7 +125,7 @@ pub async fn approve(
     let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let known = amendments::known(host, standing).await?;
-    let starts = Starts::of(host, (&known, &known), None);
+    let starts = Starts::of(host, (&known.standing, &known.standing), None);
     let mut told = Page::new();
     starts.ask(&mut told);
     told.push(Words::new(

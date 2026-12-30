@@ -18,6 +18,7 @@ use rollway_rules::waiting::{
 use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
 use serde_json::json;
 
+use super::amendments::with_newest_in;
 use super::ask::{ended, planned, Ended, KIND};
 use super::follow::Followed;
 use super::planning::Proposed;
@@ -42,12 +43,12 @@ pub async fn told(host: &Host, answer: &mut Answer, run: &Followed) {
     let brief = rollway_brief::read(&answer.json["brief"].to_string()).ok();
     let refused = brief.iter().flat_map(|brief| &brief.refused_amendments);
     let refused = refused.cloned().collect();
-    let ((units, a_proposal_waits), planned_to) = held(host, &run.repository, &refused)
-        .await
-        .unwrap_or_else(|why| {
-            unread.push(why);
-            ((Vec::new(), false), None)
-        });
+    let held = held(host, &run.repository, &refused).await;
+    let ((units, a_proposal_waits), planned_to, not_in_force) = held.unwrap_or_else(|why| {
+        unread.push(why);
+        ((Vec::new(), false), None, None)
+    });
+    unread.extend(not_in_force);
     let rests_on = units.iter().filter(|unit| {
         let in_work = [
             UnitIs::Queued,
@@ -177,17 +178,17 @@ fn accepted(
     }
 }
 
-/// What [`units`] gives of `repository`, and the entry of Boom's store to
-/// which a run planned every due rule of it, or none. A drive with no store
-/// has neither, and none is made. `refused` are the amendments that were
-/// refused, as the ask's brief names them.
-async fn held(
-    host: &Host,
-    repository: &str,
-    refused: &BTreeSet<String>,
-) -> Result<((Vec<Named>, bool), Option<u64>), String> {
+/// What [`units`] gives of a repository, the entry of Boom's store to which a run
+/// planned every due rule of it, or none, and why Boom does not say of each queued
+/// unit whether it waits for planning.
+type Read = ((Vec<Named>, bool), Option<u64>, Option<String>);
+
+/// What the store and Boom give of `repository`. A drive with no store has none of
+/// it, and none is made. `refused` are the amendments that were refused, as the
+/// ask's brief names them.
+async fn held(host: &Host, repository: &str, refused: &BTreeSet<String>) -> Result<Read, String> {
     if !host.store.is_there() {
-        return Ok(((Vec::new(), false), None));
+        return Ok(((Vec::new(), false), None, None));
     }
     let ((standing, starts), amended, planned_to) = host
         .store
@@ -200,17 +201,18 @@ async fn held(
     let drive = host.store.drive().as_str();
     let started = started::started(drive, (&standing, &starts), &amended, refused);
     let standing = standing.with_amended(&standing.amended_tries(&amended, refused));
+    let (standing, unread) = with_newest_in(&*host.run, standing, repository, drive);
     let units = units(&standing, repository, &started);
-    Ok((units, planned_to))
+    Ok((units, planned_to, unread))
 }
 
 /// What [`waiting`] is given of the units of `repository` in `standing`, and
 /// whether a proposal waits there: each unit of the plan as the plan holds it,
-/// but one of `started` as its attempt leaves it, and one that the amendments of
-/// its ended tries have wait for planning as that, each that the waiting proposal adds or changes as the proposal leaves it,
-/// and each that a proposal added and that is in neither, as dropped. One that
-/// an approved proposal dropped from the plan is told apart, since the rules
-/// that it named lost their work with it.
+/// but one of `started` as its attempt leaves it, and one that waits for planning
+/// before it starts as that, each that the waiting proposal adds or changes as the
+/// proposal leaves it, and each that a proposal added and that is in neither, as
+/// dropped. One that an approved proposal dropped from the plan is told apart,
+/// since the rules that it named lost their work with it.
 fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Named>, bool) {
     let named = |rules: &[String], state| Named {
         repository: repository.to_owned(),
@@ -521,7 +523,10 @@ mod tests {
                     "decided_in": 4725, "supersedes": {"claim": older, "version": at},
                 });
                 let (name, at) = CLAIM.split_once('@').unwrap();
-                let versions = json!({"versions": [{"version": at, "base": null}]});
+                let versions = json!({
+                    "accepted": at, "versions": [{"version": at, "base": null}],
+                    "superseded_by": [],
+                });
                 let says = |asked: &str, answer: &Value| {
                     let said = Said::code(0).stdout(answer.to_string());
                     programs.script("boom", &["show", asked, "--json"], said);

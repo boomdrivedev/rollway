@@ -1,0 +1,64 @@
+{
+  "answers": [
+    {
+      "question": 2,
+      "answer": "keep"
+    },
+    {
+      "question": 2,
+      "answer": "amend",
+      "words": "The unit's title\n\nThe unit's words, as the rule's new version needs them."
+    },
+    {
+      "question": 2,
+      "answer": "move",
+      "bolt": "mails-that-arrive",
+      "why": "It is about the mails, which that bolt sends."
+    },
+    {
+      "question": 2,
+      "answer": "move",
+      "bolt": "mails-in-each-language",
+      "goal": "Mails in each language\n\nEach reader gets a mail in their language.",
+      "why": "It can land without the other mails."
+    },
+    {
+      "question": 2,
+      "answer": "split",
+      "units": [
+        {
+          "unit": "sign-a-change",
+          "kind": "change",
+          "words": "Sign each change\n\nEach change is signed.",
+          "points": 2,
+          "waits": []
+        }
+      ]
+    },
+    {
+      "question": 2,
+      "answer": "cancel",
+      "why": "Each mail names its reader already, so no work is left."
+    },
+    {
+      "question": 2,
+      "answer": "amend",
+      "words": "Mails name their reader and sender\n\nEach mail names its reader, and says who sent it.",
+      "change": "Add the sender's name to each mail. The reader's name stays as you made it."
+    }
+  ],
+  "answered": [
+    {
+      "repository": "shop",
+      "question": "Does the unit go on, or does its work end?",
+      "answer": "It goes on with new words.",
+      "why": "It decides on this one unit."
+    },
+    {
+      "repository": "shop",
+      "question": "Can a customer pay an invoice in parts?",
+      "answer": "Only the whole.",
+      "rule": "an-invoice-is-paid-in-one-payment@0123456789ab"
+    }
+  ]
+}
