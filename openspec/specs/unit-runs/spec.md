@@ -499,17 +499,83 @@ A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a lau
 
 ### Requirement: A bolt's merge is asked for by a number
 
-The launch of a bolt's place SHALL give flume an id. A pass SHALL ask for the bolt's merge by `flume merge <id> --number <n> --head <commit>`, at the bolt's head, which an approval names where the bolt is manual. The number SHALL be one past the newest that flume's store holds for that launch or that Rollway's store wrote for the bolt. Where flume does not take the ask, the answer SHALL give flume's words.
+The launch of a bolt's place SHALL give flume an id. A pass SHALL ask for the bolt's merge by `flume merge <id> --number <n> --head <commit>`, at the head that the bolt's branch has now, which an approval names where the bolt is manual. The number SHALL be one past the newest that flume's store holds for that launch or that Rollway's store wrote for the bolt. Where flume does not take the ask, the answer SHALL give flume's words.
 
 #### Scenario: A first ask
 
 - **WHEN** each unit of a bolt has ended, and flume's store holds no request of the bolt's launch
-- **THEN** flume is asked for the merge by the number 1 at the commit where the bolt's newest unit landed
+- **THEN** flume is asked for the merge by the number 1 at the commit where flume says that the bolt's branch stands
 
 #### Scenario: An ask that flume rejected
 
 - **WHEN** flume rejects the request 1, and later passes run, each by a new process
 - **THEN** the merge is asked for once more, by the number 2
+
+### Requirement: The head of a bolt's branch is the one that flume gives now
+
+A pass SHALL take the head from flume's status of the bolt's place, where a landing in flume's store, flume's newest take of the base or the newest ask names that commit. Where flume gives no head, or gives one that none names while a take is under way, the bolt SHALL wait, SHALL say which of the two it is, and SHALL NOT be asked for.
+
+#### Scenario: Main taken in after the last unit
+
+- **WHEN** flume takes main into a bolt's branch after its last unit landed, and three passes run
+- **THEN** the merge is asked for once, at the commit where that take landed
+
+#### Scenario: Two units that landed in one push
+
+- **WHEN** the last two units of a bolt land in one push, flume reads the end of the earlier one last, and two passes run
+- **THEN** the merge is asked for once, at the commit where flume says that the branch stands
+
+#### Scenario: Main being taken in
+
+- **WHEN** flume's status gives a head that nothing names, and a take of main is under way
+- **THEN** no merge is asked for, and the pass says that main is being taken in and names no policy
+
+#### Scenario: A head that flume does not say
+
+- **WHEN** flume's status of the place of a bolt whose units have ended gives no head
+- **THEN** no merge is asked for, the pass says that flume does not say the head yet, and a later pass asks once flume gives it
+
+#### Scenario: A bolt that landed at another head
+
+- **WHEN** flume's store ends a bolt's place landed, at a commit that no ask names
+- **THEN** the bolt closes at that landing, and nothing is asked for again
+
+### Requirement: A head that flume names nothing for waits for a person
+
+Where the branch stands at a commit that no landing, no take and no ask names, and no take is under way, a pass SHALL NOT ask for the merge until an approval names that commit. It SHALL name the commit, say to look at it, and give the `rollway bolt policy` that sets an auto bolt to manual, or the `rollway approve --bolt` of a manual one. The commit alone at which the branch stands is judged, and none under a later landing.
+
+#### Scenario: A commit under a later landing
+
+- **WHEN** a commit is pushed by hand onto a bolt's branch, and a unit then lands on top of it
+- **THEN** the merge is asked for at that landing, and nothing is said of the commit under it
+
+#### Scenario: A commit that nobody landed
+
+- **WHEN** the branch of a bolt whose units have ended stands at a commit that flume names no landing and no take for
+- **THEN** no merge is asked for, and a follow ends with exit 1 naming that commit and the command
+
+### Requirement: A head that nothing names for a moment asks nobody
+
+A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, and until then SHALL wait and look again. A single pass SHALL wait where flume's newest take was withdrawn or refused, since a newer one can follow it, and SHALL name the follow. Neither SHALL wait where an approval of a manual bolt names the commit.
+
+#### Scenario: A take that a newer one replaces
+
+- **WHEN** flume holds the newest take of main as withdrawn, a follow with nothing else to run looks, and flume reads the newer take 20 seconds later
+- **THEN** the follow goes on, names no policy, and asks for the merge once that take landed
+
+#### Scenario: A take that stays withdrawn
+
+- **WHEN** the newest take of main stays withdrawn for longer than 60 seconds, and nothing names the head
+- **THEN** the follow ends with exit 1, naming the commit to look at and the command
+
+### Requirement: An ask that found another head is made at the new one
+
+Where flume says `head-changed` of the newest ask, the next pass SHALL ask at the head that flume's status then gives, by the next number, and Rollway's store SHALL hold both asks. While the status still gives the commit of that ask, no pass SHALL ask, and each SHALL say why. A follow SHALL go on by itself.
+
+#### Scenario: A branch that moves as its merge is asked for
+
+- **WHEN** flume takes main into a bolt's branch just before it reads the ask 1, and three more passes run
+- **THEN** the merge is asked for once more, by the number 2 at the new head, and the store holds both asks
 
 ### Requirement: No number of an ask is used for a second ask
 
@@ -527,7 +593,7 @@ An ask at the same head that flume does not hold yet, or still works for, SHALL 
 
 #### Scenario: A follow that starts anew after an ask that flume rejected
 
-- **WHEN** flume's store holds the canceled request 1 and the request 2, which it rejected or found at another head, the bolt's place still shows the submission of the request 1 withdrawn, and a follow starts anew
+- **WHEN** flume's store holds the canceled request 1 and the request 2, which it rejected, the bolt's place still shows the submission of the request 1 withdrawn, and a follow starts anew
 - **THEN** its next pass asks flume by the number 3, and neither the follow nor `rollway plan` says that the bolt waits for the person
 
 #### Scenario: A number that a person used
