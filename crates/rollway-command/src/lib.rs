@@ -83,7 +83,7 @@ mod tests {
     /// Each example of each event file of the pinned published copy, walked
     /// by the generated list of names, reads as its generated event and as
     /// Rollway's rules read it: `v1.RepositoriesPlanned`, the start of the
-    /// plan's work and a bolt's branch and merge as no act, and each other
+    /// plan's work, an amendment of it and a bolt's branch and merge as no act, and each other
     /// event as its act. The act is held to the event by a `match` of the
     /// generated `Event` with an arm for each variant and no wildcard, so an
     /// event that the schema gains, or a renamed one, fails this test's
@@ -122,6 +122,7 @@ mod tests {
                         | Event::BoltMergeCancelRequested(_)
                         | Event::BoltMergeRequested(_)
                         | Event::BoltMergeStatusChanged(_)
+                        | Event::WorkAttemptAmended(_)
                         | Event::WorkAttemptStarted(_)
                 ) {
                     assert_eq!(
@@ -158,6 +159,7 @@ mod tests {
                     | Event::BoltMergeCancelRequested(_)
                     | Event::BoltMergeRequested(_)
                     | Event::BoltMergeStatusChanged(_)
+                    | Event::WorkAttemptAmended(_)
                     | Event::WorkAttemptStarted(_) => unreachable!("it reads as no act"),
                 };
                 assert!(its_act, "{name}'s example {n} is not its act: {act:?}");
@@ -165,7 +167,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 25, "{read:?}");
+        assert_eq!(read.len(), 26, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()

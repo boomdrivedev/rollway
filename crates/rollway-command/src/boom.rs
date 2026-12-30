@@ -4,8 +4,10 @@
 //! version, an intent whole, and the claims that stand for a repository. An ask reads those in
 //! [`crate::commands::ask`].
 
+use std::collections::BTreeSet;
 use std::process::Command;
 
+use rollway_rules::amendments::Version;
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::waiting::Judged;
 use serde::de::DeserializeOwned;
@@ -328,6 +330,16 @@ pub fn intent(run: &dyn Run, intent: &str, drive: &str) -> Result<Intent, String
 
 /// Each entry of Boom's log that is an act on an intent, in the log's order.
 pub fn intent_entries(run: &dyn Run, drive: &str) -> Result<Vec<BoomEntry>, String> {
+    logged(run, drive, |act| act.starts_with("intent_"))
+}
+
+/// Each entry of Boom's log whose act `is_it` takes by its name, in the log's
+/// order.
+fn logged(
+    run: &dyn Run,
+    drive: &str,
+    is_it: impl Fn(&str) -> bool,
+) -> Result<Vec<BoomEntry>, String> {
     #[derive(Deserialize)]
     struct Answer {
         entries: Vec<Logged>,
@@ -340,12 +352,81 @@ pub fn intent_entries(run: &dyn Run, drive: &str) -> Result<Vec<BoomEntry>, Stri
         entry: BoomEntry,
     }
     let answer: Answer = asked(run, &["log"], drive)?;
-    let on_an_intent = |logged: &Logged| {
-        let act = logged.act.as_str().unwrap_or_default();
-        act.starts_with("intent_")
-    };
-    let entries = answer.entries.into_iter().filter(on_an_intent);
+    let is_it = |logged: &Logged| is_it(logged.act.as_str().unwrap_or_default());
+    let entries = answer.entries.into_iter().filter(is_it);
     Ok(entries.map(|logged| logged.entry).collect())
+}
+
+/// Each entry of Boom's log that accepts a claim, in the log's order.
+pub fn accepts(run: &dyn Run, drive: &str) -> Result<Vec<BoomEntry>, String> {
+    logged(run, drive, |act| act == "accepted")
+}
+
+/// The version `newer` of a claim, `<name>@<version>`, with each other version
+/// that Boom gives of its claim, and of each claim that it superseded on the
+/// way to the version `older`. What a version supersedes is asked only where
+/// its claim is not that of `older`, since a line of one claim goes by `base`
+/// alone. A version that Boom does not give is left out.
+pub fn versions(
+    run: &dyn Run,
+    newer: &str,
+    older: &str,
+    drive: &str,
+) -> Result<Vec<Version>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        versions: Vec<Held>,
+    }
+    #[derive(Deserialize)]
+    struct Held {
+        version: String,
+        status: String,
+        base: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Whole {
+        supersedes: Option<Superseded>,
+    }
+    fn name_of(cited: &str) -> &str {
+        cited.split_once('@').map_or(cited, |(name, _)| name)
+    }
+    let mut found: Vec<Version> = Vec::new();
+    let mut claims = BTreeSet::new();
+    let mut met = BTreeSet::from([older.to_owned()]);
+    let mut next = vec![newer.to_owned()];
+    while let Some(cited) = next.pop() {
+        if !met.insert(cited.clone()) {
+            continue;
+        }
+        let name = name_of(&cited);
+        if claims.insert(name.to_owned()) {
+            let answer: Answer = asked(run, &["show", name], drive)?;
+            let cites = |version: &str| format!("{name}@{version}");
+            found.extend(answer.versions.into_iter().map(|held| Version {
+                claim: cites(&held.version),
+                status: held.status,
+                base: held.base.as_deref().map(cites),
+                supersedes: None,
+            }));
+        }
+        let Some(held) = found.iter_mut().find(|held| held.claim == cited) else {
+            continue;
+        };
+        if name != name_of(older) && held.base.as_deref() != Some(older) {
+            let whole: Whole = asked(run, &["show", &cited], drive)?;
+            let superseded = whole.supersedes;
+            held.supersedes = superseded.map(|one| format!("{}@{}", one.claim, one.version));
+        }
+        if held.supersedes.as_deref() == Some(older) {
+            break;
+        }
+        next.extend(
+            [held.base.clone(), held.supersedes.clone()]
+                .into_iter()
+                .flatten(),
+        );
+    }
+    Ok(found)
 }
 
 /// Where a version came from: of what Boom gives, an elaboration,
@@ -378,4 +459,126 @@ pub fn standing(run: &dyn Run, name: &str, drive: &str) -> Result<Vec<Stands>, S
     }
     let answer: Answer = asked(run, &["query", "--repository", name], drive)?;
     Ok(answer.claims)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use weir_resident::kit::{Answer, Scripted};
+
+    use super::*;
+
+    /// A Boom that gives `versions` of the claim `name`, each with its status
+    /// and its base.
+    fn gives(boom: &Scripted, name: &str, versions: &[(&str, &str, Option<&str>)]) {
+        let versions = versions.iter().map(|(version, status, base)| {
+            json!({"version": version, "status": status, "base": base, "kind": "rule"})
+        });
+        let answer = json!({"format": "boom-show/3", "claim": name,
+            "versions": versions.collect::<Vec<_>>(), "superseded_by": []});
+        let said = Answer::code(0).stdout(answer.to_string());
+        boom.script("boom", &["show", name, "--json"], said);
+    }
+
+    /// A Boom whose version `cited` supersedes `superseded`, a claim and its
+    /// version.
+    fn supersedes(boom: &Scripted, cited: &str, superseded: Option<(&str, &str)>) {
+        let superseded = superseded.map(|(claim, version)| {
+            json!({"claim": claim, "version": version, "statement": "The words before.",
+                "accepted": null, "reason": "They say the same."})
+        });
+        let answer = json!({"format": "boom-show/3", "supersedes": superseded});
+        let said = Answer::code(0).stdout(answer.to_string());
+        boom.script("boom", &["show", cited, "--json"], said);
+    }
+
+    fn version(claim: &str, status: &str, base: Option<&str>, supersedes: Option<&str>) -> Version {
+        Version {
+            claim: claim.to_owned(),
+            status: status.to_owned(),
+            base: base.map(str::to_owned),
+            supersedes: supersedes.map(str::to_owned),
+        }
+    }
+
+    /// The versions behind a claim: those of the claim itself with one call,
+    /// where the version before is of the same claim, and else on to the
+    /// claim that a version superseded, by the line's own versions alone.
+    #[test]
+    fn the_versions_from_one_claim_to_another() {
+        let boom = Scripted::default();
+        let new = [
+            ("333333333333", "accepted", Some("222222222222")),
+            ("222222222222", "superseded", None),
+        ];
+        gives(&boom, "new", &new);
+        let old = [
+            ("bbbbbbbbbbbb", "superseded", Some("aaaaaaaaaaaa")),
+            ("aaaaaaaaaaaa", "superseded", None),
+        ];
+        gives(&boom, "old", &old);
+        supersedes(&boom, "new@333333333333", None);
+        supersedes(&boom, "new@222222222222", Some(("old", "bbbbbbbbbbbb")));
+        let calls = || {
+            let calls = boom.calls().into_iter();
+            calls
+                .map(|call| call.arguments[1].clone())
+                .collect::<Vec<_>>()
+        };
+
+        let found = versions(&boom, "new@333333333333", "new@222222222222", LOCAL).unwrap();
+        let newest = |supersedes| {
+            let base = Some("new@222222222222");
+            version("new@333333333333", "accepted", base, supersedes)
+        };
+        let second = |supersedes| version("new@222222222222", "superseded", None, supersedes);
+        assert_eq!(found, [newest(None), second(None)]);
+        assert_eq!(calls(), ["new"]);
+
+        let found = versions(&boom, "new@333333333333", "old@aaaaaaaaaaaa", LOCAL).unwrap();
+        let expected = [
+            newest(None),
+            second(Some("old@bbbbbbbbbbbb")),
+            version(
+                "old@bbbbbbbbbbbb",
+                "superseded",
+                Some("old@aaaaaaaaaaaa"),
+                None,
+            ),
+            version("old@aaaaaaaaaaaa", "superseded", None, None),
+        ];
+        assert_eq!(found, expected);
+        let line = ["new", "new@333333333333", "new@222222222222", "old"];
+        assert_eq!(calls()[1..], line);
+
+        let refused = json!({"format": "boom-refused/1",
+            "refused": {"reason": "no claim has the name `none`"}});
+        let said = Answer::code(1).stdout(refused.to_string());
+        boom.script("boom", &["show", "none", "--json"], said);
+        let why = versions(&boom, "none@111111111111", "old@aaaaaaaaaaaa", LOCAL).unwrap_err();
+        assert!(why.contains("no claim has the name"), "{why}");
+    }
+
+    /// The entries of the log that accept a claim, in the log's order, and none
+    /// of another act.
+    #[test]
+    fn the_accepts_of_the_log() {
+        let entry = |number: i64, act: &str| {
+            json!({"number": number, "act": act, "actor": {"person": "ada"},
+                "counted": true, "signed": format!("the act {number}"), "signature": null})
+        };
+        let entries = [
+            entry(1, "proposed"),
+            entry(2, "accepted"),
+            entry(3, "intent_accepted"),
+            entry(4, "accepted"),
+        ];
+        let answer = json!({"format": "boom-log/2", "head": 4, "entries": entries});
+        let boom = Scripted::default();
+        let said = Answer::code(0).stdout(answer.to_string());
+        boom.script("boom", &["log", "--json"], said);
+        let accepts = accepts(&boom, LOCAL).unwrap();
+        let signed: Vec<_> = accepts.iter().map(|entry| entry.signed.as_str()).collect();
+        assert_eq!(signed, ["the act 2", "the act 4"]);
+    }
 }

@@ -6,7 +6,7 @@
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
 //! cancel are no acts and change nothing of the plan: a pass reads them from the log.
 //! So is the event of which repositories a planning run planned, which an ask
-//! reads there.
+//! reads there, and an amendment of the plan's work, which a pass judges from there.
 //! Nor is each event that Rollway reads nowhere yet. The store's tree grows
 //! with them all, and an event of a name that this build does not know, which LiveStore passes
 //! over, stops nothing: the tables hold the tree up to it, and no head past it
@@ -91,6 +91,7 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::BoltBranchCreated, _>(|_, context| grown(context))
         .materialize::<v1::BoltMergeStatusChanged, _>(|_, context| grown(context))
         .materialize::<v1::WorkAttemptStarted, _>(|_, context| grown(context))
+        .materialize::<v1::WorkAttemptAmended, _>(|_, context| grown(context))
         .materialize::<v1::WorkAttemptFinished, _>(judging(&by))
         .materialize::<v1::WorkRemoved, _>(judging(&by))
         .materialize::<v1::WorkRetryRequested, _>(judging(&by))

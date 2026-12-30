@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/two-in-a-row.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a3",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  }
+]

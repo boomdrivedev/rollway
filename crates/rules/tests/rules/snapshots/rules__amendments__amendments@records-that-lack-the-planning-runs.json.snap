@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/records-that-lack-the-planning-runs.json
+---
+error: the attempt's records cannot be read: missing field `planning_runs` at line 1 column 2350

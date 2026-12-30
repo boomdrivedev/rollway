@@ -414,12 +414,12 @@ fn read_kept(standing: &str) -> Result<(Standing, Written), String> {
 /// The pretty text of a reading's entries. They hold only strings,
 /// numbers, booleans, nulls, lists and maps keyed by strings, which
 /// serde_json always writes.
-fn written<T: Serialize>(entries: &[T]) -> String {
+pub(crate) fn written<T: Serialize>(entries: &[T]) -> String {
     serde_json::to_string_pretty(entries).expect("a reading is always written as JSON")
 }
 
 /// Why the text of `what` cannot be read.
-fn unread(what: &str, error: &serde_json::Error) -> String {
+pub(crate) fn unread(what: &str, error: &serde_json::Error) -> String {
     match error.classify() {
         Category::Data => format!("{what} cannot be read: {error}"),
         Category::Io | Category::Syntax | Category::Eof => format!("{what} is not JSON: {error}"),

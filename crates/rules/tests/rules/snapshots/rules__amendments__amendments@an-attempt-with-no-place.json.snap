@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/an-attempt-with-no-place.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the unit's place"
+  },
+  {
+    "amendment_id": "000000000000000000000000000000a2",
+    "answer": "wait",
+    "reason": null,
+    "words": "it waits for the amendment 000000000000000000000000000000a1 before it"
+  }
+]

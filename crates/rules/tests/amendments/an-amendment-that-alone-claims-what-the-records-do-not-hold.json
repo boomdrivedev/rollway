@@ -1,0 +1,45 @@
+{
+  "given": {
+    "attempt": {
+      "stands": "open",
+      "claims": [
+        "an-export-writes-each-time-in-utc@111111111111",
+        "an-exported-order-has-one-row-for-each-line@555555555555"
+      ],
+      "taken": []
+    },
+    "amendments": [
+      {
+        "host": null,
+        "amendment": {
+          "id": "000000000000000000000000000000a1",
+          "follows": null,
+          "made_by": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "claims": [
+            {
+              "claim": "an-export-writes-each-time-in-utc@222222222222",
+              "replaces": "an-export-writes-each-time-in-utc@111111111111"
+            }
+          ],
+          "words": "Write each time in UTC.",
+          "change": "Write the time of each order in UTC, with a `Z` at its end."
+        }
+      }
+    ],
+    "planning_runs": [],
+    "versions": [],
+    "accepts": []
+  },
+  "ledger": {
+    "keys": [
+      {
+        "member": "mbr-ada",
+        "key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAABHNzaDo=",
+        "registered": 2,
+        "revoked": null
+      }
+    ],
+    "heads": [],
+    "incomplete": null
+  }
+}

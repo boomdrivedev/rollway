@@ -35,6 +35,7 @@ use super::record::Asks;
 use super::run::{words_of, Clones};
 use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
 use crate::background::Folder;
+use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch, MergeRequest, Place, Queued};
 use crate::sheet::title_of;
@@ -61,6 +62,9 @@ pub(super) struct Bolts {
     pub(super) read: bool,
     /// Each place that flume's records give.
     pub(super) places: Places,
+    /// The amendments that the place of each attempt that is over took, by the
+    /// attempt's launch, since none is added to them.
+    pub(super) over: BTreeMap<String, Vec<UnitAmendment>>,
     /// The bolts whose place flume made for this command.
     made: BTreeSet<String>,
     /// Why flume refused the priority of a bolt's launch, until the pass
