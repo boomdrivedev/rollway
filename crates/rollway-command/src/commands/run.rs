@@ -1495,6 +1495,7 @@ pub(super) mod tests {
             policy: None,
             approvals: Vec::new(),
             came_back: false,
+            started: false,
         }
     }
 

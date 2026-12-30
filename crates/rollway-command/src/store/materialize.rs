@@ -458,7 +458,7 @@ fn taken_away(
 /// time; an answer's last change read, notes and signature, and the
 /// proposal on each bolt and unit that its yes makes, with when each unit
 /// entered the plan; when a unit added entered it; a start's launch or its
-/// place, and its branch, and a merge's revision; a close's branch and
+/// place, and its branch, which for a bolt is its base, and a merge's revision; a close's branch and
 /// revision; a next elaboration's place and time; its answer's notes,
 /// signature and time; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
@@ -572,8 +572,14 @@ fn event_columns(
                 SqlValue::Text(start.work.id.clone()),
             ],
         )],
-        // The plan holds nothing of a bolt's start.
-        Act::StartTry(_) => Vec::new(),
+        Act::StartTry(start) => vec![SqlStatement::new(
+            "UPDATE bolts SET launch = ?, base = ? WHERE bolt = ?",
+            [
+                argument(args, "launch"),
+                argument(args, "branch"),
+                SqlValue::Text(start.work.id.clone()),
+            ],
+        )],
         Act::MergeUnit(_) => vec![at(
             "revision = ?",
             "units",
