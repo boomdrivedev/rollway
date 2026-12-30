@@ -1,0 +1,114 @@
+// Bun Snapshot v1, https://bun.sh/docs/test/snapshots
+
+exports[`build-wasm.sh runs its tools at the tree's pins each tool at its pin 1`] = `
+{
+  "cargo": 
+"cargo build --profile wasm --locked -p rollway-rules --target wasm32-unknown-unknown
+"
+,
+  "exit": 1,
+  "stderr": "",
+  "stdout": "",
+}
+`;
+
+exports[`build-wasm.sh runs its tools at the tree's pins bun at another release 1`] = `
+{
+  "cargo": "",
+  "exit": 1,
+  "stderr": 
+"build-wasm: bun is 1.4.1, where .prototools pins 1.4.2
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`build-wasm.sh runs its tools at the tree's pins wasm-bindgen at another release 1`] = `
+{
+  "cargo": "",
+  "exit": 1,
+  "stderr": 
+"build-wasm: wasm-bindgen is 0.2.126, where Cargo.lock pins 0.2.127
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`build-wasm.sh runs its tools at the tree's pins wasm-opt at another release 1`] = `
+{
+  "cargo": "",
+  "exit": 1,
+  "stderr": 
+"build-wasm: wasm-opt is 131 (version_131), where crates/rules/wasm-opt/bun.lock pins 132.0.0
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`build-wasm.sh runs its tools at the tree's pins a .prototools that lists no bun 1`] = `
+{
+  "cargo": "",
+  "exit": 1,
+  "stderr": 
+"build-wasm: .prototools pins no bun
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test the brief's archive 1`] = `
+{
+  "exit": 0,
+  "packed": [
+    "rollway_brief_bg.wasm",
+    "rollway_brief_bg.wasm.d.ts",
+    "rollway_brief.js",
+    "rollway_brief.d.ts",
+  ],
+  "stderr": "",
+  "stdout": 
+"dist-wasm: crates/brief/dist/rollway-brief-wasm.tar.gz holds rollway_brief_bg.wasm rollway_brief_bg.wasm.d.ts rollway_brief.js rollway_brief.d.ts
+"
+,
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a crate with no module 1`] = `
+{
+  "exit": 2,
+  "packed": "no archive",
+  "stderr": 
+"usage: sh crates/rules/dist-wasm.sh rollway-rules|rollway-brief
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a test that fails over an earlier archive 1`] = `
+{
+  "exit": 1,
+  "packed": "no archive",
+  "stderr": 
+"dist-wasm: the test of rollway-rules's module failed; it packed nothing
+"
+,
+  "stdout": "",
+}
+`;
+
+exports[`dist-wasm.sh packs the module that passed its test a module with no rollway_rules.js 1`] = `
+{
+  "exit": 1,
+  "packed": "no archive",
+  "stderr": 
+"dist-wasm: the build left no rollway_rules.js; it packed nothing
+"
+,
+  "stdout": "",
+}
+`;

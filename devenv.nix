@@ -47,9 +47,15 @@ let
     PROTO_HOME="$(${lib.getExe pkgs.git} rev-parse --path-format=absolute --git-common-dir)/proto"
     export PROTO_HOME
   '';
+  # Beside bun, proto puts the folder of the person's own bun programs before the
+  # other tools, where a `moon` of theirs would run in place of the listed one. So
+  # the first entry of that folder, proto's, goes.
   activate = ''
     ${protoHome}
     eval "$(${proto}/bin/proto activate bash --export --no-bin --config-mode upwards 2>/dev/null)"
+    _bun_own=":''${BUN_INSTALL:-$HOME/.bun}/bin:"
+    PATH="''${PATH/"$_bun_own"/:}"
+    unset _bun_own
   '';
 
   # nixpkgs trails OpenSpec. To bump: the version, then each hash from the
@@ -138,13 +144,30 @@ let
     assert pkgs.git-cliff.version == "2.14.1";
     pkgs.git-cliff;
 
-  # The flake's binaryen, not this shell's, so the modules' tests and the
-  # flake's packages of them run one wasm-opt. nix:test reads the asserted release.
-  flakePkgs =
-    (import ./nix/inputs.nix { }).inputs.nixpkgs.legacyPackages.${pkgs.stdenv.hostPlatform.system};
+  # npm's package of binaryen, whose wasm-opt shrinks the WebAssembly modules, at
+  # the release and the integrity of its line in bun.lock. It is fetched here,
+  # outside the gate's sandbox, so a check needs no network for it.
   binaryen =
-    assert flakePkgs.binaryen.version == "133";
-    flakePkgs.binaryen;
+    let
+      lock = ./crates/rules/wasm-opt/bun.lock;
+      locked = lib.findFirst (match: match != null) null (
+        map (builtins.match " *\"binaryen\": \\[\"binaryen@([0-9.]+)\", .*, \"(sha512-[A-Za-z0-9+/]+=*)\"],?") (
+          lib.splitString "\n" (builtins.readFile lock)
+        )
+      );
+      version = builtins.elemAt locked 0;
+      src = pkgs.fetchurl {
+        url = "https://registry.npmjs.org/binaryen/-/binaryen-${version}.tgz";
+        hash = builtins.elemAt locked 1;
+      };
+    in
+    if locked == null then
+      throw "devenv.nix reads no release and integrity of binaryen in crates/rules/wasm-opt/bun.lock"
+    else
+      pkgs.runCommand "binaryen-npm-${version}" { } ''
+        mkdir "$out"
+        tar -xzf ${src} -C "$out" --strip-components=1
+      '';
 in
 {
   packages = [
@@ -153,13 +176,9 @@ in
     openspec
     inputs.plugin-openspec.packages.${pkgs.stdenv.hostPlatform.system}.check-openspec
     pkgs.biome
-    pkgs.bun
     pkgs.jq
     # rollway:dist-cases reads its cases with it.
     pkgs.taplo
-    # The release of the crate that Cargo.toml pins.
-    pkgs.wasm-bindgen-cli_0_2_127
-    binaryen
     # LiveStore's crates run bindgen at each build, which would otherwise find the
     # host's libclang.
     pkgs.rustPlatform.bindgenHook
@@ -179,6 +198,9 @@ in
     }
   );
   env.ROLLWAY_GIT_CRATES_CHECK = "${inputs.sluice}/nix/tests/git-crates.nix";
+
+  # crates/rules/build-wasm.sh runs its wasm-opt with bun.
+  env.ROLLWAY_BINARYEN = "${binaryen}";
 
   # weir's generator writes crates/rules/src/events/ from its stores/rollway/.
   env.ROLLWAY_PUBLISHED_SCHEMAS = "${inputs.schemas}";

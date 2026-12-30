@@ -22,6 +22,7 @@
       "crates/rules/tests/waiting/**",
       "crates/rules/tests/signed/**",
       "crates/rules/tests/wasm/**",
+      "crates/rules/wasm-opt/package.json",
       "crates/rollway-command/tests/answers/**",
       "crates/rollway-command/tests/drafts/**",
       "crates/rollway-command/tests/drives/**",
