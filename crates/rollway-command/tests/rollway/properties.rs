@@ -143,7 +143,9 @@ fn row(
         v1::UnitWaitsSet::NAME => [None, None, Some("/unit"), None, None, Some("/signature")],
         v1::UnitMerged::NAME => [None, None, Some("/unit"), None, None, None],
         v1::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
-        v1::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
+        v1::WorkAttemptStarted::NAME | v1::WorkAttemptFinished::NAME => {
+            [None, of_bolt, of_unit, None, None, None]
+        }
         v1::WorkRetryRequested::NAME => [
             None,
             of_bolt,

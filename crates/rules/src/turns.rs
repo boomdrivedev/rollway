@@ -1,5 +1,6 @@
 //! The units whose turn has come: each queued unit whose start the judge
-//! takes against the plan as it stands, and whose bolt has not come back.
+//! takes against the plan as it stands, and whose bolt has not come back. So one
+//! that waits for planning has no turn, where the standing says it.
 
 use std::collections::BTreeSet;
 

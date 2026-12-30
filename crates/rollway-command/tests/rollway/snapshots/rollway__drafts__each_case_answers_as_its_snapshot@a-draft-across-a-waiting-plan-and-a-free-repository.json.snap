@@ -1,0 +1,219 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-draft-across-a-waiting-plan-and-a-free-repository.json
+---
+[
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "waits",
+        "unit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "waits": []
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 1,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "ae96041f4e47a2bb52779f6767994ad45936f20a7a908b0833cbcfb18a5d5e52",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "drop",
+        "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 2,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "9947dfddd73021d3694fdab5efd1322ef3f6cd2d9196ef9d960af51fdb52279b",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "add",
+        "unit": {
+          "bolt": null,
+          "claims": [],
+          "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "kind": "chore",
+          "name": "the-first",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "Other words."
+        }
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 3,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "8a7cf452a98a4975a9346dbe749b8b75ea15e5303919e10d92c747faad5ebac5",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "add",
+        "unit": {
+          "bolt": null,
+          "claims": [],
+          "id": "00000000000000000000000000000002",
+          "kind": "chore",
+          "name": "the-third",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ],
+          "words": "The words of the-third."
+        }
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 4,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "2d13a33ca8bdb51126eddc26a3eb235e9c27e463d31d257e415375f4317597e1",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-11T09:00:00Z",
+      "change": {
+        "act": "waits",
+        "unit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "waits": [
+          "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        ]
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 5,
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "proposal_hash": "3e2d3459aa75503d10743d8c23fc8158151df2cc1cdcc7184ad86bd18d2a84f4",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 4
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 5,
+      "parts": [
+        {
+          "bolts": [],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000002",
+            "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+          ]
+        }
+      ],
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    }
+  },
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "bolts": [],
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "point": 4,
+      "proposal": "00000000000000000000000000000004",
+      "reasons": [
+        {
+          "link": null,
+          "why": "asked"
+        }
+      ],
+      "repositories": [
+        "boomdrivedev/flume"
+      ],
+      "units": [
+        {
+          "bolt": null,
+          "claims": [],
+          "does": "add",
+          "id": "00000000000000000000000000000003",
+          "kind": "chore",
+          "name": "a-free-one",
+          "points": 3,
+          "repository": "boomdrivedev/flume",
+          "waits": [],
+          "words": "The words of a-free-one."
+        }
+      ]
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-11T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": [],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "00000000000000000000000000000003"
+          ]
+        }
+      ],
+      "proposal": "00000000000000000000000000000004"
+    }
+  }
+]

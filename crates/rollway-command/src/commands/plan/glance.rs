@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
+use super::super::amendments::{goes_on, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
 use super::super::unit::word_for;
@@ -43,6 +44,8 @@ pub(super) struct Given<'a> {
     pub(super) is_slow: bool,
     /// That nothing runs the approved work, where that is so.
     pub(super) idle: Option<String>,
+    /// Whether the drive's work runs through the cloud.
+    pub(super) is_cloud: bool,
     /// A command of Rollway's on the drive that the plan is of.
     pub(super) on_drive: &'a dyn Fn(&str) -> String,
 }
@@ -83,6 +86,8 @@ struct Line {
     note: String,
     /// Why it is on hold, whole.
     reason: Option<String>,
+    /// What lets it go on, in words, and the command of that.
+    goes_on: Option<(String, String)>,
     need: Need,
 }
 
@@ -109,6 +114,7 @@ impl Line {
             title: title.to_owned(),
             note: note.into(),
             reason: None,
+            goes_on: None,
             need,
         }
     }
@@ -156,6 +162,13 @@ struct Waits {
     merges: Vec<(String, String)>,
     back: Vec<(String, String)>,
     left: Vec<(String, String)>,
+}
+
+/// `words` with its first letter as a sentence begins.
+fn sentence(words: &str) -> String {
+    let mut letters = words.chars();
+    let first = letters.next().map(|first| first.to_ascii_uppercase());
+    first.into_iter().chain(letters).collect()
 }
 
 /// The title of `unit`.
@@ -274,6 +287,13 @@ impl Given<'_> {
             }
             UnitState::Queued if bolt.is_some_and(|bolt| bolt.came_back) => {
                 Line::new(State::Next, &title, "after its bolt")
+            }
+            UnitState::Queued if self.standing.waits_for_planning(unit) => {
+                let (words, command) = goes_on(self.standing, unit, self.is_cloud);
+                Line {
+                    goes_on: Some((words.to_owned(), (self.on_drive)(&command))),
+                    ..Line::new(State::Next, &title, WAITS_FOR_PLANNING)
+                }
             }
             UnitState::Queued => match after(plan, unit) {
                 Some(after) => Line::new(State::Next, &title, after),
@@ -590,6 +610,10 @@ impl Glance {
                 let two = first_two(reason, REASON, look);
                 let reason = two.unwrap_or_else(|| with_no_empty_line(reason));
                 pages::add(&mut page, Weight::Plain, REASON, &reason);
+                if let Some((words, command)) = &line.goes_on {
+                    let words = format!("{}: ", sentence(words));
+                    page.push(pages::command(&words, command).inset(REASON));
+                }
             }
         }
         if !self.over.is_empty() {

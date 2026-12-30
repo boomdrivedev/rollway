@@ -102,7 +102,7 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::RepositoriesPlanned, _>(|_, context| grown(context))
         .materialize::<v1::BoltBranchCreated, _>(|_, context| grown(context))
         .materialize::<v1::BoltMergeStatusChanged, _>(|_, context| grown(context))
-        .materialize::<v1::WorkAttemptStarted, _>(|_, context| grown(context))
+        .materialize::<v1::WorkAttemptStarted, _>(judging(&by))
         .materialize::<v1::WorkAttemptAmended, _>(|_, context| grown(context))
         .materialize::<v1::WorkAttemptFinished, _>(judging(&by))
         .materialize::<v1::WorkRemoved, _>(judging(&by))
@@ -342,7 +342,9 @@ fn named_at(name: &str) -> Option<Named> {
         v1::UnitStarted::NAME => [None, None, UNIT, PLACE, None, None],
         v1::UnitMerged::NAME => [None, None, UNIT, None, None, None],
         v1::UnitWaitsSet::NAME => [None, None, UNIT, None, None, SIGNATURE],
-        v1::WorkAttemptFinished::NAME => [None, WORK, WORK, None, None, None],
+        v1::WorkAttemptStarted::NAME | v1::WorkAttemptFinished::NAME => {
+            [None, WORK, WORK, None, None, None]
+        }
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
         v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
         v1::ElaborationProposed::NAME | v1::ElaborationStarted::NAME => {
@@ -482,8 +484,8 @@ fn taken_away(
 /// The columns are a proposal's place, point and reasons; a change's place, signature and
 /// time; an answer's last change read, notes and signature, and the
 /// proposal on each bolt and unit that its yes makes, with when each unit
-/// entered the plan; when a unit added entered it; a start's place and
-/// branch, and a merge's revision; a close's branch and
+/// entered the plan; when a unit added entered it; a start's launch or its
+/// place, and its branch, and a merge's revision; a close's branch and
 /// revision; a withdrawal's place and time; an elaboration's place and time; its answer's notes,
 /// signature and time; its start's place and time, and the time of its end; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
@@ -593,12 +595,22 @@ fn event_columns(
             statements
         }
         Act::StartUnit(_) => vec![at(
-            "place = ?, branch = ?",
+            "place = ?, branch = ?, launch = NULL",
             "units",
             "unit = ?",
             &["place", "branch"],
             &["unit"],
         )],
+        Act::StartTry(start) if start.work.kind == WorkType::Unit => vec![SqlStatement::new(
+            "UPDATE units SET launch = ?, branch = ?, place = NULL WHERE unit = ?",
+            [
+                argument(args, "launch"),
+                argument(args, "branch"),
+                SqlValue::Text(start.work.id.clone()),
+            ],
+        )],
+        // The plan holds nothing of a bolt's start.
+        Act::StartTry(_) => Vec::new(),
         Act::MergeUnit(_) => vec![at(
             "revision = ?",
             "units",
@@ -721,8 +733,8 @@ fn event_columns(
 }
 
 /// The statements that the end of a launch of `work` sets, with `args`: on
-/// a unit that merged, its revision, and on the try of one that came back
-/// from a place, that place and its branch.
+/// a unit that merged, its revision, and on the try of one that came back,
+/// the place that its start named, where it named one, and its branch.
 fn finished(work: &Work, args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatement> {
     let state = |standing: &Standing| {
         let unit = standing.plan.unit(&work.id);

@@ -129,6 +129,34 @@ pub fn amendments(given: &str, ledger: &str) -> Result<String, JsError> {
     crate::amendments_json(given, ledger).map_err(|words| JsError::new(&words))
 }
 
+/// Says what one attempt of a unit rests on, from the JSON text `given` of
+/// `{ "claims", "amendments", "refused" }`: the unit's claims in the plan, each
+/// `<name>@<version>`; each amendment of the attempt, whole, in the store's
+/// order; and the ids of those that were refused. It gives the JSON text of
+/// `{ "claims", "last" }`: the versions that the attempt rests on, and the id
+/// of the last amendment that counts, or null. The next amendment of the
+/// attempt follows that one.
+///
+/// The caller gives in `refused` each amendment that was refused for
+/// `follows`, `claims` or `made_by`, by [`amendments`] or by an earlier answer
+/// of the drive. One that waits is not refused, and counts, since planning has
+/// answered for the unit. One that a host answered `not_kept` is no refusal
+/// either: its text has a fault, which planning does not answer again by
+/// itself. An attempt is one launch, so an amendment of another launch of the
+/// unit is left out.
+///
+/// A host gives these versions as the rules of a started unit to the
+/// `waiting` of the brief's module, and the refused ids of the drive as the
+/// `refused_amendments` of what is due.
+///
+/// Throws an `Error` whose words name the text that cannot be read
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment;
+/// a-rule-two-tools-apply-has-one-owner).
+#[wasm_bindgen]
+pub fn rests_on(given: &str) -> Result<String, JsError> {
+    crate::rests_on_json(given).map_err(|words| JsError::new(&words))
+}
+
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
@@ -193,6 +221,30 @@ pub fn milestones(standing: &str, met: &str) -> Result<String, JsError> {
     crate::milestones_json(standing, met).map_err(|words| JsError::new(&words))
 }
 
+/// Reads what agents' changes brought into each proposal of the standing whose
+/// JSON text is `standing` since it was made, for whoever shows the proposal
+/// (a-repository-is-in-at-most-one-waiting-proposal). The standing does not
+/// hold who made a change, so `signed` gives it: the JSON text of a list of
+/// `{ "proposal", "signed" }`, the numbers of the proposal's changes that
+/// carry a member's signature, from the events that the caller folds.
+///
+/// It gives the JSON text of a list of one entry for each proposal, in the
+/// standing's order, `{ "proposal", "changes", "marks", "taken_out",
+/// "emptied_bolts" }`: `marks` is an object of `added` or `changed` by the
+/// unit's id, `taken_out` holds each unit taken out, whole, as it was before
+/// it went, and `emptied_bolts` the id of each new bolt that they left empty.
+/// The three are empty for a proposal that has its answer.
+///
+/// A materializer calls it once for each event that it folds and writes what
+/// it gives as rows, and no page calls it as it reads
+/// (a-stores-materializers-write-what-a-view-reads). Throws an `Error` whose
+/// words say why where a text cannot be read, or where a waiting proposal has
+/// changes and `signed` does not name it, with the proposal's id.
+#[wasm_bindgen]
+pub fn since_made(standing: &str, signed: &str) -> Result<String, JsError> {
+    crate::since_made_json(standing, signed).map_err(|words| JsError::new(&words))
+}
+
 /// Reads whom each proposal of the standing whose JSON text is `standing`
 /// counts for at its last change: the member whose key signed the yes that
 /// put its intent in progress
@@ -228,11 +280,22 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// of a list, each `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`,
 /// `{ "request_merge": <id> }` or
 /// `{ "cancel_merge": <id> }`, in the order in which each is done
-/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended). Throws an
+/// (a-bolt-starts-at-its-yes-and-lands-once-its-units-have-ended).
+///
+/// `amended` is the JSON text of a list of the amendments that ended tries had,
+/// each `{ "launch", "amendment" }` with the event's whole `amendment`, whether or
+/// not a place took it. A unit that is tried again after such a try is not due
+/// until planning has answered for it: until its plan names no version that the
+/// amendment replaced. The caller leaves out each that it refused for `follows`,
+/// `claims` or `made_by`, and gives each other for as long as the unit is in work.
+/// It gives the unit to `waiting` as `waits-for-planning` meanwhile. The same list
+/// as `amended` in a standing has `judge` and `judge_event` refuse the unit's start
+/// under `unit-waits-for-planning`, and stands here where this one is left out.
+/// With neither, the unit starts on words that its branch can be past. Throws an
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
-pub fn due(standing: &str, places: &str) -> Result<String, JsError> {
-    crate::due_json(standing, places).map_err(|words| JsError::new(&words))
+pub fn due(standing: &str, places: &str, amended: Option<String>) -> Result<String, JsError> {
+    crate::due_json(standing, places, amended.as_deref()).map_err(|words| JsError::new(&words))
 }
 
 /// Gives the brief of the launch on `drive`, by its id, of the unit whose id

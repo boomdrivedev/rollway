@@ -17,6 +17,8 @@
       "crates/rules/tests/due/**",
       "crates/rules/tests/milestones/**",
       "crates/rules/tests/readings/**",
+      "crates/rules/tests/rests_on/**",
+      "crates/rules/tests/since/**",
       "crates/rules/tests/waiting/**",
       "crates/rules/tests/signed/**",
       "crates/rules/tests/wasm/**",

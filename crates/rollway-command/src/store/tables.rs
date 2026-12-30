@@ -18,6 +18,7 @@ use std::fmt::Display;
 
 use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::act::Answer;
+use rollway_rules::joining::ChangeMaker;
 use rollway_rules::{
     Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, HandedOn, Milestone,
     MilestoneState, NumberedChange, Owner, OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy,
@@ -66,7 +67,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("at").nullable())
             .column(Column::text("signature").nullable()),
         // A unit of the plan, with when it entered the plan: the time of the
-        // act that added it, or of the answer that made it.
+        // act that added it, or of the answer that made it. Its last start
+        // names its launch, or its place where a `v1.UnitStarted` started it.
         Table::new("units")
             .column(Column::text("unit").primary_key())
             .column(Column::text("repository"))
@@ -77,6 +79,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::integer("points"))
             .column(Column::text("state"))
             .column(Column::text("proposal").nullable())
+            .column(Column::text("launch").nullable())
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
@@ -243,7 +246,8 @@ pub fn tables() -> Vec<Table> {
         // Each try of a unit that merged nothing, by its number from 1: its
         // launch, its outcome, the words of its end, the head that flume
         // kept and what its retry asks, as the rules leave them, with the
-        // place and the branch where it ran and when it was tried again
+        // place that its start named, where it named one, the branch where it
+        // ran and when it was tried again
         // (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
         Table::new("unit_tries")
             .column(Column::text("unit").primary_key())
@@ -1380,6 +1384,8 @@ pub fn standing<E: Display>(
         milestones,
         tries,
         bolt_tries,
+        // The store proves none of them, so the caller says which there are.
+        amended: Vec::new(),
     };
     standing.normalize();
     Ok(standing)
@@ -1437,6 +1443,8 @@ pub struct ProposalColumns {
     pub signature: Option<String>,
     /// Why it is due, in its order.
     pub reasons: Vec<Reason>,
+    /// Who made each of its changes, in their order.
+    pub makers: Vec<ChangeMaker>,
 }
 
 /// The whole number of the column `column` of `row`, or none where it is
@@ -1472,6 +1480,24 @@ pub fn proposal_columns<E: Display>(
                 link: optional_of(table, &row, "link")?,
             });
     }
+    let mut makers: BTreeMap<String, Vec<ChangeMaker>> = BTreeMap::new();
+    let table = "proposal_changes";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, number, place, signature IS NOT NULL AS signed FROM proposal_changes ORDER BY proposal, number",
+    )? {
+        let number = number_of(table, &row, "number")?;
+        makers
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(ChangeMaker {
+                number: u64::try_from(number)
+                    .map_err(|_| unread(table, format!("number is {number}")))?,
+                place: optional_of(table, &row, "place")?,
+                signed: boolean_of(table, &row, "signed")?,
+            });
+    }
     let table = "proposals";
     read(
         &query,
@@ -1488,6 +1514,7 @@ pub fn proposal_columns<E: Display>(
             notes: optional_of(table, &row, "notes")?,
             signature: optional_of(table, &row, "signature")?,
             reasons: reasons.remove(&proposal).unwrap_or_default(),
+            makers: makers.remove(&proposal).unwrap_or_default(),
             proposal,
         })
     })
@@ -1502,7 +1529,11 @@ pub struct UnitColumns {
     pub state: UnitState,
     /// The proposal whose yes made it, or none where a member added it.
     pub proposal: Option<String>,
-    /// The place that its start named.
+    /// The launch that its last start named, or none where that start named
+    /// a place.
+    pub launch: Option<String>,
+    /// The place that its last start named, or none where that start named a
+    /// launch.
     pub place: Option<String>,
     /// The branch that its start named.
     pub branch: Option<String>,
@@ -1519,7 +1550,7 @@ pub fn unit_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, state, proposal, place, branch, entered FROM units ORDER BY unit",
+        "SELECT unit, state, proposal, launch, place, branch, entered FROM units ORDER BY unit",
     )?
     .into_iter()
     .map(|row| {
@@ -1527,6 +1558,7 @@ pub fn unit_columns<E: Display>(
             unit: text_of(table, &row, "unit")?,
             state: word_of::<UnitState>(table, &row, "state")?,
             proposal: optional_of(table, &row, "proposal")?,
+            launch: optional_of(table, &row, "launch")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
             entered: optional_of(table, &row, "entered")?,
@@ -1540,12 +1572,13 @@ pub fn unit_columns<E: Display>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TryColumns {
     pub unit: String,
-    /// The place that it ran in, or none where its launch made none.
+    /// Its launch, by its id.
+    pub launch: String,
+    /// The place that its start named, or none where that start named its
+    /// launch.
     pub place: Option<String>,
-    /// The branch that its start named.
+    /// The branch that its start named, or none where it had no start.
     pub branch: Option<String>,
-    /// When it was tried again, in RFC 3339, or none where it was not.
-    pub retried: Option<String>,
 }
 
 /// Each try's own columns, by unit and in the order of its tries, read
@@ -1557,15 +1590,15 @@ pub fn try_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, place, branch, retried FROM unit_tries ORDER BY unit, number",
+        "SELECT unit, launch, place, branch FROM unit_tries ORDER BY unit, number",
     )?
     .into_iter()
     .map(|row| {
         Ok(TryColumns {
             unit: text_of(table, &row, "unit")?,
+            launch: text_of(table, &row, "launch")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
-            retried: optional_of(table, &row, "retried")?,
         })
     })
     .collect()
@@ -1836,11 +1869,22 @@ pub(crate) mod tests {
 
     /// The name of each event of the store's log, in its order.
     pub(crate) fn logged(store: &OpenStore) -> Vec<String> {
+        let events = events(store).into_iter();
+        events.map(|(name, _)| name).collect()
+    }
+
+    /// Each event of the store's log by its name and its arguments, in its
+    /// order.
+    pub(crate) fn events(store: &OpenStore) -> Vec<(String, Value)> {
         let log = store.log().expect("the store is open");
-        let sql = "SELECT name FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
+        let sql = "SELECT name, argsJson FROM eventlog ORDER BY seqNumGlobal, seqNumClient";
         let rows = log.rows(sql, &[]).unwrap().into_iter();
-        rows.map(|row| row["name"].as_str().unwrap().to_owned())
-            .collect()
+        let text = |value: &Value| value.as_str().unwrap().to_owned();
+        rows.map(|row| {
+            let args = serde_json::from_str(&text(&row["argsJson"])).unwrap();
+            (text(&row["name"]), args)
+        })
+        .collect()
     }
 
     /// A unit of `ROLLWAY` in `bolt`, named `name`, that waits for `waits`.
@@ -2064,7 +2108,6 @@ pub(crate) mod tests {
                 "v1.BoltBranchCreated",
                 "v1.BoltMergeStatusChanged",
                 "v1.WorkAttemptAmended",
-                "v1.WorkAttemptStarted",
             ];
             for name in nowhere {
                 committed(&store, name, example(name)).await;
@@ -2987,6 +3030,108 @@ pub(crate) mod tests {
         });
     }
 
+    /// The start of the try number `attempt` of the unit `unit` by the launch
+    /// `launch`, from the branch of `a_bolt_with_a_unit`'s bolt `bolt`.
+    fn try_started(unit: &str, launch: &str, attempt: u64, bolt: &str) -> (&'static str, Value) {
+        let args = json!({
+            "work": {"type": "unit", "id": unit}, "launch": launch, "attempt": attempt,
+            "branch": format!("bolt/bolt-{bolt}"), "at": AT,
+        });
+        ("v1.WorkAttemptStarted", args)
+    }
+
+    /// A unit started by its launch and merged has that launch and no place.
+    /// One whose try was dropped and is tried again has the try with its
+    /// launch and its branch, and its next start names the next launch.
+    #[test]
+    fn a_units_try_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let [first, second] = [1, 2].map(|n: u8| format!("lch-{}", id(n)));
+            let branch = format!("bolt/bolt-{bolt}");
+            let revision = "a".repeat(40);
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            events.extend([
+                try_started(&unit_id, &first, 1, &bolt),
+                (
+                    "v1.WorkAttemptFinished",
+                    json!({
+                        "work": {"type": "unit", "id": unit_id}, "launch": first,
+                        "outcome": "dropped", "words": "Not this way.", "head": null,
+                        "branch": null, "revision": null, "seq": 21, "at": AT,
+                    }),
+                ),
+                (
+                    "v1.WorkRetryRequested",
+                    json!({
+                        "work": {"type": "unit", "id": unit_id}, "launch": first,
+                        "words": "Read the log.", "member": null, "place": PLACE,
+                        "request_number": null, "at": "2026-12-12T12:00:00Z",
+                    }),
+                ),
+            ]);
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            assert_eq!(held(&store), judged(&events));
+            assert_eq!(rows(&store, "units")[0]["state"], "queued");
+            assert_eq!(
+                rows(&store, "unit_tries"),
+                [json!({
+                    "unit": unit_id, "number": 1, "launch": first, "outcome": "dropped",
+                    "words": "Not this way.", "head": null, "asked": "Read the log.",
+                    "place": null, "branch": branch, "retried": "2026-12-12T12:00:00Z",
+                })]
+            );
+
+            let more = [
+                try_started(&unit_id, &second, 2, &bolt),
+                (
+                    "v1.UnitMerged",
+                    json!({"unit": unit_id, "branch": branch, "revision": revision, "at": AT, "seq": 31}),
+                ),
+            ];
+            for (name, args) in &more {
+                committed(&store, name, args.clone()).await;
+            }
+            events.extend(more);
+            assert_eq!(held(&store), judged(&events));
+            assert_eq!(passed(&store), Vec::new());
+            let units = rows(&store, "units");
+            assert_eq!(units[0]["state"], "merged");
+            assert_eq!(units[0]["launch"], json!(second));
+            assert_eq!(units[0]["place"], Value::Null);
+            assert_eq!(units[0]["branch"], json!(branch));
+            assert_eq!(units[0]["revision"], json!(revision));
+        });
+    }
+
+    /// The same start again is refused, since the unit runs: it is passed
+    /// over under the unit's id, and the unit keeps its launch.
+    #[test]
+    fn a_start_that_the_rules_refuse_is_passed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (bolt, unit_id) = (id(0xb1), id(0xc1));
+            let [first, second] = [1, 2].map(|n: u8| format!("lch-{}", id(n)));
+            let mut events = a_bolt_with_a_unit(&id(0xa1), &bolt, &unit_id);
+            events.push(try_started(&unit_id, &first, 1, &bolt));
+            events.push(try_started(&unit_id, &second, 1, &bolt));
+            for (name, args) in &events {
+                committed(&store, name, args.clone()).await;
+            }
+            assert_eq!(rows(&store, "units")[0]["launch"], json!(first));
+            let [over] = &passed(&store)[..] else {
+                panic!("{:?}", passed(&store))
+            };
+            assert_eq!(over.event, "v1.WorkAttemptStarted");
+            assert_eq!(over.rule, "unit-not-queued");
+            assert_eq!(over.unit, Some(unit_id));
+            assert_eq!((&over.bolt, &over.place), (&None, &None));
+        });
+    }
+
     /// Two proposals for one repository in the store's order, each made at
     /// one head on its own host, the second under another client id: the
     /// tables hold the first, waiting, and no row of the second, which
@@ -3401,6 +3546,53 @@ pub(crate) mod tests {
                     "v1.ElaborationAnswered"
                 ]
             );
+        });
+    }
+
+    /// A change of a place, one that a member signed and one of neither: the
+    /// proposal's columns say so of each by its number, and those of a
+    /// proposal with no change say nothing.
+    #[test]
+    fn the_columns_give_who_made_each_change() {
+        kit::run(Setup::default(), |kit| async move {
+            let (first, other) = (id(0xa1), id(0xa2));
+            let store = opened(&kit).await;
+            let made = proposal_made(&first, &id(1), &[unit(&id(2), &id(1), "first", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            let mut made = proposal_made(&other, &id(3), &[]);
+            made["repositories"] = json!(["boomdrivedev/flume"]);
+            made["bolts"][0]["repository"] = json!("boomdrivedev/flume");
+            committed(&store, "v1.ProposalMade", made).await;
+            let makers = [(Some(PLACE), None), (None, Some(SIGNATURE)), (None, None)];
+            for (number, (place, signature)) in (1..).zip(makers) {
+                let change = json!({
+                    "proposal": first,
+                    "number": number,
+                    "change": {"act": "points", "unit": id(2), "points": 5},
+                    "place": place,
+                    "signature": signature,
+                    "at": AT,
+                });
+                committed(&store, "v1.ProposalChanged", change).await;
+            }
+            let columns = proposal_columns(|sql, binds| query(&store, sql, binds)).unwrap();
+            let [first, other] = &columns[..] else {
+                panic!("{columns:?}");
+            };
+            let maker = |number, place: Option<&str>, signed| ChangeMaker {
+                number,
+                place: place.map(str::to_owned),
+                signed,
+            };
+            assert_eq!(
+                first.makers,
+                [
+                    maker(1, Some(PLACE), false),
+                    maker(2, None, true),
+                    maker(3, None, false),
+                ]
+            );
+            assert_eq!(other.makers, []);
         });
     }
 

@@ -320,7 +320,7 @@ impl Standing {
 }
 
 /// `unit` of the plan, as a proposal that does `does` to it touches it.
-fn proposed(unit: &Unit, does: Does) -> ProposedUnit {
+pub(crate) fn proposed(unit: &Unit, does: Does) -> ProposedUnit {
     ProposedUnit {
         does,
         id: unit.id.clone(),

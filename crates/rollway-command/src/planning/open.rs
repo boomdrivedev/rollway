@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 use rollway_rules::{Change, Does, Standing, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 
-use super::walk::{sent_back, stands_again, SentBack};
+use super::walk::{self, sent_back, stands_again, SentBack};
 use crate::store::tables::PartAnswerColumns;
 
 /// An open bolt.
@@ -111,6 +111,9 @@ pub struct OpenPlan {
     /// Each is among `units` as the plan holds it, since the run plans the
     /// part again.
     pub again: BTreeSet<String>,
+    /// The rules, by their names, for whose plan a unit waits before it starts
+    /// again ([`walk::awaited`]).
+    pub awaited: BTreeSet<String>,
 }
 
 impl OpenPlan {
@@ -250,6 +253,7 @@ impl OpenPlan {
             again,
             proposal: waiting.map(|proposal| proposal.proposal.clone()),
             back,
+            awaited: walk::awaited(standing, repository),
         }
     }
 

@@ -103,12 +103,17 @@ Rollway SHALL judge the answer against the plan and its proposals as the host's 
 
 ### Requirement: An answer that the store would refuse is refused before the key is asked
 
-Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or a path of the computer, or are too long, the command SHALL be refused.
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or are too long, the command SHALL be refused. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
 
 #### Scenario: Notes that the store refuses
 
-- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, that hold a path of the computer, or that are longer than the event takes
+- **WHEN** a member approves, sends back or drops a proposal with notes that hold a secret, or that are longer than the event takes
 - **THEN** each is refused with words that say why and do not repeat the notes, the key is told nothing and signs nothing, and the store holds the events that it held before
+
+#### Scenario: Notes that name a path
+
+- **WHEN** a member sends back a proposal with notes that name a file and a folder of a computer by their whole paths
+- **THEN** the answer is signed and written, and the store holds the notes as they were written
 
 ### Requirement: The member's own key signs the answer
 
@@ -250,6 +255,11 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 
 - **WHEN** any field of a signed answer is changed and the answer is checked
 - **THEN** it does not count
+
+#### Scenario: A draft that joins while the key waits
+
+- **WHEN** a member approves a proposal, and an agent's draft adds a unit to it while the key waits for its touch
+- **THEN** the yes is refused under `proposal-changed-since`, with words that say to read the proposal again, no answer is written, the plan stands as it stood, and a second approve reads the added unit and is taken
 
 ### Requirement: Only an act that follows its member's last act becomes the last
 

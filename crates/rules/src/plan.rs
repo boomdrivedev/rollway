@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::again::AmendedTry;
 use crate::milestones::Milestone;
 use crate::proposal::Proposal;
 use crate::tries::Try;
@@ -49,6 +50,14 @@ pub struct Standing {
     /// bolt's id, kept apart from the units' as `tries` is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bolt_tries: BTreeMap<String, Vec<Try>>,
+    /// The amendments of ended tries for which planning has not answered, as the
+    /// host knows them: no act puts one here, since an amendment proves nothing of
+    /// itself and its event is no act. A host fills it before it asks what is due
+    /// and before it writes a start, and the rules then start no unit that waits
+    /// for planning ([`Standing::waits_for_planning`]). It is left out of the text
+    /// of a standing that has none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amended: Vec<AmendedTry>,
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent

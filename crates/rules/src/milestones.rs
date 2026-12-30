@@ -744,6 +744,37 @@ pub(crate) fn may_offer<'a>(
     Ok(())
 }
 
+/// What a proposal offers again, whole, after changes that dropped units and
+/// added them again: the places of `before`, its offer before them, that they
+/// took out of `after`, its offer now, though one of `units`, which stay, names
+/// the claim. None where they took none, or none that the drive's milestones
+/// take as they stand.
+pub(crate) fn kept_offer<'a>(
+    standing: &Standing,
+    before: &Offered,
+    after: &Offered,
+    units: impl Iterator<Item = &'a ProposedUnit>,
+) -> Option<Offered> {
+    if !standing.milestones.iter().any(Milestone::is_open) {
+        return None;
+    }
+    let mut kept = before.clone();
+    kept.new
+        .retain(|new| standing.milestone(&new.milestone).is_none());
+    kept.places.retain(|place| {
+        let (Some(milestone), Some(target)) = (place.milestone(), place.target()) else {
+            return true;
+        };
+        match standing.milestone(milestone) {
+            Some(held) => held.is_open() && held.target(target.id()).is_none(),
+            None => kept.new.iter().any(|new| new.milestone == milestone),
+        }
+    });
+    kept.keep_for(units);
+    let is_taken = |place: &MilestonePlace| !after.places.contains(place);
+    kept.places.iter().any(is_taken).then_some(kept)
+}
+
 /// Gives the drive's milestones what `offered`, a proposal's offer at its yes,
 /// gives them: each new milestone last, and each place as a target where its
 /// milestone has none that asks the same. It gives each place that it leaves

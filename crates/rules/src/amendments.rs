@@ -1,5 +1,5 @@
 //! Which amendments of one attempt of a unit go to its place, which wait and
-//! which are refused
+//! which are refused, and what the attempt rests on by them
 //! (a-changed-claim-reaches-work-in-flight-as-an-amendment). An amendment
 //! carries no signature, and anything that writes the store can write one. So
 //! nothing here rests on what an amendment says of itself: a planning run of
@@ -12,7 +12,7 @@
 //! (a-rule-two-tools-apply-has-one-owner;
 //! decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -405,6 +405,89 @@ fn accepts_version(signed: &str, claim: &str) -> bool {
             .is_some_and(|all| all.iter().any(is_it))
     };
     act["act"] == "accepted" && act["actor"]["person"].is_string() && (is_it(&act) || in_list())
+}
+
+/// What [`rests_on`] reads, in the form of its text.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfAttempt {
+    claims: Vec<String>,
+    amendments: Vec<UnitAmendment>,
+    refused: BTreeSet<String>,
+}
+
+/// What an attempt of a unit rests on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct RestsOn {
+    /// The versions, each `<name>@<version>`, in the order of the plan's.
+    pub claims: Vec<String>,
+    /// The id of the last amendment that counts, or none.
+    pub last: Option<String>,
+}
+
+/// What an attempt rests on whose unit names `claims` in the plan, and whose
+/// `amendments`, in the store's order, are all that were written of it. Each
+/// one that counts puts its newer versions in the place of those that it
+/// replaces.
+///
+/// One does not count whose id is in `refused`, that follows another than the
+/// last one that counts, or that replaces a version on which the attempt does
+/// not rest: [`amendments`] refuses the same. One that waits counts, since
+/// planning has given its answer. So `refused` holds each that the judge
+/// refused for `follows`, `claims` or `made_by`.
+pub fn rests_on(
+    claims: &[String],
+    amendments: &[UnitAmendment],
+    refused: &BTreeSet<String>,
+) -> RestsOn {
+    let mut rests_on = RestsOn {
+        claims: claims.to_vec(),
+        last: None,
+    };
+    let mut seen = BTreeSet::new();
+    for amendment in amendments {
+        let is_first = seen.insert(&amendment.id);
+        if !is_first || refused.contains(&amendment.id) || amendment.follows != rests_on.last {
+            continue;
+        }
+        if let Some(claims) = replaced(&rests_on.claims, amendment) {
+            rests_on = RestsOn {
+                claims,
+                last: Some(amendment.id.clone()),
+            };
+        }
+    }
+    rests_on
+}
+
+/// `claims` with the newer versions of `amendment` in the place of those that
+/// it replaces, or none where it replaces one that is not there, or one twice.
+fn replaced(claims: &[String], amendment: &UnitAmendment) -> Option<Vec<String>> {
+    let mut newer = BTreeMap::new();
+    for pair in &amendment.claims {
+        let is_there = claims.contains(&pair.replaces);
+        if !is_there || newer.insert(&pair.replaces, &pair.claim).is_some() {
+            return None;
+        }
+    }
+    let mut replaced: Vec<String> = Vec::new();
+    for claim in claims {
+        let claim = newer.get(claim).copied().unwrap_or(claim);
+        if !replaced.contains(claim) {
+            replaced.push(claim.clone());
+        }
+    }
+    Some(replaced)
+}
+
+/// [`rests_on`] in JSON text: takes the text of `{ "claims", "amendments",
+/// "refused" }` and gives that of a [`RestsOn`], or the words that say why
+/// the text cannot be read.
+pub fn rests_on_json(given: &str) -> Result<String, String> {
+    let given: OfAttempt = serde_json::from_str(given)
+        .map_err(|error| unread("what is given of the attempt", &error))?;
+    let rests_on = rests_on(&given.claims, &given.amendments, &given.refused);
+    Ok(serde_json::to_string_pretty(&rests_on).expect("strings are always written as JSON"))
 }
 
 /// Judges the amendments of the attempt whose records are the text `given`,

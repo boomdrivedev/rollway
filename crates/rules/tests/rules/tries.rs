@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::records::{ended_unit, End, Started, UnitEnd};
+use rollway_rules::records::{ended_unit, End, Fact, Launched, Places, Record, Started, UnitEnd};
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
-    due, judge, launch_id, turns, unit_brief, Act, BoltPlace, BoltStage, BoltState, Due, Rule,
-    Standing, TryEnd, UnitState,
+    due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
+    Due, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -149,7 +149,8 @@ fn next(standing: &Standing) -> Vec<Due> {
 fn read(outcome: &str, commit: Option<&str>) -> String {
     let standing = planned();
     let ran = Started {
-        place: PLACE.to_owned(),
+        launch: None,
+        place: Some(PLACE.to_owned()),
         branch: "bolt/greeting".to_owned(),
     };
     let started = BTreeMap::from([(id(FIRST), ran)]);
@@ -160,7 +161,8 @@ fn read(outcome: &str, commit: Option<&str>) -> String {
         reason: None,
         head: None,
     };
-    let (unit, how) = ended_unit(&standing, &started, &[], PLACE, &end).unwrap();
+    let (unit, how) =
+        ended_unit(&standing, &started, &[], &Places::default(), PLACE, &end).unwrap();
     assert_eq!(unit.name, "first");
     match how {
         UnitEnd::Merged { branch, commit } => format!("merged {commit} on {branch}"),
@@ -612,5 +614,179 @@ fn the_published_launch_ids() {
         ),
     ] {
         assert_eq!(launch_id(drive, kind, id, 1), launch);
+    }
+}
+
+const STARTED: &str = "v1.WorkAttemptStarted";
+const OF_BOLT: &str = "bolt/greeting";
+
+/// The start of the try number `attempt` of the unit `n`, from `branch`.
+fn start_of(n: u8, attempt: usize, branch: &str) -> Value {
+    json!({
+        "work": unit(n), "launch": launch_id(DRIVE, WorkType::Unit, &id(n), attempt),
+        "attempt": attempt, "branch": branch, "at": AT,
+    })
+}
+
+/// A start is of the unit's next try, by a launch that no try had, from the
+/// branch that the unit starts from as the plan stands.
+#[test]
+fn a_start_names_its_launch_and_its_number() {
+    let mut standing = planned();
+    let first = start_of(FIRST, 1, OF_BOLT);
+    let late = start_of(FIRST, 2, OF_BOLT);
+    assert_eq!(refuses(&standing, STARTED, late), Rule::LaunchNotLast);
+    let early = start_of(SECOND, 1, OF_BOLT);
+    assert_eq!(refuses(&standing, STARTED, early), Rule::WaitNotMerged);
+    let elsewhere = start_of(FIRST, 1, "bolt/farewell");
+    assert_eq!(
+        refuses(&standing, STARTED, elsewhere),
+        Rule::WorkChangedSince
+    );
+    let removed = removal(&standing, &unit(FIRST), None);
+    takes(&mut standing, STARTED, first.clone());
+    assert_eq!(states(&standing)[0], UnitState::Started);
+    assert_eq!(
+        refuses(&standing, STARTED, first.clone()),
+        Rule::UnitNotQueued
+    );
+    assert_eq!(
+        refuses(&standing, "v1.WorkRemoved", removed),
+        Rule::UnitNotQueued
+    );
+
+    takes(&mut standing, ENDED, end(FIRST, 1, "dropped"));
+    takes(&mut standing, RETRY, retry(FIRST, 1, None));
+    assert_eq!(
+        refuses(&standing, STARTED, first.clone()),
+        Rule::LaunchNotLast
+    );
+    let mut ended = start_of(FIRST, 2, OF_BOLT);
+    ended["launch"] = first["launch"].clone();
+    assert_eq!(refuses(&standing, STARTED, ended), Rule::LaunchNotLast);
+    takes(&mut standing, STARTED, start_of(FIRST, 2, OF_BOLT));
+    assert_eq!(states(&standing)[0], UnitState::Started);
+
+    let mut chore = planned();
+    chore.plan.units[0].bolt = None;
+    let of_bolt = start_of(FIRST, 1, OF_BOLT);
+    assert_eq!(refuses(&chore, STARTED, of_bolt), Rule::WorkChangedSince);
+    takes(&mut chore, STARTED, start_of(FIRST, 1, "trunk"));
+    assert_eq!(states(&chore)[0], UnitState::Started);
+}
+
+/// A unit that is tried again after a try that had an amendment waits for planning,
+/// however the try ended: the rules refuse both forms of its start, and it has no
+/// turn, until the plan names no version that the amendment replaced. An amendment
+/// of another unit's try holds it back from nothing.
+#[test]
+fn a_unit_that_waits_for_planning_has_no_start() {
+    const OLDER: &str = "a-greeting-names-its-reader@000000000000";
+    const NEWER: &str = "a-greeting-names-its-reader@111111111111";
+    let amended = |launch: String| {
+        let amendment = json!({
+            "id": id(0x61), "follows": null, "made_by": PLACE,
+            "claims": [{"claim": NEWER, "replaces": OLDER}],
+            "words": "The new words.", "change": "What to change.",
+        });
+        let amendment = serde_json::from_value(amendment).unwrap();
+        AmendedTry { launch, amendment }
+    };
+    let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+    let again = start_of(FIRST, 2, OF_BOLT);
+    let has_turn = |standing: &Standing| turns(standing).iter().any(|unit| unit.id == id(FIRST));
+    for outcome in ["dropped", "refused", "canceled"] {
+        let mut standing = ended(outcome);
+        standing.plan.units[0].claims = vec![OLDER.to_owned()];
+        takes(&mut standing, RETRY, retry(FIRST, 1, None));
+        assert!(has_turn(&standing), "{outcome}, with no amendment");
+
+        let another = launch_id(DRIVE, WorkType::Unit, &id(SECOND), 1);
+        assert!(has_turn(&standing.with_amended(&[amended(another)])));
+
+        let mut waits = standing.with_amended(&[amended(launch.clone())]);
+        assert!(!has_turn(&waits), "{outcome}");
+        let rule = Rule::UnitWaitsForPlanning;
+        assert_eq!(refuses(&waits, STARTED, again.clone()), rule);
+        let by_unit = json!({"unit": id(FIRST)});
+        assert_eq!(refuses(&waits, "v1.UnitStarted", by_unit), rule);
+
+        waits.plan.units[0].claims = vec![NEWER.to_owned()];
+        assert!(has_turn(&waits), "{outcome}, once planning answered");
+        takes(&mut waits, STARTED, again.clone());
+    }
+}
+
+/// The plan holds nothing of a bolt's start, whatever its number.
+#[test]
+fn a_bolts_start_changes_nothing() {
+    let mut standing = planned();
+    let before = standing.clone();
+    for attempt in [1, 7] {
+        let mut started = start_of(BOLT, attempt, "main");
+        started["work"] = json!(bolt());
+        takes(&mut standing, STARTED, started);
+        assert_eq!(standing, before);
+    }
+}
+
+/// The record of a launch of `first` from the bolt's branch in the place
+/// `place`, by the id `launch_id`.
+fn launch_of(place: &str, launch_id: Option<&str>) -> Record {
+    Record {
+        number: 1,
+        place: place.to_owned(),
+        fact: Fact::Launch(Launched {
+            name: "first".to_owned(),
+            kind: "flume/change@5".to_owned(),
+            repository: Some("acme/atlas".to_owned()),
+            branch: None,
+            base: OF_BOLT.to_owned(),
+            launched_at: AT.to_owned(),
+            priority: None,
+            launch_id: launch_id.map(str::to_owned),
+        }),
+    }
+}
+
+/// An end is a unit's by the id of the launch whose place it ends, or by the
+/// place that a `v1.UnitStarted` names, and never by the unit's name, its
+/// kind, its branch or a time. A landing of an earlier try merges its unit.
+#[test]
+fn a_record_is_a_units_by_its_launchs_id() {
+    let mut standing = planned();
+    takes(&mut standing, STARTED, start_of(FIRST, 1, OF_BOLT));
+    let launch = |attempt| launch_id(DRIVE, WorkType::Unit, &id(FIRST), attempt);
+    let ran = |launch: Option<String>, place: Option<&str>| Started {
+        launch,
+        place: place.map(str::to_owned),
+        branch: OF_BOLT.to_owned(),
+    };
+    let by_launch = ran(Some(launch(2)), None);
+    let by_place = ran(None, Some(PLACE));
+    let earlier = [(id(FIRST), ran(Some(launch(1)), None))];
+    let (own, first, other) = (launch(2), launch(1), launch(3));
+    for (started, held, outcome, is_its) in [
+        (&by_launch, Some(&own), "dropped", true),
+        (&by_launch, None, "dropped", false),
+        (&by_launch, Some(&other), "dropped", false),
+        (&by_place, None, "dropped", true),
+        (&by_launch, Some(&first), "landed", true),
+        (&by_launch, Some(&first), "dropped", false),
+    ] {
+        let mut places = Places::default();
+        places.take(&[launch_of(PLACE, held.map(String::as_str))]);
+        assert_eq!(places.holds(&own), held == Some(&own));
+        let started = BTreeMap::from([(id(FIRST), started.clone())]);
+        let end = End {
+            outcome: outcome.to_owned(),
+            commit: Some(HEAD.to_owned()),
+            ended_at: AT.to_owned(),
+            reason: None,
+            head: None,
+        };
+        let ended = ended_unit(&standing, &started, &earlier, &places, PLACE, &end);
+        let unit = ended.map(|(unit, _)| unit.name.as_str());
+        assert_eq!(unit, is_its.then_some("first"), "{held:?} {outcome}");
     }
 }

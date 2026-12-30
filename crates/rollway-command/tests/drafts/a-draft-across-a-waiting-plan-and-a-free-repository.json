@@ -1,0 +1,102 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "the-first",
+            "kind": "chore",
+            "words": "The words of the-first.",
+            "points": 3,
+            "claims": [],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "repository": "boomdrivedev/rollway",
+            "bolt": null,
+            "name": "the-second",
+            "kind": "chore",
+            "words": "The words of the-second.",
+            "points": 3,
+            "claims": [],
+            "waits": [{ "type": "merged", "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }]
+          }
+        ],
+        "changes": [],
+        "state": "waiting",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": null,
+                "intents": [],
+                "bolts": [],
+                "units": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "waiting": [
+    {
+      "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "place": "d2cc1b95c40d350c9809f8713c480b18",
+      "changes": []
+    }
+  ],
+  "count": 4,
+  "place": "d2cc1b95c40d350c9809f8713c480b18",
+  "draft": {
+    "reasons": [
+      {
+        "why": "asked",
+        "link": null
+      }
+    ],
+    "bolts": [],
+    "units": [
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": null,
+        "name": "the-first",
+        "kind": "chore",
+        "words": "Other words.",
+        "points": 3
+      },
+      {
+        "repository": "boomdrivedev/rollway",
+        "bolt": null,
+        "name": "the-third",
+        "kind": "chore",
+        "words": "The words of the-third.",
+        "points": 3,
+        "waits": ["the-second"]
+      },
+      {
+        "repository": "boomdrivedev/flume",
+        "bolt": null,
+        "name": "a-free-one",
+        "kind": "chore",
+        "words": "The words of a-free-one.",
+        "points": 3
+      }
+    ]
+  }
+}

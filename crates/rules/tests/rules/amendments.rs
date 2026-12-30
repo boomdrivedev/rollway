@@ -4,7 +4,10 @@
 //! `amendments`, holds the text that the JSON form gives, or `error: ` and the
 //! words (wrong-input-is-one-table-of-cases-for-each-input). The WebAssembly
 //! module's `amendments` is held to the same snapshots in bun
-//! (tests/wasm/cases.test.mjs).
+//! (tests/wasm/cases.test.mjs). So is its `rests_on` to the snapshots
+//! `rests_on`, which hold what the text form gives for each case of
+//! `tests/rests_on/`, `{ "given" }`. A refusal's snapshot holds no line and no
+//! column, since the order of a text's fields differs between builds.
 //!
 //! The properties begin from generated good amendments of one attempt, each of
 //! which follows the one before it (a-rule-over-every-input-is-one-property-test).
@@ -13,7 +16,7 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use proptest::prelude::*;
-use rollway_rules::amendments_json;
+use rollway_rules::{amendments_json, rests_on_json};
 use serde_json::{json, Value};
 use weir_sign::soft::{Made, SoftKey};
 
@@ -36,13 +39,37 @@ fn text(value: &Value) -> String {
     value.as_str().map_or(value.to_string(), str::to_owned)
 }
 
+/// The words of a refusal without the ` at line N column N` at their end. A build
+/// that holds serde_json's `preserve_order`, which the tests of `rollway-brief` ask
+/// for, writes a case's fields in another order than one that does not.
+fn with_no_column(words: &str) -> &str {
+    let is_number = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    match words.rsplit_once(" at line ") {
+        Some((before, at)) => match at.split_once(" column ") {
+            Some((line, column)) if is_number(line) && is_number(column) => before,
+            _ => words,
+        },
+        None => words,
+    }
+}
+
 #[test]
 fn each_case_gives_its_answer() {
     insta::glob!("../amendments", "*.json", |path| {
         let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         let given = amendments_json(&text(&case["given"]), &text(&case["ledger"]));
-        let given = given.unwrap_or_else(|words| format!("error: {words}"));
+        let given = given.unwrap_or_else(|words| format!("error: {}", with_no_column(&words)));
         insta::assert_snapshot!("amendments", given);
+    });
+}
+
+#[test]
+fn each_case_of_what_an_attempt_rests_on() {
+    insta::glob!("../rests_on", "*.json", |path| {
+        let case: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let given = rests_on_json(&text(&case["given"]));
+        let given = given.unwrap_or_else(|words| format!("error: {}", with_no_column(&words)));
+        insta::assert_snapshot!("rests_on", given);
     });
 }
 
@@ -289,6 +316,90 @@ proptest! {
             prop_assert_eq!(first["amendment"]["follows"].as_str(), last.as_deref());
             last = Some(id.to_owned());
         }
+    }
+
+    /// What an attempt rests on is what the judge's hand-overs and waits
+    /// leave. Those are the ones that the judge hands over once nothing that
+    /// it refused is there, and each record that it waited for is.
+    #[test]
+    fn what_an_attempt_rests_on_is_the_judges_line(
+        drawn in prop::collection::vec(
+            (
+                0..8_usize,
+                prop::option::weighted(0.3, prop::option::of(0..8_usize)),
+                0..4_usize,
+                prop::bool::weighted(0.8),
+                prop::bool::weighted(0.8),
+            ),
+            1..10,
+        ),
+        taken in 0..3_usize,
+        has_place in any::<bool>(),
+    ) {
+        let mut given = good(&[0; 4], 4);
+        let all = given["attempt"]["taken"].as_array().unwrap().clone();
+        given["attempt"]["taken"] = json!(all[..taken]);
+        if !has_place {
+            given["attempt"]["stands"] = json!("no_place");
+        }
+        // Most follow the one before them in the list, so that many count.
+        let mut before = taken.checked_sub(1).map(amendment_id);
+        let mut written = Vec::new();
+        for (id, follows, claim, is_of_a_run, _) in &drawn {
+            let id = amendment_id(*id);
+            let mut amendment = all[*claim].clone();
+            amendment["id"] = json!(id);
+            amendment["follows"] = match follows {
+                Some(follows) => json!(follows.map(amendment_id)),
+                None => json!(before),
+            };
+            if !is_of_a_run {
+                amendment["made_by"] = Value::Null;
+            }
+            before = Some(id);
+            written.push(json!({"host": null, "amendment": amendment}));
+        }
+        given["amendments"] = json!(written);
+
+        let mut in_time = given.clone();
+        for (_, _, claim, _, is_read) in &drawn {
+            if !is_read {
+                let name = format!("\"claim-{claim}\"");
+                without(&mut in_time["accepts"], |one| {
+                    one["signed"].as_str().unwrap().contains(&name)
+                });
+            }
+        }
+        let answers = judged(&in_time, &ledger());
+        let refused = answers.iter().filter(|answer| answer["answer"] == "refuse");
+        let refused: Vec<Value> = refused.map(|answer| answer["amendment_id"].clone()).collect();
+
+        let mut attempt = given["attempt"]["taken"].as_array().unwrap().clone();
+        attempt.extend(written.iter().map(|one| one["amendment"].clone()));
+        let rests_on = rests_on_json(&json!({
+            "claims": given["attempt"]["claims"], "amendments": attempt, "refused": refused,
+        }).to_string()).unwrap();
+        let rests_on: Value = serde_json::from_str(&rests_on).unwrap();
+
+        given["attempt"]["stands"] = json!("open");
+        without(&mut given["amendments"], |one| refused.contains(&one["amendment"]["id"]));
+        let left = judged(&given, &ledger());
+        let left = handed_over(&left);
+        let mut claims: BTreeSet<String> = (0..4).map(|n| version(n, 0)).collect();
+        let mut last = Value::Null;
+        for (n, amendment) in attempt.iter().enumerate() {
+            let id = amendment["id"].as_str().unwrap();
+            let is_first = attempt.iter().position(|one| one["id"] == id) == Some(n);
+            if n < taken || is_first && left.contains(&id) {
+                let pair = &amendment["claims"][0];
+                claims.remove(pair["replaces"].as_str().unwrap());
+                claims.insert(pair["claim"].as_str().unwrap().to_owned());
+                last = amendment["id"].clone();
+            }
+        }
+        let given: Vec<String> = serde_json::from_value(rests_on["claims"].clone()).unwrap();
+        prop_assert_eq!(given.into_iter().collect::<BTreeSet<_>>(), claims);
+        prop_assert_eq!(&rests_on["last"], &last);
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! The command line as a program, run as a member or an agent runs it, with `HOME`,
 //! `XDG_DATA_HOME`, `XDG_STATE_HOME` and `XDG_CONFIG_HOME` in a scratch
-//! folder: a draft proposed and read back, a proposal that the rules
+//! folder: a draft proposed and read back, a second that joins it, one that the rules
 //! refuse, an answer refused for a key that is no security key, the errors
 //! of a command line, its usage among them, one planning run in a scratch git worktree, an ask through programs in place
 //! of `boom` and `flume` whose parameters the walk then takes, one pass
@@ -47,10 +47,12 @@ pub fn example(name: &str) -> PathBuf {
 }
 
 /// Runs `rollway` with `arguments`, `stdin` on standard input, and the
-/// variables of the scratch folder `home`, on the drive `local`.
+/// variables of the scratch folder `home`, on the drive `local`. Its `PATH`
+/// is the folder `bin` there alone, so it asks no `flume` of the computer.
 pub fn rollway(home: &Path, arguments: &[&str], stdin: &str) -> Output {
     let mut child = Command::new(program())
         .args(arguments)
+        .env("PATH", home.join("bin"))
         .env("HOME", home)
         .env("XDG_DATA_HOME", home.join("data"))
         .env("XDG_STATE_HOME", home.join("state"))
@@ -121,15 +123,27 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
     assert_eq!(listed.status.code(), Some(0), "{listed:?}");
     assert_eq!(printed(&listed)["proposals"][0]["proposal"], json!(id));
 
-    let refused = rollway(home, &["--json", "propose"], &draft("another-plan"));
+    let joined = rollway(home, &["--json", "propose"], &draft("another-plan"));
+    assert_eq!(joined.status.code(), Some(0), "{joined:?}");
+    let answer = printed(&joined);
+    assert_eq!(answer["proposal"], json!(id));
+    assert_eq!(answer["proposals"][0]["new"], false);
+    assert_eq!(answer["proposals"][0]["added"], 1);
+
+    let mut across: Value = serde_json::from_str(&draft("a-third-plan")).unwrap();
+    across["units"][0]["waits"] = json!(["another-plan-first"]);
+    let refused = rollway(home, &["--json", "propose"], &across.to_string());
     assert_eq!(refused.status.code(), Some(1), "{refused:?}");
     let refusal = printed(&refused);
     let error = &refusal["error"];
     assert_eq!(error["kind"], "refused");
-    assert_eq!(error["rule"], "repository-waits");
-    assert_eq!(error["next"], json!(["rollway proposals"]));
+    assert_eq!(error["rule"], "wait-across-bolts");
+    assert_eq!(error["next"], json!(["rollway plan"]));
     assert!(
-        error["message"].as_str().unwrap().contains(&id),
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("a-third-plan-first"),
         "{refusal}"
     );
 
@@ -399,7 +413,7 @@ fn an_ask_end_to_end() {
         json!({"launched": {"place": {
             "place": place,
             "store_id": id,
-            "identity": "rollway/plan@8",
+            "identity": "rollway/plan@9",
         }}}),
     );
     stand_in(
@@ -449,7 +463,7 @@ fn an_ask_end_to_end() {
     assert_eq!(answer["already_unread"], Value::Null);
     let served = &answer["brief"]["repositories"][0]["claims"][0]["intents"][0];
     assert_eq!(served["intent"], format!("{intent}@5e6f7a8b9c0d"));
-    assert_eq!(answer["kind"], "rollway/plan@8");
+    assert_eq!(answer["kind"], "rollway/plan@9");
     assert_eq!(answer["id"], id);
     for folder in ["data", "state"] {
         let stores = home.join(folder).join("rollway/stores");
@@ -469,21 +483,35 @@ fn an_ask_end_to_end() {
 
 /// The stand-in `flume`, which keeps the arguments of each call, a line
 /// each, and answers as flume does: one clone, a launch taken, and the
-/// launch in its store once it is taken.
+/// launch in its store once it is taken, by its id; and none twice for one id.
 const FLUME: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" | head -n 1 >> "$here/asked"
 place=0af7651916cd43dd8448eb211c80319c
 case "$1" in
 clone) echo '{"clone": {"repository": "boomdrivedev/rollway", "folder": "/clones/rollway", "fetched": null, "copies": null}}' ;;
+status) echo '{"status": {"repositories": [{"binding": {"read": {"branch": "main"}}, "kinds": []}]}}' ;;
 launch)
-  touch "$here/launched"
+  id=null
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --name) name=$2 ;;
+    --id) id="\"$2\"" ;;
+    esac
+    shift
+  done
+  if [ "$id" != null ] && [ "$(cat "$here/launched--$name" 2>/dev/null)" = "$id" ]; then
+    echo "{\"already_launched\": {\"launch_id\": $id, \"place\": \"$place\", \"end\": null}}"
+    exit 0
+  fi
+  echo "$id" > "$here/launched--$name"
   echo "{\"launched\": {\"place\": {\"place\": \"$place\"}}}"
   ;;
 launches)
   records=
-  if [ -e "$here/launched" ]; then
-    records="{\"number\": 20, \"place\": \"$place\", \"launch\": {\"name\": \"first\", \"kind\": \"flume/change@5\", \"repository\": \"boomdrivedev/rollway\", \"branch\": \"change/first\", \"base\": \"bolt/the-bolt\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"stream\": null, \"priority\": null}}"
+  if [ -e "$here/launched--first" ]; then
+    id=$(cat "$here/launched--first")
+    records="{\"number\": 20, \"place\": \"$place\", \"launch\": {\"name\": \"first\", \"kind\": \"flume/change@5\", \"repository\": \"boomdrivedev/rollway\", \"branch\": \"change/first\", \"base\": \"bolt/the-bolt\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"stream\": null, \"priority\": null, \"launch_id\": $id}}"
   fi
   echo "{\"launches\": {\"drive\": \"local\", \"after\": 0, \"launches\": [$records], \"last\": 20}}"
   ;;
@@ -623,14 +651,14 @@ fn a_pass_with_a_stand_in_flume() {
     let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
     // The bolt's launch gives the id that its merge is asked for by.
     let id = launch_id("local", WorkType::Bolt, &"b1".repeat(16), 1);
-    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --recipient boomdrive/planner --priority 5 --id {id}");
+    let of_the_bolt = format!("launch --json --drive local --repository /clones/rollway --kind rollway/bolt --name the-bolt --title=A drive runs its plan --recipient boomdrive/planner --priority 5 --id {id}");
     assert_eq!(
             asked.lines().collect::<Vec<_>>(),
             [
                 "launches --json --drive local --after 0",
                 "clone --json boomdrivedev/rollway",
                 &of_the_bolt,
-                "launch --json --drive local --repository /clones/rollway --kind change --name first --base bolt/the-bolt --brief=The first unit.",
+                "launch --json --drive local --repository /clones/rollway --kind change --name first --title=first --base bolt/the-bolt --brief=The first unit.",
                 "launches --json --drive local --after 20",
             ]
         );
@@ -647,7 +675,7 @@ fn a_pass_with_a_stand_in_flume() {
 /// The built `rollway start` in a session that holds `FLUME_PLACE` and no
 /// id, as an agent's of flume's does, with a stand-in `flume` first on its
 /// `PATH`: it exits 0 with one line of JSON, the proposal waits, and flume
-/// was asked nothing.
+/// was asked to launch nothing.
 #[test]
 fn an_agents_start_only_proposes() {
     let home = tempfile::TempDir::new().unwrap();
@@ -684,7 +712,9 @@ fn an_agents_start_only_proposes() {
     assert_eq!(proposals.as_array().map(Vec::len), Some(1), "{proposals}");
     assert_eq!(proposals[0]["proposal"], json!(id));
     assert_eq!(proposals[0]["state"], "waiting");
-    assert!(!bin.join("asked").exists(), "flume was asked");
+    let asked = std::fs::read_to_string(bin.join("asked")).unwrap();
+    let launched = asked.lines().any(|line| line.starts_with("launch "));
+    assert!(!launched, "{asked}");
 }
 
 /// `--version` and `-V` print the tree and the build that the program hands

@@ -82,8 +82,8 @@ mod tests {
 
     /// Each example of each event file of the pinned published copy, walked
     /// by the generated list of names, reads as its generated event and as
-    /// Rollway's rules read it: `v1.RepositoriesPlanned`, the start of the
-    /// plan's work, an amendment of it and a bolt's branch and merge as no act, and each other
+    /// Rollway's rules read it: `v1.RepositoriesPlanned`, an amendment of a
+    /// unit's attempt and a bolt's branch and merge as no act, and each other
     /// event as its act. The act is held to the event by a `match` of the
     /// generated `Event` with an arm for each variant and no wildcard, so an
     /// event that the schema gains, or a renamed one, fails this test's
@@ -123,7 +123,6 @@ mod tests {
                         | Event::BoltMergeRequested(_)
                         | Event::BoltMergeStatusChanged(_)
                         | Event::WorkAttemptAmended(_)
-                        | Event::WorkAttemptStarted(_)
                 ) {
                     assert_eq!(
                         Act::from_event(name, example.clone()),
@@ -163,6 +162,7 @@ mod tests {
                     Event::UnitMerged(_) => matches!(act, Act::MergeUnit(_)),
                     Event::UnitStarted(_) => matches!(act, Act::StartUnit(_)),
                     Event::UnitWaitsSet(_) => matches!(act, Act::SetWaits(_)),
+                    Event::WorkAttemptStarted(_) => matches!(act, Act::StartTry(_)),
                     Event::WorkAttemptFinished(_) => matches!(act, Act::FinishTry(_)),
                     Event::WorkRemoved(_) => matches!(act, Act::Remove(_)),
                     Event::WorkRetryRequested(_) => matches!(act, Act::Retry(_)),
@@ -171,8 +171,7 @@ mod tests {
                     | Event::BoltMergeCancelRequested(_)
                     | Event::BoltMergeRequested(_)
                     | Event::BoltMergeStatusChanged(_)
-                    | Event::WorkAttemptAmended(_)
-                    | Event::WorkAttemptStarted(_) => unreachable!("it reads as no act"),
+                    | Event::WorkAttemptAmended(_) => unreachable!("it reads as no act"),
                 };
                 assert!(its_act, "{name}'s example {n} is not its act: {act:?}");
                 acts.push((name, act));
