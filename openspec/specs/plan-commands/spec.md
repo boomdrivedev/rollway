@@ -507,12 +507,16 @@ A queued unit SHALL say `waits for planning: a rule of it changed`, where it wai
 
 ### Requirement: A unit that waits for planning gives the command that lets it go on
 
-Where a unit waits for planning, each place that says so SHALL give the whole `rollway ask` of the rules that it waits for, or the command that reads the proposal which waits in its repository first. The ask SHALL name the rules in force, and none whose place another took. Where Boom gives no rule that stands for the repository in the place of one of them, the line SHALL say so and give the `rollway drop --unit` of the unit instead. Where Boom does not say which rules stand there, the line SHALL give the ask. On a drive with the cloud, where a run starts by itself for a rule of an intent in progress, the words SHALL say that the ask is for a rule with none.
+Where a unit waits for planning, each place that says so SHALL give the whole `rollway ask` of the rules that it waits for, or the command that reads the proposal which waits in its repository first. On a drive with the cloud, where a run starts by itself for a rule of an intent in progress, the words SHALL say that the ask is for a rule with none.
 
 #### Scenario: A drive with no cloud
 
 - **WHEN** `rollway plan` gives a unit that waits for planning, and no proposal waits in its repository
 - **THEN** `rollway ask <repository> <rule>` stands under the unit's line, with the name of the rule that changed
+
+### Requirement: The command of a unit that waits for planning is one that is taken
+
+The ask of a unit that waits for planning SHALL name the rules in force, and none whose place another took. Where Boom gives no rule that stands for the repository in the place of one of them, the line SHALL say so and give the `rollway drop --unit` of the unit instead. Where Boom does not say which rules stand there, the line SHALL give the ask.
 
 #### Scenario: A rule that another superseded
 
@@ -696,17 +700,21 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives first what waits for a person
 
-`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. Where an ended try of the unit had an amendment that planning has not answered for, the line SHALL name it, with the versions that it put the work on, and say that a new try waits for planning. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
-
-#### Scenario: A unit that came back from a try with an amendment
-
-- **WHEN** a unit came back whose try had an amendment, and nobody has tried it again
-- **THEN** its line names the amendment beside `rollway retry` and `rollway drop --unit`
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
 
 #### Scenario: A unit that came back
 
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
+
+### Requirement: The line of a unit that came back names the amendment of its ended try
+
+Where an ended try of a unit that came back had an amendment that planning has not answered for, the unit's line in `rollway status` SHALL name it, with the versions that it put the work on, and say that a new try waits for planning.
+
+#### Scenario: A unit that came back from a try with an amendment
+
+- **WHEN** a unit came back whose try had an amendment, and nobody has tried it again
+- **THEN** its line names the amendment beside `rollway retry` and `rollway drop --unit`
 
 ### Requirement: rollway status names work as its commands do
 

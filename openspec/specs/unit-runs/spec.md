@@ -1171,12 +1171,16 @@ Whether a place took the amendment of an ended try SHALL make no difference: one
 
 ### Requirement: An amendment that was refused for what it is holds no unit back
 
-An amendment of an ended try that is refused for `follows`, `claims` or `made_by`, judged as if the try worked still, SHALL NOT have its unit wait for planning. A version that a later one replaced since SHALL count as in force there. One that Boom answers that it does not hold, or holds as proposed, SHALL be refused there for `claims`. Where Boom gives no answer, the unit SHALL wait. On a drive with the cloud, `rollway` SHALL count each amendment of an ended try where it shows the plan, since the broker alone knows which it refused.
+An amendment of an ended try that is refused for `follows`, `claims` or `made_by`, judged as if the try worked still, SHALL NOT have its unit wait for planning. A version that a later one replaced since SHALL count as in force there. On a drive with the cloud, `rollway` SHALL count each amendment of an ended try where it shows the plan, since the broker alone knows which it refused.
 
 #### Scenario: An amendment that no planning run made
 
 - **WHEN** the one amendment of an ended try names no planning run of the drive, and a member tries the unit again
 - **THEN** the next pass starts the unit
+
+### Requirement: An amendment to a version that nobody accepted holds no unit back
+
+An amendment of an ended try whose version Boom answers that it does not hold, or holds as proposed, SHALL be refused for `claims`, and SHALL NOT have its unit wait for planning. Where Boom gives no answer, the unit SHALL wait.
 
 #### Scenario: An amendment to a version that nobody accepted
 
