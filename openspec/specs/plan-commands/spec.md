@@ -322,7 +322,7 @@ The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, 
 
 ### Requirement: An error names the commands that help on its drive
 
-An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet. The refusal of the start of a unit that waits for planning SHALL give the command that the unit's line gives. Where the command was given `--drive`, each command of Rollway's in `next` SHALL name that drive. Each entry SHALL be a whole command line with no placeholder. The text without `--json` SHALL NOT show `next`.
+An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet, or for the refused start of a unit that waits for planning the one that the unit's line gives. Each entry SHALL be a whole command line with no placeholder, and one of Rollway's SHALL name the drive that `--drive` gave. The text without `--json` SHALL NOT show `next`.
 
 #### Scenario: No such proposal on a named drive
 
@@ -338,6 +338,11 @@ An error that names a proposal, a bolt, a unit or a part that is not there, that
 
 - **WHEN** the rules refuse a proposal under `repository-waits`
 - **THEN** `next` is `rollway proposals` alone, and the text without `--json` is the text that names the rule and its words, with no command after it
+
+#### Scenario: The start of a unit that waits for planning
+
+- **WHEN** the rules refuse the start of a unit under `unit-waits-for-planning`, with `--json` and no `--drive`
+- **THEN** `next` is the whole `rollway ask` of the rules that the unit waits for alone, or `rollway proposals` alone where a proposal waits in the unit's repository
 
 ### Requirement: A command line that does not read prints its usage as text
 
