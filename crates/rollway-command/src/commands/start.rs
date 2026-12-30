@@ -16,8 +16,9 @@
 //! kind that flume says lands nothing is refused before anybody signs
 //! ([`super::lands`]).
 //!
-//! In a session with a place, an agent's, the same words are only proposed,
-//! and wait for a person
+//! In a session with a place, an agent's, the same words are only proposed as
+//! a draft of them is, so they join the proposal that waits for the repository
+//! where one does, and wait for a person
 //! (a-members-answer-in-rollway-is-signed-on-the-host-with-their-own-key).
 
 use std::path::PathBuf;
@@ -29,7 +30,7 @@ use weir_terminal::{Page, Weight, Words};
 
 use super::answer::{Answering, Judged};
 use super::follow::Screen;
-use super::propose::{self, Made};
+use super::propose::{self, Read};
 use super::starts::Starts;
 use super::watch::Written;
 use super::{
@@ -108,10 +109,14 @@ pub async fn start(
             "the words are empty: say what the unit does".to_owned(),
         ));
     }
-    let (head, count, of_ledger) = host
+    let (head, columns, of_ledger) = host
         .store
         .reading_to_sign(|reading| {
-            Ok((reading.head()?, reading.count()?, reading.told_of_ledger()))
+            Ok((
+                reading.head()?,
+                reading.proposals()?,
+                reading.told_of_ledger(),
+            ))
         })
         .await
         .map_err(Refused::Words)?;
@@ -137,25 +142,21 @@ pub async fn start(
         }],
     })
     .to_string();
-    let place = match session {
-        Session::Person => None,
-        Session::Place(id) => id.as_deref(),
-    };
-    let made = propose::made(host, &draft, place, standing, count)?;
-    let unread = lands::check(host, &made)?;
-    if matches!(session, Session::Place(_)) {
-        let mut answer = proposed(host, &made).await?;
-        unread.put(&mut answer.json);
-        return Ok(answer);
+    if let Session::Place(place) = session {
+        let read = Read {
+            standing: head.standing,
+            acts: head.acts,
+            columns,
+        };
+        return proposed(host, &draft, place.as_deref(), &read).await;
     }
 
-    let Made {
-        proposal,
-        mut events,
-        after,
-        ..
-    } = made;
-    let after = after?;
+    let maker = head.acts.maker(None);
+    let made = propose::made(host, &draft, standing, &maker)?;
+    let unread = lands::check(host, &made)?;
+    let after = made.after?;
+    let mut events = made.events;
+    let proposal = made.proposals[0].columns.proposal.clone();
     // The yes must have read the proposal's newest parts set, and none of this
     // write is in the store that it reads. The unit has no intent, so with no
     // set it is in the part of no owner all the same
@@ -233,11 +234,13 @@ pub async fn start(
         .await
 }
 
-/// Writes the proposal `made` and answers it, with the command by which a
-/// person approves it.
-async fn proposed(host: &Host, made: &Made) -> Outcome {
-    let mut answer = propose::written(host, made).await?;
-    let approve = next_command(host, &format!("rollway approve {}", made.proposal));
+/// Proposes `draft`, a draft of one unit, against `read` as `rollway propose`
+/// does, and answers with the command by which a person approves the proposal
+/// that it made or joined.
+async fn proposed(host: &mut Host, draft: &str, place: Option<&str>, read: &Read) -> Outcome {
+    let mut answer = propose::drafted(host, draft, place, read).await?;
+    let proposal = answer.json["proposal"].as_str().unwrap_or_default();
+    let approve = next_command(host, &format!("rollway approve {proposal}"));
     let mut waits = Page::new();
     waits.blank();
     waits.push(pages::command(
@@ -970,6 +973,64 @@ mod tests {
                 assert!(standing.plan.units.is_empty());
             }
             assert_eq!(support::logged(&kit).await, [PROPOSED, PROPOSED].concat());
+            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+        });
+    }
+
+    /// In a repository that a waiting proposal covers, the unit is a change of
+    /// that proposal by the place, no second proposal is made, and the answer
+    /// gives its approval, with no key at hand and flume asked to launch
+    /// nothing. A kind that lands nothing is refused there, and one that flume
+    /// does not know is named.
+    #[test]
+    fn an_agents_start_joins_the_plan_that_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            host.keys = Box::new(support::NoKeys);
+            let waiting = id(0xa1);
+            support::made(&host, &waiting, &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let given = Starting {
+                key: None,
+                ..starting(&kit, "flume/chore", WORDS)
+            };
+            let session = Session::Place(Some(PLACE.to_owned()));
+            let (mut screen, _) = screen(pending());
+            let nothing = Starting {
+                kind: "flume/research".to_owned(),
+                ..given.clone()
+            };
+            let refused = start(&mut host, &session, &nothing, &mut screen).await;
+            assert_eq!(support::kind(refused).0, "invalid_input");
+            assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+
+            let given = Starting {
+                kind: "acme/polsh".to_owned(),
+                ..given
+            };
+            let answer = start(&mut host, &session, &given, &mut screen).await;
+            let answer = answer.unwrap();
+            assert_eq!(answer.json["proposal"], json!(waiting));
+            let unread = answer.json["kinds_not_read"][0].as_str().unwrap();
+            assert!(unread.contains("acme/polsh"), "{unread}");
+            let approve = format!("rollway approve {waiting}");
+            assert_eq!(answer.json["next"], json!([approve]));
+            assert!(answer.text().contains(&flat(WORDS)), "{}", answer.text());
+
+            let joined = [
+                "v1.ProposalMade",
+                "v1.ProposalChanged",
+                "v1.ProposalPartsSet",
+            ];
+            assert_eq!(support::logged(&kit).await, joined);
+            let read = host.store.reading(|reading| reading.proposals()).await;
+            let [maker] = &read.unwrap()[0].makers[..] else {
+                panic!("the proposal holds one change");
+            };
+            assert_eq!((maker.place.as_deref(), maker.signed), (Some(PLACE), false));
+            let (standing, _) = host.store.read().await.unwrap();
+            let units = standing.proposed(&waiting, 1).unwrap().units;
+            assert!(units.iter().any(|unit| unit.words == WORDS));
+            assert!(standing.plan.units.is_empty());
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
         });
     }

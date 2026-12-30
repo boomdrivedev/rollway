@@ -93,10 +93,15 @@ pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
 /// id from a counter from `0xe0`, no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
+    host_of(store(kit), stdin)
+}
+
+/// The same host over `store`, which a thread with no kit can make too.
+pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
     Host {
-        store: store(kit),
+        store,
         stdin: Box::new(move || Ok(stdin.clone())),
         vars: Vars::default(),
         clock: Box::new(|| {
@@ -473,6 +478,24 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     let maker = acts.maker(Some(&key.public_key()));
     let yes = signed::made(&standing, "ProposalAnswered", own, &maker).unwrap();
     signed_by(key, yes)
+}
+
+/// Changes the proposal `proposal` by `change`, as the member of [`a_key`],
+/// who signs it.
+pub(crate) async fn a_member_changes(host: &Host, proposal: &str, change: Value) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let last = standing.proposal(proposal).unwrap().last_change();
+    let own = json!({
+        "proposal": proposal,
+        "number": last + 1,
+        "change": change,
+        "place": null,
+        "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let change = signed::made(&standing, "ProposalChanged", own, &maker).unwrap();
+    write(host, "v1.ProposalChanged", signed_by(&a_key(), change)).await;
 }
 
 /// The arguments of the `v1.BoltApproved` with its own fields `own` where the

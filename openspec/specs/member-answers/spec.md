@@ -256,6 +256,11 @@ Each answer SHALL be an act of the form `rollway-act/1`. It SHALL name the drive
 - **WHEN** any field of a signed answer is changed and the answer is checked
 - **THEN** it does not count
 
+#### Scenario: A draft that joins while the key waits
+
+- **WHEN** a member approves a proposal, and an agent's draft adds a unit to it while the key waits for its touch
+- **THEN** the yes is refused under `proposal-changed-since`, with words that say to read the proposal again, no answer is written, the plan stands as it stood, and a second approve reads the added unit and is taken
+
 ### Requirement: Only an act that follows its member's last act becomes the last
 
 An act SHALL become its member's last act only where it names this drive and names the member's last act before it, whether or not it then counts. A copy of an older act, and an act on another drive, SHALL change nothing of what the member's next act names.

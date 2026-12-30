@@ -9,12 +9,14 @@
 
 use std::collections::BTreeMap;
 
+use livestore_schema::Event as _;
 use serde_json::{json, Value};
 use weir_terminal::{Weight, Words};
 
-use super::propose::Made;
 use super::run::Clones;
 use super::{Host, Refused};
+use crate::draft::Resolved;
+use crate::events::v1;
 use crate::flume::{self, HeldKind};
 use crate::pages;
 use crate::sheet::shown;
@@ -32,20 +34,35 @@ impl Unread {
     }
 }
 
-/// Refuses the proposal `made` where a unit of it names a kind that lands
-/// nothing, naming each such unit, and warns of each kind that flume doesn't
-/// say it of. It asks flume nothing where the rules refuse the proposal.
-pub(super) fn check(host: &Host, made: &Made) -> Result<Unread, Refused> {
-    if made.after.is_err() {
+/// Each unit that `resolved` gives: those of a proposal that it makes, and
+/// those that it adds to one that waits, a reworded one among them.
+fn given(resolved: &Resolved) -> Vec<Value> {
+    let mut units = Vec::new();
+    for event in &resolved.events {
+        let mut args = event.args();
+        if event.name() == v1::ProposalMade::NAME {
+            if let Value::Array(made) = args["units"].take() {
+                units.extend(made);
+            }
+        } else if event.name() == v1::ProposalChanged::NAME && args["change"]["act"] == "add" {
+            units.push(args["change"]["unit"].take());
+        }
+    }
+    units
+}
+
+/// Refuses what a draft gives, `resolved`, where a unit of it names a kind that
+/// lands nothing, naming each such unit, and warns of each kind that flume
+/// doesn't say it of. It asks flume nothing where the rules refuse the draft.
+pub(super) fn check(host: &Host, resolved: &Resolved) -> Result<Unread, Refused> {
+    if resolved.after.is_err() {
         return Ok(Unread(Vec::new()));
     }
     let mut clones = Clones::default();
     let mut held: BTreeMap<String, Result<Vec<HeldKind>, String>> = BTreeMap::new();
     let mut nothing = Vec::new();
     let mut unread: Vec<String> = Vec::new();
-    let args = made.events.first().map(|event| event.args());
-    let units = args.as_ref().and_then(|args| args["units"].as_array());
-    for unit in units.into_iter().flatten() {
+    for unit in &given(resolved) {
         let text = |key: &str| unit[key].as_str().unwrap_or_default();
         let (repository, kind) = (text("repository"), text("kind"));
         let held = held.entry(repository.to_owned()).or_insert_with(|| {
@@ -199,6 +216,45 @@ mod tests {
             ];
             assert_eq!(answer.json["kinds_not_read"], json!(lines));
             assert_eq!(*warned.borrow(), format!("{}\n", lines.join("\n")));
+        });
+    }
+
+    /// Units for a repository whose proposal waits: one that joins and one that
+    /// is reworded are refused where their kind lands nothing, with nothing
+    /// written, and one of a kind that flume does not know joins, named with
+    /// why.
+    #[test]
+    fn a_unit_that_joins_the_plan_that_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let joining = |kinds: &[&str]| {
+                let (mut host, _) = host(&kit, kinds, &held());
+                host.ids = Box::new(super::super::new_id);
+                host
+            };
+            propose(&mut joining(&["change"]), None, None)
+                .await
+                .unwrap();
+            let before = support::logged(&kit).await;
+            for (kinds, name) in [
+                (&["change", "research"][..], "unit-1"),
+                (&["research"], "unit-0"),
+            ] {
+                let refused = propose(&mut joining(kinds), None, None).await;
+                let Err(Refused::InvalidInput(words)) = refused else {
+                    panic!("{name} is not refused");
+                };
+                let unit = format!("unit {name} of {ROLLWAY} is of the kind research, which lands");
+                assert!(words.starts_with(&unit), "{words}");
+                assert_eq!(support::logged(&kit).await, before);
+            }
+
+            let mut host = joining(&["change", "polsh"]);
+            let warned = support::warned(&mut host);
+            let answer = propose(&mut host, None, None).await.unwrap();
+            assert_eq!(answer.json["proposals"][0]["added"], 1);
+            let line = format!("Not known whether the kind polsh lands in {ROLLWAY}: flume holds no kind polsh for {ROLLWAY}");
+            assert_eq!(answer.json["kinds_not_read"], json!([line]));
+            assert_eq!(*warned.borrow(), format!("{line}\n"));
         });
     }
 }

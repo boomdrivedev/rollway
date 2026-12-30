@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-wait-on-a-unit-that-a-member-dropped.json
+---
+refused: unit the-third of boomdrivedev/rollway waits for the-first, which a member dropped from the plan that waits

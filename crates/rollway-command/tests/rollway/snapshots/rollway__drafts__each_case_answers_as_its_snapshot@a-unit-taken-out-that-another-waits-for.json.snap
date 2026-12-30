@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-unit-taken-out-that-another-waits-for.json
+---
+refused under unit-waited-for: unit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb (the-second) stays and waits for unit aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa (the-first), which the proposal drops

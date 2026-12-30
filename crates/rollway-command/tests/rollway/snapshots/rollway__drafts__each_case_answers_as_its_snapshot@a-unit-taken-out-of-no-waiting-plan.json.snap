@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drafts.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/drafts/a-unit-taken-out-of-no-waiting-plan.json
+---
+refused: the draft takes out unit the-first of boomdrivedev/flume, and no plan waits for boomdrivedev/flume
