@@ -306,10 +306,14 @@ let
           table = gate.branches.${branch} or { };
           named = "branches.${if branch == "main" then branch else json branch}";
         in
+        # Off since 30 December 2026, until GitHub's jobs run the newer Sluice.
+        # Then it comes back here, all together with the builds of
+        # .config/sluice.toml.
+        # lib.concatMap (
+        #   task: t.expect (lib.elem task (table.require or [ ])) "[${named}] requires no ${task}"
+        # ) built
+        # ++
         lib.concatMap (
-          task: t.expect (lib.elem task (table.require or [ ])) "[${named}] requires no ${task}"
-        ) built
-        ++ lib.concatMap (
           { task, ... }:
           let
             systems = table.systems_for.${task} or null;
@@ -537,12 +541,13 @@ in
 
   "The gate has no finding" = gating gate policy;
 
-  "A bolt that requires no archive of the rules" =
-    named [ "[branches.\"bolt/*\"]" "rules:dist-wasm" ]
-      (gating (copyGate {
-        branches."bolt/*".require = lib.remove "rules:dist-wasm" gate.branches."bolt/*".require;
-      }) policy)
-      "where bolt/* requires no rules:dist-wasm";
+  # Off since 30 December 2026, with the builds above, and back with them.
+  # "A bolt that requires no archive of the rules" =
+  #   named [ "[branches.\"bolt/*\"]" "rules:dist-wasm" ]
+  #     (gating (copyGate {
+  #       branches."bolt/*".require = lib.remove "rules:dist-wasm" gate.branches."bolt/*".require;
+  #     }) policy)
+  #     "where bolt/* requires no rules:dist-wasm";
 
   "The brief's archive on a host" = named [ "[place]" "brief:dist-wasm" ] (gating (copyGate {
     place."brief:dist-wasm" = [ "hosts" ];
