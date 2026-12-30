@@ -206,7 +206,7 @@ pub async fn retry(
 async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
     let read = host.store.reading(|reading| reading.standing());
     let standing = read.await.map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
+    let standing = amendments::known(host, &standing).await?.standing;
     let unit = standing.plan.unit(id);
     Ok(unit.and_then(|unit| amendments::waits_for_planning(host, &standing, unit)))
 }

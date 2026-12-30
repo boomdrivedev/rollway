@@ -24,7 +24,7 @@ use rollway_rules::amendments::{
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{launch_id, AmendedTry, Standing, Unit, UnitState};
+use rollway_rules::{launch_id, AmendedTry, Does, Standing, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -388,16 +388,64 @@ pub(super) async fn refused_before(
     Ok(refused.map(|each| each.id).collect())
 }
 
-/// `standing`, the plan of the host's store, with the amendments of ended tries
-/// for which planning has not answered, of a command that knows nothing of the
-/// drive's places yet. The rules then start no unit that waits for planning.
-pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Standing, Refused> {
+/// Why Boom did not say which version is in force in the place of each version, by
+/// that version.
+pub(super) type Unread = BTreeMap<String, String>;
+
+/// A plan with what else says which of its units wait before they start.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Known {
+    /// The plan with the amendments of ended tries for which planning has not
+    /// answered, and with the versions in force.
+    pub(super) standing: Standing,
+    pub(super) unread: Unread,
+}
+
+impl Known {
+    /// `standing`, another plan of the same store, with what this one knows.
+    pub(super) fn given_to(&self, standing: &Standing) -> Standing {
+        Standing {
+            newest: self.standing.newest.clone(),
+            ..standing.with_amended(&self.standing.amended)
+        }
+    }
+}
+
+/// Each version that a queued unit of `standing` names, and each of a unit that a
+/// waiting proposal adds or changes, which its yes would queue.
+pub(super) fn named_to_start(standing: &Standing) -> BTreeSet<String> {
+    let queued = standing.plan.units.iter();
+    let queued = queued.filter(|unit| unit.state == UnitState::Queued);
+    let queued = queued.flat_map(|unit| unit.claims.iter().cloned());
+    let waiting = standing.proposals.iter().filter(|each| each.waits());
+    let waiting = waiting.filter_map(|each| standing.proposed(&each.proposal, each.last_change()));
+    let to_come = waiting.flat_map(|proposed| proposed.units);
+    let to_come = to_come.filter(|unit| matches!(unit.does, Does::Add | Does::Change));
+    queued
+        .chain(to_come.flat_map(|unit| unit.claims))
+        .collect()
+}
+
+/// `standing`, the plan of the host's store, as a command knows it that knows
+/// nothing of the drive's places yet. The rules then start no unit that waits for
+/// planning, and none on a version of which Boom does not say whether it is in
+/// force. flume and Boom are asked with the store shut.
+pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Refused> {
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
     let refused = refused_before((&host.store, &*host.run), &mut clones, &mut bolts);
     let refused = refused.await.map_err(Refused::Words)?;
     let read = host.store.reading(|reading| reading.amendments()).await;
     let written = read.map_err(Refused::Words)?;
-    Ok(standing.with_amended(&standing.amended_tries(&written, &refused)))
+    let drive = host.store.drive();
+    let in_force = boom::in_force(&*host.run, &named_to_start(standing), drive.as_str());
+    let standing = Standing {
+        newest: Some(in_force.newest),
+        ..standing.with_amended(&standing.amended_tries(&written, &refused))
+    };
+    Ok(Known {
+        standing,
+        unread: in_force.unread,
+    })
 }
 
 /// What the line of a unit says that waits for planning before it starts again.
@@ -908,7 +956,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use rollway_rules::{judge, Act, Rule};
+    use rollway_rules::{judge, Act, Newest, Rule};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -1248,7 +1296,10 @@ mod tests {
             unit["claims"] = json!([claim(1, 1), claim(2, 1), claim(3, 1)]);
             unit
         });
-        approved(&host, id(0xa1), &[], &units.collect::<Vec<_>>()).await;
+        let units: Vec<Value> = units.collect();
+        if !units.is_empty() {
+            approved(&host, id(0xa1), &[], &units).await;
+        }
         programs.launches(RUN, "rollway/plan@9", "ask-1");
         programs.ends(RUN, "done");
         for n in 1..=started {
@@ -1685,10 +1736,76 @@ mod tests {
         });
     }
 
+    /// The unit `0xc0 + n` with no bolt, on the claim `rule`, which a proposal
+    /// `does`.
+    fn on(n: u8, rule: &str, does: &str) -> Value {
+        let mut unit = unit(&id(0xc0 + n), None, &name(n), &[]);
+        unit["does"] = json!(does);
+        unit["claims"] = json!([rule]);
+        unit
+    }
+
+    /// A command that shows the plan asks Boom for the rules of each queued unit
+    /// and of each that a waiting proposal adds or changes, once for each name, and
+    /// for none of a started unit, with the store shut. One of a plan with no rule
+    /// asks nothing.
+    #[test]
+    fn what_a_command_knows_of_the_versions_in_force() {
+        async fn read(host: &Host) -> Known {
+            let read = host.store.reading(|reading| reading.standing()).await;
+            known(host, &read.unwrap()).await.unwrap()
+        }
+        let newest = |of: &str, in_force: &str| Newest {
+            claim: of.to_owned(),
+            in_force: Some(in_force.to_owned()),
+        };
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 0, 0).await;
+            let units = [1, 2, 3].map(|n| on(n, &claim(n, 1), "add"));
+            approved(&host, id(0xa1), &[], &units).await;
+            starts(&host, &programs, 1, 1).await;
+            let units = [on(3, &claim(4, 1), "change"), on(4, &claim(5, 1), "add")];
+            support::made(&host, &id(0xa2), &[], &units).await;
+            let mut state = programs.state();
+            state.in_force.insert("a-rule-of-2".to_owned(), 2);
+            state.not_shown.push("a-rule-of-5".to_owned());
+            let folders = folders(&kit);
+            state.at_each = Some(Box::new(move || {
+                assert_eq!(plan_now(&folders).plan.units.len(), 3);
+            }));
+            drop(state);
+            programs.forgets_calls();
+
+            let known = read(&host).await;
+            let in_force = [
+                newest(&claim(2, 1), &claim(2, 2)),
+                newest(&claim(3, 1), &claim(3, 1)),
+                newest(&claim(4, 1), &claim(4, 1)),
+            ];
+            assert_eq!(known.standing.newest.as_deref(), Some(&in_force[..]));
+            let unread: Vec<&String> = known.unread.keys().collect();
+            assert_eq!(unread, [&claim(5, 1)]);
+            let calls = [2, 3, 4, 5].map(|n| format!("boom show a-rule-of-{n}"));
+            assert_eq!(programs.calls(""), calls);
+            assert!(known.standing.waits_for_planning(&known.standing.plan.units[1]));
+            assert!(!known.standing.waits_for_planning(&known.standing.plan.units[2]));
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 0, 0).await;
+            let unit = support::no_bolt(&id(0xc1), &name(1));
+            approved(&host, id(0xa1), &[], &[unit]).await;
+            programs.forgets_calls();
+            let known = read(&host).await;
+            assert_eq!(known.standing.newest, Some(Vec::new()));
+            assert!(known.unread.is_empty());
+            assert_eq!(programs.calls(""), Vec::<String>::new());
+        });
+    }
+
     /// Whether the unit 1 of the host's plan waits for planning.
     async fn waits(host: &Host) -> bool {
         let read = host.store.reading(|reading| reading.standing()).await;
-        let standing = known(host, &read.unwrap()).await.unwrap();
+        let standing = known(host, &read.unwrap()).await.unwrap().standing;
         standing.waits_for_planning(standing.plan.unit(&id(0xc1)).unwrap())
     }
 
@@ -1740,7 +1857,7 @@ mod tests {
         /// The refusal's error, and the command of the unit's line.
         async fn refused(host: &Host) -> ((String, Value), String) {
             let read = host.store.reading(|reading| reading.standing()).await;
-            let mut standing = known(host, &read.unwrap()).await.unwrap();
+            let mut standing = known(host, &read.unwrap()).await.unwrap().standing;
             let unit = standing.plan.unit(&id(0xc1)).unwrap();
             let (_, line) = goes_on(&standing, unit, false);
             let start = json!({

@@ -349,7 +349,7 @@ pub async fn answer(
     let (head, id, columns, has_place, ledger) = read?;
     let told = Told::of(&*ledger);
     let known = amendments::known(host, &head.standing).await?;
-    let standing = &known;
+    let standing = &known.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],

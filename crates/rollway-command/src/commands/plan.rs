@@ -73,7 +73,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
+    let standing = amendments::known(host, &standing).await?.standing;
     let idle = Idle::of(host, &standing);
     let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();

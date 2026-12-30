@@ -132,7 +132,7 @@ pub async fn approve(
     let args = made(standing, "BoltApproved", own, &maker).map_err(Refused::Words)?;
     let fingerprint = sign::fingerprint(signer.public_key());
     let known = amendments::known(host, standing).await?;
-    let starts = Starts::of(host, (&known, &known), None);
+    let starts = Starts::of(host, (&known.standing, &known.standing), None);
     let mut told = Page::new();
     starts.ask(&mut told);
     told.push(Words::new(
