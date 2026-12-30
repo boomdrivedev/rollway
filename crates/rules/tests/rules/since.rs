@@ -232,3 +232,24 @@ fn a_unit_that_came_and_was_reworded_is_added() {
     assert_eq!(since.marks, marks(&[("a2", SinceMade::Added)]));
     assert_eq!(gone(&since), Vec::<&str>::new());
 }
+
+/// A unit that a draft takes out, gives again and takes out again, with a
+/// member's change between each, is named once.
+#[test]
+fn a_unit_taken_out_twice_is_named_once() {
+    let made = [unit("a1", "first", &[]), unit("a2", "second", &[])];
+    let since = since(
+        &[],
+        &made,
+        vec![
+            (false, drop("a2")),
+            (true, points("a1", 5)),
+            (false, reworded(made[1].clone())),
+            (true, points("a1", 8)),
+            (false, drop("a2")),
+        ],
+    );
+    assert_eq!(since.marks, marks(&[]));
+    assert_eq!(gone(&since), ["a2"]);
+    assert_eq!(since.taken_out[0].words, "Other words.");
+}

@@ -30,7 +30,8 @@ pub struct Since {
     /// The mark of each unit that has one, by its id.
     pub marks: BTreeMap<String, SinceMade>,
     /// Each unit that agents' changes took out and that the proposal does not
-    /// hold now, as it was before, in the order in which they went.
+    /// hold now, once each, as it was before it last went, in the order in
+    /// which they last went.
     pub taken_out: Vec<ProposedUnit>,
 }
 
@@ -71,6 +72,8 @@ fn read_run(
     plan: &Plan,
     (before, after): (&View, &View),
 ) {
+    // A unit that came back since it was taken out can go again.
+    taken_out.retain(|unit| !before.units.contains_key(&unit.id));
     let line_of = |lines: &[Line], id: &str| lines.iter().rposition(|line| line.id == id);
     let is_new = |unit: &&ProposedUnit| !before.units.contains_key(&unit.id);
     let mut came: Vec<&ProposedUnit> = after.units.values().filter(is_new).collect();
