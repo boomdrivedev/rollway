@@ -298,14 +298,23 @@ In version 9, the prompts of `answer` and `settle` SHALL have their agent write 
 - **WHEN** version 9's prompts of `answer` and `settle` are read
 - **THEN** each says what `words` and `change` never hold
 
-### Requirement: Version 10 is version 9 with titles
+### Requirement: Version 10 is version 9 with titles and contexts
 
-Version 10 SHALL be version 9 with a title on each unit and each goal that an agent writes, for the Rollway that reads a goal's first line as its title. Each requirement here that holds for version 9 SHALL hold for version 10 too. Rollway SHALL launch version 9 until a change makes it launch version 10.
+Version 10 SHALL be version 9 with a title on each unit and each goal that an agent writes, and with a list of what each agent starts with, for the Rollway that reads a goal's first line as its title. Each requirement here that holds for version 9 SHALL hold for version 10 too. Rollway SHALL launch version 9 until a change makes it launch version 10.
 
 #### Scenario: The statechart of version 10
 
 - **WHEN** the statecharts of `rollway/plan@9` and `rollway/plan@10` are read
-- **THEN** they are the same, state for state
+- **THEN** they are the same, state for state, but for the `context`, the `skills` and the `tools` of each agent stage of version 10
+
+### Requirement: In version 10 each agent stage lists what its agent starts with
+
+In version 10, `plan`, `answer`, `answer-first` and `settle` SHALL each list the same `context`, in this order: `goals`, the invariants, decisions and assumptions of the repository from the source `boom`, `intent` and `brief`. Each SHALL list the skill `boom:using-boom` and the tools `shell`, `wait`, `skill`, `read`, `edit` and `write`, and no other. No prompt SHALL ask for `{{brief}}`.
+
+#### Scenario: The lists of version 10
+
+- **WHEN** the statechart of `rollway/plan@10` is read
+- **THEN** each of its four agent stages gives that context in that order, that skill and those tools
 
 ### Requirement: In version 10 each unit and each goal opens with a title
 

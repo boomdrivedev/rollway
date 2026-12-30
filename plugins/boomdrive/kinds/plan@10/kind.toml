@@ -24,6 +24,15 @@
 # what is so follows under it. A plan's sheet and main's history name the work by
 # that line. It is for the Rollway that reads the first line of a goal as its
 # title. The flume that runs it takes a set of questions, `flume needs --set`.
+#
+# Each of its agents lists what it starts with, as `context`: the goals, the rules
+# of the repository, the intent and the brief, in that order, since each plans
+# what to build or settles a question about it
+# (a-stage-that-plans-holds-the-context-and-a-stage-that-builds-from-a-plan-holds-the-plan).
+# The four share one list, and one list of skills and tools. The brief is the
+# line of words that the launch gives, and what is due whole is in the files that
+# `find` writes. flume leaves out an entry that nobody gives, and its status names
+# it.
 
 [kinds.plan]
 title = "A planning run"
@@ -49,7 +58,25 @@ params = { agents = [
   { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], deliverables = [
   "committed:.rollway-planning/answers.json",
-], prompt = "prompts/answer.md" }
+], prompt = "prompts/answer.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
 transitions = [{ when = { final = "passed" }, to = "propose" }]
 
 [kinds.plan.regions.main.states.answer-first]
@@ -58,7 +85,25 @@ params = { agents = [
   { model = "haiku", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], deliverables = [
   "committed:.rollway-planning/answers.json",
-], prompt = "prompts/answer.md" }
+], prompt = "prompts/answer.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
 transitions = [{ when = { final = "passed" }, to = "plan" }]
 
 [kinds.plan.regions.main.states.plan]
@@ -67,7 +112,25 @@ params = { agents = [
   { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], deliverables = [
   "committed:.rollway-planning/plan.json",
-], prompt = "prompts/plan.md" }
+], prompt = "prompts/plan.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
 transitions = [{ when = { final = "passed" }, to = "propose" }]
 
 [kinds.plan.regions.main.states.propose]
@@ -90,7 +153,25 @@ params = { agents = [
   { model = "opus", mode = "full", programs = { claude = { settings = { autoCompactWindow = 600000 } } } },
 ], deliverables = [
   "committed:.rollway-planning/settled.json",
-], prompt = "prompts/settle.md" }
+], prompt = "prompts/settle.md", skills = [
+  "boom:using-boom",
+], tools = [
+  "shell",
+  "wait",
+  "skill",
+  "read",
+  "edit",
+  "write",
+], context = [
+  "goals",
+  { from = "boom", of = "repository", kinds = [
+    "invariant",
+    "decision",
+    "assumption",
+  ] },
+  "intent",
+  "brief",
+] }
 transitions = [{ when = { final = "passed" }, to = "propose" }]
 
 [kinds.plan.regions.main.states.done]

@@ -9,6 +9,7 @@
 //! asks too what a rule leaves open under `Still open:`, and version 8 asks
 //! nothing that the elaboration's kept answers say. Version 9 answers for a unit
 //! that has started, and version 10 opens each unit and each goal with a title
+//! and lists what each of its agents starts with
 //! (code-finds-a-cheap-model-answers-and-a-larger-model-takes-what-clashes;
 //! a-planning-run-plans-new-work-by-reasoning-and-changed-work-by-cheap-packets).
 //! And it holds `rollway/bolt`, `kinds/bolt@1`: the base place of a bolt of
