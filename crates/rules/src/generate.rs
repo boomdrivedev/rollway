@@ -1125,6 +1125,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(on),
             json!({"place": PLACE, "branch": format!("unit/{}", on.unit), "at": at}),
         ),
+        Act::StartTry(start) => (
+            v1::WorkAttemptStarted::NAME,
+            read_args(start),
+            json!({"at": at}),
+        ),
         Act::MergeUnit(on) => (
             v1::UnitMerged::NAME,
             read_args(on),

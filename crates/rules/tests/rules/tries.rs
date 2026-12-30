@@ -568,3 +568,74 @@ fn the_published_launch_ids() {
         assert_eq!(launch_id(drive, kind, id, 1), launch);
     }
 }
+
+const STARTED: &str = "v1.WorkAttemptStarted";
+const OF_BOLT: &str = "bolt/greeting";
+
+/// The start of the try number `attempt` of the unit `n`, from `branch`.
+fn start_of(n: u8, attempt: usize, branch: &str) -> Value {
+    json!({
+        "work": unit(n), "launch": launch_id(DRIVE, WorkType::Unit, &id(n), attempt),
+        "attempt": attempt, "branch": branch, "at": AT,
+    })
+}
+
+/// A start is of the unit's next try, by a launch that no try had, from the
+/// branch that the unit starts from as the plan stands.
+#[test]
+fn a_start_names_its_launch_and_its_number() {
+    let mut standing = planned();
+    let first = start_of(FIRST, 1, OF_BOLT);
+    let late = start_of(FIRST, 2, OF_BOLT);
+    assert_eq!(refuses(&standing, STARTED, late), Rule::LaunchNotLast);
+    let early = start_of(SECOND, 1, OF_BOLT);
+    assert_eq!(refuses(&standing, STARTED, early), Rule::WaitNotMerged);
+    let elsewhere = start_of(FIRST, 1, "bolt/farewell");
+    assert_eq!(
+        refuses(&standing, STARTED, elsewhere),
+        Rule::WorkChangedSince
+    );
+    let removed = removal(&standing, &unit(FIRST), None);
+    takes(&mut standing, STARTED, first.clone());
+    assert_eq!(states(&standing)[0], UnitState::Started);
+    assert_eq!(
+        refuses(&standing, STARTED, first.clone()),
+        Rule::UnitNotQueued
+    );
+    assert_eq!(
+        refuses(&standing, "v1.WorkRemoved", removed),
+        Rule::UnitNotQueued
+    );
+
+    takes(&mut standing, ENDED, end(FIRST, 1, "dropped"));
+    takes(&mut standing, RETRY, retry(FIRST, 1, None));
+    assert_eq!(
+        refuses(&standing, STARTED, first.clone()),
+        Rule::LaunchNotLast
+    );
+    let mut ended = start_of(FIRST, 2, OF_BOLT);
+    ended["launch"] = first["launch"].clone();
+    assert_eq!(refuses(&standing, STARTED, ended), Rule::LaunchNotLast);
+    takes(&mut standing, STARTED, start_of(FIRST, 2, OF_BOLT));
+    assert_eq!(states(&standing)[0], UnitState::Started);
+
+    let mut chore = planned();
+    chore.plan.units[0].bolt = None;
+    let of_bolt = start_of(FIRST, 1, OF_BOLT);
+    assert_eq!(refuses(&chore, STARTED, of_bolt), Rule::WorkChangedSince);
+    takes(&mut chore, STARTED, start_of(FIRST, 1, "trunk"));
+    assert_eq!(states(&chore)[0], UnitState::Started);
+}
+
+/// The plan holds nothing of a bolt's start, whatever its number.
+#[test]
+fn a_bolts_start_changes_nothing() {
+    let mut standing = planned();
+    let before = standing.clone();
+    for attempt in [1, 7] {
+        let mut started = start_of(BOLT, attempt, "main");
+        started["work"] = json!(bolt());
+        takes(&mut standing, STARTED, started);
+        assert_eq!(standing, before);
+    }
+}
