@@ -64,5 +64,5 @@ What binds every task:
 ## 8. The lints of what changed
 
 - [x] 8.1 The rules lint clean for the machine and for the browser. Check: `sluice exec main -- moon run rules:lint`.
-- [ ] 8.2 The brief's crate, which compiles `rules/src/waiting.rs`, lints clean. Check: `sluice exec main -- moon run brief:lint`.
+- [x] 8.2 The brief's crate, which compiles `rules/src/waiting.rs`, lints clean. Check: `sluice exec main -- moon run brief:lint`.
 - [ ] 8.3 The command's library lints clean. Check: `sluice exec main -- moon run command:lint`.
