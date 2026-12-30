@@ -8,7 +8,9 @@ use wasm_bindgen::prelude::*;
 
 /// Composes the brief of what is due, whose JSON text is `due`, the brief's
 /// form with no `place`, and gives the brief's JSON text, which the host
-/// gives as a launch's parameters as it is. Throws an `Error` whose words
+/// gives as a launch's parameters as it is. `refused_amendments` can give the
+/// id of each amendment that the drive's broker refused for `follows`,
+/// `claims` or `made_by`, so that the run answers for its unit again. Throws an `Error` whose words
 /// name the field that is refused, or the brief's length and the bound.
 #[wasm_bindgen]
 pub fn compose(due: &str) -> Result<String, JsError> {
@@ -29,13 +31,17 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// "repositories", "units": [{ "repository", "rules" }], "runs": [{
 /// "repository", "rules", "came_to" }] }`. A rule is `<name>@<version>`, and
 /// `binds` is `"whole-system"` or `{ "repositories": [<owner/name>] }`.
-/// `units` are those of the plan and of each waiting proposal, and `runs`
+/// `units` are those of the plan and of each waiting proposal. A started unit
+/// gives in `rules` the versions that its present attempt rests on: the
+/// `claims` that the `rests_on` of the rules' module gives from its claims in
+/// the plan, its amendments and those of them that were refused. `runs` are
 /// each planning run of the drive in the order in which they started,
 /// whoever started them, with `came_to` as `goes-on`, `wrote-plan`,
 /// `found-nothing`, `failed` or `dropped`.
 ///
 /// A rule can give `accepted_in`, the number of the entry of Boom's store
-/// that accepted it, `intents`, the state of each intent that it came from as
+/// that accepted it, `supersedes`, the name of each claim that it took the
+/// place of, `intents`, the state of each intent that it came from as
 /// `proposed`, `in-progress`, `done` or `canceled`, and `held_in`, the
 /// repositories in which it held before. It can give `judged` as
 /// `[{ "repository", "is" }]`, with `is` as `does-not-hold`, `holds` or
@@ -68,6 +74,10 @@ pub fn read(brief: &str) -> Result<String, JsError> {
 /// back is. Such a rule starts nothing by itself, whatever its intents, and is
 /// `later` until `a-member-asks`. So is a rule that only such send backs name.
 /// A host that does not give it is read as one that says `false`.
+///
+/// A rule `waits` while a started unit rests on another version of it, or on a
+/// claim of `supersedes`, whatever unit names the rule and whatever proposal
+/// waits. Once two runs took it, it is `later` until `a-member-asks`.
 ///
 /// It gives the JSON text of `{ "goes_on", "start": [{ "rule", "repository"
 /// }], "starts_at", "rules": [{ "rule", "repository", "is", "held" }] }`:

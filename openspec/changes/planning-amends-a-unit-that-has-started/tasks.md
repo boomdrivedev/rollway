@@ -10,9 +10,9 @@ Work in order. Each group is one commit or more. `rules` below is `crates/rules`
 
 ## 2. When a rule waits
 
-- [ ] 2.1 `waiting()` in `rules/src/waiting.rs` follows decision 9, with the optional `supersedes` of a rule, and its documentation and that of `brief/src/wasm.rs` say what a caller gives for a started unit. The table `rules/tests/waiting/*.json` has a case for each scenario that `planning-briefs` adds or changes of the function, and the cases of a started unit there now answer by it. Check: `sluice exec main -- moon run rules:test-files -- --test rules waiting::each_case_gives_its_answer`.
-- [ ] 2.2 `brief/src/read.rs` and `brief/src/compose.rs` take `refused_amendments`, and the brief's text leaves it out where it is empty. The tables of briefs and of compositions have the two scenarios and a brief without the field. Check: `sluice exec main -- moon run brief:test-files -- --test brief each_case_answers_as_its_snapshot`.
-- [ ] 2.3 The property test of the composition generates refused ids too. Check: `sluice exec main -- moon run brief:test-files -- --test brief what_composes_reads_with_each_thing_due_once`.
+- [x] 2.1 `waiting()` in `rules/src/waiting.rs` follows decision 9, with the optional `supersedes` of a rule, and its documentation and that of `brief/src/wasm.rs` say what a caller gives for a started unit. The table `rules/tests/waiting/*.json` has a case for each scenario that `planning-briefs` adds or changes of the function, and the cases of a started unit there now answer by it. Check: `sluice exec main -- moon run rules:test-files -- --test rules waiting::each_case_gives_its_answer`.
+- [x] 2.2 `brief/src/read.rs` and `brief/src/compose.rs` take `refused_amendments`, and the brief's text leaves it out where it is empty. The tables of briefs and of compositions have the two scenarios and a brief without the field. Check: `sluice exec main -- moon run brief:test-files -- --test brief each_case_answers_as_its_snapshot`.
+- [x] 2.3 The property test of the composition generates refused ids too. Check: `sluice exec main -- moon run brief:test-files -- --test brief what_composes_reads_with_each_thing_due_once`.
 
 ## 3. The find
 

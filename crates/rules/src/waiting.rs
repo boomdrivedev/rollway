@@ -117,6 +117,12 @@ pub struct Accepted {
     /// the rule.
     #[serde(default)]
     pub accepted_in: Option<u64>,
+    /// The name of each claim that the rule took the place of, by any version
+    /// of either. A unit that names one, at any version, counts as one on
+    /// another version of the rule. A caller that does not know them gives
+    /// none.
+    #[serde(default)]
+    pub supersedes: Vec<String>,
     /// The state of each intent that the rule came from, none for a rule from
     /// no intent, or where the caller does not know them: it then gives no
     /// `judged` either.
@@ -190,6 +196,9 @@ impl Binds {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Named {
     pub repository: String,
+    /// Of a unit that is [`UnitIs::Started`], what its present attempt rests
+    /// on: the claims of its plan as its amendments leave them, but those that
+    /// were refused, by the rules' `rests_on`.
     pub rules: Vec<String>,
     /// Where the unit stands, or none where the caller does not say it: the
     /// units then take the rules that they name, and keep none for later.
@@ -328,8 +337,8 @@ pub enum Until {
     /// It came from intents, none of them is in progress, and it did not hold
     /// before.
     AnIntentIsInProgress,
-    /// A unit that has started names another version of it, and no plan
-    /// changes such a unit.
+    /// A unit that came back names another version of it, and waits for a
+    /// member's answer: no plan changes it until then.
     AStartedUnitHasEnded,
     /// A proposal waits in the repository, and either a queued unit of the
     /// plan or of the proposal names another version of it, or a part that
@@ -338,7 +347,8 @@ pub enum Until {
     /// Nothing starts for it by itself, and a member's ask plans it. Its yes is
     /// older than the drive's broker, or so is the send back of each part that
     /// names it. Or it came from no intent and was not judged in the
-    /// repository, so nothing says that it needs work there.
+    /// repository, so nothing says that it needs work there. Or two runs took
+    /// it, and a started unit rests on another version of it still.
     AMemberAsks,
 }
 
@@ -354,9 +364,19 @@ pub enum Until {
 /// is [`Is::Later`] in it: the rule would never wait again.
 ///
 /// A rule that nothing took is later while no intent of it is in progress, or
-/// while a unit that has started names another version of it, or a queued one
+/// while a unit that came back names another version of it, or a queued one
 /// while a proposal waits in the repository. So is one that a part sent back
 /// names, which keeps no run of that send back from starting.
+///
+/// A started unit is behind a rule where it rests on another version of it, or
+/// on a claim that the rule supersedes. Its agent needs an amendment, which
+/// waits for no yes, so the rule waits whatever took it before: a unit that
+/// names it, a run, or an entry of Boom to which the repository was planned.
+/// No proposal keeps it back. It is later only while no intent of it is in
+/// progress, while a part sent back names it, or where it needs a member's ask
+/// as any other. Once two runs took it, it needs one too: an accept that no
+/// check of the amendments passes would start runs without end
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
 ///
 /// A rule that waits is held back while a related rule waits for its answer, and
 /// until one minute after the last answer among them at the latest. A related
@@ -475,6 +495,9 @@ fn held_back(given: &Given, rule: &str, waits_in: &[&str]) -> Option<Held> {
 /// says how.
 fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     let names = |rules: &[String]| rules.contains(&accepted.rule);
+    if is_behind(given, accepted, repository) {
+        return stands_with_one_behind(given, accepted, repository);
+    }
     let units = given.units.iter();
     let units: Vec<&Named> = units
         .filter(|unit| unit.repository == repository && names(&unit.rules))
@@ -505,16 +528,7 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
             (CameTo::Failed | CameTo::Dropped, taken) => taken,
         };
     }
-    let mut back = units
-        .iter()
-        .filter(|unit| unit.state == Some(UnitIs::SentBack))
-        .peekable();
-    if back.peek().is_some() {
-        let until = if back.all(|unit| unit.older_than_broker) {
-            Until::AMemberAsks
-        } else {
-            Until::AWaitingProposalHasEnded
-        };
+    if let Some(until) = sent_back(&units) {
         return Is::Later { until };
     }
     let is_planned = accepted.accepted_in.is_some_and(|entry| {
@@ -537,6 +551,64 @@ fn stands(given: &Given, accepted: &Accepted, repository: &str) -> Is {
     }
 }
 
+/// What a rule waits for that a part sent back names, by the `units` that name
+/// it, or none where no such part does.
+fn sent_back(units: &[&Named]) -> Option<Until> {
+    let mut back = units
+        .iter()
+        .filter(|unit| unit.state == Some(UnitIs::SentBack))
+        .peekable();
+    back.peek()?;
+    Some(if back.all(|unit| unit.older_than_broker) {
+        Until::AMemberAsks
+    } else {
+        Until::AWaitingProposalHasEnded
+    })
+}
+
+/// Whether a started unit of `repository` is behind `accepted`.
+fn is_behind(given: &Given, accepted: &Accepted, repository: &str) -> bool {
+    others(given, accepted, repository).contains(&UnitIs::Started)
+}
+
+/// How many runs answer by themselves for a started unit that is behind a
+/// rule: the first, and one more where its amendment was refused.
+const RUNS_BY_THEMSELVES: usize = 2;
+
+/// How `accepted` stands in `repository`, where a started unit is behind it.
+fn stands_with_one_behind(given: &Given, accepted: &Accepted, repository: &str) -> Is {
+    let names = |rules: &[String]| rules.contains(&accepted.rule);
+    let runs = given.runs.iter();
+    let runs = runs.filter(|run| run.repository == repository && names(&run.rules));
+    let came_to: Vec<CameTo> = runs.map(|run| run.came_to).collect();
+    if came_to.contains(&CameTo::GoesOn) {
+        return Is::Planning;
+    }
+    if matches!(came_to.last(), Some(CameTo::Failed | CameTo::Dropped)) {
+        return Is::Failed;
+    }
+    let units = given.units.iter();
+    let units: Vec<&Named> = units
+        .filter(|unit| unit.repository == repository && names(&unit.rules))
+        .collect();
+    if let Some(until) = sent_back(&units) {
+        return Is::Later { until };
+    }
+    if needs_an_intent(accepted, repository) {
+        return Is::Later {
+            until: Until::AnIntentIsInProgress,
+        };
+    }
+    let took = came_to.iter();
+    let took = took.filter(|to| matches!(to, CameTo::WrotePlan | CameTo::FoundNothing));
+    if took.count() >= RUNS_BY_THEMSELVES || needs_an_ask(accepted, repository) {
+        return Is::Later {
+            until: Until::AMemberAsks,
+        };
+    }
+    Is::Waits
+}
+
 /// How `accepted` was judged in `repository`, or none where the caller does not
 /// say.
 fn judged(accepted: &Accepted, repository: &str) -> Option<Judged> {
@@ -556,23 +628,39 @@ fn needs_an_ask(accepted: &Accepted, repository: &str) -> bool {
             && judged(accepted, repository) == Some(Judged::NotJudged)
 }
 
-/// What `accepted`, which nothing took in `repository`, waits for before a
-/// run could plan it there, or none where one can now.
-fn later(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
+/// Whether `accepted` came from intents of which none is in progress, and is
+/// not known to have held in `repository` before.
+fn needs_an_intent(accepted: &Accepted, repository: &str) -> bool {
     let intents = &accepted.intents;
     let has_held = accepted.held_in.iter().any(|held| held == repository);
-    if !intents.is_empty() && !intents.contains(&IntentIs::InProgress) && !has_held {
-        return Some(Until::AnIntentIsInProgress);
-    }
-    let is_other = |named: &String| *named != accepted.rule && name(named) == name(&accepted.rule);
+    !intents.is_empty() && !intents.contains(&IntentIs::InProgress) && !has_held
+}
+
+/// The state of each unit of `repository` that names another version of
+/// `accepted`, or a claim that it supersedes.
+fn others(given: &Given, accepted: &Accepted, repository: &str) -> Vec<UnitIs> {
+    let is_other = |named: &String| {
+        let is_superseded = accepted.supersedes.iter().any(|one| one == name(named));
+        *named != accepted.rule && (name(named) == name(&accepted.rule) || is_superseded)
+    };
     let units = given.units.iter();
-    let states: Vec<UnitIs> = units
+    units
         .filter(|unit| unit.repository == repository && unit.rules.iter().any(is_other))
         .filter_map(|unit| unit.state)
-        .collect();
+        .collect()
+}
+
+/// What `accepted`, which nothing took in `repository`, waits for before a
+/// run could plan it there, or none where one can now. No started unit is
+/// behind it.
+fn later(given: &Given, accepted: &Accepted, repository: &str) -> Option<Until> {
+    if needs_an_intent(accepted, repository) {
+        return Some(Until::AnIntentIsInProgress);
+    }
+    let states = others(given, accepted, repository);
     // A unit that came back waits for a member's answer, and no plan changes
     // it until then.
-    if states.contains(&UnitIs::Started) || states.contains(&UnitIs::CameBack) {
+    if states.contains(&UnitIs::CameBack) {
         return Some(Until::AStartedUnitHasEnded);
     }
     let mut waits_in = given.proposal_waits_in.iter();

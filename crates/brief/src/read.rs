@@ -33,6 +33,12 @@ pub struct Brief {
     pub repositories: Vec<Repository>,
     /// The intents whose next elaboration is due.
     pub intents: Vec<DueIntent>,
+    /// The id of each amendment of the drive that its broker refused, 32
+    /// lowercase hexadecimal digits: planning answers for its unit again.
+    /// None where a launcher gives none, or on a drive with no cloud, whose run
+    /// asks its host.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub refused_amendments: Vec<String>,
 }
 
 /// A due repository: the member whom the drive names for its new bolts,
@@ -116,6 +122,8 @@ struct Given {
     kinds: Vec<String>,
     repositories: Vec<GivenRepository>,
     intents: Vec<GivenDueIntent>,
+    #[serde(default)]
+    refused_amendments: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -203,13 +211,16 @@ pub fn read(text: &str) -> Result<Brief, String> {
         repositories.push(repository(at, given)?);
     }
     are_of_one_point("the brief", &repositories)?;
+    let intents = due_intents(given.intents)?;
+    are_amendments(&given.refused_amendments)?;
 
     Ok(Brief {
         drive: given.drive,
         place: given.place,
         kinds: given.kinds,
         repositories,
-        intents: due_intents(given.intents)?,
+        intents,
+        refused_amendments: given.refused_amendments,
     })
 }
 
@@ -375,6 +386,18 @@ pub(crate) fn due_intents(given: Vec<GivenDueIntent>) -> Result<Vec<DueIntent>, 
         });
     }
     Ok(intents)
+}
+
+/// That each of `ids`, the field `refused_amendments`, is an amendment's id.
+pub(crate) fn are_amendments(ids: &[String]) -> Result<(), String> {
+    for (at, id) in ids.iter().enumerate() {
+        if !is_id(id) {
+            return Err(format!(
+                "the brief's refused_amendments[{at}] {id:?} is not an amendment's id: 32 lowercase hexadecimal digits"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// Whether `text` is an id: 32 lowercase hexadecimal digits.
