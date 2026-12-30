@@ -452,7 +452,7 @@ impl Given<'_> {
         let acts = acts.map(|act| {
             let unit = act.unit.as_deref().and_then(|id| plan.unit(id)).map(title);
             let bolt = act.bolt.as_deref().and_then(|id| plan.bolt(id));
-            let on = unit.or_else(|| Some(bolt?.goal.trim().trim_end_matches('.').to_owned()));
+            let on = unit.or_else(|| Some(goal_of(bolt?)));
             let words = without_ids(plan, &act.words);
             on.map_or(words.clone(), |on| format!("{on}: {words}"))
         });

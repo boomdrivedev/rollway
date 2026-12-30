@@ -39,7 +39,7 @@ use crate::background::Folder;
 use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
 use crate::flume::{self, Kept, Launch, MergeRequest, Place, Queued};
-use crate::sheet::{lands_under, title_of};
+use crate::sheet::{lands_under, title_of, titled_goal};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Reading, Runs};
 
@@ -91,13 +91,13 @@ pub(super) struct Bolts {
     pub(super) endings: Option<Endings>,
 }
 
-/// What a person calls `bolt`: its goal.
+/// What a person calls `bolt`: the title of its goal.
 pub(super) fn goal_of(bolt: &Bolt) -> String {
-    bolt.goal.trim().trim_end_matches('.').to_owned()
+    titled_goal(&bolt.goal).0.to_owned()
 }
 
-/// The title of the launch of `bolt`'s place, its goal, which its landing
-/// then says.
+/// The title of the launch of `bolt`'s place, that of its goal, which its
+/// landing then says.
 fn launch_title(bolt: &Bolt) -> String {
     lands_under(&goal_of(bolt), &bolt.name)
 }
@@ -1285,6 +1285,22 @@ mod tests {
             let mut held = bolt(1, "the-bolt");
             held.goal = goal.to_owned();
             assert_eq!(launch_title(&held), title);
+        }
+    }
+
+    /// A bolt is called by the title that its goal opens with, and lands under
+    /// it alone; where no empty line follows the first line, by the whole goal.
+    #[test]
+    fn a_goal_that_opens_with_a_title() {
+        for (goal, title) in [
+            ("Friends are greeted\n\nEach mail says hello.", "Friends are greeted"),
+            ("Friends are greeted.\n\nOne.\n\nTwo.", "Friends are greeted"),
+            ("Friends are greeted.\nEach mail says hello.", "Friends are greeted. Each mail says hello"),
+            ("Friends are greeted.", "Friends are greeted"),
+        ] {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = goal.to_owned();
+            assert_eq!(launch_title(&held), title, "{goal:?}");
         }
     }
 
