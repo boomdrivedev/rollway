@@ -94,10 +94,15 @@ pub(crate) fn ledger_as_last_read(host: &mut Host) -> &'static str {
 /// id from a counter from `0xe0`, no key, and a child call with [`empty_flume`]. A test that scripts it
 /// puts a clone of its own in `run`.
 pub(crate) fn host(kit: &Kit, stdin: &str) -> Host {
+    host_of(store(kit), stdin)
+}
+
+/// The same host over `store`, which a thread with no kit can make too.
+pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
     let stdin = stdin.to_owned();
     let counter = Rc::new(Cell::new(0xe0u32));
     Host {
-        store: store(kit),
+        store,
         stdin: Box::new(move || Ok(stdin.clone())),
         vars: Vars::default(),
         clock: Box::new(|| {
