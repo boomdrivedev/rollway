@@ -13,19 +13,22 @@
 //! refusal says what became of the ask. On a drive with no cloud each then starts the drive's run in
 //! the background, as an approval does ([`super::watch`]).
 
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Work, WorkType};
-use rollway_rules::records::Fact;
+use rollway_rules::records::{base, Fact, Launched};
 use rollway_rules::signed::made;
 use rollway_rules::{judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Unit, UnitState};
 use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 use weir_terminal::{Page, Weight, Words};
 
 use super::bolts::TakenBack;
 use super::follow::{Change, What};
-use super::run::{launched_unit, place_command, target_of, works_on, Clones};
+use super::run::{place_command, target_of, works_on, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
@@ -396,6 +399,34 @@ fn already_asked(host: &Host, standing: &Standing, runs: &Runs, goes: &[String])
         found.units.push((words, give_up, json));
     }
     found
+}
+
+/// The queued unit whose launch `launch` is, by its repository, its name, its
+/// kind at any version and its branch, where it is not from before the unit
+/// entered the plan as `entered` says.
+fn launched_unit<'a>(
+    standing: &'a Standing,
+    entered: &BTreeMap<String, String>,
+    launch: &Launched,
+) -> Option<&'a Unit> {
+    let read = |moment: &str| OffsetDateTime::parse(moment, &Rfc3339).ok();
+    let unversioned = |kind: &str| kind.split('@').next().unwrap_or_default().to_owned();
+    let is_kind = |named: &str| {
+        let (named, launched) = (unversioned(named), unversioned(&launch.kind));
+        named == launched || launched.rsplit('/').next() == Some(&named)
+    };
+    let is_before = |entered: &String| {
+        let moments = read(&launch.launched_at).zip(read(entered));
+        moments.is_some_and(|(launched, entered)| launched < entered)
+    };
+    standing.plan.units.iter().find(|unit| {
+        unit.state == UnitState::Queued
+            && launch.repository.as_ref() == Some(&unit.repository)
+            && unit.name == launch.name
+            && is_kind(&unit.kind)
+            && base(standing, unit).is_none_or(|base| base == launch.base)
+            && !entered.get(&unit.id).is_some_and(is_before)
+    })
 }
 
 impl AlreadyAsked {
