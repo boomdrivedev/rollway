@@ -43,7 +43,7 @@ use base64::Engine as _;
 use livestore_schema::Event as _;
 use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
-use rollway_rules::{judge, Act, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{judge, Act, Bolt, Refusal, Standing, UnitState, Unreadable};
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -146,13 +146,16 @@ pub struct MergeAsk {
     pub is_canceled: bool,
 }
 
-/// What the store holds of the runs of the plan's units beside the
-/// standing.
+/// What the store holds of the runs of the plan's units and bolts beside
+/// the standing.
 #[derive(Clone, Debug, Default)]
 pub struct Runs {
     /// The launch or the place, and the branch, of each started unit, by its
     /// id.
     pub started: BTreeMap<String, Started>,
+    /// The launch and the base of each open bolt that has started, by the
+    /// bolt's id. The place is flume's to say, by the launch.
+    pub bolts: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
     /// Where each try that merged nothing ran, with its unit's id.
@@ -190,7 +193,8 @@ fn started(
 
 impl Runs {
     /// What the store holds of the units that `standing` holds started or
-    /// queued, and of no other; why where it holds nothing of one of them.
+    /// queued, and of the bolts that it holds started, and of no other; why
+    /// where it holds nothing of one of them.
     fn of(mut self, standing: &Standing) -> Result<Runs, String> {
         let units = &standing.plan.units;
         let is = |id: &str, state| {
@@ -198,6 +202,15 @@ impl Runs {
                 .iter()
                 .any(|unit| unit.id == id && unit.state == state)
         };
+        let lacks_as_left =
+            |work: String| format!("the store's tables do not hold {work} as its log leaves it");
+        let has_started = |bolt: &&Bolt| bolt.is_open() && bolt.started;
+        let bolts = || standing.plan.bolts.iter().filter(has_started);
+        self.bolts
+            .retain(|id, _| bolts().any(|bolt| bolt.bolt == *id));
+        if let Some(bolt) = bolts().find(|bolt| !self.bolts.contains_key(&bolt.bolt)) {
+            return Err(lacks_as_left(format!("the bolt {}", bolt.bolt)));
+        }
         self.started.retain(|id, _| is(id, UnitState::Started));
         self.entered.retain(|id, _| is(id, UnitState::Queued));
         let lacks = units.iter().find(|unit| match unit.state {
@@ -206,10 +219,7 @@ impl Runs {
             UnitState::CameBack | UnitState::Merged | UnitState::Dropped => false,
         });
         match lacks {
-            Some(unit) => Err(format!(
-                "the store's tables do not hold the unit {} as its log leaves it",
-                unit.id
-            )),
+            Some(unit) => Err(lacks_as_left(format!("the unit {}", unit.id))),
             None => Ok(self),
         }
     }
@@ -956,8 +966,9 @@ impl Reading<'_> {
         tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
-    /// The launch or the place, and the branch, of each started unit, and when each queued
-    /// unit entered the plan, as the row of each holds them.
+    /// The launch or the place, and the branch, of each started unit, the launch
+    /// and the base of each started bolt, and when each queued unit entered the
+    /// plan, as the row of each holds them.
     pub fn runs(&self) -> Result<Runs, String> {
         let mut runs = Runs {
             merge_asks: self.merge_asks()?,
@@ -988,6 +999,17 @@ impl Reading<'_> {
                 }
                 UnitState::CameBack | UnitState::Merged | UnitState::Dropped => {}
             }
+        }
+        let bolts = tables::bolt_columns(|sql, binds| query(self.store, sql, binds))?;
+        for bolt in bolts.into_iter().filter(|bolt| bolt.started) {
+            let Some(started) = started(bolt.launch, None, bolt.base) else {
+                return Err(format!(
+                    "{} holds the bolt {} started by no launch, or from no branch",
+                    self.store.id(),
+                    bolt.bolt
+                ));
+            };
+            runs.bolts.insert(bolt.bolt, started);
         }
         for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
             // A place names the try alone where its start named one.
@@ -1853,8 +1875,8 @@ fn waiting(store: &OpenStore) -> usize {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::act::WorkType;
-    use rollway_rules::Rule;
+    use rollway_rules::act::{Work, WorkType};
+    use rollway_rules::{launch_id, Rule};
     use serde::{Deserialize, Serialize};
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
@@ -2811,6 +2833,118 @@ mod tests {
                 )])
             );
             assert!(!runs.entered.contains_key(&id(0xc1)));
+        });
+    }
+
+    /// The starts of bolts, each as its last start names it while its try goes
+    /// on: of one that never started, one that started, one that came back, one
+    /// in its second try and one dropped after its start. None moves the
+    /// position in flume's store, whatever number an end gives. A started bolt
+    /// whose row lacks its launch or its base is refused with words.
+    #[test]
+    fn the_starts_of_bolts() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let drive = store.drive().as_str().to_owned();
+            // One bolt of one unit in a repository of its own, each approved.
+            for n in 1..=5 {
+                store
+                    .write(&proposal(n, &format!("acme/shop-{n}")))
+                    .await
+                    .unwrap();
+                let yes = json!({
+                    "proposal": id(0xa0 + n), "answer": "approved", "changes": 0,
+                    "units": [{"unit": id(0xc0 + n), "claims": [CLAIM]}],
+                    "notes": "", "signature": SIGNATURE, "at": AT,
+                });
+                let yes = filled(&store, "v1.ProposalAnswered", yes).await;
+                store.write(&yes).await.unwrap();
+            }
+            let launch =
+                |n: u8, attempt: usize| launch_id(&drive, WorkType::Bolt, &id(0xb0 + n), attempt);
+            let work = |n: u8| json!({"type": "bolt", "id": id(0xb0 + n)});
+            let start = |n: u8, attempt: usize, base: &str| {
+                let args = json!({
+                    "work": work(n), "launch": launch(n, attempt), "attempt": attempt,
+                    "branch": base, "at": AT,
+                });
+                ("v1.WorkAttemptStarted", args)
+            };
+            let end = |n: u8| {
+                let args = json!({
+                    "work": work(n), "launch": launch(n, 1), "outcome": "dropped",
+                    "words": null, "head": null, "branch": null, "revision": null,
+                    "seq": 40 + n, "at": AT,
+                });
+                ("v1.WorkAttemptFinished", args)
+            };
+            let retry = json!({
+                "work": work(4), "launch": launch(4, 1), "words": null,
+                "member": "mbr-ada", "place": null, "request_number": null, "at": AT,
+            });
+            let (standing, _) = store.read().await.unwrap();
+            let dropped = Work {
+                id: id(0xb5),
+                kind: WorkType::Bolt,
+            };
+            let events = [
+                start(2, 1, "main"),
+                start(3, 1, "main"),
+                end(3),
+                start(4, 1, "main"),
+                end(4),
+                ("v1.WorkRetryRequested", retry),
+                start(4, 2, "trunk"),
+                start(5, 1, "main"),
+                (
+                    "v1.WorkRemoved",
+                    json!({
+                        "format": "rollway-act/1", "act": "WorkRemoved", "drive": "local",
+                        "read_up_to": {"number": 0, "head": "0".repeat(64)},
+                        "signers_last_act": null, "signature": SIGNATURE,
+                        "work": dropped, "launch": launch(5, 1),
+                        "dependents": standing.dependents(&dropped),
+                        "work_hash": standing.work_hash(&dropped), "at": AT,
+                    }),
+                ),
+            ];
+            for (name, args) in events {
+                let event = filled(&store, name, args).await;
+                store.write(&event).await.unwrap();
+                let position = store.reading(|reading| reading.position()).await;
+                assert_eq!(position, Ok(0), "{name}");
+            }
+            let from = |n: u8, attempt: usize, base: &str| {
+                let started = Started {
+                    launch: Some(launch(n, attempt)),
+                    place: None,
+                    branch: base.to_owned(),
+                };
+                (id(0xb0 + n), started)
+            };
+            let (_, runs) = store.reading(|reading| reading.plan()).await.unwrap();
+            let expected = BTreeMap::from([from(2, 1, "main"), from(4, 2, "trunk")]);
+            assert_eq!(runs.bolts, expected);
+
+            for column in ["launch", "base"] {
+                let folder = kit.data().join("stores/rollway_local");
+                let files = std::fs::read_dir(folder).unwrap();
+                let tables = files.map(|entry| entry.unwrap().path()).find(|path| {
+                    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+                    name.starts_with("state") && name.ends_with(".db")
+                });
+                let tables = rusqlite::Connection::open(tables.unwrap()).unwrap();
+                let sql = format!("UPDATE bolts SET {column} = ?2 WHERE bolt = ?1");
+                let sets = |value: Option<&str>| {
+                    let set = tables.execute(&sql, rusqlite::params![id(0xb2), value]);
+                    assert_eq!(set, Ok(1));
+                };
+                sets(None);
+                let why = store.reading(|reading| reading.plan()).await.unwrap_err();
+                sets(Some("held"));
+                let bolt = format!("holds the bolt {} started by no launch", id(0xb2));
+                assert!(why.contains(&bolt), "{why}");
+            }
         });
     }
 

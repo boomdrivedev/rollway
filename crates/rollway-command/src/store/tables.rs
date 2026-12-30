@@ -1416,6 +1416,37 @@ pub fn unit_columns<E: Display>(
     .collect()
 }
 
+/// The start of a bolt's last try, which its row of `bolts` holds beside what
+/// the rules keep of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoltColumns {
+    pub bolt: String,
+    /// Whether that try has started and has not ended with nothing merged.
+    pub started: bool,
+    /// The launch that the start named, or none where there is none.
+    pub launch: Option<String>,
+    /// The branch that the start named, from which the bolt's own is cut.
+    pub base: Option<String>,
+}
+
+/// Each bolt's own columns, in the order of their ids, read through `query`.
+pub fn bolt_columns<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<Vec<BoltColumns>, String> {
+    let table = "bolts";
+    let sql = "SELECT bolt, started, launch, base FROM bolts ORDER BY bolt";
+    let rows = read(&query, table, sql)?.into_iter();
+    rows.map(|row| {
+        Ok(BoltColumns {
+            bolt: text_of(table, &row, "bolt")?,
+            started: boolean_of(table, &row, "started")?,
+            launch: optional_of(table, &row, "launch")?,
+            base: optional_of(table, &row, "base")?,
+        })
+    })
+    .collect()
+}
+
 /// Where a try of a unit that merged nothing ran, which its row of
 /// `unit_tries` holds beside what the rules keep of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
