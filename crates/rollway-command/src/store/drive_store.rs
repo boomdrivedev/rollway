@@ -146,17 +146,30 @@ pub struct MergeAsk {
 /// standing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Runs {
-    /// The place and the branch of each started unit, by its id.
+    /// The launch or the place, and the branch, of each started unit, by its
+    /// id.
     pub started: BTreeMap<String, Started>,
     /// When each queued unit entered the plan, in RFC 3339, by its id.
     pub entered: BTreeMap<String, String>,
     /// Where each try that merged nothing ran, with its unit's id.
     pub earlier: Vec<(String, Started)>,
-    /// When each unit that was tried again was last asked for, in RFC 3339,
-    /// by its id.
-    pub retried: BTreeMap<String, String>,
     /// The newest ask for the merge of each bolt, by its id.
     pub merge_asks: BTreeMap<String, MergeAsk>,
+}
+
+/// Where a unit ran by a start that named its `launch` or its `place`, from
+/// `branch`; none where it names neither, or no branch.
+fn started(
+    launch: Option<String>,
+    place: Option<String>,
+    branch: Option<String>,
+) -> Option<Started> {
+    let is_named = launch.is_some() || place.is_some();
+    is_named.then_some(Started {
+        launch,
+        place,
+        branch: branch?,
+    })
 }
 
 impl Runs {
@@ -828,15 +841,13 @@ impl Reading<'_> {
         Ok(newest.unwrap_or_default())
     }
 
-    /// The place of each unit's last start that was read from flume's store,
-    /// and the number of its launch there, by the unit's id.
-    pub fn starts(&self) -> Result<BTreeMap<String, (String, i64)>, String> {
-        let written = self.store.events(&[v1::UnitStarted::NAME]);
-        let written = written.map_err(|error| error.to_string())?.into_iter();
-        let starts = written.filter_map(|event| {
-            let of = |field: &str| Some(event.args.get(field)?.as_str()?.to_owned());
-            let number = event.args.get("seq")?.as_i64()?;
-            Some((of("unit")?, (of("place")?, number)))
+    /// Each unit's last start, by its launch or by its place, by the unit's
+    /// id.
+    pub fn starts(&self) -> Result<BTreeMap<String, Started>, String> {
+        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
+        let starts = units.into_iter().filter_map(|unit| {
+            let started = started(unit.launch, unit.place, unit.branch)?;
+            Some((unit.unit, started))
         });
         Ok(starts.collect())
     }
@@ -895,7 +906,7 @@ impl Reading<'_> {
         tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
-    /// The place and the branch of each started unit, and when each queued
+    /// The launch or the place, and the branch, of each started unit, and when each queued
     /// unit entered the plan, as the row of each holds them.
     pub fn runs(&self) -> Result<Runs, String> {
         let mut runs = Runs {
@@ -905,19 +916,14 @@ impl Reading<'_> {
         for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
             match unit.state {
                 UnitState::Started => {
-                    let (Some(place), Some(branch)) = (unit.place, unit.branch) else {
+                    let Some(started) = started(unit.launch, unit.place, unit.branch) else {
                         return Err(format!(
-                            "{} holds the unit {} started in no place or from no branch",
+                            "{} holds the unit {} started by no launch and in no place, or from no branch",
                             self.store.id(),
                             unit.unit
                         ));
                     };
-                    let ran = Started {
-                        launch: None,
-                        place: Some(place),
-                        branch,
-                    };
-                    runs.started.insert(unit.unit, ran);
+                    runs.started.insert(unit.unit, started);
                 }
                 UnitState::Queued => {
                     let at = unit.entered.ok_or_else(|| {
@@ -933,16 +939,10 @@ impl Reading<'_> {
             }
         }
         for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
-            if let (Some(place), Some(branch)) = (each.place, each.branch) {
-                let ran = Started {
-                    launch: None,
-                    place: Some(place),
-                    branch,
-                };
-                runs.earlier.push((each.unit.clone(), ran));
-            }
-            if let Some(at) = each.retried {
-                runs.retried.insert(each.unit, at);
+            // A place names the try alone where its start named one.
+            let launch = each.place.is_none().then_some(each.launch);
+            if let Some(ran) = started(launch, each.place, each.branch) {
+                runs.earlier.push((each.unit, ran));
             }
         }
         Ok(runs)
@@ -1725,6 +1725,7 @@ fn waiting(store: &OpenStore) -> usize {
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::WorkType;
     use rollway_rules::Rule;
     use serde::{Deserialize, Serialize};
     use serde_json::json;
@@ -2657,6 +2658,106 @@ mod tests {
                 )])
             );
             assert!(!runs.entered.contains_key(&id(0xc1)));
+        });
+    }
+
+    /// Three units of three plans: one started by its launch, one by a
+    /// `v1.UnitStarted`, and one of each as a try that was dropped. Each
+    /// reads by what its start named, and the read says as much of each unit's
+    /// last start. The number of the ends alone is the position.
+    #[test]
+    fn the_runs_of_units_by_launch_and_by_place() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let (tried, placed, dropped) = (id(0xc1), id(0xc2), id(0xc3));
+            for (n, repository) in [
+                (1, ROLLWAY),
+                (2, "boomdrivedev/boom"),
+                (3, "boomdrivedev/sluice"),
+            ] {
+                store.write(&proposal(n, repository)).await.unwrap();
+                let yes = json!({
+                    "proposal": id(0xa0 + n), "answer": "approved", "changes": 0,
+                    "units": [{"unit": id(0xc0 + n), "claims": [CLAIM]}],
+                    "notes": "", "signature": SIGNATURE, "at": AT,
+                });
+                let yes = filled(&store, "v1.ProposalAnswered", yes).await;
+                store.write(&yes).await.unwrap();
+            }
+            let branch = |n: u8| {
+                let bolt = &proposal(n, ROLLWAY).args()["bolts"][0]["name"];
+                format!("bolt/{}", bolt.as_str().unwrap())
+            };
+            let by_launch = |n: u8, attempt: usize| {
+                let launch =
+                    rollway_rules::launch_id("local", WorkType::Unit, &id(0xc0 + n), attempt);
+                (launch, branch(n))
+            };
+            let start = |n: u8, attempt: usize| {
+                let (launch, branch) = by_launch(n, attempt);
+                let work = json!({"type": "unit", "id": id(0xc0 + n)});
+                let args = json!({
+                    "work": work, "launch": launch, "attempt": attempt, "branch": branch, "at": AT,
+                });
+                Event::write("v1.WorkAttemptStarted", args).unwrap()
+            };
+            let by_place = |n: u8| {
+                let args = json!({
+                    "unit": id(0xc0 + n), "place": PLACE, "branch": branch(n), "at": AT, "seq": 3,
+                });
+                Event::write("v1.UnitStarted", args).unwrap()
+            };
+            let end = |n: u8, attempt: usize, seq: i64| {
+                let args = json!({
+                    "work": {"type": "unit", "id": id(0xc0 + n)},
+                    "launch": by_launch(n, attempt).0, "outcome": "dropped", "words": null,
+                    "head": null, "branch": null, "revision": null, "seq": seq, "at": AT,
+                });
+                Event::write("v1.WorkAttemptFinished", args).unwrap()
+            };
+            let again = |n: u8, attempt: usize| {
+                let args = json!({
+                    "work": {"type": "unit", "id": id(0xc0 + n)},
+                    "launch": by_launch(n, attempt).0, "words": null, "member": null,
+                    "place": PLACE, "request_number": null, "at": AT,
+                });
+                Event::write("v1.WorkRetryRequested", args).unwrap()
+            };
+            for event in [
+                start(1, 1),
+                by_place(2),
+                start(3, 1),
+                end(3, 1, 7),
+                again(3, 1),
+                by_place(3),
+                end(3, 2, 9),
+            ] {
+                store.write(&event).await.unwrap();
+            }
+            let (runs, starts, position) = store
+                .reading(|reading| Ok((reading.runs()?, reading.starts()?, reading.position()?)))
+                .await
+                .unwrap();
+            let launched = |n: u8, attempt: usize| {
+                let (launch, branch) = by_launch(n, attempt);
+                super::started(Some(launch), None, Some(branch)).unwrap()
+            };
+            let in_place =
+                |n: u8| super::started(None, Some(PLACE.into()), Some(branch(n))).unwrap();
+            let expected = BTreeMap::from([
+                (tried.clone(), launched(1, 1)),
+                (placed.clone(), in_place(2)),
+            ]);
+            assert_eq!(runs.started, expected);
+            let earlier = [
+                (dropped.clone(), launched(3, 1)),
+                (dropped.clone(), in_place(3)),
+            ];
+            assert_eq!(runs.earlier, earlier);
+            let mut last = expected;
+            last.insert(dropped, in_place(3));
+            assert_eq!(starts, last);
+            assert_eq!(position, 9);
         });
     }
 }

@@ -417,6 +417,14 @@ impl Places {
         held.1.branch.as_deref()
     }
 
+    /// The priority that the launch of `ran` gave, or none where it gave none
+    /// or flume's store holds no such launch.
+    pub fn priority_of(&self, ran: &Started) -> Option<i64> {
+        let place = self.place_of(ran)?;
+        let held = self.places.iter().find(|(id, _, _)| id == place)?;
+        held.1.priority
+    }
+
     /// How many times a place of `bolt` was launched, from the moment `since`
     /// on, when the bolt entered the plan.
     pub fn attempts(&self, bolt: &Bolt, since: &str) -> usize {

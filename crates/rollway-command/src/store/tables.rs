@@ -1321,7 +1321,11 @@ pub struct UnitColumns {
     pub state: UnitState,
     /// The proposal whose yes made it, or none where a member added it.
     pub proposal: Option<String>,
-    /// The place that its start named.
+    /// The launch that its last start named, or none where that start named
+    /// a place.
+    pub launch: Option<String>,
+    /// The place that its last start named, or none where that start named a
+    /// launch.
     pub place: Option<String>,
     /// The branch that its start named.
     pub branch: Option<String>,
@@ -1338,7 +1342,7 @@ pub fn unit_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, state, proposal, place, branch, entered FROM units ORDER BY unit",
+        "SELECT unit, state, proposal, launch, place, branch, entered FROM units ORDER BY unit",
     )?
     .into_iter()
     .map(|row| {
@@ -1346,6 +1350,7 @@ pub fn unit_columns<E: Display>(
             unit: text_of(table, &row, "unit")?,
             state: word_of::<UnitState>(table, &row, "state")?,
             proposal: optional_of(table, &row, "proposal")?,
+            launch: optional_of(table, &row, "launch")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
             entered: optional_of(table, &row, "entered")?,
@@ -1359,12 +1364,13 @@ pub fn unit_columns<E: Display>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TryColumns {
     pub unit: String,
-    /// The place that it ran in, or none where its launch made none.
+    /// Its launch, by its id.
+    pub launch: String,
+    /// The place that its start named, or none where that start named its
+    /// launch.
     pub place: Option<String>,
-    /// The branch that its start named.
+    /// The branch that its start named, or none where it had no start.
     pub branch: Option<String>,
-    /// When it was tried again, in RFC 3339, or none where it was not.
-    pub retried: Option<String>,
 }
 
 /// Each try's own columns, by unit and in the order of its tries, read
@@ -1376,15 +1382,15 @@ pub fn try_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, place, branch, retried FROM unit_tries ORDER BY unit, number",
+        "SELECT unit, launch, place, branch FROM unit_tries ORDER BY unit, number",
     )?
     .into_iter()
     .map(|row| {
         Ok(TryColumns {
             unit: text_of(table, &row, "unit")?,
+            launch: text_of(table, &row, "launch")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
-            retried: optional_of(table, &row, "retried")?,
         })
     })
     .collect()

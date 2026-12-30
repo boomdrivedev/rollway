@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::records::Fact;
+use rollway_rules::records::{Places, Started};
 use rollway_rules::{
     Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
 };
@@ -113,15 +113,15 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
 
 /// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
 /// one that it was launched with, by its start in `starts`, or null where it
-/// has none. flume's store is read from the first of those launches on alone,
-/// since a read of the whole is dear. Where it does not read, each unit that
+/// has none. flume's store is read from its start, since a start names no
+/// number there. Where it does not read, each unit that
 /// was launched says why as `priority_unread`. `drive` is none on a drive
 /// with the cloud, whose launches this host's flume need not hold.
 fn prioritized(
     plan: &mut Value,
     run: &dyn Run,
     drive: Option<&str>,
-    starts: &BTreeMap<String, (String, i64)>,
+    starts: &BTreeMap<String, Started>,
 ) {
     let mut units: Vec<&mut Value> = Vec::new();
     for repository in plan["repositories"].as_array_mut().into_iter().flatten() {
@@ -141,21 +141,18 @@ fn prioritized(
         }
     }
     let start = |unit: &Value| starts.get(unit["id"].as_str()?);
-    let first = units.iter().filter_map(|unit| start(unit)).map(|of| of.1);
-    let read = drive.zip(first.min()).map(|(drive, first)| {
-        let records = flume::launches(run, drive, first - 1)?.records.into_iter();
-        let launches = records.filter_map(|record| match record.fact {
-            Fact::Launch(launch) => Some((record.place, launch.priority)),
-            _ => None,
-        });
-        Ok::<BTreeMap<String, Option<i64>>, String>(launches.collect())
+    let is_any = units.iter().any(|unit| start(unit).is_some());
+    let read = drive.filter(|_| is_any).map(|drive| {
+        let mut places = Places::default();
+        places.take(&flume::launches(run, drive, 0)?.records);
+        Ok::<Places, String>(places)
     });
     for unit in units {
-        let place = start(unit).map(|(place, _)| place);
+        let started = start(unit);
         unit["priority"] = Value::Null;
-        match (&read, place) {
-            (Some(Ok(launches)), Some(place)) => {
-                unit["priority"] = json!(launches.get(place).copied().flatten());
+        match (&read, started) {
+            (Some(Ok(places)), Some(started)) => {
+                unit["priority"] = json!(places.priority_of(started));
             }
             (Some(Err(why)), Some(_)) => unit["priority_unread"] = json!(why),
             _ => {}

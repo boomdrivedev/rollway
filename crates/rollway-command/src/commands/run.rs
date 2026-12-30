@@ -188,12 +188,14 @@ pub(super) async fn pass(
     // The launch of a bolt's place is no unit's run, and no run holds each
     // end of a started unit's place, so the position can be past them; and
     // the launch of a planning run whose proposal is answered is neither.
-    // Where a unit is tried again, flume's store names the branch of its
-    // last try.
+    // An end is matched through its launch's record, which can be older than
+    // the position, and so is the branch that a unit's last try left.
+    let units = &plan.standing.plan.units;
+    let was_tried = |unit: &Unit| unit.in_work() && !plan.standing.tries(&unit.id).is_empty();
     let mut proposals = plan.standing.proposals.iter();
     let has_places = plan.standing.plan.bolts.iter().any(|bolt| bolt.is_open())
         || !plan.runs.started.is_empty()
-        || !plan.runs.retried.is_empty()
+        || units.iter().any(was_tried)
         || proposals.any(|each| planned::is_answered(&plan.standing, &each.proposal));
     let after = if has_places && !bolts.read {
         0
