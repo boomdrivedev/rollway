@@ -19,13 +19,20 @@ A proposal changes the plan: it adds bolts and units, and it waits on a
 member until the member answers it.
 
 Each drive has its own store on the host. Each command takes its drive
-from `--drive`, else from the variable `ROLLWAY_DRIVE`, else it takes
-the drive `local`. Rollway refuses a drive name of the wrong form
-before it opens a store.
+from `--drive`, else from the variable `ROLLWAY_DRIVE`, each by the
+drive's id or its name. Where neither names one, it takes the drive that
+keeps the repository of the folder that it runs in, else the computer's
+default drive.
+
+The computer's `host.toml` files list its drives. Rollway refuses a drive
+that none of them lists before it opens a store, and the refusal gives the
+file to write and its lines. Give the person that file and those lines as
+they stand, and write no `host.toml` yourself. The file says which drives
+the computer keeps, and that is the person's choice.
 
 Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 `each-tool-keeps-its-own-store-for-each-drive`,
-`rollway-takes-its-drive-from-drive-rollway-drive-or-local`.
+`rollway-takes-the-named-drive-else-its-repositorys-else-the-default`.
 
 ## How to read
 
@@ -412,11 +419,11 @@ flume. One call is one pass:
 6. It asks for the merge of each bolt whose units have ended, and reads
    flume's store again.
 
-So a unit can read as started while flume has no launch of it yet, as
-where flume did not run or no lock records the unit's kind. The answer
-names it as not started, with why, and each later pass asks for the same
-launch again. A place that somebody launched by hand under a unit's name
-is not the unit's.
+So a unit can read as started while flume has no launch of it yet, but
+only where flume did not run or gave no answer. The answer names it as
+not started, with why, and each later pass asks for the same launch
+again. A unit whose launch flume refuses comes back. A place that
+somebody launched by hand under a unit's name is not the unit's.
 
 A bolt's unit starts from the bolt's branch, `bolt/<name>`, and a unit
 with no bolt from its repository's default branch.
@@ -494,8 +501,10 @@ unit that did not start for another reason, with why, and the next pass
 asks for it again where it has started in the plan or is still due. It names each record that Rollway could not record, with
 why. Read those words before you run it again: no unit of a bolt starts
 until flume has made the bolt's place. Where no lock records its kind, a
-person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. For
-a unit's kind the answer gives the command as the unit's `command`.
+person runs `flume kinds lock --host rollway/plan@9 rollway/bolt@1`. A
+unit whose own kind no lock records comes back, with the command that locks
+the kind in its words. No pass starts it by itself after that: once a person
+has locked the kind, `rollway retry <unit>` starts it again.
 
 Where a claim changes while a unit's agent works, planning writes an
 amendment for that attempt, and no member's yes is asked for it. It gives the

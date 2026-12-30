@@ -265,7 +265,9 @@ fn a_unit_tried_again() {
     takes(&mut standing, event, retry(FIRST, 1, Some("Read the log.")));
     assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
     let brief = unit_brief(&standing, &standing.plan.units[0], "local", None);
-    for words in ["its place was dropped", "Read the log."] {
+    assert!(brief.contains("its place was dropped"), "{brief}");
+    assert!(brief.ends_with("\n\n> Read the log."), "{brief}");
+    for words in [PLACE, "Nobody approved them"] {
         assert!(brief.contains(words), "{brief}");
     }
     let twice = retry(FIRST, 1, None);
@@ -342,27 +344,40 @@ fn a_bolt_whose_units_were_all_dropped() {
 /// `added` to the bolt, where one is given: a whole yes, or, where it is
 /// `by_part`, the yes to its one part.
 fn dropped_by_a_plan(
-    mut standing: Standing,
+    standing: Standing,
     units: &[u8],
     added: Option<u8>,
     by_part: bool,
 ) -> Standing {
-    let touched = |does: &str, n: u8| {
-        json!({
-            "does": does, "id": id(n), "repository": "acme/atlas", "bolt": id(BOLT),
-            "name": format!("unit-{n}"), "kind": "change", "words": "Do it.", "points": 3,
-            "claims": [], "waits": [],
-        })
-    };
-    let dropped = units.iter().map(|n| touched("drop", *n));
-    let units: Vec<Value> = dropped.chain(added.map(|n| touched("add", n))).collect();
+    let dropped = units.iter().map(|n| touched("drop", *n, BOLT));
+    let added = added.map(|n| touched("add", n, BOLT));
+    by_a_plan(
+        standing,
+        &json!([]),
+        dropped.chain(added).collect(),
+        by_part,
+    )
+}
+
+/// The unit `n` in `bolt`, as a proposal that `does` this to it gives it.
+fn touched(does: &str, n: u8, bolt: u8) -> Value {
+    json!({
+        "does": does, "id": id(n), "repository": "acme/atlas", "bolt": id(bolt),
+        "name": format!("unit-{n}"), "kind": "change", "words": "Do it.", "points": 3,
+        "claims": [], "waits": [],
+    })
+}
+
+/// The plan once a yes to a later plan of `bolts` and `units`, whole or by
+/// its one part, is taken.
+fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: bool) -> Standing {
     let proposal = id(0xa1);
     takes(
         &mut standing,
         "v1.ProposalMade",
         json!({
             "proposal": proposal, "repositories": ["acme/atlas"], "place": null, "point": 0,
-            "reasons": [{"why": "asked", "link": null}], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": units, "at": AT,
+            "reasons": [{"why": "asked", "link": null}], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": bolts, "units": units, "at": AT,
         }),
     );
     assert!(standing.plan.bolts[0].is_open());
@@ -406,6 +421,44 @@ fn a_bolt_that_a_later_plan_drops_a_part_of() {
         assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT)]);
     }
     assert_eq!(next(&merged), [Due::RequestMerge(id(BOLT))]);
+}
+
+/// The plan once a yes to a later plan moves `units` to a new bolt.
+fn moved_by_a_plan(standing: Standing, units: &[u8], by_part: bool) -> Standing {
+    let bolts = json!([{
+        "bolt": id(OTHER), "repository": "acme/atlas", "name": "other",
+        "goal": "The rest is done.", "new": true,
+    }]);
+    let moved = units.iter().map(|n| touched("move", *n, OTHER)).collect();
+    by_a_plan(standing, &bolts, moved, by_part)
+}
+
+const OTHER: u8 = 0xb2;
+
+/// A bolt whose last unit a yes moves to another bolt closes as dropped at
+/// that yes, and only the other bolt stays in the line.
+#[test]
+fn a_bolt_whose_units_a_later_plan_moved() {
+    for by_part in [false, true] {
+        let standing = moved_by_a_plan(planned(), &[FIRST, SECOND, THIRD], by_part);
+        assert_eq!(states(&standing), [UnitState::Queued; 3]);
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+        assert_eq!(standing.plan.bolts[1].state, BoltState::Open);
+        assert_eq!(standing.plan.lines["acme/atlas"], [id(OTHER)]);
+    }
+}
+
+/// A bolt stays open where a yes moves a unit out of it and another is left
+/// to do or has merged.
+#[test]
+fn a_bolt_that_a_later_plan_moves_a_part_of() {
+    let queued = moved_by_a_plan(planned(), &[THIRD], false);
+    let merged = moved_by_a_plan(ended("landed"), &[SECOND, THIRD], false);
+    for standing in [&queued, &merged] {
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Open);
+        assert_eq!(standing.plan.lines["acme/atlas"], [id(BOLT), id(OTHER)]);
+    }
+    assert!(next(&merged).contains(&Due::RequestMerge(id(BOLT))));
 }
 
 /// A bolt dropped takes each queued unit of any other bolt that waits for one
@@ -524,6 +577,8 @@ fn a_bolt_that_came_back_is_tried_again_and_then_dropped() {
         assert_eq!(standing.bolt_came_back(&id(BOLT)), None);
         let asked = standing.bolt_tries(&id(BOLT))[0].asked.as_deref();
         assert_eq!(asked, Some("The policy is mended."));
+        let member = standing.bolt_tries(&id(BOLT))[0].asked_member.as_deref();
+        assert_eq!(member, Some("mbr-ada"));
         assert_eq!(due(&standing, &[]), [Due::StartBolt(id(BOLT))]);
         assert_eq!(next(&standing), [Due::StartUnit(id(FIRST))]);
 
@@ -746,6 +801,28 @@ fn launch_of(place: &str, launch_id: Option<&str>) -> Record {
             priority: None,
             launch_id: launch_id.map(str::to_owned),
         }),
+    }
+}
+
+/// A launch is of a kind at any version, with the source where the kind names
+/// one, and of no other kind.
+#[test]
+fn a_kind_at_any_version() {
+    let mut places = Places::default();
+    places.take(&[launch_of(PLACE, None)]);
+    for (kind, is_its) in [
+        ("change", true),
+        ("change@4", true),
+        ("flume/change", true),
+        ("flume/change@4", true),
+        ("crew/change", false),
+        ("fix", false),
+        ("chang", false),
+        ("flume", false),
+    ] {
+        let live: Vec<&str> = places.live_of(kind).map(|(place, _)| place).collect();
+        let expected: &[&str] = if is_its { &[PLACE] } else { &[] };
+        assert_eq!(live, expected, "{kind}");
     }
 }
 

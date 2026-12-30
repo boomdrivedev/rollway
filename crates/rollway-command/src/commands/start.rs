@@ -911,7 +911,8 @@ mod tests {
             let store = |attached| {
                 let (data, state) = (kit.data().to_path_buf(), kit.state().to_path_buf());
                 let d1 = DriveId::new("d1").unwrap();
-                DriveStore::new(Some(data), Some(state), d1, attached, build())
+                DriveStore::new(Some(data), Some(state), d1.clone(), attached, build())
+                    .naming(Some(d1))
                     .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
             };
             let accounts = accounts(&kit.state().join("accounts"));

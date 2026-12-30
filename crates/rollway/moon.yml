@@ -33,7 +33,8 @@ tasks:
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # No layer: main's gate requires each by name and sends it to the pool
-  # on its own system, and dist.sh refuses any other host. The inputs are all
+  # on its own system. By hand, a Mac runs the two Linux ones too, and dist.sh
+  # refuses any other host. The inputs are all
   # the paths of rollway's component in .config/timber.toml, the flake's among
   # them, so no version carries an archive that another merge built.
   dist-x86_64-linux:

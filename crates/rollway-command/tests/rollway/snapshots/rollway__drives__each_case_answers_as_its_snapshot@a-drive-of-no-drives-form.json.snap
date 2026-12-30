@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/a-drive-of-no-drives-form.json
+---
+invalid_input: the drive `a/b` was named, and the host lists no drive of that id or that name, and `a/b` is not a drive's id, which is letters, digits, `-` and `_`. This computer lists `work (d1)` and `d2`

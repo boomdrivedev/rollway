@@ -55,8 +55,8 @@ pub struct Planning {
     /// The folder that the command runs in, the place's tree.
     pub folder: PathBuf,
     /// The store of the drive that a brief names, made once the brief
-    /// reads.
-    pub stores: Box<dyn Fn(DriveId) -> DriveStore>,
+    /// reads, or why the computer has no such drive.
+    pub stores: Box<dyn Fn(DriveId) -> Result<DriveStore, Refused>>,
     /// The clock: the moment now, in UTC.
     pub clock: Box<dyn Fn() -> OffsetDateTime>,
     /// The source of the ids that Rollway gives.
@@ -89,7 +89,7 @@ fn briefed(planning: &Planning, file: &Path) -> Result<(Brief, DriveStore), Refu
     }
     let drive = DriveId::new(&brief.drive)
         .map_err(|error| Refused::InvalidInput(format!("the brief's drive: {error}")))?;
-    let store = (planning.stores)(drive);
+    let store = (planning.stores)(drive)?;
     Ok((brief, store))
 }
 
@@ -1374,7 +1374,7 @@ pub async fn propose(planning: &mut Planning, file: &Path) -> Outcome {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
+    use std::cell::{Cell, RefCell};
     use std::process::Command;
     use std::rc::Rc;
 
@@ -1384,6 +1384,7 @@ mod tests {
     use crate::commands::printed;
     use crate::commands::support::flat;
     use crate::commands::support::{self, NOW};
+    use crate::drive;
     use crate::store::open::tests::build;
 
     /// The runs of version 3.
@@ -1459,14 +1460,15 @@ mod tests {
             folder: folder.to_path_buf(),
             stores: Box::new(move |drive| {
                 made.set(made.get() + 1);
-                DriveStore::new(
+                let store = DriveStore::new(
                     Some(data.clone()),
                     Some(state.clone()),
                     drive,
                     None,
                     build(),
-                )
-                .by_ledger(std::sync::Arc::new(crate::ledger::given::Given::members()))
+                );
+                let members = crate::ledger::given::Given::members();
+                Ok(store.by_ledger(std::sync::Arc::new(members)))
             }),
             clock: Box::new(|| {
                 OffsetDateTime::parse(NOW, &time::format_description::well_known::Rfc3339).unwrap()
@@ -1679,7 +1681,7 @@ mod tests {
             let mut by_hand = support::host(&kit, "");
             let (store, cloud) = support::synced(&kit).await;
             by_hand.store = store.clone();
-            host.stores = Box::new(move |_| store.clone().from_source());
+            host.stores = Box::new(move |_| Ok(store.clone().from_source()));
             let unit = support::id(0xc1);
             let mut planned = support::no_bolt(&unit, "sign-acts");
             planned["claims"] = json!([BEFORE]);
@@ -1709,7 +1711,7 @@ mod tests {
             let (store, cloud) = support::synced(&kit).await;
             cloud.hold_pulls_of(weir_resident::kit::cloud::TOKEN);
             let store = store.pulling(std::time::Duration::from_millis(500));
-            host.stores = Box::new(move |_| store.clone().from_source());
+            host.stores = Box::new(move |_| Ok(store.clone().from_source()));
             match walk(&mut host, &params(&kit, &brief())).await {
                 Err(Refused::Words(why)) => {
                     assert!(why.contains("rollway_local has not caught up"), "{why}");
@@ -1717,6 +1719,49 @@ mod tests {
                 other => panic!("the walk answered {other:?}"),
             }
             assert_eq!(commits(&folder), 1);
+        });
+    }
+
+    /// A brief of the drive `d9`, which no `host.toml` of the computer lists,
+    /// and one that names a listed drive by its name: the step is refused
+    /// naming it, no store is made and nothing is committed. A listed drive
+    /// of a brief is given as a named one.
+    #[test]
+    fn a_brief_of_a_drive_that_no_file_lists() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = worktree(&kit);
+            let made = Rc::new(Cell::new(0));
+            let mut host = planning(&kit, &folder, made.clone());
+            let lists = kit.state().join("flume");
+            std::fs::create_dir_all(&lists).unwrap();
+            let own = "format = \"weir-host-drives/1\"\ndefault_drive = \"d1\"\n[[drives]]\nid = \"d1\"\nname = \"work\"\n";
+            std::fs::write(lists.join("host.toml"), own).unwrap();
+            let stores = host.stores;
+            let given = Rc::new(RefCell::new(None));
+            let named = Rc::clone(&given);
+            host.stores = Box::new(move |drive| {
+                let taken = drive::of_brief(&lists, &drive)?;
+                named.replace(taken.named().cloned());
+                stores(taken.drive)
+            });
+            for named in ["d9", "work"] {
+                let mut asked = brief();
+                asked["drive"] = json!(named);
+                match walk(&mut host, &params(&kit, &asked)).await {
+                    Err(Refused::NotFound { words, .. }) => {
+                        assert!(words.contains(&format!("`{named}`")), "{words}");
+                    }
+                    other => panic!("the walk answered {other:?}"),
+                }
+            }
+            assert_eq!(made.get(), 0);
+            assert_eq!(commits(&folder), 1);
+
+            let mut asked = brief();
+            asked["drive"] = json!("d1");
+            walk(&mut host, &params(&kit, &asked)).await.unwrap();
+            assert_eq!(made.get(), 1);
+            assert_eq!(given.take(), Some(DriveId::new("d1").unwrap()));
         });
     }
 

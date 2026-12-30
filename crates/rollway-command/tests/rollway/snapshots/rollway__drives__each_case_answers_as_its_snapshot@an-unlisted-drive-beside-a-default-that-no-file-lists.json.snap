@@ -1,0 +1,9 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/an-unlisted-drive-beside-a-default-that-no-file-lists.json
+---
+not_found: the drive `d3` is listed by no host.toml of this computer. To list it, add this at the end of <folder>/host.toml:
+
+[[drives]]
+id = "d3"

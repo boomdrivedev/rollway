@@ -75,15 +75,24 @@ The brief of a unit's launch SHALL hold the unit's words, each claim that it mak
 - **WHEN** a pass asks flume to run a unit with a claim that waited for a merged unit of its bolt
 - **THEN** the brief holds the unit's words, the claim as `<name>@<version>` and the bolt's name, and neither the merged unit's name nor its words
 
-#### Scenario: The brief of a unit tried again
-
-- **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
-- **THEN** the brief says that its place was dropped, and holds the words of the retry
-
 #### Scenario: The same brief from both builds
 
 - **WHEN** the machine's build and the WebAssembly module's `unit_brief` each read a case of `crates/rules/tests/briefs`
 - **THEN** each gives the text that the case's snapshot holds
+
+### Requirement: A brief ends with its newest retry's words and says who wrote them
+
+The words of the newest retry SHALL stand last in the brief of a unit's launch, after everything else. Wherever the brief gives a retry's words, it SHALL say who wrote them, the member by their id or the agent by its place, and that nobody approved them. It SHALL ask the agent to stop short and ask where the newest words ask for more than what was approved.
+
+#### Scenario: The brief of a unit tried again
+
+- **WHEN** a unit's place was dropped, the unit is tried again with words, and a pass asks flume to run it
+- **THEN** the brief says that its place was dropped, who wrote the words of the retry, that nobody approved them, and that the agent stops short where they ask for more than was approved, and ends with those words
+
+#### Scenario: The brief of a unit tried again twice
+
+- **WHEN** a unit came back twice, and each retry gave words
+- **THEN** the brief gives the first retry's words with the try that they answered and who wrote them, and only the second's at its end
 
 ### Requirement: A launch's brief says what is missing
 
@@ -288,7 +297,7 @@ Where a started unit's place ended and Rollway holds no run for that end, each p
 
 ### Requirement: A unit that flume does not start stops no other
 
-Where flume refuses to run a unit, the unit SHALL come back, and the answer SHALL name it with flume's words. Where flume did not run or gave no answer, or where a person first locks the unit's kind, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. Rollway SHALL go on to the next unit whose turn has come.
+Where flume refuses to run a unit, also since no lock records its kind or since flume does not know an option of the launch, the unit SHALL come back, and the answer SHALL name it with flume's words and the command that locks the kind, where that is why. Where flume did not run, broke or gave no answer, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. Rollway SHALL go on to the next unit whose turn has come.
 
 #### Scenario: A bolt whose branch does not stand
 
@@ -298,7 +307,12 @@ Where flume refuses to run a unit, the unit SHALL come back, and the answer SHAL
 #### Scenario: A kind that no lock records
 
 - **WHEN** flume refuses a unit's launch because no lock records its kind, a person locks it, and another pass runs
-- **THEN** the first answer names the unit as not started with the command that locks the kind, and flume is asked again by the same id and starts it
+- **THEN** the first answer says that the unit came back, with flume's words and the command that locks the kind, the second pass asks flume for nothing of it, and a pass after `rollway retry` starts it by the id of a second try
+
+#### Scenario: A flume that did not run
+
+- **WHEN** flume does not run at a unit's launch, and runs at the next pass
+- **THEN** no end is written, the first answer names the unit as not started with why, and the next pass asks by the same id and starts it
 
 ### Requirement: Each launch is asked for by the plan as it stands then
 
@@ -898,6 +912,15 @@ Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and
 - **WHEN** a pass launches a bolt whose goal is `Friends are greeted.` and its unit titled `Greet a friend`
 - **THEN** the bolt's launch gives the title `Friends are greeted`, and the unit's `Greet a friend`
 
+### Requirement: A launch's title names no path of the computer
+
+The title that a launch gives SHALL hold `<path>` in place of each path of the computer that a unit's title or a bolt's goal names, by weir's one reading of what a path is, since the history of main can be public (`no-tool-repeats-a-secret-or-a-private-name`). The plan SHALL keep the words as they were written.
+
+#### Scenario: A title and a goal that name a path
+
+- **WHEN** a pass launches a bolt whose goal is `Read /Users/ada/plans first.` and its unit titled `Fix ~/plans/a.md`
+- **THEN** the bolt's launch gives the title `Read <path> first`, and the unit's `Fix <path>`
+
 ### Requirement: A launch's title is one line of at most 200 characters
 
 The title that a launch gives SHALL be one line of at most 200 characters, cut after a whole word where it is longer, or within its first word where that alone is longer. It SHALL be the name in plain words where a unit's words open with no title or a bolt's goal says nothing.
@@ -1276,7 +1299,7 @@ Wherever a run stops, runs that begin after it SHALL bring the plan to the same 
 
 ### Requirement: A unit's launch is never asked for without its id
 
-Where flume does not take the id of a unit's launch, Rollway SHALL NOT ask for the launch with none, since nothing would tell its place from another. Where flume refuses the launch for its id, the unit SHALL come back with flume's words. Where flume does not know the option, the answer SHALL name the unit as not started, and a later pass SHALL ask again.
+Where flume does not take the id of a unit's launch, Rollway SHALL NOT ask for the launch with none, since nothing would tell its place from another. Where flume refuses the launch for its id, or does not know the option, the unit SHALL come back with flume's words.
 
 #### Scenario: A flume that gives the ids itself
 
@@ -1286,7 +1309,7 @@ Where flume does not take the id of a unit's launch, Rollway SHALL NOT ask for t
 #### Scenario: A flume that knows no id
 
 - **WHEN** flume answers a unit's launch with the error of an option that it does not know
-- **THEN** flume was asked by the id alone, no end is written, and the answer names the unit as not started with flume's words
+- **THEN** flume was asked by the id alone, one end of the try is written, refused, and the unit came back with flume's words
 
 ### Requirement: flume says which branch is a repository's default
 
@@ -1301,3 +1324,41 @@ Rollway SHALL ask flume for the default branch of the repository of a unit with 
 
 - **WHEN** flume refuses to say how it holds the unit's repository
 - **THEN** the unit stays queued, flume is asked for no launch of it, and the answer names it with flume's words
+
+### Requirement: An end's words are cleaned before they are written
+
+Where Flume's words for the end of a unit's launch hold a path of the computer or a secret, Rollway SHALL write the end with a stand-in in the place of each, `<path>`, `<home>` or `<secret>`. It SHALL cut words of more than 4,000 characters and end them with `…`. This SHALL hold for a refusal in Flume's answer and for an end that Flume's store holds. No words of Flume's SHALL keep the store from taking the end.
+
+#### Scenario: A refusal with a path in its words
+
+- **WHEN** flume refuses a unit's launch with the reason `the clone at /Users/ada/code/atlas has no branch bolt/the-bolt`
+- **THEN** the unit came back, and its end and the answer hold `the clone at <path> has no branch bolt/the-bolt`
+
+#### Scenario: A refusal with a secret in its words
+
+- **WHEN** flume refuses a unit's launch in words that hold a token
+- **THEN** the unit came back, and neither its end nor the answer holds the token
+
+#### Scenario: An end of flume's store with a path in its reason
+
+- **WHEN** flume's store holds the end of a started unit's place, dropped or refused, with a reason that holds a path
+- **THEN** the pass writes the end with `<path>` in the path's place, and the unit came back
+
+#### Scenario: Any words
+
+- **WHEN** the property runs over words of any characters and any length, with paths and secrets among them
+- **THEN** the store's check takes the end that Rollway makes of each
+
+### Requirement: Each refusal of a pass is written by itself
+
+Where flume refuses the launches of several units in one pass, Rollway SHALL write the end of each in a write of its own. Where the store does not take one, the answer SHALL name that unit as not recorded, with why, and the end of each other SHALL be written.
+
+#### Scenario: Two refusals, one with a path in its words
+
+- **WHEN** flume refuses the launches of two units in one pass, the first in words that hold a path
+- **THEN** the plan holds the end of each, and both units came back with their own words
+
+#### Scenario: Two refusals, one that the store does not take
+
+- **WHEN** flume refuses the launches of two units in one pass, and another command ended the first one's try meanwhile, so that the rules refuse its end
+- **THEN** the second unit's end is written and it came back, and the answer names the first alone as not recorded

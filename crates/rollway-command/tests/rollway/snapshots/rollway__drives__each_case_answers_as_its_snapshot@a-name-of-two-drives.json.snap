@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/a-name-of-two-drives.json
+---
+ambiguous: the drive `work` was named, and the host lists 2 drives of that name, `d1` and `d2`: name the drive by its id

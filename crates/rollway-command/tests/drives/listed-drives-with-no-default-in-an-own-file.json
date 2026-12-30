@@ -1,0 +1,9 @@
+{
+  "own": "format = \"weir-host-drives/1\"\nname = \"a-computer\"\n\n[a-tool]\nkey = 1\n",
+  "accounts": {
+    "a": "format = \"weir-attachment/1\"\nhost_id = \"hst-21fe31dfa154a261626bf854046fd227\"\naccount_id = \"a\"\ncloud_origin = \"http://127.0.0.1:9\"\n\n[[drives]]\nid = \"d1\"\nname = \"work\"\n\n[[drives]]\nid = \"d2\"\n"
+  },
+  "named": null,
+  "variable": null,
+  "repository": "example/crew"
+}
