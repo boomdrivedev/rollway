@@ -661,6 +661,28 @@ fn launch_of(place: &str, launch_id: Option<&str>) -> Record {
     }
 }
 
+/// A launch is of a kind at any version, with the source where the kind names
+/// one, and of no other kind.
+#[test]
+fn a_kind_at_any_version() {
+    let mut places = Places::default();
+    places.take(&[launch_of(PLACE, None)]);
+    for (kind, is_its) in [
+        ("change", true),
+        ("change@4", true),
+        ("flume/change", true),
+        ("flume/change@4", true),
+        ("crew/change", false),
+        ("fix", false),
+        ("chang", false),
+        ("flume", false),
+    ] {
+        let live: Vec<&str> = places.live_of(kind).map(|(place, _)| place).collect();
+        let expected: &[&str] = if is_its { &[PLACE] } else { &[] };
+        assert_eq!(live, expected, "{kind}");
+    }
+}
+
 /// An end is a unit's by the id of the launch whose place it ends, or by the
 /// place that a `v1.UnitStarted` names, and never by the unit's name, its
 /// kind, its branch or a time. A landing of an earlier try merges its unit.

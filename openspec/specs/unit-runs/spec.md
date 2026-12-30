@@ -898,6 +898,15 @@ Each launch of a unit SHALL give flume, by `--title`, the title of the unit, and
 - **WHEN** a pass launches a bolt whose goal is `Friends are greeted.` and its unit titled `Greet a friend`
 - **THEN** the bolt's launch gives the title `Friends are greeted`, and the unit's `Greet a friend`
 
+### Requirement: A launch's title names no path of the computer
+
+The title that a launch gives SHALL hold `<path>` in place of each path of the computer that a unit's title or a bolt's goal names, by weir's one reading of what a path is, since the history of main can be public (`no-tool-repeats-a-secret-or-a-private-name`). The plan SHALL keep the words as they were written.
+
+#### Scenario: A title and a goal that name a path
+
+- **WHEN** a pass launches a bolt whose goal is `Read /Users/ada/plans first.` and its unit titled `Fix ~/plans/a.md`
+- **THEN** the bolt's launch gives the title `Read <path> first`, and the unit's `Fix <path>`
+
 ### Requirement: A launch's title is one line of at most 200 characters
 
 The title that a launch gives SHALL be one line of at most 200 characters, cut after a whole word where it is longer, or within its first word where that alone is longer. It SHALL be the name in plain words where a unit's words open with no title or a bolt's goal says nothing.

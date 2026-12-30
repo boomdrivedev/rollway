@@ -2544,6 +2544,7 @@ dependencies = [
  "weir-sign",
  "weir-terminal",
  "weir-tree",
+ "weir-words",
 ]
 
 [[package]]
