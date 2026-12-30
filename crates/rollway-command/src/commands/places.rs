@@ -265,7 +265,13 @@ impl Reading {
     fn begin(&self, run: &Arc<dyn Run>, unit: &Followed) -> UnderWay {
         let halt = Halt::default();
         let (run, unit, until) = (Arc::clone(run), unit.clone(), halt.clone());
-        let known = self.line.clone();
+        // The line says nothing of the branch's head, at which the merge of a
+        // bolt that nobody asked for is asked for next.
+        let is_unasked = self.place.as_ref().is_some_and(|place| {
+            let given = place.submission.as_ref();
+            place.is_unsubmitted() || given.is_some_and(|given| given.is_withdrawn())
+        });
+        let known = self.line.clone().filter(|_| !is_unasked);
         let known = known
             .filter(|(line, at)| line.goes_on() || at.elapsed() < AGAIN)
             .map(|(line, _)| line);

@@ -55,17 +55,27 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 
 ### Requirement: An approver approves one head of a bolt
 
-`rollway approve --bolt <bolt>` SHALL write one signed `v1.BoltApproved` of the form `rollway-act/1`. Its `artifact` SHALL be the head that `--artifact` gives, else the revision at which the bolt's newest merged unit landed, and its `approver` the member who holds the key in the host's copy of the account's ledger. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
+`rollway approve --bolt <bolt>` SHALL write one signed `v1.BoltApproved` of the form `rollway-act/1`. Its `artifact` SHALL be the head that `--artifact` gives, else the head that the bolt's branch has now, as flume gives it, and its `approver` the member who holds the key in the host's copy of the account's ledger. Rollway's rules SHALL judge it at the head of the host's copy of the store before any key is asked. `--artifact` SHALL be a full commit id, 40 or 64 lowercase hexadecimal digits.
 
 #### Scenario: A manual bolt approved at a head
 
 - **WHEN** the host's copy of the ledger holds the approver's key for `member-7f3a`, and the approver approves a manual bolt with `--artifact` of a full commit id
 - **THEN** the store holds one `v1.BoltApproved` of the bolt with that artifact and the approver `member-7f3a`, and the plan gives the bolt approved at that artifact by `member-7f3a`
 
-#### Scenario: The head where the newest unit landed
+#### Scenario: The head that the branch has now
 
-- **WHEN** an approver approves a bolt with no `--artifact`, and two of its units merged, one after the other
-- **THEN** the approval's artifact is the revision at which the second unit landed
+- **WHEN** an approver approves a bolt with no `--artifact`, and flume took main into its branch after its units merged
+- **THEN** the approval's artifact is the commit where that take landed
+
+#### Scenario: A head that flume does not say
+
+- **WHEN** an approver approves a bolt with no `--artifact`, and flume does not say at which commit its branch stands
+- **THEN** the command is refused naming `--artifact`, no key is asked to sign, and nothing is written
+
+#### Scenario: Main being taken in
+
+- **WHEN** an approver approves a bolt with no `--artifact`, a take of main into its branch is under way, and nothing names the commit where the branch stands
+- **THEN** the command is refused, says that main is being taken in and to approve after it, names no `--artifact`, no key is asked to sign, and nothing is written
 
 #### Scenario: No head known
 

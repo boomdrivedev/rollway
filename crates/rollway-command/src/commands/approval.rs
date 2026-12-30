@@ -2,12 +2,11 @@
 //! signed on the host by their own key as a member's answer is, and
 //! written as one `v1.BoltApproved`
 //! (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed;
-//! an-approval-lets-through-only-the-artifact-it-names;
-//! rollway-approves-the-head-its-approver-gives-or-where-the-bolts-newest-unit-landed).
+//! an-approval-lets-through-only-the-artifact-it-names).
 //!
 //! In order, the approval reads the store and shuts it, names the bolt,
-//! and finds the artifact: `--artifact`, a full commit id, else the
-//! revision at which the bolt's newest merged unit landed. It judges the
+//! and finds the artifact: `--artifact`, a full commit id, else the head
+//! that the bolt's branch has now, as flume gives it. It judges the
 //! approval at the head that it read before any key is asked. It then
 //! finds the key and checks its type, reads the member whom the host's
 //! copy of the account's ledger holds the key for, the approval's
@@ -31,6 +30,7 @@ use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
 
 use super::amendments;
+use super::bolts::head_to_approve;
 use super::idle::Idle;
 use super::starts::Starts;
 use super::watch::Written;
@@ -45,9 +45,8 @@ use crate::sign;
 use crate::store::drive_store::Reached;
 
 /// Approves one head of the bolt that `given` names, of `repository` where
-/// one is given: the commit `artifact`, else the revision at which the
-/// bolt's newest merged unit landed, signed by the key `key`, else by the
-/// key that timber names.
+/// one is given: the commit `artifact`, else the head that the bolt's branch
+/// has now, signed by the key `key`, else by the key that timber names.
 pub async fn approve(
     host: &mut Host,
     given: &str,
@@ -74,14 +73,15 @@ pub async fn approve(
                 .filter(|unit| unit.bolt.as_deref() == Some(bolt.bolt.as_str()))
                 .map(|unit| unit.id.as_str())
                 .collect();
-            let landed = reading.landed(&units)?;
-            Ok(Ok((head, bolt, landed)))
+            let has_landed = reading.landed(&units)?.is_some();
+            let ask = reading.merge_asks()?.remove(&bolt.bolt);
+            Ok(Ok((head, bolt, has_landed, reading.entered()?, ask)))
         })
         .await
         .map_err(Refused::Words)?;
-    let (head, bolt, landed) = read?;
+    let (head, bolt, has_landed, entered, ask) = read?;
     let standing = &head.standing;
-    let (artifact, from) = match (artifact, landed) {
+    let (artifact, from) = match (artifact, has_landed) {
         (Some(artifact), _) if is_commit(artifact) => (
             artifact.to_owned(),
             "the head that --artifact gives".to_owned(),
@@ -91,14 +91,11 @@ pub async fn approve(
                 "the artifact {artifact:?} is no full commit id: 40 or 64 lowercase hexadecimal digits"
             )));
         }
-        (None, Some((unit, revision))) => {
-            let name = standing
-                .plan
-                .unit(&unit)
-                .map_or(unit.as_str(), |unit| unit.name.as_str());
-            (revision, format!("where unit {name} landed"))
+        (None, true) => {
+            let head = head_to_approve(host, &bolt, standing, (&entered, ask.as_ref()));
+            head.map_err(Refused::Words)?
         }
-        (None, None) => {
+        (None, false) => {
             return Err(Refused::Words(format!(
                 "no unit of bolt {} ({}) has merged, so no head is known: give --artifact <commit>",
                 bolt.bolt, bolt.name
@@ -201,9 +198,11 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::follow::world::{Step, World};
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, unit, AT, PLACE, ROLLWAY};
     use crate::commands::Outcome;
+    use crate::flume;
     use crate::sign::fingerprint;
     use crate::sign::soft::{Made, SoftKeys, ABSENT};
 
@@ -259,19 +258,6 @@ mod tests {
             .await;
         }
         bolt
-    }
-
-    /// Starts the unit `unit` and merges it at `revision`, read from the
-    /// events `seq` and `seq + 1` of flume's store.
-    async fn landed(host: &Host, unit: &str, revision: &str, seq: u64) {
-        let started = json!({
-            "unit": unit, "place": PLACE, "branch": "unit/a-unit", "at": AT, "seq": seq,
-        });
-        let merged = json!({
-            "unit": unit, "branch": "bolt/the-bolt", "revision": revision, "at": AT, "seq": seq + 1,
-        });
-        support::write(host, v1::UnitStarted::NAME, started).await;
-        support::write(host, v1::UnitMerged::NAME, merged).await;
     }
 
     /// The arguments of the last `v1.BoltApproved` of `bolt` that the
@@ -404,28 +390,59 @@ mod tests {
         });
     }
 
-    /// No `--artifact`, and two units of the bolt merged one after the
-    /// other: the approval's artifact is
-    /// the revision at which the second landed, and the key's holder is
-    /// told so.
+    /// No `--artifact`, and main taken in after the bolt's units merged: the
+    /// approval's artifact is the head that the branch has now, and the key's
+    /// holder is told so. Where flume does not say it, or main is being taken
+    /// in, no key is asked.
     #[test]
-    fn the_head_where_the_newest_unit_landed() {
+    fn the_head_that_the_branch_has_now() {
         kit::run(Setup::default(), |kit| async move {
+            const FIRST: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+            const SECOND: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
             let (mut host, keys, path, _) = host_with_key(&kit);
+            let world = World::default();
+            host.run = Box::new(world.clone());
             let bolt = the_bolt(&host, Some("manual")).await;
-            let (first, second) = ("a".repeat(40), "b".repeat(40));
-            landed(&host, &id(0xc1), &first, 20).await;
-            landed(&host, &id(0xc2), &second, 22).await;
+            for (place, commit) in [("change--first", FIRST), ("change--second", SECOND)] {
+                world.goes(place, &[Step::Lands(commit)]);
+            }
+            crate::commands::run::run(&mut host, None).await.unwrap();
+            for place in ["change--first", "change--second"] {
+                let _ = flume::status(&world, "/clones/rollway".as_ref(), place);
+            }
+            crate::commands::run::run(&mut host, None).await.unwrap();
+
+            world.0.lock().unwrap().no_head = true;
+            let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
+            let refused = words(refused.await.unwrap_err());
+            assert!(refused.contains("--artifact"), "{refused}");
+            assert_eq!(keys.asked(), []);
+
+            // Main is taken in once more, so the head moves in a moment.
+            {
+                let mut state = world.0.lock().unwrap();
+                state.no_head = false;
+                state.head = Some(HEAD);
+                state.take = json!({"number": 2, "state": "open"});
+            }
+            let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
+            let refused = words(refused.await.unwrap_err());
+            assert!(refused.contains("main is being taken into"), "{refused}");
+            assert!(!refused.contains("--artifact"), "{refused}");
+            assert_eq!(keys.asked(), []);
+
+            {
+                let mut state = world.0.lock().unwrap();
+                state.no_head = false;
+                state.takes_main(HEAD);
+            }
             approve(&mut host, "the-bolt", None, None, Some(&path))
                 .await
                 .unwrap();
             let args = approved(&host, &bolt).await.unwrap();
-            assert_eq!(args["artifact"], json!(second));
-            assert!(
-                flat(&keys.told()).contains("where unit second landed"),
-                "{}",
-                flat(&keys.told())
-            );
+            assert_eq!(args["artifact"], HEAD);
+            let told = flat(&keys.told());
+            assert!(told.contains("where its branch stands now"), "{told}");
         });
     }
 
