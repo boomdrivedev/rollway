@@ -2070,30 +2070,23 @@ mod scripts {
         }
 
         /// Scripts `answer` to the launch of the unit named `name` of `kind`
-        /// from `base`, with `rules` and `brief`, by `id` where one is given.
+        /// from `base`, with `rules` and `brief`, by `id`.
         pub(super) fn launch(
             &self,
-            name: &str,
-            kind: &str,
-            base: Option<&str>,
+            (name, kind, base): (&str, &str, &str),
             rules: &[&str],
             brief: &str,
-            id: Option<&str>,
+            id: &str,
             answer: Said,
         ) {
             let brief = format!("--brief={brief}");
             let mut asked = vec!["launch", "--json", "--drive", "local"];
             asked.extend(["--repository", CLONE, "--kind", kind, "--name", name]);
-            if let Some(base) = base {
-                asked.extend(["--base", base]);
-            }
+            asked.extend(["--base", base]);
             for rule in rules {
                 asked.extend(["--rule", rule]);
             }
-            asked.push(&brief);
-            if let Some(id) = id {
-                asked.extend(["--id", id]);
-            }
+            asked.extend([&brief, "--id", id]);
             self.0.script("flume", &asked, answer);
         }
 
@@ -2173,12 +2166,10 @@ mod pass {
     fn takes(flume: &Flume, n: u8, name: &str, place: &str) {
         let brief = brief_of(n, name, "the-bolt");
         flume.launch(
-            name,
-            "change",
-            Some("bolt/the-bolt"),
+            (name, "change", "bolt/the-bolt"),
             &[CLAIM],
             &brief,
-            Some(&launch_of_unit(n, 1)),
+            &launch_of_unit(n, 1),
             took(place),
         );
     }
@@ -2384,16 +2375,8 @@ mod pass {
             flume.binds("trunk");
             let brief = brief_of_no_bolt(1, "tidy");
             let launch = launch_of_unit(1, 1);
-            let base = Some("trunk");
-            flume.launch(
-                "tidy",
-                "chore",
-                base,
-                &[],
-                &brief,
-                Some(&launch),
-                took(PLACE),
-            );
+            let base = "trunk";
+            flume.launch(("tidy", "chore", base), &[], &brief, &launch, took(PLACE));
             let start = launched(20, PLACE, "tidy", "flume/chore@2", "trunk");
             flume.holds(5, 20, &[by_id(start, &launch)]);
             let answer = run(&mut host, None).await.unwrap();
@@ -2621,14 +2604,12 @@ mod pass {
             takes(&flume, 1, "first", PLACE);
             let why = "no branch bolt/new-bolt stands";
             let brief = brief_of(2, "branchless", "new-bolt");
-            let base = Some("bolt/new-bolt");
+            let base = "bolt/new-bolt";
             flume.launch(
-                "branchless",
-                "change",
-                base,
+                ("branchless", "change", base),
                 &[CLAIM],
                 &brief,
-                Some(&launch_of_unit(2, 1)),
+                &launch_of_unit(2, 1),
                 refused(why),
             );
             flume.holds(5, 20, &[first_launch()]);
@@ -2672,17 +2653,9 @@ mod pass {
             let why = "no recipient is found";
             let brief = brief_of_no_bolt(3, "tidy");
             let launch = launch_of_unit(3, 1);
-            let base = Some("main");
+            let base = "main";
             flume.binds("main");
-            flume.launch(
-                "tidy",
-                "chore",
-                base,
-                &[],
-                &brief,
-                Some(&launch),
-                refused(why),
-            );
+            flume.launch(("tidy", "chore", base), &[], &brief, &launch, refused(why));
             let start = launched(40, OTHER_PLACE, "second", CHANGE, "bolt/the-bolt");
             flume.holds(31, 40, &[by_id(start, &launch_of_unit(2, 1))]);
 
@@ -2756,15 +2729,7 @@ mod again {
     /// named `name`.
     fn answers(flume: &Flume, n: u8, name: &str, answer: Said) {
         let (brief, launch) = (brief_of(n, name, "the-bolt"), launch_of_unit(n, 1));
-        flume.launch(
-            name,
-            "change",
-            Some(BASE),
-            &[CLAIM],
-            &brief,
-            Some(&launch),
-            answer,
-        );
+        flume.launch((name, "change", BASE), &[CLAIM], &brief, &launch, answer);
     }
 
     fn launch_of_first() -> Value {
@@ -3073,15 +3038,13 @@ mod fails {
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
-            let base = Some("bolt/the-bolt");
+            let base = "bolt/the-bolt";
             let launch = launch_of_unit(1, 1);
             flume.launch(
-                "first",
-                "change",
-                base,
+                ("first", "change", base),
                 &[CLAIM],
                 &brief,
-                Some(&launch),
+                &launch,
                 took(PLACE),
             );
             let why = "the store is held";
@@ -3123,15 +3086,13 @@ mod fails {
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
-            let base = Some("bolt/the-bolt");
+            let base = "bolt/the-bolt";
             let launch = launch_of_unit(1, 1);
             flume.launch(
-                "first",
-                "change",
-                base,
+                ("first", "change", base),
                 &[CLAIM],
                 &brief,
-                Some(&launch),
+                &launch,
                 took(PLACE),
             );
             let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");

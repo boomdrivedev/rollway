@@ -55,7 +55,7 @@ its reason, as a line under its task
 - [x] 5.2 `commands/back.rs` loses `AlreadyAsked` and `already_asked`, and a drop's JSON loses `launched` and `launched_unread`, since no queued unit has a launch. The rules refuse the drop of a unit while flume takes its launch. The test `work_dropped_while_a_pass_launches` holds a dropped later unit and a dropped bolt as before, and for the unit that flume is asked for that the drop is refused under `UnitNotQueued` and the unit goes on; `a_unit_dropped_that_flume_was_asked_for` goes. Check: `sluice exec main -- moon run command:test-files -- commands::back::`.
 - [x] 5.3 `rollway plan --json` gives a unit's `priority` by the launch or the place of its last start (decision 9). New test in `commands/plan.rs`: `the_priority_of_a_unit_started_by_its_launch`. Check: `sluice exec main -- moon run command:test-files -- commands::plan::`.
 - [x] 5.4 Each test of the crate that spelled the old way holds the new one, and none is loosened to pass: a test that wrote `v1.UnitStarted` to have a started unit can stay, since that event is still read. Check: `sluice exec main -- moon run command:test`, the tests of this package, the two of `tests/end_to_end` that run the program over a stand-in `flume` among them.
-- [ ] 5.5 The command's crate has no lint. Check: `sluice exec main -- moon run command:lint`.
+- [x] 5.5 The command's crate has no lint. Check: `sluice exec main -- moon run command:lint`.
 
 ## 6. Stopped at each point
 
