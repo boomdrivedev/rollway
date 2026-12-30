@@ -4,32 +4,33 @@ The work falls short of one requirement, so the change is not archived.
 
 ## Checks
 
-- `sluice exec bolt/rollway-next` at `74f4306c`: passed, 15 tasks.
+- `sluice exec bolt/rollway-next` at `0527cec5`: no result. It still waited for room on the host when the word came to run no whole gate on this computer, and this stage ended its own run. `#check-static` and `#check-openspec` at this head are owed.
 - `openspec validate planning-amends-a-unit-that-has-started --strict`: valid.
-- `openspec instructions apply --change planning-amends-a-unit-that-has-started --json`: `all_done`, 33 of 33 tasks.
-- Tests: not run in this stage. The gate requires none, and they run on the Mac Studio on the bolt's newest head. Owed there: `rules:test`, `brief:test`, `command:test` and `plugin:test`. The specs were judged by reading the code, the tests and the documents.
+- `openspec instructions apply --change planning-amends-a-unit-that-has-started --json`: `all_done`, 35 of 35 tasks.
+- Tests: not run. They run on the Mac Studio on the bolt's newest head. Owed there: `rules:test`, `brief:test`, `command:test` and `plugin:test`. The specs were judged by reading the code, the tests and the documents.
 
 ## What falls short
 
-### A started unit on a superseded claim is missed where another unit names the rule
+### A started unit that names both a rule and a claim that it supersedes keeps the superseded claim
 
-`planning-runs`, "A rule reaches the units on a claim that it supersedes", says that the find SHALL take each unit in work on the superseded claim as one on another version of the rule. The find does so only where no unit in work names the rule by its own name:
+`planning-runs`, "A rule reaches the units on a claim that it supersedes", says that the find SHALL take each unit in work on the superseded claim as one on another version of the rule, and that its question SHALL give the superseded version as `names`. The find does not where the unit names the rule by its own name too:
 
-- `may_supersede` in `crates/rollway-command/src/planning/find.rs` leaves out each rule that a queued or started unit of the repository names. Boom is then not asked what the rule superseded, and `behind` finds no unit on the older claim.
-- `told` in `crates/rollway-command/src/commands/taken.rs` has the same condition, `is_named`. The ask can then say that the claim is planned already, against `planning-asks`, "A claim that a started unit is behind is not planned already".
+- `behind` in `crates/rollway-command/src/planning/find.rs` looks at `supersedes` only for a rule that the unit does not name by its own name, and gives one `names` for each rule.
+- `may_supersede` there, and `told` in `crates/rollway-command/src/commands/taken.rs`, do not ask Boom of a rule that each unit in work names by its own name.
 
-How it happens: a rule supersedes a claim that one started and one queued unit name. A run amends the started unit, and its proposal moves the queued one to the rule. The amendment is refused. At the next ask the queued unit names the rule, so the find leaves the rule out and asks nothing of the started unit. Its agent goes on building to the old claim. This also breaks "A refused amendment" of "The find takes a started unit as its amendments leave it".
+How it happens: a started unit names `new@1` and `old@1`, and a member accepts `new@2`, which supersedes `old`. The question gives `new@1` alone, so the amendment leaves the attempt on `new@2` and `old@1`. The next find asks nothing of the unit.
 
-The function `waiting` says that such a rule waits, so on a drive with the cloud a run is started that finds nothing to ask.
+`waiting` in `crates/rules/src/waiting.rs` answers otherwise: `others` counts a unit that names a claim of `supersedes`, also where it names the rule at its version. So on a drive whose broker gives `supersedes`, the rule waits again, a second run starts and finds nothing to ask, and the rule is then later until `a-member-asks`, and never planned, while the unit is at work. That breaks two requirements of `planning-briefs`: "What a run leaves and what waits for later are one list", and the scenario "A unit that was amended" of "A rule waits while a started unit is behind it".
 
-Decision 3 of `design.md` states the narrower condition, and the spec does not. No test covers it: `how_a_started_unit_sorts_a_rule` has a unit beside one on the due version only for an older version of the same name, and it gives `supersedes` by hand, past `may_supersede`.
+The same is left where one unit names two claims that the rule superseded: `behind` gives the first alone.
 
-To mend: ask Boom of each planned rule of a repository where a unit in work does not name the rule, whatever another unit names, in the find and in `told`; say the same in decision 3; and add the case, through `may_supersede`, to the tests of the find and of the ask.
+No test covers either case. In the tables a unit names one claim of the two.
+
+To mend: give a question each version that the rule takes the place of in the unit, its own older one and each superseded one, and ask Boom also of a rule that a unit in work names beside another claim. Add both cases to the tables of the find and of `waiting`, with the state after the amendment.
 
 ## What holds, by reading
 
-- `amendment-rules` and `browser-rules`: each requirement and scenario.
-- `planning-briefs`: each requirement and scenario of the function `waiting` and of `refused_amendments`.
-- `planning-kind`: each requirement and scenario. Both prompts say what the text never holds, and `settle.md` names `flume needs`.
-- `planning-runs`: each other requirement and scenario.
-- `planning-asks`: each other requirement and scenario.
+- The shortfall of the last report is mended: a started unit on a superseded claim is asked of beside another unit that names the rule, in the find and in the ask, and both tests have the case.
+- `amendment-rules`, `browser-rules` and `planning-kind`: each requirement and scenario.
+- `planning-briefs`: each other requirement and scenario.
+- `planning-runs` and `planning-asks`: each other requirement and scenario.
