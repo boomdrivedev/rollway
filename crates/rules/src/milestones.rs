@@ -715,7 +715,7 @@ pub(crate) fn may_offer<'a>(
         };
         let held = standing.milestone(milestone);
         let is_taken = held.is_some_and(|held| held.target(target.id()).is_some());
-        if is_taken || !targets.insert(target.id().to_owned()) {
+        if is_taken || !targets.insert((milestone, target.id().to_owned())) {
             return Err(Refusal::new(
                 Rule::TargetExists,
                 format!(

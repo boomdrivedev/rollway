@@ -209,6 +209,20 @@ A proposal SHALL hold `milestones`: the `new` ones that it makes, and the `place
 - **WHEN** a proposal gives a place to a claim that none of its units names
 - **THEN** the rules refuse it under the rule that a place has work
 
+### Requirement: A place has an id of its own in its milestone
+
+The rules SHALL refuse a place whose id a target of its milestone has, or another place that the proposal offers in that milestone. Targets of two milestones MAY have one id (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once`).
+
+#### Scenario: One id in two milestones
+
+- **WHEN** a proposal offers two places of one id, each in a milestone of its own
+- **THEN** the rules take it
+
+#### Scenario: One id twice in a milestone
+
+- **WHEN** a proposal offers two places of one id in one milestone
+- **THEN** the rules refuse it under the rule that the target exists
+
 ### Requirement: A proposal offers no place on a drive with no open milestone
 
 The rules SHALL refuse a place and a new milestone on a drive that has no open milestone: a member makes the first one.
