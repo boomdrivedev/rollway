@@ -1840,6 +1840,25 @@ mod records {
         nothing(&take(&mut two_units(), &refused));
     }
 
+    /// An end of flume's store whose reason holds a path gives one end with a
+    /// stand-in in the path's place, and its unit comes back.
+    #[test]
+    fn an_end_with_a_path_in_its_reason() {
+        for outcome in ["dropped", "refused"] {
+            let mut plan = first_started();
+            let mut end = an_end(21, 1, outcome);
+            if let Fact::End(end) = &mut end.fact {
+                end.reason = Some("the clone at /Users/ada/code/atlas is gone".into());
+            }
+            let taken = take(&mut plan, &[its_launch(), end]);
+            let (name, mut args) = finish(21, outcome);
+            args["words"] = json!("the clone at <path> is gone");
+            assert_eq!(written(&taken), [(name, args)]);
+            assert_eq!(unrecorded(&taken), []);
+            assert_eq!(plan.standing.plan.units[0].state, UnitState::CameBack);
+        }
+    }
+
     /// A launch of another name, of another repository or from another
     /// branch, and the end of a place that no unit runs in, change nothing.
     #[test]
