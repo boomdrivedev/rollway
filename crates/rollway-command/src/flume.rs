@@ -673,6 +673,12 @@ impl Take {
         matches!(self.state.as_str(), "open" | "held")
     }
 
+    /// Whether it ended with no word on the merge itself, as where the merge
+    /// queue withdrew it for a newer one, which flume then reads next.
+    pub fn is_left(&self) -> bool {
+        matches!(self.state.as_str(), "withdrawn" | "refused")
+    }
+
     pub fn landed(&self) -> Option<&str> {
         self.commit.as_deref().filter(|_| self.state == "landed")
     }

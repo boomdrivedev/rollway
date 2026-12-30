@@ -93,12 +93,7 @@ pub async fn approve(
         }
         (None, true) => {
             let head = head_to_approve(host, &bolt, standing, (&entered, ask.as_ref()));
-            head.map_err(|why| {
-                Refused::Words(format!(
-                    "the head of bolt {} ({}) is not known: {why}: give --artifact <commit>",
-                    bolt.bolt, bolt.name
-                ))
-            })?
+            head.map_err(Refused::Words)?
         }
         (None, false) => {
             return Err(Refused::Words(format!(
@@ -397,7 +392,8 @@ mod tests {
 
     /// No `--artifact`, and main taken in after the bolt's units merged: the
     /// approval's artifact is the head that the branch has now, and the key's
-    /// holder is told so. Where flume does not say it, no key is asked.
+    /// holder is told so. Where flume does not say it, or main is being taken
+    /// in, no key is asked.
     #[test]
     fn the_head_that_the_branch_has_now() {
         kit::run(Setup::default(), |kit| async move {
@@ -420,6 +416,19 @@ mod tests {
             let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
             let refused = words(refused.await.unwrap_err());
             assert!(refused.contains("--artifact"), "{refused}");
+            assert_eq!(keys.asked(), []);
+
+            // Main is taken in once more, so the head moves in a moment.
+            {
+                let mut state = world.0.lock().unwrap();
+                state.no_head = false;
+                state.head = Some(HEAD);
+                state.take = json!({"number": 2, "state": "open"});
+            }
+            let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
+            let refused = words(refused.await.unwrap_err());
+            assert!(refused.contains("main is being taken into"), "{refused}");
+            assert!(!refused.contains("--artifact"), "{refused}");
             assert_eq!(keys.asked(), []);
 
             {

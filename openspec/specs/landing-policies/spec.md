@@ -72,6 +72,11 @@ A command that names a bolt SHALL take the id of a bolt of the plan, or the name
 - **WHEN** an approver approves a bolt with no `--artifact`, and flume does not say at which commit its branch stands
 - **THEN** the command is refused naming `--artifact`, no key is asked to sign, and nothing is written
 
+#### Scenario: Main being taken in
+
+- **WHEN** an approver approves a bolt with no `--artifact`, a take of main into its branch is under way, and nothing names the commit where the branch stands
+- **THEN** the command is refused, says that main is being taken in and to approve after it, names no `--artifact`, no key is asked to sign, and nothing is written
+
 #### Scenario: No head known
 
 - **WHEN** an approver approves a bolt with no `--artifact`, and none of its units has merged
