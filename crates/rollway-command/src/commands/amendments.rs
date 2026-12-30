@@ -39,7 +39,7 @@ use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
 use crate::planning::find::same_rule;
 use crate::planning::started::started;
-use crate::planning::walk::{awaited, record_name};
+use crate::planning::walk::awaited;
 use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
 
@@ -271,7 +271,6 @@ fn attempts(
     let planning_runs: Vec<PlanningRun> = planning_runs.collect();
 
     let mut boom = Boom::default();
-    let mut kept = None;
     let mut attempts = Vec::new();
     for ((unit_id, launch), written) in by_attempt(amended) {
         let unit = standing.plan.unit(&unit_id);
@@ -304,16 +303,7 @@ fn attempts(
             launch,
         };
         if attempt.unread.is_none() {
-            match taken(
-                run,
-                unit,
-                &at,
-                &attempt.launch,
-                clones,
-                bolts,
-                &mut kept,
-                drive,
-            ) {
+            match taken((drive, run), unit, &at, &attempt.launch, clones, bolts) {
                 Ok((taken, place)) => {
                     attempt.given.attempt.taken = taken;
                     attempt.place = place;
@@ -361,7 +351,8 @@ fn records(run: &dyn Run, drive: &str, bolts: &mut Bolts) -> Result<(), String> 
 /// so that no unit starts on words that its branch may be past. On a drive with
 /// the cloud the broker judges them, so there none is given. flume and Boom are
 /// asked only where such a unit has an amendment, and the store is shut meanwhile.
-/// `bolts` keeps what each place took, so that a follow asks for it once.
+/// `bolts` keeps what each place took, so that a follow asks for it once, and
+/// flume's store as it was read, so that the pass's look after it asks for no more.
 pub(super) async fn refused_before(
     (store, run): (&DriveStore, &dyn Run),
     clones: &mut Clones,
@@ -418,15 +409,9 @@ pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it ch
 /// whatever the state of their intents. On a drive with the cloud, `is_cloud`, a
 /// planning run starts by itself where an intent of the rule is in progress.
 pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (&'static str, String) {
-    let mut proposals = standing.proposals.iter();
-    if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
+    let Some(ask) = standing.ask_for(unit) else {
         return ("after the proposal that waits", WAITING.to_owned());
-    }
-    let amended = standing.unanswered(unit).into_iter();
-    let pairs = amended.flat_map(|one| &one.amendment.claims);
-    let rules: BTreeSet<&str> = pairs.map(|pair| record_name(&pair.claim)).collect();
-    let rules: Vec<&str> = rules.into_iter().collect();
-    let ask = format!("rollway ask {} {}", unit.repository, rules.join(" "));
+    };
     let words = if is_cloud {
         "where no intent of the rule is in progress, ask for its plan"
     } else {
@@ -559,18 +544,15 @@ fn by_attempt(amended: Vec<WorkAttemptAmended>) -> Vec<((String, String), Vec<Wr
 /// that is open, or why nobody knows. The status of a place counts only where
 /// it is this attempt's, since a later attempt's place has the same name.
 /// flume's store has a place that is over after its removal
-/// (flumes-store-keeps-each-place-after-its-document-goes), and `kept` holds
-/// that store once it was read.
-#[allow(clippy::too_many_arguments)]
+/// (flumes-store-keeps-each-place-after-its-document-goes), and `bolts` holds
+/// that store once it was read, so that the two looks of a pass ask for it once.
 fn taken(
-    run: &dyn Run,
+    (drive, run): (&str, &dyn Run),
     unit: Option<&Unit>,
     at: &At,
     launch: &str,
     clones: &mut Clones,
     bolts: &mut Bolts,
-    kept: &mut Option<Result<flume::Kept, String>>,
-    drive: &str,
 ) -> Result<(Vec<UnitAmendment>, Option<PathBuf>), String> {
     let (Some(unit), Some(place)) = (unit, &at.place) else {
         return Ok((Vec::new(), None));
@@ -593,6 +575,7 @@ fn taken(
             ));
         }
         _ => {
+            let kept = &mut bolts.kept;
             let kept = kept.get_or_insert_with(|| flume::kept_places(run, drive));
             let kept = kept.as_ref().map_err(Clone::clone)?;
             let held = kept.get(place).cloned();
@@ -925,7 +908,7 @@ mod tests {
     use std::sync::Mutex;
     use std::time::Duration;
 
-    use rollway_rules::Rule;
+    use rollway_rules::{judge, Act, Rule};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -1522,9 +1505,9 @@ mod tests {
     }
 
     /// flume refuses the launch that an amendment waits for: the unit comes back,
-    /// and the amendment is of a try that ended. The unit's next start has the
-    /// words and the rules that the plan was changed to since, and nothing of
-    /// that amendment.
+    /// and the amendment is of a try that ended. Tried again, the unit waits for
+    /// planning and says so with its command. Once planning has answered it starts,
+    /// with the words and the rules of that answer and nothing of the amendment.
     #[test]
     fn an_amendment_whose_launch_flume_refuses() {
         kit::run(Setup::default(), |kit| async move {
@@ -1534,20 +1517,21 @@ mod tests {
             programs.state().is_launch_down = false;
             programs.state().refuses_launch = Some("the disk is full");
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["came_back"][0]["name"], name(1));
+            assert_eq!(answer.json["came_back"][0]["unit"], name(1));
             let ended = [(1, "refused", Some("ended"))];
             assert_eq!(answers(&answer.json), ended);
 
             programs.state().refuses_launch = None;
             programs.state().launched.clear();
             retried(&host, 1, 1).await;
-            let mut changed = unit(&id(0xc1), None, &name(1), &[]);
-            changed["does"] = json!("change");
-            changed["words"] = json!("The words that the plan has now.");
-            changed["claims"] = json!([claim(1, 2), claim(2, 1), claim(3, 1)]);
-            approved(&host, id(0xa2), &[], &[changed]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            is_held_back(&answer.json, &programs);
+            assert_eq!(answers(&answer.json), ended);
+
+            planning_answers(&host, "The words that the plan has now.").await;
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answer.json["not_started"], json!([]));
             assert_eq!(answers(&answer.json), ended);
             let brief = launched_again(&programs);
             assert!(
@@ -1557,6 +1541,29 @@ mod tests {
             assert!(!brief.contains("The new words of 1."), "{brief}");
             assert_eq!(programs.state().amended, Vec::<Value>::new());
         });
+    }
+
+    /// That the pass whose answer is `json` started nothing and asked flume for no
+    /// launch, and names the unit 1 as one that waits for planning, with the ask that
+    /// lets it go on.
+    fn is_held_back(json: &Value, programs: &Programs) {
+        assert_eq!(json["started"], json!([]));
+        assert_eq!(json["not_started"][0]["name"], name(1));
+        let why = json["not_started"][0]["why"].as_str().unwrap();
+        assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
+        let ask = format!("rollway ask {ROLLWAY} a-rule-of-1");
+        assert!(why.ends_with(&ask), "{why}");
+        assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
+    }
+
+    /// Planning answers for the unit 1 with `words`, on the claim 1 at its second
+    /// version, and a member approves it.
+    async fn planning_answers(host: &Host, words: &str) {
+        let mut changed = unit(&id(0xc1), None, &name(1), &[]);
+        changed["does"] = json!("change");
+        changed["words"] = json!(words);
+        changed["claims"] = json!([claim(1, 2), claim(2, 1), claim(3, 1)]);
+        approved(host, id(0xa2), &[], &[changed]).await;
     }
 
     /// The brief of the one launch that flume was asked for, which is of the
@@ -1678,7 +1685,8 @@ mod tests {
 
     /// A unit whose ended try had an amendment that no place took waits as one
     /// whose place took it: the place ended first, or flume refused the launch.
-    /// The amendment isn't named to planning as refused.
+    /// The amendment isn't named to planning as refused. The unit says what lets it go
+    /// on, and starts once planning has answered.
     #[test]
     fn a_unit_tried_again_whose_amendment_no_place_took() {
         async fn is_held(mut host: Host, programs: &Programs) {
@@ -1687,10 +1695,17 @@ mod tests {
             assert_eq!(refused.unwrap(), Vec::<String>::new());
             programs.state().launched.clear();
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["started"], json!([]));
-            let why = answer.json["not_started"][0]["why"].as_str().unwrap();
-            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
-            assert_eq!(programs.state().launched, Vec::<Vec<String>>::new());
+            is_held_back(&answer.json, programs);
+
+            planning_answers(&host, "The words that planning answered with.").await;
+            assert!(!waits(&host).await);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["started"][0]["name"], name(1));
+            assert_eq!(answer.json["not_started"], json!([]));
+            let brief = launched_again(programs);
+            let words = "The words that planning answered with.";
+            assert!(brief.contains(words), "{brief}");
+            assert!(!brief.contains("The new words of 1."), "{brief}");
         }
         kit::run(Setup::default(), |kit| async move {
             let (host, programs) = tried_again(&kit, false).await;
@@ -1701,10 +1716,43 @@ mod tests {
             programs.state().is_launch_down = false;
             programs.state().refuses_launch = Some("the disk is full");
             let answer = run(&mut host, None).await.unwrap();
-            assert_eq!(answer.json["came_back"][0]["name"], name(1));
+            assert_eq!(answer.json["came_back"][0]["unit"], name(1));
             programs.state().refuses_launch = None;
             retried(&host, 1, 1).await;
             is_held(host, &programs).await;
+        });
+    }
+
+    /// The rules' refusal of the start of a unit that waits for planning names the
+    /// command that the unit's line gives: the ask for its rule, and where a proposal
+    /// waits in the repository, the one that shows it.
+    #[test]
+    fn the_refused_start_of_a_unit_that_waits_for_planning() {
+        /// The refusal's error, and the command of the unit's line.
+        async fn refused(host: &Host) -> ((String, Value), String) {
+            let read = host.store.reading(|reading| reading.standing()).await;
+            let mut standing = known(host, &read.unwrap()).await.unwrap();
+            let unit = standing.plan.unit(&id(0xc1)).unwrap();
+            let (_, line) = goes_on(&standing, unit, false);
+            let start = json!({
+                "work": {"type": "unit", "id": id(0xc1)}, "launch": launch(1, 2),
+                "attempt": 2, "branch": "main", "at": AT,
+            });
+            let act = Act::from_event("v1.WorkAttemptStarted", start).unwrap();
+            let refusal = judge(&mut standing, &act).unwrap_err();
+            assert_eq!(refusal.rule, Rule::UnitWaitsForPlanning);
+            (support::kind(Err::<(), _>(Refused::Rules(refusal))), line)
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = tried_again(&kit, false).await;
+            let ask = format!("rollway ask {ROLLWAY} a-rule-of-1");
+            let error = ("refused".to_owned(), json!([ask]));
+            assert_eq!(refused(&host).await, (error, ask));
+
+            let more = unit(&id(0xc2), None, &name(2), &[]);
+            support::made(&host, &id(0xa2), &[], &[more]).await;
+            let error = ("refused".to_owned(), json!([WAITING]));
+            assert_eq!(refused(&host).await, (error, WAITING.to_owned()));
         });
     }
 

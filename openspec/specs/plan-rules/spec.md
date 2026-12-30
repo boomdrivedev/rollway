@@ -133,12 +133,12 @@ The rules SHALL start a queued unit whose bolt is open, or which has no bolt, on
 
 ### Requirement: No unit that waits for planning starts
 
-A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. No act SHALL put an amendment into the standing.
+A host SHALL be able to give a standing the amendments of ended tries, as `amended`, each `{ "launch", "amendment" }`. The rules SHALL refuse the start of a queued unit that names a version which such an amendment of one of its own tries replaced, under the rule that the unit waits for planning. The refusal SHALL give as `next` the whole `rollway ask` of the rules that the unit waits for, and none where a proposal waits in its repository. No act SHALL put an amendment into the standing.
 
 #### Scenario: The start of a unit that waits for planning
 
 - **WHEN** the start of a unit that is tried again is judged, and `amended` holds an amendment of its ended try that replaced a version which the unit names
-- **THEN** the rules refuse it under `unit-waits-for-planning`, and take it once the plan names no such version
+- **THEN** the rules refuse it under `unit-waits-for-planning`, with `rollway ask <repository> <rule>` as `next`, and take it once the plan names no such version
 
 ### Requirement: A unit that has started goes on
 

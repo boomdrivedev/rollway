@@ -28,6 +28,10 @@ pub struct Refusal {
     /// along, each its own change, in the order to make them; empty where
     /// it offers none.
     pub offer: Vec<Change>,
+    /// The command of Rollway's that lets the refused work go on, whole, where
+    /// it names what the refusal is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next: Option<String>,
 }
 
 impl Refusal {
@@ -37,6 +41,7 @@ impl Refusal {
             rule,
             words: words.into(),
             offer: Vec::new(),
+            next: None,
         }
     }
 }

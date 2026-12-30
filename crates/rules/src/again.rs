@@ -16,6 +16,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
+use crate::changes::claim_name;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::judge::unit_words;
 use crate::plan::{Standing, Unit, UnitState};
@@ -105,19 +106,41 @@ impl Standing {
     pub fn waits_for_planning(&self, unit: &Unit) -> bool {
         unit.state == UnitState::Queued && !self.unanswered(unit).is_empty()
     }
+
+    /// The command by which a member asks for the plan of each rule that `unit`
+    /// waits for, or none where a proposal waits in its repository, which is
+    /// answered first.
+    pub fn ask_for(&self, unit: &Unit) -> Option<String> {
+        let mut proposals = self.proposals.iter();
+        if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
+            return None;
+        }
+        let amended = self.unanswered(unit).into_iter();
+        let pairs = amended.flat_map(|one| &one.amendment.claims);
+        let rules: BTreeSet<&str> = pairs.map(|pair| claim_name(&pair.claim)).collect();
+        let rules: Vec<&str> = rules.into_iter().collect();
+        Some(format!(
+            "rollway ask {} {}",
+            unit.repository,
+            rules.join(" ")
+        ))
+    }
 }
 
 /// That the unit `id` of `standing` does not wait for planning, so that it can
-/// start.
+/// start. The refusal names the command that lets the unit go on.
 pub(crate) fn is_answered(standing: &Standing, id: &str) -> Result<(), Refusal> {
     match standing.plan.unit(id) {
-        Some(unit) if standing.waits_for_planning(unit) => Err(Refusal::new(
-            Rule::UnitWaitsForPlanning,
-            format!(
-                "{} waits for planning, since a rule of it changed while an earlier try had its work",
-                unit_words(unit)
-            ),
-        )),
+        Some(unit) if standing.waits_for_planning(unit) => Err(Refusal {
+            next: standing.ask_for(unit),
+            ..Refusal::new(
+                Rule::UnitWaitsForPlanning,
+                format!(
+                    "{} waits for planning, since a rule of it changed while an earlier try had its work",
+                    unit_words(unit)
+                ),
+            )
+        }),
         _ => Ok(()),
     }
 }

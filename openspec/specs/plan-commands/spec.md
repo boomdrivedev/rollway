@@ -322,7 +322,7 @@ The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, 
 
 ### Requirement: An error names the commands that help on its drive
 
-An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet. Where the command was given `--drive`, each command of Rollway's in `next` SHALL name that drive. Each entry SHALL be a whole command line with no placeholder. The text without `--json` SHALL NOT show `next`.
+An error that names a proposal, a bolt, a unit or a part that is not there, that several match, or whose state the rules refuse SHALL give in `next` the command that shows the proposals, the plan or the proposal's sheet. The refusal of the start of a unit that waits for planning SHALL give the command that the unit's line gives. Where the command was given `--drive`, each command of Rollway's in `next` SHALL name that drive. Each entry SHALL be a whole command line with no placeholder. The text without `--json` SHALL NOT show `next`.
 
 #### Scenario: No such proposal on a named drive
 

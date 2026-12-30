@@ -37,7 +37,7 @@ use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
 use crate::background::Folder;
 use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
-use crate::flume::{self, Launch, MergeRequest, Place, Queued};
+use crate::flume::{self, Kept, Launch, MergeRequest, Place, Queued};
 use crate::sheet::{lands_under, title_of};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Reading, Runs};
@@ -65,6 +65,9 @@ pub(super) struct Bolts {
     /// The amendments that the place of each attempt that is over took, by the
     /// attempt's launch, since none is added to them.
     pub(super) over: BTreeMap<String, Vec<UnitAmendment>>,
+    /// What flume's store says that each place took, once this pass read it, or
+    /// why it did not read.
+    pub(super) kept: Option<Result<Kept, String>>,
     /// The bolts whose place flume made for this command.
     made: BTreeSet<String>,
     /// Why flume refused the priority of a bolt's launch, until the pass
@@ -342,6 +345,7 @@ impl Bolts {
         self.refused.clear();
         self.submissions.clear();
         self.launches.clear();
+        self.kept = None;
     }
 
     /// The requests to merge that flume's store holds for the launch of
