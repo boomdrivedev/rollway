@@ -156,8 +156,6 @@ pub struct Runs {
     /// The launch and the base of each open bolt that has started, by the
     /// bolt's id. The place is flume's to say, by the launch.
     pub bolts: BTreeMap<String, Started>,
-    /// When each queued unit entered the plan, in RFC 3339, by its id.
-    pub entered: BTreeMap<String, String>,
     /// Where each try that merged nothing ran, with its unit's id.
     pub earlier: Vec<(String, Started)>,
     /// The newest ask for the merge of each bolt, by its id.
@@ -192,16 +190,11 @@ fn started(
 }
 
 impl Runs {
-    /// What the store holds of the units that `standing` holds started or
-    /// queued, and of the bolts that it holds started, and of no other; why
-    /// where it holds nothing of one of them.
+    /// What the store holds of the units and the bolts that `standing` holds
+    /// started, and of no other; why where it holds nothing of one of them.
     fn of(mut self, standing: &Standing) -> Result<Runs, String> {
         let units = &standing.plan.units;
-        let is = |id: &str, state| {
-            units
-                .iter()
-                .any(|unit| unit.id == id && unit.state == state)
-        };
+        let started = || units.iter().filter(|unit| unit.state == UnitState::Started);
         let lacks_as_left =
             |work: String| format!("the store's tables do not hold {work} as its log leaves it");
         let has_started = |bolt: &&Bolt| bolt.is_open() && bolt.started;
@@ -211,13 +204,9 @@ impl Runs {
         if let Some(bolt) = bolts().find(|bolt| !self.bolts.contains_key(&bolt.bolt)) {
             return Err(lacks_as_left(format!("the bolt {}", bolt.bolt)));
         }
-        self.started.retain(|id, _| is(id, UnitState::Started));
-        self.entered.retain(|id, _| is(id, UnitState::Queued));
-        let lacks = units.iter().find(|unit| match unit.state {
-            UnitState::Started => !self.started.contains_key(&unit.id),
-            UnitState::Queued => !self.entered.contains_key(&unit.id),
-            UnitState::CameBack | UnitState::Merged | UnitState::Dropped => false,
-        });
+        self.started
+            .retain(|id, _| started().any(|unit| unit.id == *id));
+        let lacks = started().find(|unit| !self.started.contains_key(&unit.id));
         match lacks {
             Some(unit) => Err(lacks_as_left(format!("the unit {}", unit.id))),
             None => Ok(self),
@@ -966,39 +955,27 @@ impl Reading<'_> {
         tables::flume_position(|sql, binds| query(self.store, sql, binds))
     }
 
-    /// The launch or the place, and the branch, of each started unit, the launch
-    /// and the base of each started bolt, and when each queued unit entered the
-    /// plan, as the row of each holds them.
+    /// The launch or the place, and the branch, of each started unit, and the
+    /// launch and the base of each started bolt, as the row of each holds them.
     pub fn runs(&self) -> Result<Runs, String> {
         let mut runs = Runs {
             merge_asks: self.merge_asks()?,
             amended: self.amendments()?,
             ..Runs::default()
         };
-        for unit in tables::unit_columns(|sql, binds| query(self.store, sql, binds))? {
-            match unit.state {
-                UnitState::Started => {
-                    let Some(started) = started(unit.launch, unit.place, unit.branch) else {
-                        return Err(format!(
-                            "{} holds the unit {} started by no launch and in no place, or from no branch",
-                            self.store.id(),
-                            unit.unit
-                        ));
-                    };
-                    runs.started.insert(unit.unit, started);
-                }
-                UnitState::Queued => {
-                    let at = unit.entered.ok_or_else(|| {
-                        format!(
-                            "{} does not hold when the unit {} entered the plan",
-                            self.store.id(),
-                            unit.unit
-                        )
-                    })?;
-                    runs.entered.insert(unit.unit, at);
-                }
-                UnitState::CameBack | UnitState::Merged | UnitState::Dropped => {}
-            }
+        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
+        for unit in units
+            .into_iter()
+            .filter(|unit| unit.state == UnitState::Started)
+        {
+            let Some(started) = started(unit.launch, unit.place, unit.branch) else {
+                return Err(format!(
+                    "{} holds the unit {} started by no launch and in no place, or from no branch",
+                    self.store.id(),
+                    unit.unit
+                ));
+            };
+            runs.started.insert(unit.unit, started);
         }
         let bolts = tables::bolt_columns(|sql, binds| query(self.store, sql, binds))?;
         for bolt in bolts.into_iter().filter(|bolt| bolt.started) {
@@ -1039,15 +1016,6 @@ impl Reading<'_> {
             });
         }
         Ok(attempts)
-    }
-
-    /// When each unit entered the plan, in RFC 3339, by its id.
-    pub fn entered(&self) -> Result<BTreeMap<String, String>, String> {
-        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
-        let entered = units
-            .into_iter()
-            .map(|unit| Some((unit.unit, unit.entered?)));
-        Ok(entered.flatten().collect())
     }
 
     /// The plan that a run acts on, with what the store holds of its units'
@@ -2804,9 +2772,14 @@ mod tests {
 
             let runs = store.reading(|reading| reading.runs()).await.unwrap();
             assert_eq!(runs.started, BTreeMap::new());
-            let entered = |unit: u8, at: &str| (id(unit), at.to_owned());
+            let rows = |reading: &Reading<'_>| {
+                tables::unit_columns(|sql, binds| query(reading.store, sql, binds))
+            };
+            let rows = store.reading(rows).await.unwrap().into_iter();
+            let entered = |unit: u8, at: &str| (id(unit), Some(at.to_owned()));
             assert_eq!(
-                runs.entered,
+                rows.map(|row| (row.unit, row.entered))
+                    .collect::<BTreeMap<_, _>>(),
                 BTreeMap::from([
                     entered(0xc1, "2026-12-12T10:00:00Z"),
                     entered(0xc2, "2026-12-15T10:00:00Z"),
@@ -2832,7 +2805,6 @@ mod tests {
                     }
                 )])
             );
-            assert!(!runs.entered.contains_key(&id(0xc1)));
         });
     }
 

@@ -1038,7 +1038,6 @@ impl Plan {
         let state = match &event {
             Event::WorkAttemptStarted(start) => {
                 let id = &start.work.id;
-                self.runs.entered.remove(id);
                 let started = Started {
                     launch: Some(start.launch.0.clone()),
                     place: None,
@@ -1049,12 +1048,10 @@ impl Plan {
             }
             Event::UnitMerged(merge) => {
                 self.runs.started.remove(&merge.unit.0);
-                self.runs.entered.remove(&merge.unit.0);
                 UnitState::Merged
             }
             Event::WorkAttemptFinished(end) => {
                 let id = &end.work.id;
-                self.runs.entered.remove(id);
                 let ran = self.runs.started.remove(id);
                 self.runs.earlier.extend(ran.map(|ran| (id.clone(), ran)));
                 let unit = self.standing.plan.unit(id);
@@ -1710,7 +1707,7 @@ pub(super) mod tests {
     use rollway_rules::BoltState;
 
     use super::*;
-    use crate::commands::support::{id, AT, CLAIM, ROLLWAY};
+    use crate::commands::support::{id, CLAIM, ROLLWAY};
 
     /// A moment after the tests' units entered the plan.
     pub(super) const LATER: &str = "2026-12-12T10:00:00Z";
@@ -1747,25 +1744,20 @@ pub(super) mod tests {
         }
     }
 
-    /// The plan of `bolts` in their line and `units`, each queued unit of
-    /// which entered it at `AT`.
+    /// The plan of `bolts` in their line and `units`, with no
+    /// run of any.
     pub(in crate::commands) fn plan(bolts: Vec<Bolt>, units: Vec<Unit>) -> Plan {
         let mut standing = Standing::default();
         standing.plan.lines.insert(
             ROLLWAY.into(),
             bolts.iter().map(|bolt| bolt.bolt.clone()).collect(),
         );
-        let entered = units.iter().map(|unit| (unit.id.clone(), AT.to_owned()));
-        let runs = Runs {
-            entered: entered.collect(),
-            ..Runs::default()
-        };
         standing.plan.bolts = bolts;
         standing.plan.units = units;
         Plan {
             drive: "local".into(),
             standing,
-            runs,
+            runs: Runs::default(),
             refused: BTreeSet::new(),
         }
     }
