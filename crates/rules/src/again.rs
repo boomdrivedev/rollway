@@ -155,43 +155,116 @@ impl Standing {
             && !(self.unanswered(unit).is_empty() && self.replaced(unit).is_empty())
     }
 
-    /// The command by which a member asks for the plan of each rule that `unit`
-    /// waits for, or none where a proposal waits in its repository, which is
-    /// answered first.
-    pub fn ask_for(&self, unit: &Unit) -> Option<String> {
+    /// What lets `unit`, which waits for planning, go on, by a command that is taken.
+    ///
+    /// Each version that the unit names and that was replaced gives the rule that is in
+    /// force in its place now, by [`Standing::newest`]. Where the host doesn't say
+    /// that, it gives the last rule that the amendments put in its place. Where one of
+    /// them has no rule that stands for the repository, no plan of the others lets the
+    /// unit start, so a drop alone does.
+    pub fn goes_on(&self, unit: &Unit) -> GoesOn {
         let mut proposals = self.proposals.iter();
         if proposals.any(|each| each.waits() && each.covers(&unit.repository)) {
-            return None;
+            return GoesOn::Proposal;
         }
         let amended = self.unanswered(unit).into_iter();
-        let pairs = amended.flat_map(|one| &one.amendment.claims);
-        let amended = pairs.map(|pair| &pair.claim);
-        let replaced = self.replaced(unit).into_iter();
-        let in_force = replaced.filter_map(|one| one.in_force.as_ref());
-        let rules: BTreeSet<&str> = amended.chain(in_force).map(|one| claim_name(one)).collect();
+        let pairs: Vec<_> = amended.flat_map(|one| &one.amendment.claims).collect();
+        let replaced = self.replaced(unit);
+        let stands_for = self.stands_for.get(&unit.repository);
+        let mut rules = BTreeSet::new();
+        let mut lost = BTreeSet::new();
+        for claim in &unit.claims {
+            let is_amended = pairs.iter().any(|pair| pair.replaces == *claim);
+            if !is_amended && !replaced.iter().any(|one| one.claim == *claim) {
+                continue;
+            }
+            let mut newest = self.newest.iter().flatten();
+            let told = newest.find(|one| one.claim == *claim);
+            let rule = match told.map(|one| one.in_force.as_ref()) {
+                Some(Some(rule)) if rule != claim => Some(rule),
+                Some(None) => None,
+                _ => Some(pairs.iter().fold(claim, |last, pair| {
+                    if pair.replaces == *last {
+                        &pair.claim
+                    } else {
+                        last
+                    }
+                })),
+            };
+            let rule = rule.map(|rule| claim_name(rule));
+            let stands = |rule: &&str| stands_for.is_none_or(|all| all.contains(*rule));
+            match rule.filter(stands) {
+                Some(rule) => rules.insert(rule),
+                None => lost.insert(claim_name(claim)),
+            };
+        }
+        if !lost.is_empty() {
+            return GoesOn::Drop {
+                command: format!("rollway drop --unit {}", self.named_as(unit)),
+                lost: lost.into_iter().map(str::to_owned).collect(),
+            };
+        }
         let rules: Vec<&str> = rules.into_iter().collect();
-        Some(format!(
+        GoesOn::Ask(format!(
             "rollway ask {} {}",
             unit.repository,
             rules.join(" ")
         ))
     }
+
+    /// `unit` as a command names it: its name, with its repository where a unit
+    /// in work of another has the same.
+    pub fn named_as(&self, unit: &Unit) -> String {
+        let mut others = self.plan.units.iter();
+        let is_shared = others.any(|each| {
+            each.in_work() && each.name == unit.name && each.repository != unit.repository
+        });
+        if is_shared {
+            format!("{} --repository {}", unit.name, unit.repository)
+        } else {
+            unit.name.clone()
+        }
+    }
+}
+
+/// What lets a unit that waits for planning go on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GoesOn {
+    /// The answer to the proposal that waits in its repository, which comes first.
+    Proposal,
+    /// The command by which a member asks for the plan of each rule that it waits for.
+    Ask(String),
+    /// The command that drops it, since no rule stands for its repository in the place
+    /// of `lost`, rules of it by their names.
+    Drop { command: String, lost: Vec<String> },
 }
 
 /// That the unit `id` of `standing` does not wait for planning, so that it can
 /// start. The refusal names the command that lets the unit go on.
 pub(crate) fn is_answered(standing: &Standing, id: &str) -> Result<(), Refusal> {
     match standing.plan.unit(id) {
-        Some(unit) if standing.waits_for_planning(unit) => Err(Refusal {
-            next: standing.ask_for(unit),
-            ..Refusal::new(
-                Rule::UnitWaitsForPlanning,
-                format!(
-                    "{} waits for planning, since a rule of it changed",
-                    unit_words(unit)
-                ),
-            )
-        }),
+        Some(unit) if standing.waits_for_planning(unit) => {
+            let mut words = format!(
+                "{} waits for planning, since a rule of it changed",
+                unit_words(unit)
+            );
+            let next = match standing.goes_on(unit) {
+                GoesOn::Proposal => None,
+                GoesOn::Ask(command) => Some(command),
+                GoesOn::Drop { command, lost } => {
+                    words.push_str(&format!(
+                        ", and no rule stands for {} in the place of {}",
+                        unit.repository,
+                        lost.join(" and ")
+                    ));
+                    Some(command)
+                }
+            };
+            Err(Refusal {
+                next,
+                ..Refusal::new(Rule::UnitWaitsForPlanning, words)
+            })
+        }
         _ => Ok(()),
     }
 }

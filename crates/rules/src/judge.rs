@@ -79,7 +79,7 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
         Act::SetParts(set) => parts::set_parts(standing, set),
-        Act::AnswerPart(answer) => parts::answer_part(standing, answer),
+        Act::AnswerPart(answer) => parts::answer_part(standing, answer).map(drop),
         Act::UnownBolt(unown) => unown_bolt(standing, unown),
     }
 }

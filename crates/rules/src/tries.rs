@@ -573,13 +573,16 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 }
 
 /// Drops each of `bolts` that is open and holds nothing to do and nothing
-/// merged, once a yes took units out of them.
-pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
+/// merged, once a yes took units out of them, and gives those that it dropped.
+pub(crate) fn drop_empty(standing: &mut Standing, bolts: BTreeSet<String>) -> Vec<String> {
+    let mut dropped = Vec::new();
     for bolt in bolts {
-        if is_empty(standing, bolt) {
-            drop_bolt(&mut standing.plan, bolt);
+        if is_empty(standing, &bolt) {
+            drop_bolt(&mut standing.plan, &bolt);
+            dropped.push(bolt);
         }
     }
+    dropped
 }
 
 /// Whether nothing of the open bolt `bolt` is left to do and nothing of it

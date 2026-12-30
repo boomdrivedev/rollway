@@ -76,3 +76,12 @@ signature, since it drops nothing: the unit waits for an answer
 `v1.WorkRemoved` is the signed act of a member who removes work that came
 back or never started. `rollway drop --unit` and `rollway drop --bolt` write
 it.
+
+On a drive with no cloud, `rollway drop --unit` also removes a started unit
+whose launch flume never confirmed. One write then holds two events: the end
+of the launch, `v1.WorkAttemptFinished` with the outcome `canceled`, which
+brings the unit back and carries no signature, and right after it the signed
+`v1.WorkRemoved`. The key signs once. A unit whose place flume holds needs
+`flume drop` first. Where flume makes a place for that launch later, the next
+run has flume drop it, and work that landed stands
+(`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged@fcbe02b90112`).
