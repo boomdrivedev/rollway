@@ -45,11 +45,13 @@ setup = "proto"
 require = [
   "#check-static",
   "#check-openspec",
-  "rollway:dist-x86_64-linux",
-  "rollway:dist-aarch64-linux",
-  "rollway:dist-aarch64-darwin",
-  "rules:dist-wasm",
-  "brief:dist-wasm",
+  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
+  # runs. Then they come back here, all together.
+  # "rollway:dist-x86_64-linux",
+  # "rollway:dist-aarch64-linux",
+  # "rollway:dist-aarch64-darwin",
+  # "rules:dist-wasm",
+  # "brief:dist-wasm",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
@@ -70,11 +72,13 @@ remote = "origin"
 require = [
   "#check-static",
   "#check-openspec",
-  "rollway:dist-x86_64-linux",
-  "rollway:dist-aarch64-linux",
-  "rollway:dist-aarch64-darwin",
-  "rules:dist-wasm",
-  "brief:dist-wasm",
+  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
+  # runs. Then they come back here, all together.
+  # "rollway:dist-x86_64-linux",
+  # "rollway:dist-aarch64-linux",
+  # "rollway:dist-aarch64-darwin",
+  # "rules:dist-wasm",
+  # "brief:dist-wasm",
 ]
 systems = ["macos-arm64"]
 trust = ["sessions", "forge"]
