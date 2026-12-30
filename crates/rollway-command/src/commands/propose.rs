@@ -80,20 +80,19 @@ pub(super) async fn drafted(
 
 /// Writes the events of `resolved`, judged at the head, and answers what they
 /// make or join, by `acts`, those of the store that it was resolved against.
-pub(super) async fn written(host: &Host, resolved: &Resolved, acts: &Acts) -> Outcome {
+async fn written(host: &Host, resolved: &Resolved, acts: &Acts) -> Outcome {
     let after = resolved.after.as_ref().map_err(Refusal::clone)?;
     host.store.write_all(&resolved.events).await?;
     answered(host, resolved, after, acts).await
 }
 
-/// The new proposal that the draft `text` of the place `place` makes against `standing`, whose head
+/// The new proposal that a person's draft `text` makes against `standing`, whose head
 /// `maker` read, with the clock and fresh ids of `host`, whatever waits: the
 /// rules refuse one for a repository of a proposal that waits. It writes
 /// nothing.
 pub(super) fn made(
     host: &mut Host,
     text: &str,
-    place: Option<&str>,
     standing: &Standing,
     maker: &Maker,
 ) -> Result<Resolved, Refused> {
@@ -102,7 +101,7 @@ pub(super) fn made(
         standing,
         maker,
         columns: &[],
-        place,
+        place: None,
         at: &at,
         ids: &mut *host.ids,
     };
