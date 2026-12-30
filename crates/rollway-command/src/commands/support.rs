@@ -30,6 +30,13 @@ use crate::store::open::{
 use crate::store::DriveStore;
 use crate::timber::script::Script;
 
+/// What flume says of a call that its host did not answer: that nothing answers
+/// on the host's socket, and that the host broke off.
+pub(super) const NO_ANSWERS: [&str; 2] = [
+    "flume host answers on no socket at /tmp/flume-501/host-0123456789.sock (No such file or directory (os error 2)); the host's service manager runs flume host",
+    "flume host was given the command and gave no answer, so whether it was done is not known: flume host closed the connection before its answer. Read flume status before you run it again",
+];
+
 pub(crate) use crate::ledger::given::a_key;
 pub(crate) use crate::store::tables::tests::{
     as_made, client_is, client_of, id, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
@@ -588,6 +595,17 @@ pub(crate) async fn removal(host: &Host, work: Value, launch: Value) -> Event {
     Event::read("v1.WorkRemoved", signed_by(&a_key(), args)).unwrap()
 }
 
+/// Starts the unit `only` of the bolt `the-bolt`, and merges it.
+pub(crate) async fn merges(host: &Host, only: &str) {
+    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
+    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
+    write(host, "v1.UnitStarted", started).await;
+    let merged = json!({
+        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
+    });
+    write(host, "v1.UnitMerged", merged).await;
+}
+
 /// Makes the proposal `0xa1` of the bolt `0xb1` with the unit `0xc1`, in the
 /// part of [`ADA`], who approves that part with her key; then the unit starts
 /// and merges, and the bolt closes.
@@ -610,13 +628,8 @@ pub(crate) async fn built(host: &Host) {
     let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
     write(host, "v1.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
 
-    let (branch, revision) = ("bolt/the-bolt", "b".repeat(40));
-    let started = json!({"unit": only, "place": PLACE, "branch": branch, "at": AT, "seq": 20});
-    write(host, "v1.UnitStarted", started).await;
-    let merged = json!({
-        "unit": only, "revision": revision, "branch": branch, "at": AT, "seq": 21,
-    });
-    write(host, "v1.UnitMerged", merged).await;
+    merges(host, &only).await;
+    let revision = "b".repeat(40);
     let closed = json!({"bolt": bolt, "branch": "main", "revision": revision, "at": AT});
     write(host, "v1.BoltClosed", closed).await;
 }

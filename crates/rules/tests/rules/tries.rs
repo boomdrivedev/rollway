@@ -7,14 +7,14 @@
 
 use std::collections::BTreeMap;
 
-use rollway_rules::act::{Work, WorkType};
+use rollway_rules::act::{Answer, Work, WorkType};
 use rollway_rules::records::{
     canceled_launches, ended_unit, End, Fact, Launched, OfLaunch, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
-    Due, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
+    Due, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -371,7 +371,8 @@ fn touched(does: &str, n: u8, bolt: u8) -> Value {
 }
 
 /// The plan once a yes to a later plan of `bolts` and `units`, whole or by
-/// its one part, is taken.
+/// its one part, is taken. What the rules say before it that it closes is what
+/// it then closes.
 fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: bool) -> Standing {
     let proposal = id(0xa1);
     takes(
@@ -394,7 +395,12 @@ fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: 
         "ProposalAnswered"
     };
     let yes = made(&standing, act, own, &maker()).unwrap();
+    let said =
+        [None, Some((Answer::Approved, None))].map(|answered| standing.closes(&proposal, answered));
     takes(&mut standing, &format!("v1.{act}"), yes);
+    let closed = standing.plan.bolts[0].state == BoltState::Dropped;
+    let closed: Vec<String> = closed.then(|| id(BOLT)).into_iter().collect();
+    assert_eq!(said, [closed.clone(), closed]);
     standing
 }
 
@@ -801,6 +807,121 @@ fn a_queued_unit_on_a_replaced_rule_has_no_start() {
                 takes(&mut standing.clone(), event, args);
             }
         }
+    }
+}
+
+/// What lets a unit go on that waits for planning: the ask for the rule in force in
+/// the place of each version that was replaced, and the drop where one of them has none
+/// that stands for the repository. What the host does not know tells nobody to drop work.
+#[test]
+fn what_lets_a_unit_that_waits_for_planning_go_on() {
+    const GREETING: &str = "a-greeting-names-its-reader";
+    const WELCOME: &str = "a-welcome-names-its-reader";
+    const WELCOME_5: &str = "a-welcome-names-its-reader@555555555555";
+    type Told<'a> = &'a [(&'a str, Option<&'a str>)];
+    let ask = |rules: &str| GoesOn::Ask(format!("rollway ask acme/atlas {rules}"));
+    let drop = |lost: &str| GoesOn::Drop {
+        command: "rollway drop --unit first".to_owned(),
+        lost: vec![lost.to_owned()],
+    };
+    let both = format!("{GREETING} {WELCOME}");
+    let superseded: Told = &[(GREETING_1, Some(WELCOME_4))];
+    let each_newer: Told = &[(GREETING_1, Some(GREETING_2)), (WELCOME_4, Some(WELCOME_5))];
+    let (one, two) = (&[GREETING_1][..], &[GREETING_1, WELCOME_4][..]);
+    for (named, claims, newest, stands, amended, expected) in [
+        (
+            "superseded",
+            one,
+            superseded,
+            Some(&[WELCOME][..]),
+            true,
+            ask(WELCOME),
+        ),
+        (
+            "not known what stands",
+            one,
+            superseded,
+            None,
+            true,
+            ask(WELCOME),
+        ),
+        (
+            "binds others alone",
+            one,
+            superseded,
+            Some(&[GREETING][..]),
+            true,
+            drop(GREETING),
+        ),
+        (
+            "never tried",
+            one,
+            superseded,
+            Some(&[][..]),
+            false,
+            drop(GREETING),
+        ),
+        (
+            "nothing in force",
+            one,
+            &[(GREETING_1, None)][..],
+            None,
+            true,
+            drop(GREETING),
+        ),
+        (
+            "not known what is in force",
+            one,
+            &[][..],
+            None,
+            true,
+            ask(GREETING),
+        ),
+        (
+            "two rules",
+            two,
+            each_newer,
+            Some(&[GREETING, WELCOME][..]),
+            true,
+            ask(&both),
+        ),
+        (
+            "one of two",
+            two,
+            each_newer,
+            Some(&[GREETING][..]),
+            true,
+            drop(WELCOME),
+        ),
+    ] {
+        let mut standing = ended("dropped");
+        takes(&mut standing, RETRY, retry(FIRST, 1, None));
+        let given = on_rules(claims, newest);
+        standing.plan.units[0].claims = given.plan.units[0].claims.clone();
+        standing.newest = given.newest;
+        if let Some(rules) = stands {
+            let rules = rules.iter().map(|&rule| rule.to_owned()).collect();
+            standing.stands_for.insert("acme/atlas".to_owned(), rules);
+        }
+        if amended {
+            let amendment = json!({
+                "id": id(0x61), "follows": null, "made_by": PLACE,
+                "claims": [{"claim": GREETING_2, "replaces": GREETING_1}],
+                "words": "The new words.", "change": "What to change.",
+            });
+            let amendment = serde_json::from_value(amendment).unwrap();
+            let launch = launch_id(DRIVE, WorkType::Unit, &id(FIRST), 1);
+            standing.amended = vec![AmendedTry { launch, amendment }];
+        }
+        let unit = &standing.plan.units[0];
+        assert!(standing.waits_for_planning(unit), "{named}");
+        let goes_on = standing.goes_on(unit);
+        assert_eq!(goes_on, expected, "{named}");
+        let refused = refusal(&standing, STARTED, start_of(FIRST, 2, OF_BOLT));
+        let (GoesOn::Ask(command) | GoesOn::Drop { command, .. }) = goes_on else {
+            panic!("{named}: no proposal waits");
+        };
+        assert_eq!(refused.next, Some(command), "{named}");
     }
 }
 

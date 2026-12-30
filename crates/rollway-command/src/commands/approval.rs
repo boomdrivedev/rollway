@@ -414,18 +414,24 @@ mod tests {
             assert!(refused.contains("--artifact"), "{refused}");
             assert_eq!(keys.asked(), []);
 
-            // Main is taken in once more, so the head moves in a moment.
-            {
-                let mut state = world.0.lock().unwrap();
-                state.no_head = false;
-                state.head = Some(HEAD);
-                state.take = json!({"number": 2, "state": "open"});
+            // Main is taken in for the first time, where the branch still
+            // stands at its last landing, or once more: the head moves in a
+            // moment.
+            for (number, head) in [(1, SECOND), (2, HEAD)] {
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.no_head = false;
+                    state.head = Some(head);
+                    state.take = json!({"number": number, "state": "open"});
+                }
+                let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
+                let refused = words(refused.await.unwrap_err());
+                assert!(refused.contains("main is being taken into"), "{refused}");
+                assert!(refused.contains("approve the bolt after it"), "{refused}");
+                assert!(!refused.contains("--artifact"), "{refused}");
+                assert_eq!(keys.asked(), []);
+                assert_eq!(approved(&host, &bolt).await, None);
             }
-            let refused = approve(&mut host, "the-bolt", None, None, Some(&path));
-            let refused = words(refused.await.unwrap_err());
-            assert!(refused.contains("main is being taken into"), "{refused}");
-            assert!(!refused.contains("--artifact"), "{refused}");
-            assert_eq!(keys.asked(), []);
 
             {
                 let mut state = world.0.lock().unwrap();

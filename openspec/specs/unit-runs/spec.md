@@ -302,7 +302,7 @@ Where a started unit's place ended and Rollway holds no run for that end, each p
 
 ### Requirement: A unit that flume does not start stops no other
 
-Where flume refuses to run a unit, also since no lock records its kind or since flume does not know an option of the launch, the unit SHALL come back, and the answer SHALL name it with flume's words and the command that locks the kind, where that is why. Where flume did not run, broke or gave no answer, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. Rollway SHALL go on to the next unit whose turn has come.
+Where flume refuses to run a unit, also since no lock records its kind or since flume does not know an option of the launch, the unit SHALL come back, and the answer SHALL name it with flume's words and the command that locks the kind, where that is why. Rollway SHALL go on to the next unit whose turn has come.
 
 #### Scenario: A bolt whose branch does not stand
 
@@ -314,10 +314,24 @@ Where flume refuses to run a unit, also since no lock records its kind or since 
 - **WHEN** flume refuses a unit's launch because no lock records its kind, a person locks it, and another pass runs
 - **THEN** the first answer says that the unit came back, with flume's words and the command that locks the kind, the second pass asks flume for nothing of it, and a pass after `rollway retry` starts it by the id of a second try
 
+### Requirement: A unit whose launch got no answer stays started
+
+Where flume did not run, broke or gave no answer, or says that its host was not reached, did not run the launch or gave no answer, the unit SHALL stay started, the answer SHALL name it with why, and each later pass SHALL ask for the same launch again. A follow SHALL make that pass by itself, also where nothing else runs. Rollway SHALL go on to the next unit whose turn has come.
+
 #### Scenario: A flume that did not run
 
 - **WHEN** flume does not run at a unit's launch, and runs at the next pass
 - **THEN** no end is written, the first answer names the unit as not started with why, and the next pass asks by the same id and starts it
+
+#### Scenario: A flume whose host broke off
+
+- **WHEN** flume answers a unit's launch with exit 1 and the reason that its host was given the command and gave no answer, or that its host answers on no socket, and takes the launch at the next pass
+- **THEN** no end is written, the first answer names the unit as not started with flume's words, and the next pass asks by the same id and starts it
+
+#### Scenario: A follow whose launch gets no answer
+
+- **WHEN** flume's host does not answer the one launch of a follow, and nothing else runs
+- **THEN** the follow says once that the unit is not started, with flume's words, and asks by the same id until flume takes the launch
 
 ### Requirement: Each launch is asked for by the plan as it stands then
 
@@ -523,7 +537,7 @@ The launch of a bolt's place SHALL give flume an id. A pass SHALL ask for the bo
 
 ### Requirement: The head of a bolt's branch is the one that flume gives now
 
-A pass SHALL take the head from flume's status of the bolt's place, where a landing in flume's store, flume's newest take of the base or the newest ask names that commit. Where flume gives no head, or gives one that none names while a take is under way, the bolt SHALL wait, SHALL say which of the two it is, and SHALL NOT be asked for.
+A pass SHALL take the head from flume's status of the bolt's place, where a landing in flume's store, flume's newest take of the base or the newest ask names that commit. Where flume gives no head, or a take of the base is under way, the first one too, the bolt SHALL wait, SHALL say which of the two it is, and SHALL NOT be asked for.
 
 #### Scenario: Main taken in after the last unit
 
@@ -537,7 +551,7 @@ A pass SHALL take the head from flume's status of the bolt's place, where a land
 
 #### Scenario: Main being taken in
 
-- **WHEN** flume's status gives a head that nothing names, and a take of main is under way
+- **WHEN** a take of main into the branch is under way, whether or not a landing names the head that flume's status gives, and flume says of the place that it waits on no caller
 - **THEN** no merge is asked for, and the pass says that main is being taken in and names no policy
 
 #### Scenario: A head that flume does not say
@@ -549,6 +563,29 @@ A pass SHALL take the head from flume's status of the bolt's place, where a land
 
 - **WHEN** flume's store ends a bolt's place landed, at a commit that no ask names
 - **THEN** the bolt closes at that landing, and nothing is asked for again
+
+### Requirement: An auto bolt's merge is asked for only at a head that holds its units' work
+
+A pass SHALL ask for the merge of a bolt that is not manual only at a commit that holds each commit at which a unit of the bolt landed, as git says in the host's clone. Else the bolt SHALL wait, and SHALL name each unit whose work the branch lacks. Where git does not answer, the bolt SHALL wait and SHALL say so. An approver judges the head of a manual bolt.
+
+#### Scenario: A branch set back to an earlier landing
+
+- **WHEN** the units `first` and `second` of an auto bolt have landed, and its branch stands at the landing of `first`, which lacks that of `second`
+- **THEN** no merge is asked for, and each pass says that the branch lacks the work of `second`
+
+#### Scenario: A branch that holds the work again
+
+- **WHEN** flume then gives the landing of `second` as the head
+- **THEN** the next pass asks for the merge at that commit
+
+### Requirement: A follow waits 30 minutes for a head
+
+A follow in which nothing is at work but bolts that wait for the head of their branch SHALL end with exit 1 once each has waited for 30 minutes, and SHALL say why each waits and which command follows again. While it waits, it SHALL make a pass where flume gives another head or another take, and else once a minute.
+
+#### Scenario: A take that never ends
+
+- **WHEN** a take of main into the branch of a bolt whose units have ended stays under way, and nothing else is at work
+- **THEN** the follow ends with exit 1 after 30 minutes, says that main is being taken in, names no policy, and asks for no merge
 
 ### Requirement: A head that flume names nothing for waits for a person
 
@@ -566,17 +603,26 @@ Where the branch stands at a commit that no landing, no take and no ask names, a
 
 ### Requirement: A head that nothing names for a moment asks nobody
 
-A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, and until then SHALL wait and look again. A single pass SHALL wait where flume's newest take was withdrawn or refused, since a newer one can follow it, and SHALL name the follow. Neither SHALL wait where an approval of a manual bolt names the commit.
+A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, or for six minutes where flume's newest take was withdrawn or refused, and until then SHALL wait and look again. Each look that finds a take under way SHALL begin that time anew. It SHALL NOT wait where an approval of a manual bolt names the commit.
 
 #### Scenario: A take that a newer one replaces
 
-- **WHEN** flume holds the newest take of main as withdrawn, a follow with nothing else to run looks, and flume reads the newer take 20 seconds later
-- **THEN** the follow goes on, names no policy, and asks for the merge once that take landed
+- **WHEN** flume holds the newest take of main as withdrawn, a follow with nothing else to run looks, flume reads the newer take 20 seconds later, and the same happens once more some minutes later
+- **THEN** the follow goes on, names no policy, and asks for the merge once the last take landed
 
 #### Scenario: A take that stays withdrawn
 
-- **WHEN** the newest take of main stays withdrawn for longer than 60 seconds, and nothing names the head
+- **WHEN** the newest take of main stays withdrawn for longer than six minutes, and nothing names the head
 - **THEN** the follow ends with exit 1, naming the commit to look at and the command
+
+### Requirement: A single pass leaves a replaced take to the follow
+
+Where nothing names the head and flume's newest take was withdrawn or refused, a single pass SHALL wait, since a newer take can follow it, and SHALL name the follow. It SHALL NOT wait where an approval of a manual bolt names the commit.
+
+#### Scenario: A single pass at a withdrawn take
+
+- **WHEN** a single pass runs while flume holds the newest take of main as withdrawn, and nothing names the head
+- **THEN** no merge is asked for, and the pass names the follow and no policy
 
 ### Requirement: An ask that found another head is made at the new one
 
@@ -733,7 +779,7 @@ Where an account's `host.toml` attaches the drive's store of Rollway to the clou
 
 ### Requirement: A pass that cannot read flume first does nothing
 
-Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, the starts SHALL stand, and the answer SHALL give each unit that flume launched as started, and flume's words once. The next pass SHALL read again. With `--follow`, a read that gets no answer in time SHALL be asked again instead.
+Where flume does not answer the first read of a pass, or refuses it, `rollway run` SHALL be refused with flume's words, and SHALL ask for no launch and write nothing. Where the read after the launches fails, the starts SHALL stand, and the answer SHALL give each unit that flume launched as started, and flume's words once. The next pass SHALL read again.
 
 #### Scenario: flume does not answer
 
@@ -745,10 +791,19 @@ Where flume does not answer the first read of a pass, or refuses it, `rollway ru
 - **WHEN** flume takes a unit's launch and refuses the read after it
 - **THEN** the answer gives the unit as started with a null number, and flume's words, and the next pass asks for no second launch
 
+### Requirement: A follow asks again where flume does not answer its first read
+
+With `--follow`, a read that gets no answer in time SHALL be asked again, and SHALL not refuse the follow. Where flume says at a follow's first read that its host is not up, the follow SHALL say so once with flume's words, and SHALL ask again every 30 seconds, for as long as it does where flume stays silent.
+
 #### Scenario: A follow whose first read is slow
 
 - **WHEN** flume gives no answer in time to the first read of a follow, and answers the next
 - **THEN** the follow is not refused, and its next pass does what is due
+
+#### Scenario: A follow that begins before flume is up
+
+- **WHEN** flume says at a follow's first reads that its host answers on no socket, and answers a later one
+- **THEN** the follow says so once, and starts what is due once flume answers
 
 ### Requirement: The store is shut while flume works
 
@@ -1178,6 +1233,15 @@ An amendment of an ended try that is refused for `follows`, `claims` or `made_by
 - **WHEN** the one amendment of an ended try names no planning run of the drive, and a member tries the unit again
 - **THEN** the next pass starts the unit
 
+### Requirement: An amendment to a version that nobody accepted holds no unit back
+
+An amendment of an ended try whose version Boom answers that it does not hold, or holds as proposed, SHALL be refused for `claims`, and SHALL NOT have its unit wait for planning. Where Boom gives no answer, the unit SHALL wait.
+
+#### Scenario: An amendment to a version that nobody accepted
+
+- **WHEN** the one amendment of an ended try names a version that Boom does not hold, or holds as proposed, and a member tries the unit again
+- **THEN** the next pass starts the unit
+
 ### Requirement: A pass reads again whether a unit waits for planning
 
 Each read of the plan in a pass SHALL say anew which units wait for planning. A unit that was due and waits for planning by the time that its start is written SHALL NOT start, and the pass SHALL say that it waits for planning. A follow that ends SHALL say it too of each such unit that is left.
@@ -1602,7 +1666,7 @@ Once flume's store holds the launch that a bolt's start names, and did not refus
 
 ### Requirement: A bolt's start whose launch flume does not hold is asked for again
 
-A pass SHALL ask flume for the place of each open bolt whose start names a launch that flume's store does not hold, by the same id and from the branch that the start holds, before it starts a unit of the bolt. It SHALL write no second start. Where flume did not run or gave no answer, the bolt SHALL stay started, and the answer SHALL name it as not started, with why.
+A pass SHALL ask flume for the place of each open bolt whose start names a launch that flume's store does not hold, by the same id and from the branch that the start holds, before it starts a unit of the bolt. It SHALL write no second start. Where flume did not run or gave no answer, or says that its host was not reached, did not run the launch or gave no answer, the bolt SHALL stay started, and the answer SHALL name it as not started, with why.
 
 #### Scenario: A stop between a bolt's start and the ask
 
@@ -1613,6 +1677,11 @@ A pass SHALL ask flume for the place of each open bolt whose start names a launc
 
 - **WHEN** flume makes a bolt's place, and the pass is stopped before it gets the answer
 - **THEN** the next pass finds the launch in flume's store, asks for none, and starts the bolt's first unit
+
+#### Scenario: A flume whose host broke off at a bolt's launch
+
+- **WHEN** flume answers a bolt's launch with exit 1 and the reason that its host was given the command and gave no answer, or that its host answers on no socket, and takes the launch at the next pass
+- **THEN** no end is written, the first answer names the bolt as not started with flume's words, and the next pass asks by the same id and starts it
 
 #### Scenario: A flume that did not run at a bolt's launch
 

@@ -1784,6 +1784,127 @@ mod tests {
         }
     }
 
+    /// The line of a sheet under a bolt that the yes closes.
+    const CLOSES: &str = "Your yes closes this bolt: nothing of it is left.";
+
+    /// The bolt `0xb1`, open, with the unit `0xc1` and, where `beside`, the
+    /// unit `0xc2`, and the waiting plan `0xa2`, which makes the bolt `0xb2`
+    /// with the unit `0xc3`.
+    async fn an_open_bolt_and_a_plan(host: &Host, beside: bool) -> String {
+        let (bolt, other) = (id(0xb1), id(0xb2));
+        let mut units = vec![unit(&id(0xc1), Some(&bolt), "first", &[])];
+        units.extend(beside.then(|| unit(&id(0xc2), Some(&bolt), "second", &[])));
+        support::approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        let units = [unit(&id(0xc3), Some(&other), "third", &[])];
+        support::made(host, &id(0xa2), &[made_bolt(&other, "other-bolt")], &units).await;
+        id(0xa2)
+    }
+
+    /// The bolts of the JSON of the sheet of `host`'s one waiting plan that
+    /// the yes closes.
+    async fn closes(host: &mut Host) -> Value {
+        let sheet = crate::commands::show::show(host, None, false).await;
+        sheet.unwrap().json["closes"].clone()
+    }
+
+    /// A plan that drops the only unit of an open bolt, or moves it out: the
+    /// sheet names the bolt before the key signs, and says that the yes closes
+    /// it in place of that it goes to main. A bolt that keeps a unit, queued or
+    /// merged, gets no such line.
+    #[test]
+    fn the_sheet_names_each_bolt_that_the_yes_closes() {
+        let first = id(0xc1);
+        let drops = json!({"act": "drop", "unit": first});
+        let moves = json!({"act": "move", "unit": first, "bolt": id(0xb2)});
+        for (change, second, is_closed) in [
+            (&drops, None, true),
+            (&moves, None, true),
+            (&drops, Some("queued"), false),
+            (&moves, Some("queued"), false),
+            (&drops, Some("merged"), false),
+            (&moves, Some("merged"), false),
+        ] {
+            let change = change.clone();
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let plan = an_open_bolt_and_a_plan(&host, second.is_some()).await;
+                if second == Some("merged") {
+                    support::merges(&host, &id(0xc2)).await;
+                }
+                support::a_member_changes(&host, &plan, change).await;
+                let expected = if is_closed {
+                    json!([{"bolt": id(0xb1), "name": "the-bolt"}])
+                } else {
+                    json!([])
+                };
+                assert_eq!(closes(&mut host).await, expected);
+
+                let yes = Answering::Approve;
+                let given = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+                given.unwrap();
+                let told = flat(&keys.told());
+                assert_eq!(told.contains(CLOSES), is_closed, "{told}");
+                if is_closed {
+                    let (_, under) = told.split_once("open bolt the-bolt").unwrap();
+                    let (of_bolt, _) = under.split_once(CLOSES).unwrap();
+                    assert!(!of_bolt.contains("goes to main"), "{told}");
+                    assert_eq!(told.matches("goes to main").count(), 1, "{told}");
+                }
+                let (standing, _) = host.store.read().await.unwrap();
+                let state = standing.plan.bolt(&id(0xb1)).unwrap().state;
+                assert_eq!(state == BoltState::Dropped, is_closed);
+            });
+        }
+    }
+
+    /// A plan of two parts, of which `ADA`'s drops the only unit of an open
+    /// bolt: the sheet says it of the yes to that part, though the other part
+    /// still waits. The other part's sheet says it only where its yes comes
+    /// last, and so makes the change. No sheet says of the bolt that it goes to
+    /// main, and a drop that makes the change says that the drop closes it.
+    #[test]
+    fn the_sheet_says_of_the_answered_part_what_it_closes() {
+        const DROP_CLOSES: &str = "Your drop closes this bolt: nothing of it is left.";
+        let (ada, sam) = (Some(ADA), Some(SAM));
+        for (approved, answering, part, says) in [
+            (None, Answering::Approve, ada, Some(CLOSES)),
+            (None, Answering::Approve, sam, None),
+            (sam, Answering::Approve, ada, Some(CLOSES)),
+            (ada, Answering::Approve, sam, Some(CLOSES)),
+            (ada, Answering::Drop, sam, Some(DROP_CLOSES)),
+            (None, Answering::Drop, ada, None),
+            (None, Answering::SendBack, ada, None),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let plan = an_open_bolt_and_a_plan(&host, false).await;
+                let drops = json!({"act": "drop", "unit": id(0xc1)});
+                support::a_member_changes(&host, &plan, drops).await;
+                let parts = json!([
+                    {"owner": ADA, "intents": [], "bolts": [id(0xb1)], "units": [id(0xc1)]},
+                    {"owner": SAM, "intents": [], "bolts": [id(0xb2)], "units": [id(0xc3)]},
+                ]);
+                let set = json!({"proposal": plan, "change": 1, "parts": parts, "at": AT});
+                support::write(&host, "v1.ProposalPartsSet", set).await;
+                let key = Some(path.as_path());
+                if approved.is_some() {
+                    let yes = Answering::Approve;
+                    let given = answer(&mut host, yes, None, approved, None, key, false).await;
+                    given.unwrap();
+                }
+                let before = keys.told().len();
+                let given = answer(&mut host, answering, None, part, None, key, false).await;
+                given.unwrap();
+                let told = flat(&keys.told()[before..]);
+                let said = [CLOSES, DROP_CLOSES]
+                    .into_iter()
+                    .find(|line| told.contains(line));
+                assert_eq!(said, says, "{approved:?} {part:?} {told}");
+                assert_eq!(told.matches("goes to main").count(), 1, "{told}");
+            });
+        }
+    }
+
     /// How flume gives the place of a dropped bolt's name.
     #[derive(Clone, Copy, Debug, PartialEq)]
     enum Holds {

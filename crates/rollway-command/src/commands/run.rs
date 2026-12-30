@@ -247,6 +247,7 @@ pub(super) async fn pass(
         runs,
         refused: BTreeSet::new(),
         in_force: None,
+        stands_for: BTreeMap::new(),
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -341,6 +342,14 @@ pub(super) async fn pass(
         }
     }
 
+    // Read after the pass wrote the merges that it took.
+    let standing = &plan.standing.plan;
+    let mut open = standing.bolts.iter().filter(|bolt| bolt.is_open());
+    bolts.merged = if open.any(|bolt| standing.has_ended_units(&bolt.bolt)) {
+        Some(host.store.reading(|reading| reading.merged_units()).await)
+    } else {
+        None
+    };
     let mut places = bolts.known(host, &plan.standing, &plan.runs, clones);
     let to = (&*host, recipient);
     let any = start_bolts(to, &mut plan, clones, bolts, &mut places, &mut pass).await;
@@ -434,6 +443,7 @@ pub(super) async fn pass(
                 .for_each(|place| place.stage = BoltStage::MergeRequested);
         }
     }
+    bolts.end();
     // A follow looks at each again, and the next pass goes on by what it finds.
     for place in &mut places {
         if bolts.headless.contains(&place.bolt) {
@@ -794,6 +804,9 @@ pub(super) struct Plan {
     /// Which versions are in force, as Boom said it to the pass, or none before it
     /// was asked.
     pub(super) in_force: Option<InForce>,
+    /// The rules that stand for each repository with a unit that waits for planning,
+    /// by the repository, or none where Boom was asked and did not say it.
+    pub(super) stands_for: BTreeMap<String, Option<BTreeSet<String>>>,
 }
 
 /// Why flume is not asked for a bolt that was due.
@@ -991,6 +1004,25 @@ impl Plan {
         self.standing.amended = amended;
         let newest = self.in_force.as_ref().map(|said| said.newest.clone());
         self.standing.newest = newest;
+        let stands_for = self.stands_for.iter();
+        let stands_for = stands_for.filter_map(|(of, rules)| Some((of.clone(), rules.clone()?)));
+        self.standing.stands_for = stands_for.collect();
+    }
+
+    /// Asks Boom which rules stand for each repository with a unit that waits for
+    /// planning, once for each until a newer version is in force.
+    fn ask_what_stands(&mut self, run: &dyn Run) {
+        let is_silent = |said: &InForce| said.silent.is_some();
+        if self.in_force.as_ref().is_some_and(is_silent) {
+            return;
+        }
+        for repository in amendments::waits_for_an_ask(&self.standing) {
+            if !self.stands_for.contains_key(&repository) {
+                let rules = boom::rules_for(run, &repository, &self.drive);
+                self.stands_for.insert(repository, rules.ok());
+            }
+        }
+        self.amended();
     }
 
     /// Asks Boom which version is in force in the place of each of `named`, and has
@@ -998,6 +1030,7 @@ impl Plan {
     /// Boom did not answer, the pass asks no more, and none of them is known.
     fn ask_boom(&mut self, run: &dyn Run, named: BTreeSet<String>) {
         let known = self.in_force.get_or_insert_default();
+        let before = known.newest.clone();
         known.newest.retain(|one| !named.contains(&one.claim));
         known.unread.retain(|claim, _| !named.contains(claim));
         if let Some(why) = &known.silent {
@@ -1005,11 +1038,15 @@ impl Plan {
             known.unread.extend(unread);
         } else {
             let said = boom::in_force(run, &named, &self.drive);
+            if said.newest.iter().any(|one| !before.contains(one)) {
+                self.stands_for.clear();
+            }
             known.newest.extend(said.newest);
             known.unread.extend(said.unread);
             known.silent = said.silent;
         }
         self.amended();
+        self.ask_what_stands(run);
     }
 
     /// Whether the pass has asked Boom for what is in force in the place of `claim`.
@@ -1438,6 +1475,7 @@ impl Plan {
             let mut named = amendments::named_by_queued(&self.standing);
             named.retain(|claim| !self.has_asked(claim));
             if named.is_empty() {
+                self.ask_what_stands(&*host.run);
                 return Ok(());
             }
             self.ask_boom(&*host.run, named);
@@ -2059,6 +2097,7 @@ pub(super) mod tests {
             runs: Runs::default(),
             refused: BTreeSet::new(),
             in_force: None,
+            stands_for: BTreeMap::new(),
         }
     }
 
@@ -4239,6 +4278,36 @@ mod again {
         }
     }
 
+    /// flume says that its host was not reached, or broke off at the launch: that
+    /// is no refusal, so no end is written, the unit stays started and is named
+    /// with flume's words, and the next pass asks by the same id.
+    #[test]
+    fn a_launch_that_flume_did_not_answer() {
+        for why in support::NO_ANSWERS {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, flume) = planned(&kit, &[]).await;
+                answers(&flume, 1, "first", refused(why));
+                flume.holds(5, 5, &[]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["not_started"][0]["name"], "first");
+                assert_eq!(answer.json["not_started"][0]["why"], why);
+                assert_eq!(answer.json["came_back"], json!([]));
+                assert_eq!(state(&host, 1).await, UnitState::Started);
+                let written = events(&kit).await;
+                let mut names = written.iter().map(|(name, _)| name);
+                assert!(!names.any(|name| name == "v1.WorkAttemptFinished"));
+
+                let flume = next(&mut host);
+                holds_the_bolt(&flume);
+                answers(&flume, 1, "first", took(PLACE));
+                flume.holds(5, 20, &[launch_of_first()]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(answer.json["started"][0]["name"], "first");
+                assert_eq!(count_of_starts(&kit).await, 2);
+            });
+        }
+    }
+
     /// A person launched a place of the unit's repository, kind and name: the
     /// unit's own launch is asked for, and refused for that place, so the unit
     /// comes back with flume's words. The place's landing is not the unit's.
@@ -4595,6 +4664,34 @@ mod of_bolts {
             assert_eq!(flume.asked()[2], "launch the-bolt");
             assert_eq!(count_of(&kit).await, (1, 0));
         });
+    }
+
+    /// flume says that its host was not reached, or broke off at the launch: no
+    /// end is written, the bolt stays started and is named with flume's words,
+    /// and the next pass asks by the same id.
+    #[test]
+    fn a_bolts_launch_that_flume_did_not_answer() {
+        for why in support::NO_ANSWERS {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, flume) = planned(&kit, &[]).await;
+                let launch = launch_of_bolt(1, 1);
+                flume.launch_bolt(("the-bolt", "main"), &launch, refused(why));
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(the_change(&answer), ("not_started", why));
+                assert_eq!(count_of(&kit).await, (1, 0));
+                assert!(held(&host).await.started);
+
+                let flume = next(&mut host);
+                flume.holds(0, 5, &[]);
+                flume.clones(Some(CLONE));
+                flume.launch_bolt(("the-bolt", "main"), &launch, took(OTHER));
+                takes_first(&flume);
+                flume.holds(5, 21, &[]);
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(the_change(&answer), ("started", ""));
+                assert_eq!(count_of(&kit).await, (1, 0));
+            });
+        }
     }
 
     /// The host over the plan of [`one_unit`], and a flume that goes on as its

@@ -76,6 +76,20 @@ pub fn head(run: &dyn Run, folder: &Path, branch: &str) -> Option<String> {
     head.lines().next().map(str::to_owned)
 }
 
+/// Whether the commit `head` holds each commit of `landings`, by the clone at
+/// `folder`; none where git gives no answer, as where the clone lacks one of
+/// them.
+pub fn holds(run: &dyn Run, folder: &Path, head: &str, landings: &[&str]) -> Option<bool> {
+    if landings.is_empty() {
+        return Some(true);
+    }
+    let mut arguments = vec!["rev-list", "--max-count=1"];
+    arguments.extend(landings);
+    arguments.extend(["--not", head, "--"]);
+    let past = asked(run, folder, "git rev-list", &arguments)?;
+    Some(past.trim().is_empty())
+}
+
 /// What git prints for `arguments` in `folder`, or none where it does not
 /// run, does not end in time, fails, or prints more than a call keeps.
 fn asked(run: &dyn Run, folder: &Path, what: &str, arguments: &[&str]) -> Option<String> {
@@ -201,6 +215,23 @@ mod tests {
         let since = |base: &str| repository.since(None, base);
         assert_eq!(since("bolt/b").unwrap(), ["feat: say hello"]);
         assert_eq!(since("bolt/unknown"), None);
+    }
+
+    /// A branch set back to its first landing holds that one and not the
+    /// second, and git does not answer for a commit that the clone lacks.
+    #[test]
+    fn the_landings_that_a_head_holds() {
+        let repository = Repository::new();
+        let first = repository.commits("feat: first");
+        let second = repository.commits("feat: second");
+        let holds = |head: &str, landings: &[&str]| {
+            super::holds(&repository.run, repository.folder.path(), head, landings)
+        };
+        assert_eq!(holds(&second, &[&first, &second]), Some(true));
+        assert_eq!(holds(&first, &[&first]), Some(true));
+        assert_eq!(holds(&first, &[&first, &second]), Some(false));
+        assert_eq!(holds(&first, &[]), Some(true));
+        assert_eq!(holds(&first, &[&"a".repeat(40)]), None);
     }
 
     #[test]
