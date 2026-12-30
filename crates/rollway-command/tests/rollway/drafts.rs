@@ -1,18 +1,22 @@
 //! The draft's table of cases: each case of `tests/drafts/` is a standing, how
 //! many events the store's log holds, a place and a draft,
-//! `{ "standing", "count", "place", "draft" }`, and its snapshot under
-//! `snapshots/` holds the arguments of the `v1.ProposalMade` that the draft
-//! gives, with ids from a counter and a fixed moment, or the refusal's
-//! words: the draft's, the schema's, or the rules' as they judge the act
-//! against the standing
-//! (wrong-input-is-one-table-of-cases-for-each-input). A draft that is a
+//! `{ "standing", "count", "place", "draft" }`, and where a proposal of the
+//! standing waits, who made it and each of its changes, `waiting`. Its snapshot
+//! under `snapshots/` holds the arguments of the `v1.ProposalMade` that the
+//! draft gives, with ids from a counter and a fixed moment, or of a draft that
+//! joins a waiting proposal each of its events; or the refusal's words: the
+//! draft's, the schema's, or the rules' as they judge each event against the
+//! standing (wrong-input-is-one-table-of-cases-for-each-input). A draft that is a
 //! string is given as it is, so that a case can hold text that is no JSON.
 //! A case with no standing is read against an empty plan.
 
 use rollway_command::draft::{self, Against};
-use rollway_rules::{verdict, Act, Standing, Verdict};
+use rollway_command::store::tables::ProposalColumns;
+use rollway_rules::joining::ChangeMaker;
+use rollway_rules::signed::{Maker, ReadUpTo};
+use rollway_rules::{Proposal, Standing};
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The moment that each case's proposal is made at.
 const AT: &str = "2026-12-11T09:00:00Z";
@@ -22,13 +26,50 @@ const AT: &str = "2026-12-11T09:00:00Z";
 struct Case {
     #[serde(default)]
     standing: Standing,
+    #[serde(default)]
+    waiting: Vec<Waiting>,
     count: u64,
     place: Option<String>,
     draft: Value,
 }
 
-/// What a case gives: the arguments of the proposal that the rules take,
-/// pretty, or `refused` and why.
+/// Who made a proposal of the standing and each of its changes, in their
+/// order.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Waiting {
+    proposal: String,
+    place: Option<String>,
+    #[serde(default)]
+    changes: Vec<Made>,
+}
+
+/// Who made a change: a place or none, and whether a member signed it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Made {
+    place: Option<String>,
+    signed: bool,
+}
+
+impl Waiting {
+    fn columns(&self) -> ProposalColumns {
+        let makers = (1..).zip(&self.changes).map(|(number, made)| ChangeMaker {
+            number,
+            place: made.place.clone(),
+            signed: made.signed,
+        });
+        ProposalColumns {
+            proposal: self.proposal.clone(),
+            place: self.place.clone(),
+            makers: makers.collect(),
+            ..ProposalColumns::default()
+        }
+    }
+}
+
+/// What a case gives: the arguments of the proposal that the rules take, or
+/// each event where a proposal waits, pretty, or `refused` and why.
 fn answer(case: &Case) -> String {
     let text = match &case.draft {
         Value::String(text) => text.clone(),
@@ -39,29 +80,46 @@ fn answer(case: &Case) -> String {
         counter += 1;
         Ok(format!("{counter:032x}"))
     };
+    let maker = Maker {
+        drive: "local".to_owned(),
+        read_up_to: ReadUpTo {
+            number: case.count,
+            head: "0".repeat(64),
+        },
+        signers_last_act: None,
+    };
+    let columns: Vec<ProposalColumns> = case.waiting.iter().map(Waiting::columns).collect();
     let against = Against {
         standing: &case.standing,
-        count: case.count,
+        maker: &maker,
+        columns: &columns,
         place: case.place.as_deref(),
         at: AT,
         ids: &mut ids,
     };
-    let event = match draft::proposal(&text, against) {
-        Ok(event) => event,
+    let resolved = match draft::resolved(&text, against) {
+        Ok(resolved) => resolved,
         Err(words) => return format!("refused: {words}"),
     };
-    let act = Act::from_event(event.name(), event.args()).expect("a proposal made is an act");
-    match verdict(&case.standing, &act) {
-        Verdict::Taken(_) => serde_json::to_string_pretty(&event.args()).unwrap(),
-        Verdict::Refused(refusal) => format!(
+    if let Err(refusal) = resolved.after {
+        return format!(
             "refused under {}: {}",
             serde_json::to_value(refusal.rule)
                 .unwrap()
                 .as_str()
                 .unwrap(),
             refusal.words
-        ),
+        );
     }
+    let events = resolved.events;
+    if !case.standing.proposals.iter().any(Proposal::waits) {
+        return serde_json::to_string_pretty(&events[0].args()).unwrap();
+    }
+    let events: Vec<Value> = events
+        .iter()
+        .map(|event| json!({"name": event.name(), "args": event.args()}))
+        .collect();
+    serde_json::to_string_pretty(&events).unwrap()
 }
 
 #[test]

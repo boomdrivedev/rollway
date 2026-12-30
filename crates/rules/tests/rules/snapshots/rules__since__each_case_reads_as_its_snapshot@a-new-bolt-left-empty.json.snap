@@ -1,0 +1,31 @@
+---
+source: crates/rules/tests/rules/since.rs
+expression: "read.unwrap_or_else(|words| format!(\"error: {words}\"))"
+input_file: crates/rules/tests/since/a-new-bolt-left-empty.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "changes": 1,
+    "marks": {},
+    "taken_out": [
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000001",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000001",
+        "name": "draw-the-sheet",
+        "kind": "flume/chore",
+        "words": "Make draw the sheet hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      }
+    ],
+    "emptied_bolts": [
+      "b0000000000000000000000000000001"
+    ]
+  }
+]

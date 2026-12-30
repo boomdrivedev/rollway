@@ -38,6 +38,7 @@ mod bolts;
 pub mod follow;
 mod idle;
 mod known;
+mod lands;
 #[cfg(test)]
 mod made_up;
 mod places;
@@ -568,7 +569,7 @@ pub(crate) fn next_command(host: &Host, command: &str) -> String {
 }
 
 /// The same on the drive `drive`.
-fn command_on(drive: &str, command: &str) -> String {
+pub(crate) fn command_on(drive: &str, command: &str) -> String {
     let drive = Some(drive).filter(|drive| *drive != "local");
     on_drive(command.to_owned(), drive)
 }

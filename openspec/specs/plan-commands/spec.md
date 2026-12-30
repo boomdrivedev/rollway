@@ -34,8 +34,8 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 #### Scenario: A proposal that the rules refuse
 
-- **WHEN** an agent proposes work for `boomdrivedev/rollway` with `--json`, while a proposal that covers `boomdrivedev/rollway` waits
-- **THEN** it exits 1, standard output holds an `error` of kind `refused` with the rule `repository-waits` and a `message` that names the waiting proposal, and the store holds the events that it held before
+- **WHEN** an agent proposes a unit for `boomdrivedev/rollway` with `--json`, under the name of a queued unit of that repository
+- **THEN** it exits 1, standard output holds an `error` of kind `refused` with the rule `name-taken` and a `message` that names the queued unit, and the store holds the events that it held before
 
 ### Requirement: The plan gives each repository's line of open bolts
 
@@ -680,24 +680,6 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 - **WHEN** a member drops a unit that came back, and a queued unit waits for it
 - **THEN** the words before the signature name the queued unit, and the store gains one `v1.WorkRemoved` that names it
-
-### Requirement: A drop says what flume was asked for already
-
-On a drive with no cloud, the answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each dropped unit that flume was asked for and whose start the plan did not hold. It SHALL say that the unit's agent works on outside the plan, which branch its work still merges into, and the `flume drop` that stops it, or that its work has merged already. The JSON SHALL give each as `launched`, with its unit, repository, name, words and `give_up`.
-
-#### Scenario: A unit whose launch no run recorded
-
-- **WHEN** flume took the launch of a queued unit, no run recorded its start, and a member drops the unit
-- **THEN** the answer says that the unit's work still merges into its bolt's branch, and gives the `flume drop` of its place
-
-### Requirement: A drop says where flume does not answer
-
-Where flume does not say what it was asked for, the answer of a drop SHALL say that it is not known, and the JSON SHALL give `launched` as null and why as `launched_unread`.
-
-#### Scenario: A flume that does not say
-
-- **WHEN** flume refuses the read of its launches after a member dropped a queued unit
-- **THEN** the unit is dropped, and the answer says that it is not known whether flume was asked for it
 
 ### Requirement: A dropped bolt's place is given up by its command
 

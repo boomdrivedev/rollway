@@ -44,19 +44,26 @@ case "$act" in
 clone) echo '{"clone": {"folder": "/clones/rollway"}}' ;;
 launch)
   base=main
+  id=null
   while [ $# -gt 0 ]; do
     case "$1" in
     --kind) kind=$2 ;;
     --name) name=$2 ;;
     --base) base=$2 ;;
+    --id) id="\"$2\"" ;;
     --recipient) echo "$2" >> "$here/recipients" ;;
     esac
     shift
   done
   case "$kind" in */*) ;; *) kind="flume/$kind" ;; esac
+  held=$(grep "\"launch_id\": \"" "$records" | grep "\"launch_id\": $id" | sed 's/.*"place": "\([0-9]*\)".*/\1/')
+  if [ -n "$held" ]; then
+    echo "{\"already_launched\": {\"launch_id\": $id, \"place\": \"$held\", \"end\": null}}"
+    exit 0
+  fi
   number=$(next)
   place=$(printf '%032d' "$number")
-  echo "{\"number\": $number, \"place\": \"$place\", \"launch\": {\"name\": \"$name\", \"kind\": \"$kind@1\", \"repository\": \"boomdrivedev/rollway\", \"base\": \"$base\", \"launched_at\": \"2026-12-12T10:00:00Z\"}}" >> "$records"
+  echo "{\"number\": $number, \"place\": \"$place\", \"launch\": {\"name\": \"$name\", \"kind\": \"$kind@1\", \"repository\": \"boomdrivedev/rollway\", \"base\": \"$base\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"launch_id\": $id}}" >> "$records"
   echo "$place" > "$here/place--$name"
   echo "{\"launched\": {\"place\": {\"place\": \"$place\"}}}"
   ;;
@@ -67,6 +74,10 @@ launches)
   echo "{\"launches\": {\"launches\": [$listed], \"last\": $(($(next) - 1))}}"
   ;;
 status)
+  if [ "$2" = --binding ]; then
+    echo '{"status": {"repositories": [{"binding": {"read": {"branch": "main"}}, "kinds": []}]}}'
+    exit 0
+  fi
   [ -e "$here/place--$of" ] || refuses "no place $of stands on this host"
   if [ "$3" = --line ]; then
     state=working

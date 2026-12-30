@@ -1,0 +1,32 @@
+---
+source: crates/rules/tests/rules/since.rs
+expression: "read.unwrap_or_else(|words| format!(\"error: {words}\"))"
+input_file: crates/rules/tests/since/a-draft-and-a-member-changed-it.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "changes": 5,
+    "marks": {
+      "a0000000000000000000000000000001": "changed",
+      "a0000000000000000000000000000004": "added"
+    },
+    "taken_out": [
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000002",
+        "repository": "boomdrivedev/rollway",
+        "bolt": null,
+        "name": "draw-the-list",
+        "kind": "flume/chore",
+        "words": "Make draw the list hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      }
+    ],
+    "emptied_bolts": []
+  }
+]

@@ -8,13 +8,14 @@
 // holds expected thrown as an `Error` with its words
 // (rollways-webassembly-rules-speak-json-text-and-are-held-to-the-cases-by-bun).
 // Each case of crates/rules/tests/due is read by its `due`, and each of
-// crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown.
+// crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown,
+// and each of crates/rules/tests/since by its `since_made`.
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, due.rs and brief.rs).
+// readings.rs, due.rs, brief.rs and since.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -138,6 +139,33 @@ describe("the module gives a unit's brief as the machine's build does", () => {
       }
     });
   }
+});
+
+describe("the module gives what came in since a proposal was made", () => {
+  /** The case of the file `file`: its standing and its signed changes. */
+  const caseOf = (file) => JSON.parse(readFileSync(join(tests, "since", file), "utf8"));
+
+  for (const file of table("since")) {
+    test(file, () => {
+      const { standing, signed } = caseOf(file);
+      expectHeld(
+        () => rules.since_made(text(standing), text(signed)),
+        snapshot(snapshots, `rules__since__each_case_reads_as_its_snapshot@${file}`),
+        refusal,
+      );
+    });
+  }
+
+  test("a draft's unit is added, and a unit that a member changed has no mark", () => {
+    const { standing, signed } = caseOf("a-draft-and-a-member-changed-it.json");
+    const [{ changes }] = standing.proposals;
+    const drafted = changes[0].change.unit.id;
+    const [number] = signed[0].signed;
+    const membered = changes.find((each) => each.number === number).change.unit;
+    const [{ marks }] = JSON.parse(rules.since_made(text(standing), text(signed)));
+    expect(marks[drafted]).toBe("added");
+    expect(marks).not.toHaveProperty(membered);
+  });
 });
 
 test("the module takes the move of a bolt that the act names by its hash, and gives its line", () => {

@@ -24,7 +24,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::records::Fact;
+use rollway_rules::records::{Places, Started};
 use rollway_rules::{
     Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState,
 };
@@ -113,15 +113,15 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
 
 /// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
 /// one that it was launched with, by its start in `starts`, or null where it
-/// has none. flume's store is read from the first of those launches on alone,
-/// since a read of the whole is dear. Where it does not read, each unit that
+/// has none. flume's store is read from its start, since a start names no
+/// number there. Where it does not read, each unit that
 /// was launched says why as `priority_unread`. `drive` is none on a drive
 /// with the cloud, whose launches this host's flume need not hold.
 fn prioritized(
     plan: &mut Value,
     run: &dyn Run,
     drive: Option<&str>,
-    starts: &BTreeMap<String, (String, i64)>,
+    starts: &BTreeMap<String, Started>,
 ) {
     let mut units: Vec<&mut Value> = Vec::new();
     for repository in plan["repositories"].as_array_mut().into_iter().flatten() {
@@ -141,21 +141,18 @@ fn prioritized(
         }
     }
     let start = |unit: &Value| starts.get(unit["id"].as_str()?);
-    let first = units.iter().filter_map(|unit| start(unit)).map(|of| of.1);
-    let read = drive.zip(first.min()).map(|(drive, first)| {
-        let records = flume::launches(run, drive, first - 1)?.records.into_iter();
-        let launches = records.filter_map(|record| match record.fact {
-            Fact::Launch(launch) => Some((record.place, launch.priority)),
-            _ => None,
-        });
-        Ok::<BTreeMap<String, Option<i64>>, String>(launches.collect())
+    let is_any = units.iter().any(|unit| start(unit).is_some());
+    let read = drive.filter(|_| is_any).map(|drive| {
+        let mut places = Places::default();
+        places.take(&flume::launches(run, drive, 0)?.records);
+        Ok::<Places, String>(places)
     });
     for unit in units {
-        let place = start(unit).map(|(place, _)| place);
+        let started = start(unit);
         unit["priority"] = Value::Null;
-        match (&read, place) {
-            (Some(Ok(launches)), Some(place)) => {
-                unit["priority"] = json!(launches.get(place).copied().flatten());
+        match (&read, started) {
+            (Some(Ok(places)), Some(started)) => {
+                unit["priority"] = json!(places.priority_of(started));
             }
             (Some(Err(why)), Some(_)) => unit["priority_unread"] = json!(why),
             _ => {}
@@ -469,6 +466,8 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::WorkType;
+    use rollway_rules::launch_id;
     use serde_json::json;
     use weir_resident::kit::{self, Setup};
 
@@ -1072,8 +1071,8 @@ mod tests {
     }
 
     /// Each unit gives the priority that it was launched with: one with a
-    /// number, one with none, and one that no launch started. flume is read
-    /// from the first of the launches on. Where flume does not answer, the
+    /// number, one with none, and one that no launch started. flume's
+    /// store is read from its start. Where flume does not answer, the
     /// launched unit says why.
     #[test]
     fn the_priority_of_each_launch() {
@@ -1102,9 +1101,8 @@ mod tests {
             assert_eq!(units[1]["priority"], Value::Null);
             assert_eq!(repository["no_bolt"][0]["name"], "tidy");
             assert_eq!(repository["no_bolt"][0]["priority"], Value::Null);
-            // The bolt's place is flume's first launch, and `first` its second.
             let read = world.calls("launches").pop().unwrap();
-            assert_eq!(read[read.len() - 2..], ["--after", "1"]);
+            assert_eq!(read[read.len() - 2..], ["--after", "0"]);
 
             let reads = world.calls("launches").len();
             world.0.lock().unwrap().slow = Some(reads + 1);
@@ -1113,6 +1111,68 @@ mod tests {
             assert_eq!(units[0]["priority"], Value::Null);
             assert_eq!(units[0]["priority_unread"], "the store is held");
             assert_eq!(units[1].get("priority_unread"), None);
+        });
+    }
+
+    /// A unit's priority is that of the launch that its start names, beside a
+    /// launch by hand of its name, or that of the place of an older start. One
+    /// whose launch flume does not hold has none.
+    #[test]
+    fn the_priority_of_a_unit_started_by_its_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let units = [
+                no_bolt(&id(0xc1), "by-launch"),
+                no_bolt(&id(0xc2), "by-place"),
+                no_bolt(&id(0xc3), "unasked"),
+            ];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let launch = |n: u8| launch_id("local", WorkType::Unit, &id(n), 1);
+            for n in [0xc1, 0xc3] {
+                let start = json!({
+                    "work": {"type": "unit", "id": id(n)},
+                    "launch": launch(n), "attempt": 1, "branch": "main", "at": AT,
+                });
+                support::write(&host, "v1.WorkAttemptStarted", start).await;
+            }
+            let start = json!({
+                "unit": id(0xc2), "place": support::PLACE, "branch": "main", "at": AT, "seq": 2,
+            });
+            support::write(&host, "v1.UnitStarted", start).await;
+            let held = |number: i64, place: &str, name: &str, launch: Value, priority: i64| {
+                json!({"number": number, "place": place, "launch": {
+                    "name": name, "kind": "flume/chore@5", "repository": ROLLWAY,
+                    "base": "main", "launched_at": AT, "priority": priority,
+                    "launch_id": launch,
+                }})
+            };
+            world.0.lock().unwrap().records = vec![
+                held(1, &id(0xf1), "by-launch", json!(launch(0xc1)), 5),
+                held(2, support::PLACE, "by-place", Value::Null, 7),
+                held(3, &id(0xf3), "by-launch", Value::Null, 9),
+            ];
+            let answer = plan(&mut host, false).await.unwrap();
+            let units = answer.json["repositories"][0]["no_bolt"]
+                .as_array()
+                .unwrap();
+            let given = units
+                .iter()
+                .map(|unit| (unit["name"].as_str().unwrap(), &unit["priority"]));
+            let given: BTreeMap<&str, &Value> = given.collect();
+            let expected = [
+                ("by-launch", json!(5)),
+                ("by-place", json!(7)),
+                ("unasked", Value::Null),
+            ];
+            assert_eq!(
+                given,
+                expected
+                    .iter()
+                    .map(|(name, given)| (*name, given))
+                    .collect()
+            );
         });
     }
 
