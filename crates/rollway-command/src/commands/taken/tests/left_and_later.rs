@@ -159,6 +159,17 @@ fn amended(replaces: &[&str]) -> WorkAttemptAmended {
     serde_json::from_value(amended).unwrap()
 }
 
+/// `standing` with what [`NEWER`] took the place of, where it supersedes the claims
+/// `superseded`, as Boom gives it of the units.
+fn with_newest(standing: &Standing, superseded: &[&str]) -> Standing {
+    let older = superseded.iter().map(|&one| one.to_owned()).collect();
+    let supersedes = Supersedes::from([(NEWER.to_owned(), older)]);
+    Standing {
+        newest: Some(find::newest(&brief(), standing, &supersedes)),
+        ..standing.clone()
+    }
+}
+
 /// What `waiting` says of [`NEWER`] over `standing`.
 fn by_waiting(standing: &Standing) -> Outcome {
     by_waiting_over(standing, &at_work(standing, &[]), &[])
@@ -167,7 +178,8 @@ fn by_waiting(standing: &Standing) -> Outcome {
 /// The same where the started units stand as `started` gives them and the rule
 /// supersedes the claims named `supersedes`.
 fn by_waiting_over(standing: &Standing, started: &[Started], supersedes: &[&str]) -> Outcome {
-    let (units, a_proposal_waits) = units(standing, ROLLWAY, started);
+    let standing = with_newest(standing, supersedes);
+    let (units, a_proposal_waits) = units(&standing, ROLLWAY, started);
     let given = Given {
         rules: vec![Accepted {
             rule: NEWER.to_owned(),
@@ -221,12 +233,9 @@ fn finds(
     started: &[Started],
     superseded: &[&str],
 ) -> (Vec<find::Due>, walk::Questions) {
-    let again = standing.plan.units.iter();
-    let own = |unit: &&Unit| standing.waits_for_planning(unit) || unit.state == UnitState::CameBack;
-    let again = again.filter(own);
-    let again = again.map(|unit| unit.id.clone()).collect();
+    let again = find::asked_of_each(standing);
     let brief = brief();
-    let standing = started::resting(standing, started);
+    let standing = started::resting(&with_newest(standing, superseded), started);
     let plans = [OpenPlan::of(&standing, ROLLWAY, &[])];
     let older: Vec<String> = superseded.iter().map(|&one| one.to_owned()).collect();
     let asked = find::may_supersede(&brief, &plans).into_iter();
@@ -456,10 +465,10 @@ struct On {
 
 /// Each unit by each set of versions that it can name of a rule and of what the
 /// rule supersedes, started and queued, alone and beside a unit on the new
-/// version. A started unit is asked of whenever one of its claims is behind the
-/// rule, and a queued one where no unit names the new version. The question names
-/// each claim that is behind, and its one answer replaces them all: the next find
-/// asks nothing, and nothing waits.
+/// version. Each unit is asked of whenever one of its claims is behind the rule,
+/// whatever else names the new version. The question names each claim that is
+/// behind, and its one answer replaces them all: the next find asks nothing, and
+/// nothing waits.
 #[test]
 fn every_unit_on_a_rule_is_answered_once() {
     use UnitState::{Queued, Started};
@@ -523,7 +532,7 @@ fn answered_once(named: &str, case: On) {
     let mut started = at_work(&standing, &[]);
 
     let is_covered = case.newer || case.beside;
-    let is_asked = !behind.is_empty() && (case.state == UnitState::Started || !is_covered);
+    let is_asked = !behind.is_empty();
     let (due, packets) = finds(&standing, &started, &SUPERSEDES);
     let waits = by_waiting_over(&standing, &started, &SUPERSEDES);
     assert_eq!(packets.questions.len(), usize::from(is_asked), "{named}");
