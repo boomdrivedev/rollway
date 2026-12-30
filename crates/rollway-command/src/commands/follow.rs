@@ -4358,9 +4358,10 @@ mod tests {
             let launch = taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
             world.makes("first", &launch, 1);
             let _ = crate::flume::launches(&world, "local", 0).unwrap();
-            let mut state = world.0.lock().unwrap();
-            state.end("change--first", "landed", Some(A));
-            drop(state);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.end("change--first", "landed", Some(A));
+            }
             world.goes("chore--tidy", &[works(1), Step::Lands(B)]);
             let (said, outcome) = followed(&mut host).await;
             let landed = format!(
