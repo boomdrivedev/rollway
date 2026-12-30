@@ -589,7 +589,7 @@ Where the branch stands at a commit that no landing, no take and no ask names, a
 
 ### Requirement: A head that nothing names for a moment asks nobody
 
-A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, or for six minutes where flume's newest take was withdrawn or refused, and until then SHALL wait and look again. Each look that finds a take under way SHALL begin that time anew. A single pass SHALL wait where flume's newest take was withdrawn or refused, since a newer one can follow it, and SHALL name the follow. Neither SHALL wait where an approval of a manual bolt names the commit.
+A follow SHALL ask a person about a commit that flume names nothing for only once it saw the branch there for 60 seconds, or for six minutes where flume's newest take was withdrawn or refused, and until then SHALL wait and look again. Each look that finds a take under way SHALL begin that time anew. It SHALL NOT wait where an approval of a manual bolt names the commit.
 
 #### Scenario: A take that a newer one replaces
 
@@ -600,6 +600,15 @@ A follow SHALL ask a person about a commit that flume names nothing for only onc
 
 - **WHEN** the newest take of main stays withdrawn for longer than six minutes, and nothing names the head
 - **THEN** the follow ends with exit 1, naming the commit to look at and the command
+
+### Requirement: A single pass leaves a replaced take to the follow
+
+Where nothing names the head and flume's newest take was withdrawn or refused, a single pass SHALL wait, since a newer take can follow it, and SHALL name the follow. It SHALL NOT wait where an approval of a manual bolt names the commit.
+
+#### Scenario: A single pass at a withdrawn take
+
+- **WHEN** a single pass runs while flume holds the newest take of main as withdrawn, and nothing names the head
+- **THEN** no merge is asked for, and the pass names the follow and no policy
 
 ### Requirement: An ask that found another head is made at the new one
 
