@@ -584,6 +584,28 @@ fn what_version_10_shows_opens_with_a_title() {
     }
 }
 
+/// Each new bolt that version 10 shows an agent, one with a goal, has a name of five
+/// words at most.
+#[test]
+fn what_version_10_shows_names_a_bolt_in_five_words() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    for (file, lists) in [
+        ("plan@10-plan.json", "/plan/new_bolts"),
+        ("plan@10-answers.json", "/answers"),
+        ("plan@10-settled.json", "/answers"),
+    ] {
+        let text = std::fs::read_to_string(path.join(file)).unwrap();
+        let shown: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let shown = shown.pointer(lists).unwrap().as_array().unwrap();
+        let new = shown.iter().filter(|one| one.get("goal").is_some());
+        let names: Vec<&str> = new.map(|one| one["bolt"].as_str().unwrap()).collect();
+        assert!(!names.is_empty(), "{file}");
+        for name in names {
+            assert!(name.split('-').count() <= 5, "{file}: {name}");
+        }
+    }
+}
+
 /// The package of `rollway/bolt@1` read through weir's kinds crate as its
 /// own identity: a base place, with no stage of its own, that lands its
 /// branch `bolt/<name>` and is mended by flume's fix.

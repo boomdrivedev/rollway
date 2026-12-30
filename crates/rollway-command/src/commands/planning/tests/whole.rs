@@ -435,7 +435,7 @@ fn four_rules_four_ways() {
 #[test]
 fn each_refusal() {
     type Breaks = fn(&mut Value);
-    let refusals: [(&str, Breaks); 27] = [
+    let refusals: [(&str, Breaks); 28] = [
         (
             "a-price-shows-its-tax@555555555555 has no work in boomdrivedev/rollway, and no reason",
             |plan| {
@@ -482,6 +482,10 @@ fn each_refusal() {
         }),
         ("which is no open bolt of boomdrivedev/rollway and no new bolt", |plan| {
             plan["plan"]["places"][2]["bolt"] = json!("taxes");
+        }),
+        ("the name of the new bolt what-a-buyer-pays-in-all has 6 words", |plan| {
+            plan["plan"]["new_bolts"][0]["bolt"] = json!("what-a-buyer-pays-in-all");
+            plan["plan"]["places"][2]["bolt"] = json!("what-a-buyer-pays-in-all");
         }),
         ("the new bolt prices has no goal", |plan| {
             plan["plan"]["new_bolts"][0]["goal"] = json!("");

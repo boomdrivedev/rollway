@@ -22,7 +22,7 @@ use super::given::unit_name;
 use super::kinds::why_left_out;
 use super::open::{BoltStands, MembersChange, OpenPlan, UnitStands};
 use super::paths::shares;
-use crate::sheet::{opened, title_of, MISSING_FOR};
+use crate::sheet::{opened, title_of, words_over, BOLT_WORDS, MISSING_FOR};
 
 /// The most characters that a unit's words have, beside what they say is
 /// missing.
@@ -470,6 +470,11 @@ impl<'a> One<'a> {
             let name = bolt.bolt.as_str();
             if !is_name(name) {
                 self.say(format!("the new bolt {name:?} is not named in kebab case"));
+            }
+            if let Some(count) = words_over(name) {
+                self.say(format!(
+                    "the name of the new bolt {name} has {count} words: it is at most {BOLT_WORDS}, and its goal says the rest"
+                ));
             }
             if self.plan.bolt_named(name).is_some() || !seen.insert(name) {
                 self.say(format!("a bolt {name} is there already"));

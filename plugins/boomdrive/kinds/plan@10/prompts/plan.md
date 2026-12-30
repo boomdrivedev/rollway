@@ -222,7 +222,7 @@ Make no file but `plan.json`, and delete none. Count an outcome's characters as 
 }
 ```
 
-- Name each rule by its version and each repository as `given.md` does. Name units and bolts in kebab case, with no possessive and no abbreviation, since the page shows a name as words. Good: `print-the-invoice-of-a-customer`. Bad: `print-the-customers-inv`, which reads as "Print the customers inv".
+- Name each rule by its version and each repository as `given.md` does. Name units and bolts in kebab case, with no possessive and no abbreviation, since the page shows a name as words. Good: `print-the-invoice-of-a-customer`. Bad: `print-the-customers-inv`, which reads as "Print the customers inv". The name of a new bolt has five words at most, since each list and its branch show it whole; its goal says the rest. Good: `invoices-a-customer-can-pay`. Bad: `a-customer-can-pay-from-the-invoice-alone`, which is the goal said again. An open bolt keeps the name that it has. `rollway planning change` refuses a longer name of a new one.
 - `kind` is one that `given.md` lists. A `change` is new behaviour, and is designed before it is built. A `fix` mends what the code does wrong today. A `chore` changes nothing that a person who uses the program sees, such as a check or a setting. `points` is one of 1, 2, 3, 5, 8, 13, 21, 34, 55 and 89.
 - `paths` are the files or folders that the unit will change, as far as you can tell. End a folder with `/`.
 - Give each new rule one answer: in the `rules` of a unit or more, in `made` where a unit that is planned or running already makes it hold, or in `none` where it holds now or asks for no work here. The person reads the `why` of `none` after the words "Nothing to build:", so make it one sentence that stands alone.
