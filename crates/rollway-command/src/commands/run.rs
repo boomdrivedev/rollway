@@ -328,10 +328,9 @@ pub(super) async fn pass(
     };
     let mut asked = plan.launch(asking, (&next, &places), &mut pass).await;
     asked.any |= any;
-    let taken = plan.refused(asked.refused, &moment((host.clock)()));
-    match host.store.write_all(&taken.events).await {
-        Ok(_) => pass.wrote(taken),
-        Err(error) => pass.lost(taken, &words_of(error)),
+    let at = moment((host.clock)());
+    for (unit, words) in asked.refused {
+        plan.refused(host, unit, words, &at, &mut pass).await;
     }
     let refused = bolts.no_priority.take().or(asked.no_priority.take());
     if let Some((priority, why)) = host.priority.zip(refused) {
@@ -843,25 +842,52 @@ impl Plan {
         }
     }
 
-    /// The end of the launch of each unit that flume refused in the words
-    /// beside it, at the moment `at`.
-    fn refused(&mut self, units: Vec<(Named, String)>, at: &str) -> Taken {
-        let mut taken = Taken::default();
-        for (named, words) in units {
-            let Some(unit) = self.standing.plan.unit(&named.unit) else {
-                continue;
-            };
-            let end = End {
-                outcome: "refused".to_owned(),
-                commit: None,
-                ended_at: at.to_owned(),
-                reason: Some(words),
-                head: None,
-            };
-            let run = self.finished(unit, "refused", None, &end);
-            taken.moves(named, self.judged(run), None, false);
+    /// Ends the launch of the unit `named`, which flume refused in `words`, at
+    /// the moment `at`, in a write of its own, so that an end which the store
+    /// does not take loses no other. The plan in memory moves once the store
+    /// holds the end. Where there is none, `pass` names the unit with why, and
+    /// the next pass asks flume by the same id
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    async fn refused(
+        &mut self,
+        host: &Host,
+        named: Named,
+        words: String,
+        at: &str,
+        pass: &mut Pass,
+    ) {
+        let Some(unit) = self.standing.plan.unit(&named.unit) else {
+            return;
+        };
+        let end = End {
+            outcome: "refused".to_owned(),
+            commit: None,
+            ended_at: at.to_owned(),
+            reason: Some(words),
+            head: None,
+        };
+        let run = self.finished(unit, "refused", None, &end);
+        match self.written(host, run).await {
+            Ok(written) => {
+                let mut taken = Taken::default();
+                taken.moves(named, Ok(written), None, false);
+                pass.wrote(taken);
+            }
+            Err(why) => pass.unrecorded.push(Unrecorded {
+                unit: named,
+                number: None,
+                why: format!("{why}{ASKS_AGAIN}"),
+                is_end: false,
+            }),
         }
-        taken
+    }
+
+    /// Writes `run` alone, and only then moves the plan by it: its event and
+    /// the state that it leaves its unit in, or why the store did not take it.
+    async fn written(&mut self, host: &Host, run: UnitRun) -> Result<(Event, UnitState), String> {
+        let event = Event::write(run.name, run.args.clone()).map_err(|why| why.to_string())?;
+        host.store.write(&event).await.map_err(words_of)?;
+        self.judged(run)
     }
 
     /// The unit that `record`, an end which does not read because of `why`, is
