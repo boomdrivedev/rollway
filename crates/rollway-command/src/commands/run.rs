@@ -41,9 +41,7 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use super::back;
-use super::bolts::{
-    approval_awaited, cancel_of, change_of, followed_unit, next_ask, taken_back, Bolts,
-};
+use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts};
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
@@ -1102,29 +1100,6 @@ impl Plan {
             let (_, ran) = earlier.find(|(id, _)| *id == unit.id)?;
             commits::head(run, folder, places.branch_of(ran)?)
         })
-    }
-}
-
-/// What becomes of the place of `unit`, which a member dropped after flume
-/// was asked for it, up to the command that ends it.
-pub(super) fn works_on(standing: &Standing, unit: &Unit) -> String {
-    format!(
-        "its agent works on outside the plan, and what it makes still merges into {}; stop it",
-        target_of(standing, unit)
-    )
-}
-
-/// The branch that the work of `unit` merges into, in words.
-pub(super) fn target_of(standing: &Standing, unit: &Unit) -> String {
-    base(standing, unit).unwrap_or_else(|| format!("the default branch of {}", unit.repository))
-}
-
-/// The command `flume <act>` of the place of `unit`, in its repository's
-/// clone where flume names one.
-pub(super) fn place_command(run: &dyn Run, clones: &mut Clones, unit: &Unit, act: &str) -> String {
-    match clones.folder(run, &unit.repository) {
-        Ok(folder) => followed_unit(unit, folder).flume(act, ""),
-        Err(_) => format!("flume {act} {}", flume::place_name(&unit.kind, &unit.name)),
     }
 }
 
