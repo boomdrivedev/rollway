@@ -112,14 +112,15 @@ environment
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
 runs the checks, tagged by layer (`.moon/workspace.yml`).
 `.config/sluice.toml` requires `#check-static` and `#check-openspec` of
-every branch, for the projects a candidate affects, and of main alone the
-program's three archives, `rollway:dist-x86_64-linux`,
+every branch, for the projects a candidate affects, and the program's
+three archives, `rollway:dist-x86_64-linux`,
 `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
 GitHub's runner of its own system. A gate builds none on a host. By hand, a
 Mac builds the two Linux ones too, to try a version before GitHub builds it:
-`sluice exec main -- moon run rollway:dist-aarch64-linux`.
-The three are off since 28 December 2026, as comments in that file, until a
-Sluice that gives moon's plugins their new address runs in GitHub's jobs.
+`sluice exec main -- moon run rollway:dist-aarch64-linux`. A merge into a bolt
+builds the same three as a merge into main
+(`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`), and waits
+about six minutes for them.
 While nobody uses Rollway, a merge checks format, lint, types and specs,
 and the tests run by hand, through `sluice exec`: no gate requires
 `#check-fast`. While nobody uses Rollway, its shape comes first, so a
