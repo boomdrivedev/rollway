@@ -10,6 +10,7 @@ mod cases;
 mod changes;
 mod counted;
 mod due;
+mod joining;
 mod owners;
 mod properties;
 mod readings;

@@ -32,6 +32,7 @@ mod due;
 pub mod events;
 #[cfg(feature = "generate")]
 pub mod generate;
+pub mod joining;
 mod json;
 mod judge;
 mod missing;
