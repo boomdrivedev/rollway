@@ -93,13 +93,13 @@
             "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "answer": "approved",
             "changes": 0,
-            "part_hash": "57e1521967248cfc718522bd9837b76c6a3e84bc5e83a2c62005eaccd266f1f1"
+            "part_hash": "e7d5b9495545104037e3eb78aac75a9dfb2dec1835087ce0ebf0879d2d1864ec"
           },
           {
             "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
             "answer": "sent-back",
             "changes": 0,
-            "part_hash": "f06617373cbe4989f51a949c910b46c07b850ba4c5c2be3d80b7c58d6741166d"
+            "part_hash": "7e06ca03d4a08770a9e28ada81d7f5aec9dc21334a512a4cfabc745f7da02fc0"
           }
         ]
       }
@@ -134,6 +134,10 @@
         }
       ],
       "no_work": [],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
       "place": "0af7651916cd43dd8448eb211c80319c",
       "point": 1,
       "reasons": [

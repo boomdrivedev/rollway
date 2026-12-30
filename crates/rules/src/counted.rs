@@ -31,6 +31,7 @@ use weir_sign::{fingerprint, signing_key, PublicKey, Touch};
 
 use crate::act::Act;
 use crate::judge::judge_at;
+use crate::milestones::Target;
 use crate::plan::Standing;
 use crate::signed::{self, Log};
 use crate::verdict::{Refusal, Rule};
@@ -356,7 +357,8 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, a unit's waits set, a removal of work, and an approval of a bolt. A
+/// added to an open bolt, a unit's waits set, a removal of work, an approval of a bolt, a
+/// change of the drive's milestones and a target in words ended. A
 /// change of a proposal and a move of a bolt can be an agent's, which carries
 /// no signature.
 pub fn takes_a_member(act: &Act) -> bool {
@@ -369,6 +371,8 @@ pub fn takes_a_member(act: &Act) -> bool {
             | Act::SetWaits(_)
             | Act::Remove(_)
             | Act::Approve(_)
+            | Act::ChangeMilestones(_)
+            | Act::EndTarget(_)
     )
 }
 
@@ -483,6 +487,21 @@ fn signed_by(
             return Err(format!(
                 "it names {} as its approver, and {} signed it",
                 approve.approver, holder.member
+            )
+            .into());
+        }
+    }
+    if let Act::EndTarget(end) = act {
+        let held = standing.milestone(&end.milestone);
+        let mut targets = held.iter().flat_map(|held| &held.targets);
+        let named = targets.find_map(|target| match target {
+            Target::Words { id, by, .. } if *id == end.target => Some(by),
+            _ => None,
+        });
+        if let Some(named) = named.filter(|named| **named != holder.member) {
+            return Err(format!(
+                "the target {} ends by the word of {named} alone, and {} signed it",
+                end.target, holder.member
             )
             .into());
         }

@@ -18,6 +18,9 @@ pub const NAMES: &[&str] = &[
     "v1.BoltPolicySet",
     "v1.ElaborationAnswered",
     "v1.ElaborationProposed",
+    "v1.MilestoneReached",
+    "v1.MilestoneTargetEnded",
+    "v1.MilestonesChanged",
     "v1.ProposalAnswered",
     "v1.ProposalChanged",
     "v1.ProposalMade",
@@ -74,6 +77,9 @@ pub enum Event {
     BoltPolicySet(v1::BoltPolicySet),
     ElaborationAnswered(v1::ElaborationAnswered),
     ElaborationProposed(v1::ElaborationProposed),
+    MilestoneReached(v1::MilestoneReached),
+    MilestoneTargetEnded(v1::MilestoneTargetEnded),
+    MilestonesChanged(v1::MilestonesChanged),
     ProposalAnswered(v1::ProposalAnswered),
     ProposalChanged(v1::ProposalChanged),
     ProposalMade(v1::ProposalMade),
@@ -148,6 +154,21 @@ impl ::std::convert::From<v1::ElaborationAnswered> for Event {
 impl ::std::convert::From<v1::ElaborationProposed> for Event {
     fn from(event: v1::ElaborationProposed) -> Self {
         Event::ElaborationProposed(event)
+    }
+}
+impl ::std::convert::From<v1::MilestoneReached> for Event {
+    fn from(event: v1::MilestoneReached) -> Self {
+        Event::MilestoneReached(event)
+    }
+}
+impl ::std::convert::From<v1::MilestoneTargetEnded> for Event {
+    fn from(event: v1::MilestoneTargetEnded) -> Self {
+        Event::MilestoneTargetEnded(event)
+    }
+}
+impl ::std::convert::From<v1::MilestonesChanged> for Event {
+    fn from(event: v1::MilestonesChanged) -> Self {
+        Event::MilestonesChanged(event)
     }
 }
 impl ::std::convert::From<v1::ProposalAnswered> for Event {
@@ -244,6 +265,9 @@ impl Event {
             Event::BoltPolicySet(_) => "v1.BoltPolicySet",
             Event::ElaborationAnswered(_) => "v1.ElaborationAnswered",
             Event::ElaborationProposed(_) => "v1.ElaborationProposed",
+            Event::MilestoneReached(_) => "v1.MilestoneReached",
+            Event::MilestoneTargetEnded(_) => "v1.MilestoneTargetEnded",
+            Event::MilestonesChanged(_) => "v1.MilestonesChanged",
             Event::ProposalAnswered(_) => "v1.ProposalAnswered",
             Event::ProposalChanged(_) => "v1.ProposalChanged",
             Event::ProposalMade(_) => "v1.ProposalMade",
@@ -276,6 +300,9 @@ impl Event {
             Event::BoltPolicySet(_) => 1,
             Event::ElaborationAnswered(_) => 1,
             Event::ElaborationProposed(_) => 1,
+            Event::MilestoneReached(_) => 1,
+            Event::MilestoneTargetEnded(_) => 1,
+            Event::MilestonesChanged(_) => 1,
             Event::ProposalAnswered(_) => 1,
             Event::ProposalChanged(_) => 1,
             Event::ProposalMade(_) => 1,
@@ -309,6 +336,9 @@ impl Event {
             Event::BoltPolicySet(event) => ::serde_json::to_value(event),
             Event::ElaborationAnswered(event) => ::serde_json::to_value(event),
             Event::ElaborationProposed(event) => ::serde_json::to_value(event),
+            Event::MilestoneReached(event) => ::serde_json::to_value(event),
+            Event::MilestoneTargetEnded(event) => ::serde_json::to_value(event),
+            Event::MilestonesChanged(event) => ::serde_json::to_value(event),
             Event::ProposalAnswered(event) => ::serde_json::to_value(event),
             Event::ProposalChanged(event) => ::serde_json::to_value(event),
             Event::ProposalMade(event) => ::serde_json::to_value(event),
@@ -456,6 +486,21 @@ impl Event {
                     .map(Event::ElaborationProposed)
                     .map_err(|_| unread())
             }
+            "v1.MilestoneReached" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestoneReached)
+                    .map_err(|_| unread())
+            }
+            "v1.MilestoneTargetEnded" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestoneTargetEnded)
+                    .map_err(|_| unread())
+            }
+            "v1.MilestonesChanged" => {
+                ::serde_json::from_value(args)
+                    .map(Event::MilestonesChanged)
+                    .map_err(|_| unread())
+            }
             "v1.ProposalAnswered" => {
                 ::serde_json::from_value(args)
                     .map(Event::ProposalAnswered)
@@ -599,6 +644,15 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ElaborationProposed(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestoneReached(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestoneTargetEnded(event) => {
+                ::livestore_schema::EventInput::from(event.clone())
+            }
+            Event::MilestonesChanged(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ProposalAnswered(event) => {

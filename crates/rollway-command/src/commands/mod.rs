@@ -516,7 +516,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::AnswerUnitsDiffer
         | Rule::PartsDiffer
         | Rule::PartUnknown
-        | Rule::ProposalHasParts => Some(PROPOSALS),
+        | Rule::ProposalHasParts
+        | Rule::PlaceWithNoWork => Some(PROPOSALS),
         Rule::BoltExists
         | Rule::BoltNotOpen
         | Rule::BoltOfAnotherRepository
@@ -553,6 +554,17 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
         | Rule::ElaborationChangedSince
+        | Rule::MilestoneExists
+        | Rule::MilestoneUnknown
+        | Rule::MilestoneReached
+        | Rule::MilestonesChangedSince
+        | Rule::MilestoneWithNoTarget
+        | Rule::TargetExists
+        | Rule::TargetUnknown
+        | Rule::TargetEnded
+        | Rule::TargetsDiffer
+        | Rule::TargetNotMet
+        | Rule::NoMilestoneOpen
         | Rule::ActNotCounted
         | Rule::ActNotJudged
         | Rule::Unreadable => None,

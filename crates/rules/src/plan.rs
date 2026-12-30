@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use crate::milestones::Milestone;
 use crate::proposal::Proposal;
 use crate::tries::Try;
 
@@ -28,6 +29,10 @@ pub struct Standing {
     /// `elaborations` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owners: Vec<Owner>,
+    /// The drive's milestones, in the drive's order, a dropped one too. Left
+    /// out of the text of one that holds none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub milestones: Vec<Milestone>,
     /// The tries that merged nothing of each unit that has one, by the
     /// unit's id. Absent from a standing written before the rules held
     /// tries, and left out of the text of one that holds none, as
@@ -134,6 +139,12 @@ pub struct Bolt {
     /// text where it did not, as `policy` is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub came_back: bool,
+    /// Whether it stands in its line where a member put it, until a member
+    /// gives it back to the order that the milestones give
+    /// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves). Left out
+    /// of the text where it does not, as `policy` is.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub placed_by_member: bool,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks

@@ -114,8 +114,8 @@ pub fn amendments(given: &str, ledger: &str) -> Result<String, JsError> {
 /// Reads each proposal of the standing whose JSON text is `standing` at
 /// its last change, as its changes leave the plan, and gives the JSON text
 /// of a list of one entry for each, `{ "proposal", "repositories",
-/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes" }`:
-/// the repositories that it covers and where it stands, `waiting`,
+/// "state", "changes", "bolts", "units", "bolt_changes", "unit_changes",
+/// "no_work", "milestones", "left_out" }`: the repositories that it covers and where it stands, `waiting`,
 /// `approved`, `sent-back` or `dropped`, as the rules left them, and what it
 /// changes of the plan, before its answer and after, which whoever shows it
 /// only draws (a-bolt-plans-change-is-computed-by-code):
@@ -134,7 +134,10 @@ pub fn amendments(given: &str, ledger: &str) -> Result<String, JsError> {
 ///   bolt that units of it move to, with their ids. A moved unit stands, with
 ///   its points, in the bolt that it moves to alone.
 ///
-/// Each of these is null where there is none. `replaced`, which a host can
+/// Each of these is null where there is none. `no_work` holds each reason that
+/// a claim needs no work, `milestones` what the proposal offers the drive's
+/// milestones, and `left_out` each place that its yes leaves out, as the
+/// milestone was reached or dropped since. `replaced`, which a host can
 /// leave out, is the JSON text of what Boom says of replaced rules, a list of
 /// `{ "claim", "by" }`, each `<name>@<version>`. Without it `why` knows only
 /// the newer versions that the proposal itself names. A materializer calls it once for each event that it folds
@@ -155,6 +158,21 @@ pub fn proposed(standing: &str, replaced: Option<String>) -> Result<String, JsEr
 #[wasm_bindgen]
 pub fn part_standings(standing: &str) -> Result<String, JsError> {
     crate::part_standings_json(standing).map_err(|words| JsError::new(&words))
+}
+
+/// Reads the milestones of the standing whose JSON text is `standing` that are
+/// not dropped, in the drive's order. `met` is the JSON text of a list of the
+/// ids of the targets whose claim's work runs on their channel or their
+/// installation, as the host found: the rules hold no reading of where work
+/// runs. It gives the JSON text of a list, each `{ "milestone", "name",
+/// "says", "state", "left", "targets" }`: `state` is `open` or `reached`,
+/// `left` how many targets are not met, and each target `{ "target", "met" }`.
+/// An open one with none left is to be written as reached
+/// (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once).
+/// Throws an `Error` whose words say why where a text cannot be read.
+#[wasm_bindgen]
+pub fn milestones(standing: &str, met: &str) -> Result<String, JsError> {
+    crate::milestones_json(standing, met).map_err(|words| JsError::new(&words))
 }
 
 /// Reads whom each proposal of the standing whose JSON text is `standing`

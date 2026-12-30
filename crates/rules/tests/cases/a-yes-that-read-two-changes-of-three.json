@@ -131,7 +131,7 @@
       "act": "ProposalAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "a40c9f40a6558e495e0ea6480f449fd433566e286de29c3d1819e00495b24a24",
+      "proposal_hash": "e43ac5c792e73dac842866d0de62bb438fca7b49e30dfea4216feaccfc3f3e13",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

@@ -1,13 +1,14 @@
-//! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: twenty events of Rollway's store, each read with
+//! The acts on a drive's plan, on a waiting proposal, on the drive's
+//! milestones or on an intent's next elaboration: twenty-four events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
 use crate::events::v1;
+use crate::milestones::{MilestoneChange, Offered, Target};
 use crate::plan::{present, NewUnit, OwnerSource, Policy, Wait};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
 use crate::reasons::NoWork;
@@ -66,6 +67,14 @@ pub enum Act {
     /// the Account
     /// (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
     UnownBolt(UnownBolt),
+    /// `v1.MilestonesChanged`: a member's changes of the drive's milestones
+    /// (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once).
+    ChangeMilestones(ChangeMilestones),
+    /// `v1.MilestoneTargetEnded`: a target in words ended
+    /// (a-target-in-words-ends-by-the-word-of-the-member-it-names).
+    EndTarget(EndTarget),
+    /// `v1.MilestoneReached`: each target of a milestone met at one moment.
+    ReachMilestone(ReachMilestone),
 }
 
 /// The arguments of `v1.ProposalMade` that the rules read.
@@ -79,6 +88,8 @@ pub struct Propose {
     pub units: Vec<ProposedUnit>,
     /// Why a claim needs no work in a repository that it covers.
     pub no_work: Vec<NoWork>,
+    /// What it offers the drive's milestones.
+    pub milestones: Offered,
 }
 
 /// The arguments of a proposal's change that the rules read.
@@ -147,9 +158,63 @@ pub struct MoveBolt {
     /// The bolt as the act's maker read it, by
     /// [`Standing::bolt_hash`](crate::Standing::bolt_hash).
     pub bolt_hash: String,
-    /// The open bolt that it follows, or none for the head of the line.
-    #[serde(deserialize_with = "present")]
-    pub after: Option<String>,
+    pub to: MoveTo,
+    /// Whether a member made it, as its signature says; an agent's has none.
+    #[serde(
+        default,
+        rename = "signature",
+        deserialize_with = "is_signed",
+        skip_serializing
+    )]
+    pub by_member: bool,
+}
+
+/// Where in its repository's line a moved bolt then stands, by its tag `at`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "kebab-case")]
+pub enum MoveTo {
+    /// At the head of the line.
+    First,
+    /// After the open bolt `bolt`.
+    After { bolt: String },
+    /// Where the order of the milestones puts it
+    /// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves).
+    Milestones,
+}
+
+/// Whether an act that a member or an agent can make has a signature, which
+/// only a member's has. [`crate::counted`] checks it.
+fn is_signed<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Option::<IgnoredAny>::deserialize(deserializer).map(|signature| signature.is_some())
+}
+
+/// The arguments of `v1.MilestonesChanged` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeMilestones {
+    /// The drive's milestones as the act's maker read them, by
+    /// [`crate::signed::milestones_hash`].
+    pub milestones_hash: String,
+    /// The changes, in the order in which they apply.
+    pub changes: Vec<MilestoneChange>,
+}
+
+/// The arguments of `v1.MilestoneTargetEnded` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndTarget {
+    pub milestone: String,
+    /// The target in words, by its id.
+    pub target: String,
+    /// The drive's milestones as the act's maker read them, by
+    /// [`crate::signed::milestones_hash`].
+    pub milestones_hash: String,
+}
+
+/// The arguments of `v1.MilestoneReached` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReachMilestone {
+    pub milestone: String,
+    /// Its targets, each claim at the version that it was reached with.
+    pub targets: Vec<Target>,
 }
 
 /// The arguments of an act on one bolt that the rules read.
@@ -388,6 +453,9 @@ impl Act {
             v1::ProposalPartsSet::NAME => Act::SetParts(read(name, args)?),
             v1::ProposalPartAnswered::NAME => Act::AnswerPart(read(name, args)?),
             v1::BoltOwnerRemoved::NAME => Act::UnownBolt(read(name, args)?),
+            v1::MilestonesChanged::NAME => Act::ChangeMilestones(read(name, args)?),
+            v1::MilestoneTargetEnded::NAME => Act::EndTarget(read(name, args)?),
+            v1::MilestoneReached::NAME => Act::ReachMilestone(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

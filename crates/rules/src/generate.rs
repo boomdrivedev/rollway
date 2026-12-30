@@ -21,13 +21,17 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
-    FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Read,
-    Remove, Retry, SetParts, SetPolicy, SetWaits, UnownBolt, Work, WorkType,
+    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
+    ChangeProposal, EndTarget, FinishTry, MoveBolt, MoveTo, OnBolt, OnUnit, Outcome, OwnBolt,
+    Propose, ProposeElaboration, ReachMilestone, Read, Remove, Retry, SetParts, SetPolicy,
+    SetWaits, UnownBolt, Work, WorkType,
 };
 use crate::events::v1;
+use crate::milestones::{
+    Milestone, MilestoneChange, MilestonePlace, NewMilestone, Offered, OfferedMilestone, Target,
+};
 use crate::proposing::View;
-use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
+use crate::signed::{elaboration_hash, milestones_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
     judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, LookedAt, NewUnit, NoWork,
@@ -132,6 +136,7 @@ pub struct Fresh {
     pub bolts: u32,
     pub units: u32,
     pub elaborations: u32,
+    pub milestones: u32,
     pub events: u32,
 }
 
@@ -158,6 +163,12 @@ impl Fresh {
     pub fn elaboration(&mut self) -> String {
         self.elaborations += 1;
         format!("c{:031x}", self.elaborations)
+    }
+
+    /// The id of a milestone or of a target not yet given.
+    pub fn milestone(&mut self) -> String {
+        self.milestones += 1;
+        format!("d{:031x}", self.milestones)
     }
 
     /// A name that another unit or bolt takes now and then.
@@ -244,7 +255,15 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         6 | 7 => Act::MoveBolt(MoveBolt {
             bolt_hash: bolt_hash_by(standing, seed, &bolt_id(seed.a)),
             bolt: bolt_id(seed.a),
-            after: (!seed.c.is_multiple_of(3)).then(|| bolt_id(seed.b)),
+            to: match seed.c % 6 {
+                0 => MoveTo::First,
+                1 => MoveTo::Milestones,
+                _ => MoveTo::After {
+                    bolt: bolt_id(seed.b),
+                },
+            },
+            // Its event says it, by its signature.
+            by_member: false,
         }),
         8 => Act::CloseBolt(OnBolt {
             bolt: bolt_id(seed.a),
@@ -255,6 +274,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         10 | 11 => Act::MergeUnit(OnUnit {
             unit: unit_id(UnitState::Started, seed.a),
         }),
+        12 if seed.b >= 0xa0 => milestones(standing, seed, fresh),
         12 => propose_elaboration(standing, seed, fresh),
         13 => answer_elaboration(standing, seed),
         14 => Act::SetPolicy(SetPolicy {
@@ -300,6 +320,136 @@ fn wait_for(unit: &str, at: u8) -> Wait {
             soak_seconds: at.is_multiple_of(2).then_some(86_400),
         },
         _ => Wait::merged(unit),
+    }
+}
+
+/// A target under the id `id`, in words or of the claim that each unit makes
+/// hold, by what `at` picks.
+fn target(id: String, at: u8) -> Target {
+    let (claim, repository) = (CLAIM.to_owned(), REPOSITORIES[1].to_owned());
+    let component = "boom".to_owned();
+    match at % 4 {
+        0 => Target::Channel {
+            id,
+            claim,
+            repository,
+            component,
+            channel: "stable".to_owned(),
+        },
+        1 => Target::Installation {
+            id,
+            claim,
+            repository,
+            component,
+            installation: "production".to_owned(),
+        },
+        _ => Target::Words {
+            id,
+            words: "The sender's address is confirmed.".to_owned(),
+            by: MEMBER.to_owned(),
+        },
+    }
+}
+
+/// An act on the drive's milestones: one or two changes of them, a target in
+/// words ended, or one reached.
+fn milestones(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let held: Vec<&Milestone> = standing.milestones.iter().collect();
+    let hash = if seed.d % 16 == 15 {
+        no_hash()
+    } else {
+        milestones_hash(standing)
+    };
+    let named = |at| pick(&held, at).map(|held| held.milestone.clone());
+    let after = named(seed.d).filter(|_| !seed.d.is_multiple_of(3));
+    let Some(milestone) = pick(&held, seed.a).filter(|_| seed.c % 10 > 1) else {
+        let milestone = NewMilestone {
+            milestone: fresh.milestone(),
+            name: format!("{}-milestone", fresh.name(seed.a)),
+            says: "The drive plans in Rollway.".to_owned(),
+            targets: vec![target(fresh.milestone(), seed.a)],
+        };
+        return Act::ChangeMilestones(ChangeMilestones {
+            milestones_hash: hash,
+            changes: vec![MilestoneChange::Make { milestone, after }],
+        });
+    };
+    let id = milestone.milestone.clone();
+    let own = pick(&milestone.targets, seed.d).map_or_else(String::new, |own| own.id().to_owned());
+    let changes = match seed.c % 10 {
+        2 => vec![MilestoneChange::Describe {
+            milestone: id,
+            name: format!("{}-milestone", fresh.name(seed.d)),
+            says: "Each unit is planned.".to_owned(),
+        }],
+        3 => vec![MilestoneChange::AddTarget {
+            milestone: id,
+            target: target(fresh.milestone(), seed.d),
+        }],
+        4 => vec![
+            MilestoneChange::RemoveTarget {
+                milestone: id.clone(),
+                target: own,
+            },
+            MilestoneChange::AddTarget {
+                milestone: id,
+                target: target(fresh.milestone(), seed.d),
+            },
+        ],
+        5 => vec![MilestoneChange::Move {
+            milestone: id,
+            after,
+        }],
+        6 => vec![MilestoneChange::Drop { milestone: id }],
+        7 | 8 => {
+            return Act::EndTarget(EndTarget {
+                milestone: id,
+                target: own,
+                milestones_hash: hash,
+            })
+        }
+        _ => {
+            return Act::ReachMilestone(ReachMilestone {
+                milestone: id,
+                targets: milestone.targets.clone(),
+            })
+        }
+    };
+    Act::ChangeMilestones(ChangeMilestones {
+        milestones_hash: hash,
+        changes,
+    })
+}
+
+/// What a proposal offers the drive's milestones, which `at` picks: nothing
+/// where none is open, and else mostly a place in one of them, now and then
+/// one in a milestone that it makes.
+fn offered(standing: &Standing, at: u8, fresh: &mut Fresh) -> Offered {
+    let open: Vec<&Milestone> = standing
+        .milestones
+        .iter()
+        .filter(|held| held.is_open())
+        .collect();
+    let Some(held) = pick(&open, at).filter(|_| at % 4 != 3) else {
+        return Offered::default();
+    };
+    let new = (at % 4 == 2).then(|| OfferedMilestone {
+        milestone: fresh.milestone(),
+        name: format!("{}-milestone", fresh.name(at)),
+        says: "Each act is signed.".to_owned(),
+    });
+    let milestone = new.as_ref().map_or(&held.milestone, |new| &new.milestone);
+    let place = MilestonePlace::Channel {
+        claim: CLAIM.to_owned(),
+        milestone: milestone.clone(),
+        target: fresh.milestone(),
+        repository: REPOSITORIES[1].to_owned(),
+        component: "boom".to_owned(),
+        channel: "stable".to_owned(),
+    };
+    Offered {
+        new: new.into_iter().collect(),
+        places: vec![place],
     }
 }
 
@@ -858,6 +1008,7 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         proposal: fresh.proposal(),
         point: read_up_to(seed, fresh),
         no_work: reasons(&repositories, seed.b),
+        milestones: offered(standing, seed.b, fresh),
         repositories,
         bolts,
         units,
@@ -950,6 +1101,9 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         4 => Change::RenameBolt {
             bolt: bolt.unwrap_or_else(|| "b".repeat(32)),
             name: format!("{}-bolt", fresh.name(seed.d)),
+        },
+        5 if seed.d >= 0xe0 => Change::Milestones {
+            milestones: offered(standing, seed.b, fresh),
         },
         5 if seed.d >= 0xc0 => Change::NoWork {
             no_work: reasons(&proposal.repositories, seed.b),
@@ -1117,6 +1271,8 @@ fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, V
         Act::AddUnit(_) => "UnitAdded",
         Act::AnswerElaboration(_) => "ElaborationAnswered",
         Act::Approve(_) => "BoltApproved",
+        Act::ChangeMilestones(_) => "MilestonesChanged",
+        Act::EndTarget(_) => "MilestoneTargetEnded",
         _ => return Map::new(),
     };
     let signed = by_member || !matches!(act, Act::Change(_) | Act::MoveBolt(_));
@@ -1188,6 +1344,21 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             v1::BoltMoved::NAME,
             read_args(moved),
             json!({"place": place, "signature": signature, "at": at}),
+        ),
+        Act::ChangeMilestones(change) => (
+            v1::MilestonesChanged::NAME,
+            read_args(change),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::EndTarget(end) => (
+            v1::MilestoneTargetEnded::NAME,
+            read_args(end),
+            json!({"words": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::ReachMilestone(reach) => (
+            v1::MilestoneReached::NAME,
+            read_args(reach),
+            json!({"at": at}),
         ),
         Act::CloseBolt(on) => {
             let name = standing

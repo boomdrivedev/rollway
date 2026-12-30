@@ -89,8 +89,8 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "27c88cc388b43fabe17c7c20a5e16c80aa4a44339555ca9fc887e60bcafd6252",
-      "part_hash": "8f198f99af6e692e022ea61beb4719c18294d474f39d2da95234289eafb33562",
+      "proposal_hash": "da5ed9cacfa1b97c2438d075a836411c6fe671fec6b4d1c3e6513a70bbf76c88",
+      "part_hash": "8bc15f7073b83dfaa70145dc46d140c9b384b8b3fafaa31b20c59b3522d7ada5",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

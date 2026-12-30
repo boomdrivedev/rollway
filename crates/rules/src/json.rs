@@ -187,8 +187,8 @@ struct PartStandingsEntry<'a> {
 /// last change, 0 where it holds none, as its changes leave the plan. It
 /// gives the text of a list of one entry for each proposal, in the
 /// standing's order, `{ "proposal", "repositories", "state", "changes",
-/// "bolts", "units", "bolt_changes", "unit_changes" }`, or the words that say
-/// why a text cannot be read. `replaced` is the text of what the caller knows
+/// "bolts", "units", "bolt_changes", "unit_changes", "no_work", "milestones",
+/// "left_out" }`, or the words that say why a text cannot be read. `replaced` is the text of what the caller knows
 /// from Boom of the rules that were replaced, a list of `{ "claim", "by" }`,
 /// each `<name>@<version>`, or none where nobody asked Boom.
 pub fn proposed_json(standing: &str, replaced: Option<&str>) -> Result<String, String> {
@@ -235,6 +235,18 @@ pub fn part_standings_json(standing: &str) -> Result<String, String> {
         })
         .collect();
     Ok(written(&entries))
+}
+
+/// Reads each milestone of the standing whose text is `standing` that is not
+/// dropped, in the drive's order, where `met` is the text of a list of the ids
+/// of the targets whose claim's work runs where they ask, as the caller found.
+/// It gives the text of a list, each `{ "milestone", "name", "says", "state",
+/// "left", "targets" }`, `state` one of `open` and `reached`, and each target
+/// `{ "target", "met" }`, or the words that say why a text cannot be read.
+pub fn milestones_json(standing: &str, met: &str) -> Result<String, String> {
+    let standing = read_standing(standing)?;
+    let met = serde_json::from_str(met).map_err(|error| unread("the targets met", &error))?;
+    Ok(written(&standing.milestone_standings(&met)))
 }
 
 /// Whom a proposal counts for, an entry of `owners_json`.

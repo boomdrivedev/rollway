@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::act::Answer;
 use crate::changes::{BoltChange, UnitChange};
+use crate::milestones::{MilestonePlace, Offered};
 use crate::plan::{is_no_event, present, NewUnit, Plan, Wait};
 use crate::reasons::NoWork;
 
@@ -23,6 +24,14 @@ pub struct Proposal {
     /// made. Left out of the text where it gives none, as `parts` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub no_work: Vec<NoWork>,
+    /// What it offers the drive's milestones, as it was made. Left out of the
+    /// text where it offers nothing, as `parts` is.
+    #[serde(default, skip_serializing_if = "Offered::is_empty")]
+    pub milestones: Offered,
+    /// The places that its yes left out, as their milestones were reached or
+    /// dropped since. Left out of the text where there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left_out: Vec<MilestonePlace>,
     pub changes: Vec<NumberedChange>,
     pub state: ProposalState,
     /// Each parts set that the rules took, one for each change, in the
@@ -104,6 +113,9 @@ pub struct ProposalPart {
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
     pub no_work: Vec<NoWork>,
+    /// The places of the claims that its units name, and the new milestones
+    /// that those are in.
+    pub milestones: Offered,
 }
 
 /// Where a part stands at its proposal's last change: it waits until its
@@ -173,7 +185,8 @@ pub struct ProposedUnit {
 /// the units that it touches, in the order of their ids, each with what
 /// the proposal does to it; and what it changes of each bolt and each unit
 /// that it touches, the bolts that it makes or names first and the units in
-/// the same order; and why a claim needs no work
+/// the same order; why a claim needs no work; and what it offers the drive's
+/// milestones
 /// (a-bolt-plans-change-is-computed-by-code;
 /// a-proposal-shows-each-repositorys-bolts-and-each-unit-opens-to-its-sources).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +196,12 @@ pub struct Proposed {
     pub bolt_changes: Vec<BoltChange>,
     pub unit_changes: Vec<UnitChange>,
     pub no_work: Vec<NoWork>,
+    /// What it offers the drive's milestones: no place of a claim whose last
+    /// unit it drops.
+    pub milestones: Offered,
+    /// Its places in milestones that were reached or dropped since, which its
+    /// yes leaves out, or left out.
+    pub left_out: Vec<MilestonePlace>,
 }
 
 /// What a proposal does to a unit.
@@ -251,6 +270,10 @@ pub enum Change {
     /// The reasons that a claim needs no work, anew and whole.
     NoWork {
         no_work: Vec<NoWork>,
+    },
+    /// What the proposal offers the drive's milestones, anew and whole.
+    Milestones {
+        milestones: Offered,
     },
 }
 

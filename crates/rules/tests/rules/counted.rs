@@ -913,7 +913,7 @@ fn each_act_of_the_one_form() {
     let [_, key, _] = keys();
     let (mut store, added) = with_a_bolt_and_an_elaboration(&key);
     let moved = json!({
-        "bolt": id(0xb1), "after": null, "place": null, "at": "2026-12-10T10:01:00Z",
+        "bolt": id(0xb1), "to": {"at": "first"}, "place": null, "at": "2026-12-10T10:01:00Z",
     });
     let answered = json!({
         "elaboration": id(0xe1), "answer": "approved", "starts": "5".repeat(64),
@@ -958,6 +958,43 @@ fn each_act_of_the_one_form() {
     assert_eq!(store.takes(YES, &next), Ok(()));
 }
 
+/// A member's changes of the drive's milestones count by their signature, and a
+/// target in words ends only by the word of the member that it names.
+#[test]
+fn the_acts_on_the_milestones() {
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let words =
+        |n: u8, by: &str| json!({"type": "words", "id": id(n), "words": "It is.", "by": by});
+    let made = json!({
+        "at": "2026-12-10T10:01:00Z",
+        "changes": [{"act": "make", "after": null, "milestone": {
+            "milestone": id(0xd1), "name": "it-is", "says": "It is.",
+            "targets": [words(0xd2, ADA), words(0xd3, SAM)],
+        }}],
+    });
+    let args = made_by(&store, &key, "MilestonesChanged", &made);
+    let mut unsigned = args.clone();
+    unsigned["signature"] = Value::Null;
+    store.passes_over("v1.MilestonesChanged", &unsigned, "carries no signature");
+    assert_eq!(store.takes("v1.MilestonesChanged", &args), Ok(()));
+
+    let ended = |target: u8| {
+        json!({
+            "milestone": id(0xd1), "target": id(target), "words": "",
+            "at": "2026-12-10T10:02:00Z",
+        })
+    };
+    let of_another = made_by(&store, &key, "MilestoneTargetEnded", &ended(0xd3));
+    store.passes_over(
+        "v1.MilestoneTargetEnded",
+        &of_another,
+        "ends by the word of mbr-sam alone",
+    );
+    let own = made_by(&store, &key, "MilestoneTargetEnded", &ended(0xd2));
+    assert_eq!(store.takes("v1.MilestoneTargetEnded", &own), Ok(()));
+}
+
 /// An agent moves a bolt by its place, with no signature and no act before
 /// it, and names the bolt by its hash too.
 #[test]
@@ -965,7 +1002,7 @@ fn a_bolt_moved_by_an_agent() {
     let [_, key, _] = keys();
     let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
     let own = json!({
-        "bolt": id(0xb1), "after": null, "place": "0af7651916cd43dd8448eb211c80319c",
+        "bolt": id(0xb1), "to": {"at": "first"}, "place": "0af7651916cd43dd8448eb211c80319c",
         "at": "2026-12-10T10:01:00Z",
     });
     let args = made(&store.standing, "BoltMoved", own, &store.maker(DRIVE, None)).unwrap();

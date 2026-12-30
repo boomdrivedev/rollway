@@ -16,7 +16,7 @@ Rollway's rules SHALL build from the same source for the machine and as a WebAss
 
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
+The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge, a proposal's hash among them. The module's `judge` SHALL judge an event alike whatever the others hold, such as its notes and time. It SHALL check no signature, and SHALL read only of a bolt's move whether it has one.
 
 #### Scenario: A change with its signature and its time
 
@@ -213,6 +213,24 @@ The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON t
 
 - **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
 - **THEN** each gives JSON text of an empty list
+
+### Requirement: The module gives what each proposal offers the milestones
+
+Each entry of `proposed` SHALL hold as `milestones` what the proposal offers the drive's milestones at its last change, and as `left_out` each of its places whose milestone was reached or dropped since, which its yes leaves out, or left out.
+
+#### Scenario: A place in a reached milestone
+
+- **WHEN** a JavaScript host gives `proposed` a standing whose waiting proposal offers places in an open milestone and in a reached one
+- **THEN** the entry holds both places in `milestones`, and the second alone in `left_out`
+
+### Requirement: The module says what is left of each milestone
+
+The module's `milestones` SHALL take a standing and a list of the ids of the targets that the caller found met, each as JSON text. It SHALL give the JSON text of a list of the milestones that are not dropped, in the drive's order, each with its `state`, how many targets are `left`, and each target with whether it is `met`. A target in words SHALL be met once it has ended, and each target of a reached milestone SHALL be.
+
+#### Scenario: A milestone with none left
+
+- **WHEN** a JavaScript host gives `milestones` an open milestone whose target in words has ended, and names its other target as met
+- **THEN** it gives the milestone as `open` with 0 `left`
 
 ### Requirement: The module says what each proposal changes of the plan
 

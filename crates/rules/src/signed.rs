@@ -5,7 +5,7 @@
 //! (a-rule-two-tools-apply-has-one-owner).
 //!
 //! An act names the drive, what it is about by its hash (the proposal and
-//! the part, the work, the bolt or the elaboration, and an approval its head
+//! the part, the work, the bolt, the drive's milestones or the elaboration, and an approval its head
 //! by the commit), how
 //! far its maker had read the store, and the member's signed act before it,
 //! and the member signs every field but `signature`. [`crate::counted`]
@@ -16,8 +16,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 
-use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, Work};
+use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, ChangeMilestones, EndTarget, Work};
 use crate::judge::elaboration_words;
+use crate::milestones::Target;
 use crate::plan::{Elaboration, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
 use crate::reasons;
@@ -136,6 +137,7 @@ pub fn proposal_hash(standing: &Standing, proposal: &str) -> Option<String> {
         "bolts": bolts_of(&proposed.bolts),
         "units": units_of(&proposed.units),
         "no_work": reasons::in_order(&proposed.no_work),
+        "milestones": proposed.milestones.in_order(),
     }))))
 }
 
@@ -150,7 +152,8 @@ pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Op
 }
 
 /// The hash of `part` of the proposal `proposal`: its owner, its intents, its
-/// bolts, its units and the proposal's reasons that a claim needs no work.
+/// bolts, its units, the proposal's reasons that a claim needs no work, and the
+/// places in milestones that its claims are offered.
 pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
     sha256(&canonical(&json!({
         "format": "rollway-part/1",
@@ -160,7 +163,49 @@ pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
         "bolts": bolts_of(&part.bolts),
         "units": units_of(&part.units),
         "no_work": reasons::in_order(&part.no_work),
+        "milestones": part.milestones.in_order(),
     })))
+}
+
+/// The hash of the drive's milestones as `standing` holds them, in the form
+/// `rollway-milestones/1`: each that is not dropped, in the drive's order, with
+/// its targets in the order of their ids, each as the event that set it has it,
+/// and whether it was reached. A target in words that its member ended changes
+/// no hash.
+pub fn milestones_hash(standing: &Standing) -> String {
+    let held = standing.milestones.iter().filter(|held| !held.is_dropped());
+    let held: Vec<Value> = held
+        .map(|held| {
+            let mut targets: Vec<&Target> = held.targets.iter().collect();
+            targets.sort_by(|a, b| a.id().cmp(b.id()));
+            json!({
+                "milestone": held.milestone,
+                "name": held.name,
+                "says": held.says,
+                "targets": targets,
+                "reached": !held.is_open(),
+            })
+        })
+        .collect();
+    sha256(&canonical(&json!({
+        "format": "rollway-milestones/1",
+        "milestones": held,
+    })))
+}
+
+/// That an act on the drive's milestones, which names them by the hash
+/// `named`, read them as they stand.
+pub(crate) fn milestones_unchanged(standing: &Standing, named: &str) -> Result<(), Refusal> {
+    let held = milestones_hash(standing);
+    if held == named {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::MilestonesChangedSince,
+        format!(
+            "the drive's milestones are not as the maker of this act read them: the act names them by the hash {named}, and their hash is {held}; read them again"
+        ),
+    ))
 }
 
 /// The hash of the next elaboration `elaboration` of `standing`, in the form
@@ -321,6 +366,10 @@ pub fn made(standing: &Standing, act: &str, own: Value, maker: &Maker) -> Result
             json!(hash.ok_or_else(|| format!("no elaboration {elaboration:?} is proposed"))?);
         return Ok(formed(args, act, maker));
     }
+    if matches!(act, "MilestonesChanged" | "MilestoneTargetEnded") {
+        args["milestones_hash"] = json!(milestones_hash(standing));
+        return Ok(formed(args, act, maker));
+    }
     if act == "BoltApproved" {
         return Ok(formed(args, act, maker));
     }
@@ -407,6 +456,14 @@ pub fn check(standing: &Standing, name: &str, args: &Value, log: &Log) -> Result
                 .map_err(|refusal| refusal.words)
                 .and_then(|()| names_its_start(&answer)),
         },
+        Ok(
+            Act::ChangeMilestones(ChangeMilestones {
+                milestones_hash, ..
+            })
+            | Act::EndTarget(EndTarget {
+                milestones_hash, ..
+            }),
+        ) => milestones_unchanged(standing, &milestones_hash).map_err(|refusal| refusal.words),
         // Its head is a commit's id, which is its hash.
         Ok(Act::Approve(_)) => Ok(()),
         Ok(_) => Err(format!("{name} is no act that a member signs in this form")),

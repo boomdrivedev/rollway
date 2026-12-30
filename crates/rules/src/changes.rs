@@ -201,6 +201,8 @@ pub(crate) fn read(
         bolt_changes,
         unit_changes,
         no_work: view.no_work,
+        milestones: view.milestones,
+        left_out: Vec::new(),
     }
 }
 

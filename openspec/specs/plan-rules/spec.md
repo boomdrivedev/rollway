@@ -7,7 +7,7 @@ Rollway's rules judge each act on a drive's plan against the plan and its propos
 
 ### Requirement: The rules judge each act against the plan and its proposals as they stand
 
-Rollway's rules SHALL judge one act at a time on a drive's plan or on a waiting proposal, against the plan and its proposals as they stand. The rules SHALL take an act whole and give the plan and the proposals as the act leaves them, or refuse the act. A refusal SHALL name its rule and give its reason in words, and SHALL leave the plan and the proposals as they stood.
+Rollway's rules SHALL judge one act at a time on a drive's plan, on its milestones or on a waiting proposal, against the plan and its proposals as they stand. The rules SHALL take an act whole and give the plan and the proposals as the act leaves them, or refuse the act. A refusal SHALL name its rule and give its reason in words, and SHALL leave the plan and the proposals as they stood.
 
 #### Scenario: A refused act changes nothing
 
@@ -123,7 +123,7 @@ A move of a bolt and a unit added to one SHALL each name the bolt by `bolt_hash`
 
 ### Requirement: An open bolt moves in its repository's line
 
-The rules SHALL move an open bolt to the head of its repository's line, or to the place after another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
+The rules SHALL move an open bolt `to` the head of its repository's line, `first`, or to the place `after` another open bolt of the same repository. The rules SHALL refuse a move of a bolt that is not open, a move after a bolt of another repository or after a bolt that is not open, and a move after the bolt itself.
 
 #### Scenario: A bolt moved after another
 
@@ -134,6 +134,15 @@ The rules SHALL move an open bolt to the head of its repository's line, or to th
 
 - **WHEN** an open bolt is moved after an open bolt of another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: A bolt that a member moved is theirs until they give it back
+
+The standing SHALL mark a bolt that a member moved, `first` or `after` another, as placed by a member, until a member moves it `to` the order of the `milestones`. That move SHALL leave the line as it is. A move with no signature is an agent's, and SHALL leave the mark as it is (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves`).
+
+#### Scenario: A bolt given back
+
+- **WHEN** a member moved a bolt to the head of its line, and a member then moves it to the order of the milestones
+- **THEN** the rules take it, the line is as it was, and no member placed the bolt
 
 ### Requirement: A bolt closes once none of its units runs
 
@@ -415,3 +424,49 @@ The rules SHALL take a bolt left with no owner, `v1.BoltOwnerRemoved`, only wher
 
 - **WHEN** an open bolt of one repository is left with no owner by an event that names another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
+
+### Requirement: A member changes the drive's milestones
+
+The standing SHALL hold the drive's milestones in the drive's order. `v1.MilestonesChanged` SHALL make, describe, move or drop a milestone, or give one a target or take one off it, in the order of its list, all of them or none. Each milestone SHALL be left with one target or more, no two with one id, and a dropped one's id SHALL stay taken (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once`).
+
+#### Scenario: A milestone left with no target
+
+- **WHEN** a member takes the only target off a milestone
+- **THEN** the rules refuse it under the rule that a milestone has a target
+
+#### Scenario: Several changes at once
+
+- **WHEN** a member describes one milestone, moves another first and drops a third in one act
+- **THEN** the rules take the act, and the order holds the first two alone
+
+### Requirement: An act on the milestones names them by their hash
+
+The hash of the form `rollway-milestones/1` SHALL hold each milestone that is not dropped, in the drive's order, with `milestone`, `name`, `says`, `reached`, and its targets by their ids as the events that set them have them. The rules SHALL refuse a change of the milestones, and the end of a target, that names another hash.
+
+#### Scenario: Milestones that changed since
+
+- **WHEN** a member drops a milestone, naming the milestones by the hash that they had before a move
+- **THEN** the rules refuse it under the rule that the milestones changed since
+
+### Requirement: A target in words ends by its member's word
+
+`v1.MilestoneTargetEnded` SHALL end a target in words of an open milestone, once, and only where the member that the target names signed it. It SHALL end no target that names a claim (`a-target-in-words-ends-by-the-word-of-the-member-it-names`).
+
+#### Scenario: The word of another member
+
+- **WHEN** a target in words names member B, and member A signs its end
+- **THEN** the act does not count, and the target has not ended
+
+### Requirement: A milestone is reached once
+
+The rules SHALL take `v1.MilestoneReached` of an open milestone only where it names exactly the targets that the milestone has, each with the same claim by name and the same place, and where each target in words has ended. The claim's version may be another. A reached milestone SHALL stay reached, and SHALL gain and lose no target.
+
+#### Scenario: Reached with a newer version
+
+- **WHEN** a milestone's one target names a claim, and the milestone is reached with a newer version of the claim at the same place
+- **THEN** the rules take it, and the milestone keeps the target as it was set
+
+#### Scenario: A word that is owed
+
+- **WHEN** a milestone is said to be reached while a target in words has not ended
+- **THEN** the rules refuse it under the rule that a target is not met

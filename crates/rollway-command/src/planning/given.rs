@@ -363,7 +363,10 @@ fn unit_of(change: &Change) -> Option<&String> {
         | Change::Waits { unit, .. }
         | Change::Drop { unit } => Some(unit),
         Change::Add { unit } => Some(&unit.id),
-        Change::NewBolt { .. } | Change::RenameBolt { .. } | Change::NoWork { .. } => None,
+        Change::NewBolt { .. }
+        | Change::RenameBolt { .. }
+        | Change::NoWork { .. }
+        | Change::Milestones { .. } => None,
     }
 }
 
@@ -465,6 +468,27 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
         Change::NoWork { no_work } => {
             let claims: Vec<String> = no_work.iter().map(|each| each.claim.clone()).collect();
             format!("said why these need no work: {}", listed(&claims))
+        }
+        Change::Milestones { milestones } => {
+            // A new milestone goes by its name, and one of the drive's by the
+            // name that the drive gives it.
+            let name = |id: &str| {
+                let mut new = milestones.new.iter();
+                let new = new.find(|new| new.milestone == id).map(|new| &new.name);
+                let held = || standing.milestone(id).map(|held| &held.name);
+                new.or_else(held).map_or(id, |name| name).to_owned()
+            };
+            let places = milestones.places.iter().map(|place| {
+                let milestone = place.milestone();
+                let milestone = milestone.map_or_else(|| "no milestone".to_owned(), name);
+                format!("{} to {milestone}", place.claim())
+            });
+            let places: Vec<String> = places.collect();
+            if places.is_empty() {
+                "took away each place in a milestone".to_owned()
+            } else {
+                format!("gave these their places in milestones: {}", listed(&places))
+            }
         }
     }
 }

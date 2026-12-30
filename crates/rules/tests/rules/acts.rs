@@ -35,7 +35,8 @@ pub fn reason(repository: &str, claim: &str, why: &str) -> Value {
 pub fn proposed(n: u8, units: &[Value], no_work: &[Value]) -> Value {
     json!({
         "proposal": id(n), "repositories": [HERE], "place": null, "point": 0, "reasons": [],
-        "bolts": [], "units": units, "no_work": no_work, "at": AT,
+        "bolts": [], "units": units, "no_work": no_work,
+        "milestones": {"new": [], "places": []}, "at": AT,
     })
 }
 
@@ -120,4 +121,57 @@ pub fn hashes(standing: &Standing, n: u8, owners: &[&str]) -> Vec<String> {
         .iter()
         .map(|owner| part_hash(standing, &id(n), Some(owner)));
     [whole].into_iter().chain(parts).flatten().collect()
+}
+
+/// A target in words under the id of `n`, which `by` ends.
+pub fn in_words(n: u8, by: &str) -> Value {
+    json!({"type": "words", "id": id(n), "words": "The address is confirmed.", "by": by})
+}
+
+/// A target under the id of `n`, that the work of `claim` is on `channel`.
+pub fn on_channel(n: u8, claim: &str, channel: &str) -> Value {
+    json!({
+        "type": "channel", "id": id(n), "claim": claim, "repository": HERE, "component": "site",
+        "channel": channel,
+    })
+}
+
+/// The change that makes the milestone `n` of `targets`, after `after`.
+pub fn makes(n: u8, targets: &[Value], after: Option<u8>) -> Value {
+    json!({
+        "act": "make", "after": after.map(id),
+        "milestone": {
+            "milestone": id(n), "name": format!("milestone-{n}"), "says": "Each page is read.",
+            "targets": targets,
+        },
+    })
+}
+
+/// A member's `changes` of the drive's milestones.
+pub fn milestones(standing: &Standing, changes: &[Value]) -> Value {
+    act(standing, "MilestonesChanged", json!({"changes": changes}))
+}
+
+/// The place that a proposal offers `claim` on `channel` in the milestone
+/// `milestone`, as the target `target`.
+pub fn place(claim: &str, channel: &str, milestone: u8, target: u8) -> Value {
+    json!({
+        "type": "channel", "claim": claim, "milestone": id(milestone), "target": id(target),
+        "repository": HERE, "component": "site", "channel": channel,
+    })
+}
+
+/// What a proposal offers: the new milestones `new`, and `places`.
+pub fn offers(new: &[u8], places: &[Value]) -> Value {
+    let new: Vec<Value> = new
+        .iter()
+        .map(|n| json!({"milestone": id(*n), "name": format!("milestone-{n}"), "says": "It is new."}))
+        .collect();
+    json!({"new": new, "places": places})
+}
+
+/// `made`, a proposal, with `milestones`.
+pub fn offering(mut made: Value, milestones: Value) -> Value {
+    made["milestones"] = milestones;
+    made
 }

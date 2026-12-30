@@ -8,9 +8,10 @@
 use std::collections::BTreeSet;
 
 use crate::act::{
-    Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration,
-    SetPolicy, SetWaits, UnownBolt,
+    Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, MoveTo, OwnBolt,
+    ProposeElaboration, SetPolicy, SetWaits, UnownBolt,
 };
+use crate::milestones;
 use crate::parts;
 use crate::plan::{
     on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, Owner, OwnerSource, Plan,
@@ -82,6 +83,9 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::SetParts(set) => parts::set_parts(standing, set),
         Act::AnswerPart(answer) => parts::answer_part(standing, answer),
         Act::UnownBolt(unown) => unown_bolt(standing, unown),
+        Act::ChangeMilestones(change) => milestones::change(standing, change),
+        Act::EndTarget(end) => milestones::end_target(standing, end),
+        Act::ReachMilestone(reach) => milestones::reach(standing, reach),
     }
 }
 
@@ -410,20 +414,30 @@ fn set_waits(standing: &mut Standing, set: &SetWaits) -> Result<(), Refusal> {
 }
 
 /// An open bolt moved to the head of its repository's line, or after
-/// another open bolt of that repository.
+/// another open bolt of that repository, where a member's move keeps it, or
+/// given back by a member to the order that the milestones give. The last
+/// leaves the line as it is: whoever reads the line works that order out
+/// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves).
 fn reorder(standing: &mut Standing, moved: &MoveBolt) -> Result<(), Refusal> {
     let plan = &standing.plan;
     let bolt = bolt_open(plan, &moved.bolt)?.clone();
     tries::bolt_unchanged(&bolt, &moved.bolt_hash)?;
-    let place = match &moved.after {
-        None => None,
-        Some(after) if *after == bolt.bolt => {
+    if moved.by_member {
+        if let Some(held) = standing.plan.bolt_mut(&moved.bolt) {
+            held.placed_by_member = moved.to != MoveTo::Milestones;
+        }
+    }
+    let plan = &standing.plan;
+    let place = match &moved.to {
+        MoveTo::Milestones => return Ok(()),
+        MoveTo::First => None,
+        MoveTo::After { bolt: after } if *after == bolt.bolt => {
             return Err(Refusal::new(
                 Rule::LineAfterItself,
                 format!("{} is moved after itself", bolt_words(&bolt)),
             ));
         }
-        Some(after) => {
+        MoveTo::After { bolt: after } => {
             let after = bolt_open(plan, after)?;
             if after.repository != bolt.repository {
                 return Err(Refusal::new(

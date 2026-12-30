@@ -138,6 +138,7 @@ fn row(
             [None, Some("/bolt"), None, None, None, None]
         }
         v1::UnitStarted::NAME => [None, None, Some("/unit"), Some("/place"), None, None],
+        v1::UnitWaitsSet::NAME => [None, None, Some("/unit"), None, None, Some("/signature")],
         v1::UnitMerged::NAME => [None, None, Some("/unit"), None, None, None],
         v1::ProposalPartsSet::NAME => [Some("/proposal"), None, None, None, None, None],
         v1::WorkAttemptFinished::NAME => [None, of_bolt, of_unit, None, None, None],
@@ -159,7 +160,10 @@ fn row(
             Some("/signature"),
         ],
         v1::ElaborationProposed::NAME => [None, None, None, Some("/place"), None, None],
-        v1::ElaborationAnswered::NAME => [None, None, None, None, None, Some("/signature")],
+        v1::MilestoneReached::NAME => [None, None, None, None, None, None],
+        v1::ElaborationAnswered::NAME
+        | v1::MilestonesChanged::NAME
+        | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, Some("/signature")],
         other => panic!("{other} is no event of the store"),
     };
     PassedOver {

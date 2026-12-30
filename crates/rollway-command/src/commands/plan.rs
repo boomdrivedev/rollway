@@ -543,7 +543,7 @@ mod tests {
             .await;
             let moved = json!({
                 "bolt": a,
-                "after": null,
+                "to": {"at": "first"},
                 "place": null,
                 "signature": support::SIGNATURE,
                 "at": AT,

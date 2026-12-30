@@ -10,12 +10,13 @@
 // Each case of crates/rules/tests/amendments is judged by its `amendments`.
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown.
+// Each case of crates/rules/tests/milestones is read by its `milestones`.
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, amendments.rs, due.rs and brief.rs).
+// readings.rs, amendments.rs, due.rs, brief.rs and milestones.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -117,6 +118,19 @@ describe("the module says what is due as the machine's build does", () => {
       expectHeld(
         () => rules.due(text(standing), text(places)),
         snapshot(snapshots, `rules__due__due@${file}`),
+        refusal,
+      );
+    });
+  }
+});
+
+describe("the module says what is left of each milestone as the machine's build does", () => {
+  for (const file of table("milestones")) {
+    test(file, () => {
+      const { standing, met } = JSON.parse(readFileSync(join(tests, "milestones", file), "utf8"));
+      expectHeld(
+        () => rules.milestones(text(standing), text(met)),
+        snapshot(snapshots, `rules__milestones__milestones@${file}`),
         refusal,
       );
     });

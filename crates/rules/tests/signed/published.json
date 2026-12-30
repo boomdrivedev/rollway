@@ -89,6 +89,10 @@
           }
         ],
         "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": []
+        },
         "at": "2026-12-24T08:50:00Z"
       }
     },
@@ -122,7 +126,7 @@
         "act": "ProposalChanged",
         "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "proposal": "89f0cad36ea1fe11fd97be48c0be6a84",
-        "proposal_hash": "19b1c3008471a7af6a736ec898336ee6375945fb03ab352122fba5a1daf76207",
+        "proposal_hash": "2dfb892c8432714fda05be59b6cda608deb611f8bb03e77724ff72085c1857eb",
         "number": 1,
         "change": {
           "act": "points",
@@ -147,9 +151,9 @@
         "act": "ProposalPartAnswered",
         "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
         "proposal": "89f0cad36ea1fe11fd97be48c0be6a84",
-        "proposal_hash": "739b725485793e6b299da16960701fc716ef6a20c2340e0cf76abb16629cc404",
+        "proposal_hash": "172607ebe63721e5c249a8f8ae272c5400e7ef4c56af1257de78b6884b99539c",
         "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
-        "part_hash": "b691e43f3b79f7b154f8f5006ba2b62d53fb1a43197e9e97c309698d327e7985",
+        "part_hash": "3fa58feed09adf35f1f6b85b6219edb2ab0626bb6c14e99a9f568819904506c5",
         "answer": "approved",
         "changes": 1,
         "units": [
@@ -175,7 +179,7 @@
           "number": 39,
           "head": "c9df930e490f763e25f09052eb7f80b39c40005e2c7863bd16f08cc2f7861178"
         },
-        "signers_last_act": "c4263bf0545d7326ada02f57e50ad44f9b31e8fd36e99c7e06d8caeddda10f34",
+        "signers_last_act": "144ebda9b2a7b626ba6ba8f2d78871fdaef1693fb7a5883b5f3a39d7d1cc1180",
         "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\nsnZjkl8iH7D2lfAeZJK7pqNwMB\n-----END SSH SIGNATURE-----\n",
         "at": "2026-12-24T08:58:00Z"
       }
@@ -186,9 +190,9 @@
     "act": "ProposalPartAnswered",
     "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
     "proposal": "2fd9179810631d97511d5664a8befe75",
-    "proposal_hash": "ba6cbe465dff750c46628dec55cd6e0382d727a498c90a7d27a0f3110eb1bf81",
+    "proposal_hash": "448f515bcb8a7bb68ee8888b8aa6197bd5cc701a39d19f16f4bde78cbc7a92fe",
     "owner": null,
-    "part_hash": "5bdf7efdd2cd744d79a4a1b406ab0c46a07e3ee0d63f3bf61b7b834e25cde3ad",
+    "part_hash": "bee17b510c5e2e99741d3a670d4c8562269a552766176c1b66421e501604fdb2",
     "answer": "sent-back",
     "changes": 0,
     "units": [],
@@ -197,7 +201,7 @@
       "number": 40,
       "head": "f399a2ea0b04022e108b92f7929afe6b6c4f5571af8921da86b24059bb43df0f"
     },
-    "signers_last_act": "9095e476f1a808be3b1ce3639a60043ca854b9b06d07dbe0c00861a24e404748",
+    "signers_last_act": "f8621aacb00b4833fbe99ed12a46fbe825e487b45bcf56b4a646daea140da418",
     "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg16wvpfZPiDdJrhQ0z4G+i2L5PM\nwS+ytCyYqpetFtXPYAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEAeDCpxRbpPC7xQE8Wewf3a27xEMOFSf5gAfkThWAwuALrWdqFy66nVPexzIB\nsnZjkl8iH7D2lfAeZJK7pqNwMB\n-----END SSH SIGNATURE-----\n",
     "at": "2026-12-24T09:10:00Z"
   }

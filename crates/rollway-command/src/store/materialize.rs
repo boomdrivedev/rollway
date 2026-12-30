@@ -1,7 +1,7 @@
 //! The store's LiveStore schema: its tables, and a materializer for each
 //! of its events. Each act, of the
-//! plan, of a proposal or its parts, of an intent's next elaboration or of
-//! a bolt's owner, is judged again by Rollway's rules in the
+//! plan, of a proposal or its parts, of an intent's next elaboration, of
+//! a bolt's owner or of the drive's milestones, is judged again by Rollway's rules in the
 //! store's order, against the standing that the events before it left,
 //! and its rows are what the rules leave. The ask for a bolt's merge and its
 //! cancel are no acts and change nothing of the plan: a pass reads them from the log.
@@ -86,6 +86,9 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ProposalPartsSet, _>(judging(&by))
         .materialize::<v1::ProposalPartAnswered, _>(judging(&by))
         .materialize::<v1::BoltOwnerRemoved, _>(judging(&by))
+        .materialize::<v1::MilestonesChanged, _>(judging(&by))
+        .materialize::<v1::MilestoneTargetEnded, _>(judging(&by))
+        .materialize::<v1::MilestoneReached, _>(judging(&by))
         .materialize::<v1::BoltMergeRequested, _>(|_, context| grown(context))
         .materialize::<v1::BoltMergeCancelRequested, _>(|_, context| grown(context))
         .materialize::<v1::RepositoriesPlanned, _>(|_, context| grown(context))
@@ -333,7 +336,10 @@ fn named_at(name: &str) -> Option<Named> {
         v1::WorkRetryRequested::NAME => [None, WORK, WORK, PLACE, MEMBER, None],
         v1::WorkRemoved::NAME => [None, WORK, WORK, None, None, SIGNATURE],
         v1::ElaborationProposed::NAME => [None, None, None, PLACE, None, None],
-        v1::ElaborationAnswered::NAME => [None, None, None, None, None, SIGNATURE],
+        v1::ElaborationAnswered::NAME
+        | v1::MilestonesChanged::NAME
+        | v1::MilestoneTargetEnded::NAME => [None, None, None, None, None, SIGNATURE],
+        v1::MilestoneReached::NAME => [None, None, None, None, None, None],
         _ => return None,
     })
 }
@@ -467,8 +473,10 @@ fn taken_away(
 /// was taken at, the hash of the part read, notes, signature and time, and the proposal on each bolt and unit
 /// that the answer that ends it makes, with when each unit entered the plan.
 /// The end of a unit's launch sets where that try ran, or the revision at
-/// which it merged, and a retry sets when it was asked for. A bolt moved,
-/// held or released, a unit's waits set and work dropped set no column of their own.
+/// which it merged, and a retry sets when it was asked for. A target in words
+/// ended gives its row, and a milestone reached sets with which targets and
+/// when. A bolt moved, held or released, a unit's waits set, work dropped and a
+/// change of the milestones set no column of their own.
 fn event_columns(
     number: i64,
     act: &Act,
@@ -643,7 +651,20 @@ fn event_columns(
                 ],
             )]
         }
-        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) => Vec::new(),
+        Act::EndTarget(_) => vec![SqlStatement::new(
+            "INSERT OR REPLACE INTO milestone_ends (milestone, target, words, signature, at) VALUES (?, ?, ?, ?, ?)",
+            ["milestone", "target", "words", "signature", "at"].map(|name| argument(args, name)),
+        )],
+        Act::ReachMilestone(_) => vec![at(
+            "reached = ?, reached_at = ?",
+            "milestones",
+            "milestone = ?",
+            &["targets", "at"],
+            &["milestone"],
+        )],
+        Act::SetWaits(_) | Act::MoveBolt(_) | Act::Remove(_) | Act::ChangeMilestones(_) => {
+            Vec::new()
+        }
     }
 }
 

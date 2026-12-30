@@ -12,6 +12,7 @@ use std::collections::BTreeSet;
 
 use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, SetParts};
 use crate::changes;
+use crate::milestones;
 use crate::plan::{Plan, Standing};
 use crate::proposal::{
     Does, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart, ProposalState,
@@ -69,12 +70,14 @@ fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<Propo
                 .into_iter()
                 .filter_map(|bolt| bolt_of(view, plan, bolt))
                 .collect();
+            let milestones = view.milestones.of_units(&units);
             ProposalPart {
                 owner,
                 intents,
                 bolts,
                 units,
                 no_work: view.no_work.clone(),
+                milestones,
             }
         })
         .collect()
@@ -430,6 +433,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
                 check(plan, &kept, &proposal.repositories)?;
                 drops_from = kept.drops_from(plan);
                 standing.plan = kept.leaves(plan);
+                next.left_out = milestones::take_offer(standing, &kept.milestones);
                 next.state = ProposalState::Approved;
             }
         }
@@ -441,7 +445,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
 
 /// The proposal as `view` holds it without each unit of `dropped`, and
 /// without each bolt that it makes that then holds no unit that it adds
-/// or moves into it.
+/// or moves into it, and each place of a claim that no unit left names.
 fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
     let mut kept = view.clone();
     kept.units
@@ -452,5 +456,6 @@ fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
         .collect();
     kept.bolts
         .retain(|bolt| !bolt.new || filled.contains(&bolt.bolt));
+    kept.keep_places();
     kept
 }

@@ -14,6 +14,7 @@ use crate::judge::{
     bolt_open, bolt_words, name_taken, no_circle, not_queued, off_scale, take, unit_words,
     waits_hold, waits_in_reach, waits_known,
 };
+use crate::milestones::{self, Offered};
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
@@ -25,17 +26,23 @@ use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
 /// or names, in its order, the units that it touches, and why a claim needs no
-/// work.
+/// work and what it offers the milestones.
 #[derive(Clone, Debug)]
 pub(crate) struct View {
     pub bolts: Vec<ProposedBolt>,
     pub units: BTreeMap<String, ProposedUnit>,
     pub no_work: Vec<NoWork>,
+    pub milestones: Offered,
 }
 
 impl View {
     /// The proposal as it was made.
-    fn made(bolts: &[ProposedBolt], units: &[ProposedUnit], no_work: &[NoWork]) -> View {
+    fn made(
+        bolts: &[ProposedBolt],
+        units: &[ProposedUnit],
+        no_work: &[NoWork],
+        milestones: &Offered,
+    ) -> View {
         View {
             bolts: bolts.to_vec(),
             units: units
@@ -43,13 +50,19 @@ impl View {
                 .map(|unit| (unit.id.clone(), unit.clone()))
                 .collect(),
             no_work: no_work.to_vec(),
+            milestones: milestones.clone(),
         }
     }
 
     /// `proposal` as its changes up to the one numbered `last` leave it,
     /// each unit or bolt that a change joins read from `plan`.
     pub fn of(proposal: &Proposal, plan: &Plan, last: u64) -> View {
-        let mut view = View::made(&proposal.bolts, &proposal.units, &proposal.no_work);
+        let mut view = View::made(
+            &proposal.bolts,
+            &proposal.units,
+            &proposal.no_work,
+            &proposal.milestones,
+        );
         for change in proposal
             .changes
             .iter()
@@ -161,13 +174,23 @@ impl View {
                 } else if let Some(unit) = self.join(plan, unit, Does::Change) {
                     unit.does = Does::Drop;
                 }
+                self.keep_places();
             }
             Change::Add { unit } => {
                 self.units
                     .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
             }
             Change::NoWork { no_work } => self.no_work.clone_from(no_work),
+            Change::Milestones { milestones } => self.milestones.clone_from(milestones),
         }
+    }
+
+    /// Takes out each place of a claim whose last unit the proposal drops
+    /// (a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone).
+    pub fn keep_places(&mut self) {
+        let mut milestones = std::mem::take(&mut self.milestones);
+        milestones.keep_for(self.staying());
+        self.milestones = milestones;
     }
 
     /// The plan as the proposal leaves it: each bolt that it makes open at
@@ -189,6 +212,7 @@ impl View {
                         policy: None,
                         approvals: Vec::new(),
                         came_back: false,
+                        placed_by_member: false,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -289,7 +313,9 @@ impl Standing {
         let proposal = self.proposal(proposal)?;
         let before = changes::before(proposal, &self.plan);
         let view = View::of(proposal, before.unwrap_or(&self.plan), changes);
-        Some(changes::read(view, before, &self.plan, replaced))
+        let mut proposed = changes::read(view, before, &self.plan, replaced);
+        proposed.left_out = self.left_out(proposal, &proposed.milestones);
+        Some(proposed)
     }
 }
 
@@ -372,8 +398,14 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         }
     }
     waits_as_read(&standing.plan, propose)?;
-    let view = View::made(&propose.bolts, &propose.units, &propose.no_work);
+    let view = View::made(
+        &propose.bolts,
+        &propose.units,
+        &propose.no_work,
+        &propose.milestones,
+    );
     check(&standing.plan, &view, &propose.repositories)?;
+    milestones::may_offer(standing, &propose.milestones, view.staying())?;
     standing.proposals.push(Proposal {
         must_read: 0,
         proposal: id.clone(),
@@ -381,6 +413,8 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         bolts: propose.bolts.clone(),
         units: propose.units.clone(),
         no_work: propose.no_work.clone(),
+        milestones: propose.milestones.clone(),
+        left_out: Vec::new(),
         changes: Vec::new(),
         state: ProposalState::Waiting,
         parts: Vec::new(),
@@ -607,6 +641,9 @@ pub(crate) fn change(
     let plan = &standing.plan;
     let view = View::of(proposal, plan, last);
     touches(plan, &view, proposal, &change.change)?;
+    if let Change::Milestones { milestones } = &change.change {
+        milestones::may_offer(standing, milestones, view.staying())?;
+    }
     let mut next = view.clone();
     next.apply(plan, &change.change);
     let left = next.leaves(plan);
@@ -716,6 +753,9 @@ fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Re
             }
         }
         Change::NoWork { no_work } => reasons::hold(no_work, &proposal.repositories),
+        // The drive's milestones, which this does not hold, say which places
+        // it may offer: `milestones::may_offer` asks them.
+        Change::Milestones { .. } => Ok(()),
     }
 }
 
@@ -817,7 +857,10 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             Some(waiter) => Err(waited_for(unit, &view.name_of(plan, unit), waiter)),
             None => Ok(()),
         },
-        Change::Kind { .. } | Change::Points { .. } | Change::NoWork { .. } => Ok(()),
+        Change::Kind { .. }
+        | Change::Points { .. }
+        | Change::NoWork { .. }
+        | Change::Milestones { .. } => Ok(()),
     }
 }
 
@@ -938,6 +981,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     let last = View::of(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&last, &standing.plan);
     let mut drops_from = BTreeSet::new();
+    let mut left_out = Vec::new();
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -949,6 +993,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             check(&standing.plan, &view, &proposal.repositories)?;
             drops_from = view.drops_from(&standing.plan);
             standing.plan = view.leaves(&standing.plan);
+            left_out = milestones::take_offer(standing, &view.milestones);
             ProposalState::Approved
         }
         Answer::SentBack | Answer::Dropped => {
@@ -970,6 +1015,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     };
     standing.proposals[index].state = state;
     standing.proposals[index].found = Some(found);
+    standing.proposals[index].left_out = left_out;
     drop_empty(standing, &drops_from);
     Ok(())
 }
@@ -1132,6 +1178,7 @@ mod tests {
             policy: None,
             approvals: Vec::new(),
             came_back: false,
+            placed_by_member: false,
         });
         standing
             .plan
@@ -1155,6 +1202,7 @@ mod tests {
             proposal: p.clone(),
             repositories: vec![ROLLWAY.to_owned()],
             no_work: Vec::new(),
+            milestones: Offered::default(),
             point: 0,
             bolts: Vec::new(),
             units: Vec::new(),

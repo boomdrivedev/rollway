@@ -200,6 +200,51 @@ The reasons of a proposal SHALL stand once the proposal has its yes, as its last
 - **WHEN** a member sends back a proposal that gives a reason
 - **THEN** the reason does not stand
 
+### Requirement: A proposal offers its claims places in milestones
+
+A proposal SHALL hold `milestones`: the `new` ones that it makes, and the `places` of its claims, each on a channel, on an installation, or none with its reason. Each place SHALL be of a claim that a unit names which the proposal does not drop, and in an open milestone or a new one. Each new one SHALL have a place. The change `milestones` SHALL give both anew and whole (`a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone`).
+
+#### Scenario: A place for a claim with no unit
+
+- **WHEN** a proposal gives a place to a claim that none of its units names
+- **THEN** the rules refuse it under the rule that a place has work
+
+### Requirement: A proposal offers no place on a drive with no open milestone
+
+The rules SHALL refuse a place and a new milestone on a drive that has no open milestone: a member makes the first one.
+
+#### Scenario: A drive whose milestones are all reached
+
+- **WHEN** each milestone of a drive was reached, and a proposal offers a claim a place
+- **THEN** the rules refuse it under the rule that no milestone is open
+
+### Requirement: A claim whose last unit is dropped loses its place
+
+A drop of the last unit of a proposal that names a claim SHALL take the claim's places away, and each new milestone that then has none.
+
+#### Scenario: The last unit of a claim dropped
+
+- **WHEN** two units of a proposal name one claim that has a place, and a member drops one and then the other
+- **THEN** the place stands after the first drop, and is gone after the second
+
+### Requirement: A changed place asks the parts of its claim again
+
+The hash of a proposal SHALL hold the whole of its `milestones`. The hash of a part SHALL hold the places of the claims that its units name, and the new milestones that those are in.
+
+#### Scenario: A place changed after a yes of each part
+
+- **WHEN** two parts hold units of one claim each, and a change moves the place of one claim
+- **THEN** the part of that claim waits for its yes again, and the hash of the other part is as it was
+
+### Requirement: The yes sets the places
+
+The yes that changes the plan SHALL put each new milestone last in the drive's order, and SHALL give each place to its milestone as a target, but where the milestone has one of the same claim, by name, and the same place. It SHALL leave out each place in a milestone that was reached or dropped since, and the proposal SHALL say which. Nothing that a proposal offers SHALL stand before that yes.
+
+#### Scenario: A milestone reached in the meantime
+
+- **WHEN** a proposal offers a place in an open milestone, the milestone is reached, and a member approves the proposal
+- **THEN** the rules take the yes, the milestone keeps its targets, and the proposal names the place as left out
+
 ### Requirement: A yes applies the proposal as the change that it names leaves it, all or none
 
 A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that a unit's drop in it leaves with nothing to do and nothing merged SHALL be dropped at the yes.

@@ -51,7 +51,10 @@
       "drive": "local",
       "bolt": "b0000000000000000000000000000002",
       "bolt_hash": "7f1dfe5f1933136c2d644a039d047b0f1819c733248f8b1cc49ce253f6c62693",
-      "after": "b0000000000000000000000000000002",
+      "to": {
+        "at": "after",
+        "bolt": "b0000000000000000000000000000002"
+      },
       "place": null,
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
       "at": "2026-12-11T09:00:00Z",

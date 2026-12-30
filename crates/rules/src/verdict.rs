@@ -67,7 +67,7 @@ pub enum Rule {
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
     /// A proposal that names one bolt or one unit twice, or that gives one
-    /// claim two reasons for one repository.
+    /// claim two reasons for one repository or makes one milestone twice.
     NamedTwice,
     /// A new bolt whose id names a bolt.
     BoltExists,
@@ -78,7 +78,7 @@ pub enum Rule {
     BoltOfAnotherRepository,
     /// A close or a removal of a bolt with a started unit.
     BoltHasWork,
-    /// A bolt moved after itself.
+    /// A bolt or a milestone moved after itself.
     LineAfterItself,
     /// A new unit whose id names a unit.
     UnitExists,
@@ -165,6 +165,35 @@ pub enum Rule {
     /// A whole answer to a proposal that holds a parts set or a part's
     /// answer (a-proposal-takes-a-yes-for-each-owners-part).
     ProposalHasParts,
+    /// A milestone whose id names one of the drive's, a dropped one too.
+    MilestoneExists,
+    /// An act on no milestone of the drive, or a place in none.
+    MilestoneUnknown,
+    /// A target added to a reached milestone, taken off it or ended there, a
+    /// place in one, or one reached twice.
+    MilestoneReached,
+    /// An act on the drive's milestones that changed after its maker read
+    /// them.
+    MilestonesChangedSince,
+    /// A milestone left with no target, or one that a proposal makes and gives
+    /// no place.
+    MilestoneWithNoTarget,
+    /// A target whose id names one of its milestone's.
+    TargetExists,
+    /// An act on no target of the milestone, or a word that ends a target
+    /// which names a claim.
+    TargetUnknown,
+    /// A word that ends a target in words again.
+    TargetEnded,
+    /// A milestone said to be reached with other targets than it has.
+    TargetsDiffer,
+    /// A milestone said to be reached before the member of a target in words
+    /// ended it.
+    TargetNotMet,
+    /// An offer to the milestones of a drive that has none open.
+    NoMilestoneOpen,
+    /// A place in a milestone for a claim that no unit of the proposal names.
+    PlaceWithNoWork,
     /// A member's act whose signature does not verify with a key that the
     /// drive's ledger holds for them, over what the store holds
     /// (a-carried-act-counts-only-by-its-makers-own-signature).
@@ -180,7 +209,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 52] = [
+    pub const ALL: [Rule; 64] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -230,6 +259,18 @@ impl Rule {
         Rule::PartsDiffer,
         Rule::PartUnknown,
         Rule::ProposalHasParts,
+        Rule::MilestoneExists,
+        Rule::MilestoneUnknown,
+        Rule::MilestoneReached,
+        Rule::MilestonesChangedSince,
+        Rule::MilestoneWithNoTarget,
+        Rule::TargetExists,
+        Rule::TargetUnknown,
+        Rule::TargetEnded,
+        Rule::TargetsDiffer,
+        Rule::TargetNotMet,
+        Rule::NoMilestoneOpen,
+        Rule::PlaceWithNoWork,
         Rule::ActNotCounted,
         Rule::ActNotJudged,
         Rule::Unreadable,

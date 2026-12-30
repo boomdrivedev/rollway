@@ -1,0 +1,90 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "000000000000000000000000000000c1",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "name-it",
+            "kind": "change",
+            "words": "Do name-it.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": [
+            {
+              "type": "channel",
+              "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+              "milestone": "000000000000000000000000000000d1",
+              "target": "000000000000000000000000000000e3",
+              "repository": "acme/atlas",
+              "component": "site",
+              "channel": "beta"
+            },
+            {
+              "type": "channel",
+              "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+              "milestone": "000000000000000000000000000000d2",
+              "target": "000000000000000000000000000000e3",
+              "repository": "acme/atlas",
+              "component": "site",
+              "channel": "beta"
+            }
+          ]
+        },
+        "changes": [],
+        "state": "waiting"
+      }
+    ],
+    "milestones": [
+      {
+        "milestone": "000000000000000000000000000000d1",
+        "name": "pages-named",
+        "says": "The site reaches pages-named.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "reached"
+      },
+      {
+        "milestone": "000000000000000000000000000000d2",
+        "name": "pages-fast",
+        "says": "The site reaches pages-fast.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "open"
+      }
+    ]
+  }
+}

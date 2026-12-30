@@ -113,6 +113,8 @@ fn a_proposal(proposal: &str) -> Proposal {
             waits: Vec::new(),
         }],
         no_work: Vec::new(),
+        milestones: Default::default(),
+        left_out: Vec::new(),
         changes: Vec::new(),
         must_read: 0,
         found: None,

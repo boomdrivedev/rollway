@@ -15,6 +15,7 @@
       "crates/rules/tests/briefs/**",
       "crates/rules/tests/cases/**",
       "crates/rules/tests/due/**",
+      "crates/rules/tests/milestones/**",
       "crates/rules/tests/readings/**",
       "crates/rules/tests/waiting/**",
       "crates/rules/tests/signed/**",

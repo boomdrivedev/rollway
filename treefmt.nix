@@ -110,6 +110,7 @@ in
       "crates/rules/tests/briefs/*.json"
       "crates/rules/tests/cases/*.json"
       "crates/rules/tests/due/*.json"
+      "crates/rules/tests/milestones/*.json"
       "crates/rules/tests/readings/*.json"
       "crates/rules/tests/waiting/*.json"
       "crates/rules/tests/signed/*.json"

@@ -561,6 +561,7 @@ pub fn composed(
                 "place": place,
                 "point": maker.read_up_to.number,
                 "no_work": [],
+                "milestones": {"new": [], "places": []},
                 "reasons": reasons,
                 "bolts": bolts,
                 "units": units,

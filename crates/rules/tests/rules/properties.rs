@@ -16,13 +16,13 @@
 use proptest::prelude::*;
 use rollway_rules::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, ChangeProposal, MoveBolt,
-    OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, Read, SetParts, SetPolicy,
+    MoveTo, OnBolt, OnUnit, OwnBolt, Propose, ProposeElaboration, Read, SetParts, SetPolicy,
 };
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, BoltState, Change, ElaborationState, OwnerSource, Part, PartState, Policy,
-    Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    judge, turns, Act, BoltState, Change, ElaborationState, Offered, OwnerSource, Part, PartState,
+    Policy, Proposal, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 
 /// The act of `event`, which every generated event is.
@@ -505,7 +505,8 @@ fn a_bolt_that_changed_since_it_was_read() {
             Act::MoveBolt(MoveBolt {
                 bolt: bolt.clone(),
                 bolt_hash: hash.to_owned(),
-                after: None,
+                to: MoveTo::First,
+                by_member: false,
             }),
             Act::AddUnit(AddUnit {
                 bolt_hash: hash.to_owned(),
@@ -577,6 +578,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
         proposal: fresh.proposal(),
         repositories: vec![REPOSITORIES[0].to_owned()],
         no_work: Vec::new(),
+        milestones: Offered::default(),
         point: 0,
         bolts: vec![ProposedBolt {
             bolt: fresh.bolt(),

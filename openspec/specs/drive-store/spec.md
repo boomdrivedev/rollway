@@ -569,6 +569,15 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 - **WHEN** a proposal that changes a queued unit's words is approved
 - **THEN** the tables give the unit with its new words, and the proposal with the unit's words before
 
+### Requirement: The tables hold the drive's milestones
+
+The store's tables SHALL hold each milestone that the rules leave, by its place in the drive's order, with its targets and its state, a dropped one too. They SHALL hold the word that ended each target in words, with its signature and time, and the targets, each at its version, and the time with which a milestone was reached.
+
+#### Scenario: A milestone reached read back
+
+- **WHEN** a member makes a milestone of a target in words and a claim's target, ends the first with words, and the milestone is reached
+- **THEN** the tables give it reached, with the versions and the time, and the word with its signature
+
 ### Requirement: The tables hold each try that merged nothing
 
 The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the place and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
