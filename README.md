@@ -340,8 +340,18 @@ holds the program as three archives, each
 Mac with Apple silicon. A Linux one is static, and the Mac's links the
 system's libraries alone, so each runs with nothing else installed. The
 checks of a merge build them on GitHub's machines, and the publish takes
-those files. A release follows the channel `beta`. A machine with Nix
-installs a version from the flake at its tag:
+those files. A release follows the channel `beta`.
+
+A Mac builds the two Linux archives too, so you can try a version before
+GitHub builds it. No version carries an archive that you build:
+
+```sh
+sluice exec main -- moon run rollway:dist-aarch64-linux   # or rollway:dist-x86_64-linux
+```
+
+The archive is in `crates/rollway/dist/`.
+
+A machine with Nix installs a version from the flake at its tag:
 
 ```sh
 nix profile install github:boomdrivedev/rollway/v<x.y.z>
