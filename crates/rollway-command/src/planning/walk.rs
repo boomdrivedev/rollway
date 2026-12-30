@@ -825,6 +825,7 @@ mod tests {
                 claims: added.claims,
                 waits: Vec::new(),
             }],
+            no_work: Vec::new(),
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: Vec::new(),
@@ -1002,6 +1003,7 @@ mod tests {
                 claims: added.claims,
                 waits: Vec::new(),
             }],
+            no_work: Vec::new(),
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: vec![PartsSet {

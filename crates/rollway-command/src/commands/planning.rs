@@ -407,6 +407,7 @@ fn with_planned(
         at: at.to_owned().into(),
         // A brief that reads gives no greater one.
         boom_point: i64::try_from(point).unwrap_or(i64::MAX).into(),
+        no_work: Vec::new(),
         place: brief.place.clone(),
         repositories: repositories.into_iter().map(Into::into).collect(),
     };

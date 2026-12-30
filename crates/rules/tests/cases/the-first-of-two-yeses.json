@@ -98,8 +98,8 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "3e9e95f40179dc583687b0a54f55bc32f04fa922c94cb401860b750924eee4f0",
-      "part_hash": "cf1faa9debd279a117308dc32479a8b1bc9d976d5f18112ed995afc15e9e6539",
+      "proposal_hash": "7c6894bddac8415f880605ff5d8162b99a59fc58f1c10ebfa57a6734789a32a6",
+      "part_hash": "57e1521967248cfc718522bd9837b76c6a3e84bc5e83a2c62005eaccd266f1f1",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

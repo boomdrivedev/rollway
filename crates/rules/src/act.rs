@@ -10,6 +10,7 @@ use serde_json::Value;
 use crate::events::v1;
 use crate::plan::{present, NewUnit, OwnerSource, Policy, Wait};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
+use crate::reasons::NoWork;
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
 /// elaboration.
@@ -76,6 +77,8 @@ pub struct Propose {
     pub point: u64,
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
+    /// Why a claim needs no work in a repository that it covers.
+    pub no_work: Vec<NoWork>,
 }
 
 /// The arguments of a proposal's change that the rules read.

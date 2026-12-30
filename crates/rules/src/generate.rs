@@ -30,8 +30,9 @@ use crate::proposing::View;
 use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
-    judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
-    Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState, Wait,
+    judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, LookedAt, NewUnit, NoWork,
+    OwnerSource, Part, Policy, Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+    Wait,
 };
 
 /// The repositories that the acts are of.
@@ -855,11 +856,34 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     }
     Act::Propose(Propose {
         proposal: fresh.proposal(),
-        repositories,
         point: read_up_to(seed, fresh),
+        no_work: reasons(&repositories, seed.b),
+        repositories,
         bolts,
         units,
     })
+}
+
+/// The reasons that a claim needs no work in one of `repositories`, which `at`
+/// picks: mostly none, and now and then one for a repository that no proposal
+/// covers.
+fn reasons(repositories: &[String], at: u8) -> Vec<NoWork> {
+    let of_no_plan = "boomdrivedev/weir".to_owned();
+    let repository = match at % 32 {
+        5 => Some(&of_no_plan),
+        at if at % 4 == 1 => pick(repositories, at),
+        _ => None,
+    };
+    let reason = repository.map(|repository| NoWork {
+        repository: repository.clone(),
+        claim: CLAIM.to_owned(),
+        why: "The repository holds no page.".to_owned(),
+        looked_at: LookedAt {
+            revision: "d".repeat(40),
+            paths: Vec::new(),
+        },
+    });
+    reason.into_iter().collect()
 }
 
 /// A change to a waiting proposal, on a unit or a bolt that the proposal
@@ -926,6 +950,9 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         4 => Change::RenameBolt {
             bolt: bolt.unwrap_or_else(|| "b".repeat(32)),
             name: format!("{}-bolt", fresh.name(seed.d)),
+        },
+        5 if seed.d >= 0xc0 => Change::NoWork {
+            no_work: reasons(&proposal.repositories, seed.b),
         },
         5 => Change::Kind {
             unit,

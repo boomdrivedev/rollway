@@ -74,6 +74,7 @@ fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<Propo
                 intents,
                 bolts,
                 units,
+                no_work: view.no_work.clone(),
             }
         })
         .collect()

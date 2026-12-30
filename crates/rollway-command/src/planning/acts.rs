@@ -560,6 +560,7 @@ pub fn composed(
                 "repositories": repositories,
                 "place": place,
                 "point": maker.read_up_to.number,
+                "no_work": [],
                 "reasons": reasons,
                 "bolts": bolts,
                 "units": units,

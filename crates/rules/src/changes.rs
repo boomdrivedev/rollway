@@ -200,6 +200,7 @@ pub(crate) fn read(
         units: view.units.into_values().collect(),
         bolt_changes,
         unit_changes,
+        no_work: view.no_work,
     }
 }
 

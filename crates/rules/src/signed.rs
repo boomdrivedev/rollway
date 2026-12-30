@@ -20,6 +20,7 @@ use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, Work};
 use crate::judge::elaboration_words;
 use crate::plan::{Elaboration, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
+use crate::reasons;
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
 
@@ -134,6 +135,7 @@ pub fn proposal_hash(standing: &Standing, proposal: &str) -> Option<String> {
         "changes": held.last_change(),
         "bolts": bolts_of(&proposed.bolts),
         "units": units_of(&proposed.units),
+        "no_work": reasons::in_order(&proposed.no_work),
     }))))
 }
 
@@ -148,7 +150,7 @@ pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Op
 }
 
 /// The hash of `part` of the proposal `proposal`: its owner, its intents, its
-/// bolts and its units.
+/// bolts, its units and the proposal's reasons that a claim needs no work.
 pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
     sha256(&canonical(&json!({
         "format": "rollway-part/1",
@@ -157,6 +159,7 @@ pub(crate) fn hash_of(proposal: &str, part: &ProposalPart) -> String {
         "intents": sorted(&part.intents),
         "bolts": bolts_of(&part.bolts),
         "units": units_of(&part.units),
+        "no_work": reasons::in_order(&part.no_work),
     })))
 }
 

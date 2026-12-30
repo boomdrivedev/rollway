@@ -95,13 +95,15 @@ pub fn tables() -> Vec<Table> {
         // Each proposal, with the number of the event that a yes and a drop
         // of a part must have read, as the rules leave it, 0 where none
         // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
-        // the plan as the answer that ended it found it, null while it waits.
+        // the plan as the answer that ended it found it, null while it waits,
+        // and the reasons that it was made with why a claim needs no work.
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
             .column(Column::text("state"))
             .column(Column::integer("must_read"))
             .column(Column::json("found").nullable())
+            .column(Column::json("no_work"))
             .column(Column::text("place").nullable())
             .column(Column::integer("point").nullable())
             .column(Column::integer("changes").nullable())
@@ -439,7 +441,7 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "proposals",
         keys: &["proposal"],
-        columns: &["repositories", "state", "must_read", "found"],
+        columns: &["repositories", "state", "must_read", "found", "no_work"],
     },
     Shape {
         table: "proposal_bolts",
@@ -624,6 +626,7 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 word(&proposal.state),
                 SqlValue::Integer(number(proposal.must_read)),
                 proposal.found.as_ref().map_or(SqlValue::Null, json),
+                json(&proposal.no_work),
             ],
         );
         for bolt in &proposal.bolts {
@@ -1146,13 +1149,14 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read, found FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, found, no_work FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
             repositories: json_of(table, &row, "repositories")?,
             bolts: bolts.remove(&id).unwrap_or_default(),
             units: units.remove(&id).unwrap_or_default(),
+            no_work: json_of(table, &row, "no_work")?,
             changes: changes.remove(&id).unwrap_or_default(),
             state: word_of::<ProposalState>(table, &row, "state")?,
             parts: parts.remove(&id).unwrap_or_default(),
@@ -1700,6 +1704,7 @@ pub(crate) mod tests {
             "repositories": [ROLLWAY],
             "place": PLACE,
             "point": 7,
+            "no_work": [],
             "reasons": [{"why": "asked", "link": null}, {"why": "not-holding", "link": CLAIM}],
             "bolts": [{
                 "bolt": bolt,

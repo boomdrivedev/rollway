@@ -363,7 +363,7 @@ fn unit_of(change: &Change) -> Option<&String> {
         | Change::Waits { unit, .. }
         | Change::Drop { unit } => Some(unit),
         Change::Add { unit } => Some(&unit.id),
-        Change::NewBolt { .. } | Change::RenameBolt { .. } => None,
+        Change::NewBolt { .. } | Change::RenameBolt { .. } | Change::NoWork { .. } => None,
     }
 }
 
@@ -459,6 +459,13 @@ fn change_words(standing: &Standing, plan: &OpenPlan, made: &MembersChange) -> S
         }
         Change::Drop { unit: id } => format!("dropped {}", unit(id)),
         Change::Add { unit } => format!("added {}", unit.name),
+        Change::NoWork { no_work } if no_work.is_empty() => {
+            "took away each reason that a rule needs no work".to_owned()
+        }
+        Change::NoWork { no_work } => {
+            let claims: Vec<String> = no_work.iter().map(|each| each.claim.clone()).collect();
+            format!("said why these need no work: {}", listed(&claims))
+        }
     }
 }
 

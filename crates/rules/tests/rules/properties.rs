@@ -576,6 +576,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     let propose = Act::Propose(Propose {
         proposal: fresh.proposal(),
         repositories: vec![REPOSITORIES[0].to_owned()],
+        no_work: Vec::new(),
         point: 0,
         bolts: vec![ProposedBolt {
             bolt: fresh.bolt(),

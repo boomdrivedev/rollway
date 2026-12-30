@@ -449,7 +449,7 @@ mod tests {
     fn planned(n: u64) -> Vec<Event> {
         let event = |point| {
             let args = json!({
-                "repositories": [ROLLWAY], "place": null, "boom_point": point, "at": AT,
+                "repositories": [ROLLWAY], "place": null, "boom_point": point, "no_work": [], "at": AT,
             });
             Event::read("v1.RepositoriesPlanned", args).unwrap()
         };

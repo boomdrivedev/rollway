@@ -92,7 +92,7 @@ fn proposed(mut unit: Value) -> Value {
     unit["does"] = json!("add");
     json!({
         "proposal": id(0xa1), "repositories": [unit["repository"]], "place": PLACE, "point": 7,
-        "reasons": [], "bolts": [], "units": [unit], "at": AT,
+        "reasons": [], "no_work": [], "bolts": [], "units": [unit], "at": AT,
     })
 }
 
@@ -171,7 +171,7 @@ fn a_change_that_leaves_a_wait_on_an_open_bolt() {
         let mut standing = planned(&[held]);
         let of_nothing = json!({
             "proposal": id(0xa1), "repositories": [HERE], "place": PLACE, "point": 7,
-            "reasons": [], "bolts": [], "units": [], "at": AT,
+            "reasons": [], "no_work": [], "bolts": [], "units": [], "at": AT,
         });
         takes(&mut standing, "v1.ProposalMade", of_nothing);
         let args = json!({
@@ -316,7 +316,7 @@ fn a_move_beside_a_unit_whose_work_must_run() {
     let mut standing = planned(&[held]);
     let of_nothing = json!({
         "proposal": id(0xa1), "repositories": [HERE], "place": PLACE, "point": 7,
-        "reasons": [], "bolts": [], "units": [], "at": AT,
+        "reasons": [], "no_work": [], "bolts": [], "units": [], "at": AT,
     });
     takes(&mut standing, "v1.ProposalMade", of_nothing);
     let moves = |moved: u8, to: u8| {

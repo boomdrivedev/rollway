@@ -168,6 +168,38 @@ An added unit SHALL join the waiting proposal whole, judged as a unit that the p
 - **WHEN** new work for a repository that the proposal does not cover is added to it
 - **THEN** the rules refuse it under the rule that a repository is not covered
 
+### Requirement: A proposal says why a claim needs no work
+
+A proposal SHALL hold a list of reasons, empty where it gives none, each of one claim in one repository that the proposal covers, and no two of one claim in one repository. The change `no-work` SHALL give the list anew and whole (`a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none`).
+
+#### Scenario: One claim given two reasons
+
+- **WHEN** a proposal is made that gives one claim two reasons for one repository
+- **THEN** the rules refuse it under the rule that a proposal names one thing twice
+
+#### Scenario: A reason for a repository that the proposal does not cover
+
+- **WHEN** a change gives a waiting proposal a reason for a repository that the proposal does not cover
+- **THEN** the rules refuse it under the rule that a repository is not covered
+
+### Requirement: A changed reason asks each part again
+
+The hash of a proposal and the hash of each of its parts SHALL hold the proposal's whole list of reasons, in the order of their repositories and then of their claims.
+
+#### Scenario: A reason changed after a part's yes
+
+- **WHEN** a proposal has two parts, one has its yes, and a change gives a reason in other words
+- **THEN** both parts wait
+
+### Requirement: A proposal's reasons stand by its yes
+
+The reasons of a proposal SHALL stand once the proposal has its yes, as its last change leaves them, and never after a send back or a drop.
+
+#### Scenario: A proposal sent back with a reason
+
+- **WHEN** a member sends back a proposal that gives a reason
+- **THEN** the reason does not stand
+
 ### Requirement: A yes applies the proposal as the change that it names leaves it, all or none
 
 A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that a unit's drop in it leaves with nothing to do and nothing merged SHALL be dropped at the yes.
@@ -289,7 +321,7 @@ Where the proposal, as the change that a part's answer read leaves it, has no pa
 
 ### Requirement: A part's newest answer stands while the part is as it read it
 
-A part's answer SHALL replace the part's answer before it. The answer SHALL keep the hash of the part that it read, over the part's owner, intents, bolts and units, and SHALL stand while the part has that hash, whatever change and whatever parts set left it so. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise. A yes that a later send back or drop took away SHALL never stand again.
+A part's answer SHALL replace the part's answer before it. The answer SHALL keep the hash of the part that it read, over all that the part holds, and SHALL stand while the part has that hash, whatever change and whatever parts set left it so. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise. A yes that a later send back or drop took away SHALL never stand again.
 
 #### Scenario: A yes kept through another owner's new work
 

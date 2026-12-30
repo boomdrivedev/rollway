@@ -18,34 +18,38 @@ use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+use crate::reasons::{self, NoWork};
 use crate::signed::{proposal_hash, unchanged};
 use crate::tries::drop_empty;
 use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
-/// or names, in its order, and the units that it touches.
+/// or names, in its order, the units that it touches, and why a claim needs no
+/// work.
 #[derive(Clone, Debug)]
 pub(crate) struct View {
     pub bolts: Vec<ProposedBolt>,
     pub units: BTreeMap<String, ProposedUnit>,
+    pub no_work: Vec<NoWork>,
 }
 
 impl View {
     /// The proposal as it was made.
-    fn made(bolts: &[ProposedBolt], units: &[ProposedUnit]) -> View {
+    fn made(bolts: &[ProposedBolt], units: &[ProposedUnit], no_work: &[NoWork]) -> View {
         View {
             bolts: bolts.to_vec(),
             units: units
                 .iter()
                 .map(|unit| (unit.id.clone(), unit.clone()))
                 .collect(),
+            no_work: no_work.to_vec(),
         }
     }
 
     /// `proposal` as its changes up to the one numbered `last` leave it,
     /// each unit or bolt that a change joins read from `plan`.
     pub fn of(proposal: &Proposal, plan: &Plan, last: u64) -> View {
-        let mut view = View::made(&proposal.bolts, &proposal.units);
+        let mut view = View::made(&proposal.bolts, &proposal.units, &proposal.no_work);
         for change in proposal
             .changes
             .iter()
@@ -54,6 +58,19 @@ impl View {
             view.apply(plan, &change.change);
         }
         view
+    }
+
+    /// The reasons that `proposal` gives as its changes up to the one numbered
+    /// `last` leave them: those of the newest change that gives them, else
+    /// those that it was made with.
+    pub fn reasons_of(proposal: &Proposal, last: u64) -> &[NoWork] {
+        let mut changes = proposal.changes.iter().rev();
+        changes
+            .find_map(|each| match &each.change {
+                Change::NoWork { no_work } if each.number <= last => Some(no_work.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&proposal.no_work)
     }
 
     /// The bolt that the proposal makes or names whose id is `id`.
@@ -149,6 +166,7 @@ impl View {
                 self.units
                     .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
             }
+            Change::NoWork { no_work } => self.no_work.clone_from(no_work),
         }
     }
 
@@ -354,7 +372,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         }
     }
     waits_as_read(&standing.plan, propose)?;
-    let view = View::made(&propose.bolts, &propose.units);
+    let view = View::made(&propose.bolts, &propose.units, &propose.no_work);
     check(&standing.plan, &view, &propose.repositories)?;
     standing.proposals.push(Proposal {
         must_read: 0,
@@ -362,6 +380,7 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),
         units: propose.units.clone(),
+        no_work: propose.no_work.clone(),
         changes: Vec::new(),
         state: ProposalState::Waiting,
         parts: Vec::new(),
@@ -464,6 +483,7 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
             }
         }
     }
+    reasons::hold(&view.no_work, covered)?;
     let left = view.leaves(plan);
     for proposed in &view.bolts {
         if let Some(other) =
@@ -612,7 +632,7 @@ pub(crate) fn change(
 /// the proposal touches, or a queued unit or an open bolt of a repository
 /// that it covers, and that what it gives a unit or a bolt is of the
 /// unit's or the bolt's repository, new where it makes one, and on the
-/// scale.
+/// scale. A reason is of a repository that the proposal covers.
 fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Result<(), Refusal> {
     match change {
         Change::Move { unit, bolt } => {
@@ -695,6 +715,7 @@ fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Re
                 Err(off_scale(&named, unit.points))
             }
         }
+        Change::NoWork { no_work } => reasons::hold(no_work, &proposal.repositories),
     }
 }
 
@@ -796,7 +817,7 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             Some(waiter) => Err(waited_for(unit, &view.name_of(plan, unit), waiter)),
             None => Ok(()),
         },
-        Change::Kind { .. } | Change::Points { .. } => Ok(()),
+        Change::Kind { .. } | Change::Points { .. } | Change::NoWork { .. } => Ok(()),
     }
 }
 
@@ -1049,7 +1070,7 @@ pub(crate) fn not_waiting(proposal: &Proposal) -> Refusal {
 
 /// The refusal of `named` of `repository`, which the proposal does not
 /// cover.
-fn not_covered(named: &str, repository: &str) -> Refusal {
+pub(crate) fn not_covered(named: &str, repository: &str) -> Refusal {
     Refusal::new(
         Rule::RepositoryNotCovered,
         format!("{named} is of {repository}, which the proposal does not cover"),
@@ -1133,6 +1154,7 @@ mod tests {
         let propose = Act::Propose(Propose {
             proposal: p.clone(),
             repositories: vec![ROLLWAY.to_owned()],
+            no_work: Vec::new(),
             point: 0,
             bolts: Vec::new(),
             units: Vec::new(),

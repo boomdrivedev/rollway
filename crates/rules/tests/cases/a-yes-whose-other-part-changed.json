@@ -102,7 +102,7 @@
             "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
             "answer": "approved",
             "changes": 0,
-            "part_hash": "cf1faa9debd279a117308dc32479a8b1bc9d976d5f18112ed995afc15e9e6539"
+            "part_hash": "57e1521967248cfc718522bd9837b76c6a3e84bc5e83a2c62005eaccd266f1f1"
           }
         ]
       }
@@ -115,8 +115,8 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "cd46c44a5b07ab7321c06fa1074856dedd739a38ba330acfc746bd93d0536cf2",
-      "part_hash": "e31478361e2f87ed40998ee7d2b1018df6ee92eb44aabd91deb09cd492ccbd78",
+      "proposal_hash": "678d16861988b09381871622e4f2682f14b00bab72a9e33d0d240658eda7eb95",
+      "part_hash": "f06617373cbe4989f51a949c910b46c07b850ba4c5c2be3d80b7c58d6741166d",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

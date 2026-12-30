@@ -66,7 +66,8 @@ pub enum Rule {
     ProposalChangedSince,
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
-    /// A proposal that names one bolt or one unit twice.
+    /// A proposal that names one bolt or one unit twice, or that gives one
+    /// claim two reasons for one repository.
     NamedTwice,
     /// A new bolt whose id names a bolt.
     BoltExists,

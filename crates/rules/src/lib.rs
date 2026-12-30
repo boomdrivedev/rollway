@@ -41,6 +41,7 @@ mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
+mod reasons;
 pub mod records;
 pub mod signed;
 pub mod starts;
@@ -73,6 +74,7 @@ pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+pub use reasons::{LookedAt, NoWork};
 pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};

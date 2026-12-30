@@ -218,6 +218,7 @@ pub fn resolved(text: &str, against: Against<'_>) -> Result<Value, String> {
         "repositories": repositories,
         "place": against.place,
         "point": against.count,
+        "no_work": [],
         "reasons": reasons,
         "bolts": bolts,
         "units": units,

@@ -78,7 +78,7 @@ fn making(n: u8, repository: &str) -> Value {
         "repositories": [repository],
         "place": null,
         "point": 0,
-        "reasons": [{"why": "asked", "link": null}],
+        "reasons": [{"why": "asked", "link": null}], "no_work": [],
         "bolts": [{
             "bolt": id(0xb0 + n), "repository": repository,
             "name": format!("bolt-{n}"), "goal": "Tidy it.", "new": true,

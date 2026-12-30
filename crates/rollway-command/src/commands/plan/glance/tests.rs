@@ -112,6 +112,7 @@ fn a_proposal(proposal: &str) -> Proposal {
             claims: Vec::new(),
             waits: Vec::new(),
         }],
+        no_work: Vec::new(),
         changes: Vec::new(),
         must_read: 0,
         found: None,

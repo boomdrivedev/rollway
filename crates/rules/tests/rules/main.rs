@@ -5,6 +5,7 @@
 //! sets of a process to the child that it starts. A test that must own its
 //! whole process is a program of its own, which says why at its head.
 
+mod acts;
 mod amendments;
 mod brief;
 mod cases;
@@ -14,6 +15,7 @@ mod due;
 mod owners;
 mod properties;
 mod readings;
+mod reasons;
 mod signed;
 mod starts;
 mod tries;

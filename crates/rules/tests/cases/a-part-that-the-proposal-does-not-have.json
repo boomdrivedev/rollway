@@ -98,7 +98,7 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "3e9e95f40179dc583687b0a54f55bc32f04fa922c94cb401860b750924eee4f0",
+      "proposal_hash": "7c6894bddac8415f880605ff5d8162b99a59fc58f1c10ebfa57a6734789a32a6",
       "part_hash": "0000000000000000000000000000000000000000000000000000000000000000",
       "read_up_to": {
         "number": 40,

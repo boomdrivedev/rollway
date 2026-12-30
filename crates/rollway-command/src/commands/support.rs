@@ -358,6 +358,7 @@ pub(crate) fn proposal_made(proposal: &str, bolts: &[Value], units: &[Value]) ->
         "repositories": repositories,
         "place": PLACE,
         "point": 7,
+        "no_work": [],
         "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
         "bolts": bolts,
         "units": units,

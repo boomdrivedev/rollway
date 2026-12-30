@@ -133,7 +133,7 @@
       "act": "ProposalChanged",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "6f80ec5dd7c844c016b7073acd155a8403ea8f97b4049270079a48a0bcbbf9e2",
+      "proposal_hash": "c93a296ec87e12dfc95f5842d52049df917481f02d6e01d9207b3fc7bb1d7d2f",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"
