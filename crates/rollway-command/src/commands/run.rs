@@ -3463,6 +3463,7 @@ mod pass {
 /// A launch that the plan names and that flume does not hold.
 #[cfg(test)]
 mod again {
+    use rollway_rules::Rule;
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 
     use super::scripts::{
@@ -3760,6 +3761,91 @@ mod again {
             );
             assert_eq!(state(&host, 1).await, UnitState::Dropped);
         });
+    }
+
+    /// What a drop of the started `first` does by what flume's store holds of its
+    /// launch, by the id alone: refused with the command that comes first where
+    /// flume holds it, and taken where it does not, also beside a place by hand
+    /// of the unit's name. It never asks for the launch.
+    #[test]
+    fn a_started_unit_that_a_member_drops() {
+        let by_hand = launched(21, OTHER, "first", "flume/change@5", BASE);
+        let drops = format!("flume drop change--first --repository {CLONE}");
+        let live = "it runs in a place of flume's, so end that first";
+        let ended = "its place has ended, and no run has recorded that yet";
+        // What flume's store holds, or none of a start that names a place and no
+        // launch; why the drop is refused and the command that comes first, or
+        // none where it is taken; and flume's calls.
+        let cases = [
+            (
+                Some(vec![launch_of_first()]),
+                Some((live, drops.clone())),
+                vec!["launches 0", "clone"],
+            ),
+            (
+                Some(vec![launch_of_first(), landed(31, PLACE)]),
+                Some((ended, "rollway run".to_owned())),
+                vec!["launches 0"],
+            ),
+            (Some(vec![]), None, vec!["launches 0"]),
+            (Some(vec![by_hand]), None, vec!["launches 0"]),
+            (None, Some((live, drops)), vec!["clone"]),
+        ];
+        for (records, refused, calls) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _) = planned(&kit, &[]).await;
+                let (keys, key) = a_member_signs(&kit, &mut host);
+                let flume = next(&mut host);
+                flume.clones(Some(CLONE));
+                if let Some(records) = &records {
+                    starts(&host, 1, BASE).await;
+                    flume.holds(0, 31, records);
+                } else {
+                    let start = json!({
+                        "unit": id(0xc1), "place": PLACE, "branch": BASE,
+                        "at": support::AT, "seq": 20,
+                    });
+                    support::write(&host, "v1.UnitStarted", start).await;
+                }
+                let before = events(&kit).await;
+                let first = back::Named::Unit("first");
+                let dropped = back::drop(&mut host, first, None, Some(&key)).await;
+                let asked = flume.asked().into_iter();
+                // The bolt goes with its one unit, and its own place is looked at.
+                let asked: Vec<String> = asked.take(calls.len()).collect();
+                assert_eq!(asked, calls, "{records:?}");
+                let all = flume.asked();
+                let reads = all.iter().filter(|call| call.starts_with("launches"));
+                assert_eq!(reads.count(), usize::from(records.is_some()));
+                assert!(!all.iter().any(|call| call.starts_with("launch ")));
+                let Some((why, command)) = refused else {
+                    let answer = dropped.unwrap().returned();
+                    let words = "Flume never confirmed the launch: its store holds no such launch";
+                    let launch = launch_of_unit(1, 1);
+                    let canceled = json!({"launch": launch, "words": words});
+                    assert_eq!(answer.json["canceled"], canceled);
+                    assert!(!answer.text().contains("change--first"));
+                    let written = events(&kit).await.split_off(before.len());
+                    assert_eq!(written[0].1["words"], words);
+                    assert_eq!(state(&host, 1).await, UnitState::Dropped);
+                    assert_eq!(keys.signatures(), 1);
+                    return;
+                };
+                let Err(Refused::Rules(refusal)) = dropped else {
+                    panic!("{dropped:?}")
+                };
+                assert_eq!(refusal.rule, Rule::UnitNotQueued);
+                let said = format!("(first) is started, not queued: {why}: {command};");
+                assert!(refusal.words.contains(&said), "{}", refusal.words);
+                let again = "rollway drop --unit first";
+                assert!(refusal.words.ends_with(again), "{}", refusal.words);
+                let names_drop = refusal.words.contains("flume drop");
+                assert_eq!(names_drop, why == live, "{}", refusal.words);
+                assert_eq!(refusal.next, Some(command));
+                assert_eq!(events(&kit).await, before);
+                assert_eq!(keys.signatures(), 0);
+            });
+        }
     }
 
     /// A person launched a place of the unit's repository, kind and name: the
