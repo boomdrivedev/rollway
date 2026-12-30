@@ -3654,7 +3654,8 @@ mod tests {
     }
 
     /// The tests' flume makes one place for one id, as flume does: asked again
-    /// it names that place, and its records give the id.
+    /// it names that place, and its records give the id. While that place stands
+    /// it takes no launch by another id.
     #[test]
     fn a_launch_asked_twice_by_one_id_makes_one_place() {
         let world = World::default();
@@ -3671,6 +3672,13 @@ mod tests {
         let mut places = rollway_rules::records::Places::default();
         places.take(&flume::launches(&world, "local", 0).unwrap().records);
         assert!(places.holds("lch-1") && !places.holds("lch-2"));
+        let why = flume::launch(&world, &launch("lch-2")).unwrap_err().words;
+        assert!(why.contains("change--first stands already"), "{why}");
+        world
+            .0
+            .lock()
+            .unwrap()
+            .end("change--first", "dropped", None);
         flume::launch(&world, &launch("lch-2")).unwrap();
         assert_eq!(world.launched().len(), 2);
     }

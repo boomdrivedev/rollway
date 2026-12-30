@@ -2447,16 +2447,12 @@ pub(super) mod scripts {
         }
     }
 
-    /// The JSON of the launch, as number `number`, of the place of the bolt
-    /// named `name`.
-    pub(super) fn based(number: i64, name: &str) -> Value {
-        launched(
-            number,
-            &format!("{number:032x}"),
-            name,
-            "rollway/bolt@1",
-            "main",
-        )
+    /// The JSON of the launch, as number `number`, of the place of the first try
+    /// of the bolt `0xb0 + n` named `name`.
+    pub(super) fn based(number: i64, n: u8, name: &str) -> Value {
+        let place = format!("{number:032x}");
+        let launch = launched(number, &place, name, "rollway/bolt@1", "main");
+        by_id(launch, &launch_of_bolt(n, 1))
     }
 
     /// The brief of the unit `0xc0 + n` named `name`, as `support::unit`
@@ -2516,6 +2512,18 @@ pub(super) mod scripts {
         pub(super) fn unasked(&self, bolt: &str) {
             let waits = json!({"act": "retry", "why": "unsubmitted"});
             let answer = json!({"status": {"places": [{"waiting_on": waits}]}});
+            let place = format!("bolt--{bolt}");
+            let asked = ["status", &place, "--json", "--repository", CLONE];
+            let said = Said::code(0).stdout(answer.to_string());
+            self.0.script("flume", &asked, said);
+        }
+
+        /// Scripts the status of the place of the bolt named `bolt`, whose merge
+        /// is under test.
+        pub(super) fn under_test(&self, bolt: &str) {
+            let submission = json!({"id": "1", "state": "under_test"});
+            let read = json!({"read": {"found": {"submission": submission}}});
+            let answer = json!({"status": {"places": [{"submission": read}]}});
             let place = format!("bolt--{bolt}");
             let asked = ["status", &place, "--json", "--repository", CLONE];
             let said = Said::code(0).stdout(answer.to_string());
@@ -2618,8 +2626,8 @@ mod pass {
     use std::sync::{Arc, Mutex};
 
     use super::scripts::{
-        based, brief_of, brief_of_no_bolt, by_id, host, landed, launch_of_unit, launched, refused,
-        starts, took, Flume, Looking,
+        based, brief_of, brief_of_no_bolt, by_id, host, landed, launch_of_bolt, launch_of_unit,
+        launched, refused, starts, starts_bolt, took, Flume, Looking,
     };
     use super::*;
     use crate::commands::follow::world::World;
@@ -2634,7 +2642,7 @@ mod pass {
     const CHANGE: &str = "flume/change@5";
 
     /// Approves a plan of the bolt `the-bolt` with the unit `first`, and
-    /// `second`, which waits for it.
+    /// `second`, which waits for it; and the bolt has started.
     async fn two_units(host: &Host) {
         let (bolt, first, second) = (id(0xb1), id(0xc1), id(0xc2));
         let units = [
@@ -2642,13 +2650,16 @@ mod pass {
             unit(&second, Some(&bolt), "second", &[&first]),
         ];
         approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        starts_bolt(host, 1, 1).await;
     }
 
-    /// Approves a plan of the bolt `the-bolt` with the unit `first` alone.
+    /// Approves a plan of the bolt `the-bolt` with the unit `first` alone; and
+    /// the bolt has started.
     async fn one_unit(host: &Host) {
         let (bolt, first) = (id(0xb1), id(0xc1));
         let units = [unit(&first, Some(&bolt), "first", &[])];
         approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        starts_bolt(host, 1, 1).await;
     }
 
     /// Scripts flume's taking of the launch of the unit `0xc0 + n` named
@@ -2692,7 +2703,7 @@ mod pass {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
             takes(&flume, 1, "first", PLACE);
             flume.holds(5, 21, &[first_launch()]);
@@ -2715,7 +2726,7 @@ mod pass {
                 "branch": "bolt/the-bolt",
                 "at": support::NOW,
             });
-            let written = events(&kit).await.split_off(2);
+            let written = events(&kit).await.split_off(3);
             assert_eq!(written, [("v1.WorkAttemptStarted".to_owned(), start)]);
             // A start carries no number of flume's, so the position stays.
             let position = host.store.reading(|reading| reading.position()).await;
@@ -2729,7 +2740,7 @@ mod pass {
             let (mut host, flume) = host(&kit);
             two_units(&host).await;
             starts(&host, 1, "bolt/the-bolt").await;
-            let base = based(1, "the-bolt");
+            let base = based(1, 1, "the-bolt");
             flume.holds(0, 31, &[base, first_launch(), landed(31, PLACE)]);
             flume.clones(Some(super::scripts::CLONE));
             flume.unasked("the-bolt");
@@ -2810,7 +2821,7 @@ mod pass {
             drop(tables);
             assert_eq!(state(&host, &id(0xc2)).await, UnitState::Queued);
 
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
             run(&mut host, None).await.unwrap();
             let asked = ["launches 0", "clone", "launch first", "launches 5"];
@@ -2831,7 +2842,10 @@ mod pass {
                 unit(&id(0xc3), Some(&first), "of-a", &[]),
             ];
             approved(&host, id(0xa1), &bolts, &units).await;
-            flume.holds(0, 5, &[based(1, "bolt-a"), based(2, "bolt-b")]);
+            for n in [1, 2] {
+                starts_bolt(&host, n, 1).await;
+            }
+            flume.holds(0, 5, &[based(1, 2, "bolt-a"), based(2, 1, "bolt-b")]);
             flume.clones(Some(super::scripts::CLONE));
             flume.binds("main");
             // Each launch is asked, in its order, though flume takes none.
@@ -2905,7 +2919,7 @@ mod pass {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
             takes(&flume, 1, "first", PLACE);
             flume.holds(5, 20, &[first_launch()]);
@@ -2948,13 +2962,16 @@ mod pass {
                 unit(&id(0xc2), Some(&id(0xb2)), "second", &[]),
             ];
             approved(&host, id(0xa1), &bolts, &units).await;
+            for n in [1, 2] {
+                starts_bolt(&host, n, 1).await;
+            }
             let mut moved = unit(&first, Some(&id(0xb2)), "first", &[]);
             moved["does"] = json!("move");
             support::made(&host, &id(0xa2), &[], &[moved]).await;
             let yes = support::yes_of(&host, &id(0xa2), &support::a_key()).await;
             let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
 
-            flume.holds(0, 5, &[based(1, "the-bolt"), based(2, "other")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt"), based(2, 2, "other")]);
             flume.clones(Some(super::scripts::CLONE));
             // The pass reads the clock for the start of `first`, once it has read
             // the plan.
@@ -3006,7 +3023,11 @@ mod pass {
             let starts: Vec<_> = starts.collect();
             assert_eq!(
                 starts,
-                [(json!(1), json!(ids[0])), (json!(2), json!(ids[1]))]
+                [
+                    (json!(1), json!(launch_of_bolt(1, 1))),
+                    (json!(1), json!(ids[0])),
+                    (json!(2), json!(ids[1])),
+                ]
             );
             let launches = world.calls("launch").into_iter();
             let launches = launches.filter(|call| call.contains(&"first".to_owned()));
@@ -3023,7 +3044,7 @@ mod pass {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(None);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(
@@ -3045,12 +3066,12 @@ mod pass {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
             starts(&host, 1, "bolt/the-bolt").await;
-            flume.holds(0, 20, &[first_launch()]);
+            flume.holds(0, 20, &[based(1, 1, "the-bolt"), first_launch()]);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["not_started"], json!([]));
             assert_eq!(answer.json["unrecorded"], json!([]));
             assert_eq!(flume.asked(), ["launches 0"]);
-            assert_eq!(runs(&kit).await, ["v1.WorkAttemptStarted"]);
+            assert_eq!(runs(&kit).await, ["v1.WorkAttemptStarted"; 2]);
             assert_eq!(state(&host, &id(0xc1)).await, UnitState::Started);
         });
     }
@@ -3061,7 +3082,10 @@ mod pass {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
             starts(&host, 1, "bolt/the-bolt").await;
-            flume.holds(0, 35, &[first_launch(), landed(31, PLACE)]);
+            let records = [based(1, 1, "the-bolt"), first_launch(), landed(31, PLACE)];
+            flume.holds(0, 35, &records);
+            flume.clones(Some(super::scripts::CLONE));
+            flume.under_test("the-bolt");
             run(&mut host, None).await.unwrap();
             let answer = run(&mut host, None).await.unwrap();
             assert!(
@@ -3069,8 +3093,10 @@ mod pass {
                 "{}",
                 answer.text()
             );
-            assert_eq!(flume.asked(), ["launches 0", "launches 0"]);
-            assert_eq!(runs(&kit).await, ["v1.WorkAttemptStarted", "v1.UnitMerged"]);
+            let asked = ["launches 0", "clone", "status"];
+            assert_eq!(flume.asked(), [asked, asked].concat());
+            let start = "v1.WorkAttemptStarted";
+            assert_eq!(runs(&kit).await, [start, start, "v1.UnitMerged"]);
         });
     }
 
@@ -3089,7 +3115,10 @@ mod pass {
                 unit(&id(0xc2), Some(&id(0xb2)), "branchless", &[]),
             ];
             approved(&host, id(0xa1), &bolts, &units).await;
-            flume.holds(0, 5, &[based(1, "the-bolt"), based(2, "new-bolt")]);
+            for n in [1, 2] {
+                starts_bolt(&host, n, 1).await;
+            }
+            flume.holds(0, 5, &[based(1, 1, "the-bolt"), based(2, 2, "new-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
             takes(&flume, 1, "first", PLACE);
             let why = "no branch bolt/new-bolt stands";
@@ -3131,7 +3160,8 @@ mod pass {
                 unit(&id(0xc2), Some(&bolt), "second", &[]),
             ];
             approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            starts_bolt(&host, 1, 1).await;
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(super::scripts::CLONE));
             let token = format!("ghp_{}", "a1B2".repeat(9));
             let of_second = format!("the remote does not take {token}");
@@ -3205,7 +3235,7 @@ mod pass {
                 "at": support::AT, "seq": 20,
             });
             write(&host, "v1.UnitStarted", start).await;
-            flume.holds(0, 31, &[based(1, "the-bolt"), landed(31, PLACE)]);
+            flume.holds(0, 31, &[based(1, 1, "the-bolt"), landed(31, PLACE)]);
             flume.unasked("the-bolt");
             flume.clones(Some(super::scripts::CLONE));
             takes(&flume, 2, "second", OTHER_PLACE);
@@ -3246,8 +3276,8 @@ mod again {
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 
     use super::scripts::{
-        based, brief_of, by_id, host, landed, launch_of_unit, launched, refused, starts, took,
-        Flume, CLONE,
+        based, brief_of, by_id, host, landed, launch_of_unit, launched, refused, starts,
+        starts_bolt, took, Flume, CLONE,
     };
     use super::*;
     use crate::commands::follow::world::World;
@@ -3270,12 +3300,13 @@ mod again {
             .map(|(n, name)| unit(&id(0xc0 + n), Some(&bolt), name, &[]));
         let units: Vec<Value> = units.collect();
         approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        starts_bolt(&host, 1, 1).await;
         holds_the_bolt(&flume);
         (host, flume)
     }
 
     fn holds_the_bolt(flume: &Flume) {
-        flume.holds(0, 5, &[based(1, "the-bolt")]);
+        flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
         flume.clones(Some(CLONE));
     }
 
@@ -3306,7 +3337,7 @@ mod again {
         standing.plan.unit(&id(0xc0 + n)).unwrap().state
     }
 
-    /// How many starts the store's log holds.
+    /// How many starts the store's log holds, the bolt's among them.
     async fn count_of_starts(kit: &Kit) -> usize {
         let names = logged(kit).await.into_iter();
         names.filter(|name| name == "v1.WorkAttemptStarted").count()
@@ -3338,7 +3369,7 @@ mod again {
                 (&json!("first"), &json!(20))
             );
             assert_eq!(started[1]["name"], "second");
-            assert_eq!(count_of_starts(&kit).await, 2);
+            assert_eq!(count_of_starts(&kit).await, 3);
         });
     }
 
@@ -3362,7 +3393,7 @@ mod again {
             others[1]["launch"]["repository"] = json!({"folder": "/r"});
             let [no_repository, another_form] = others;
             let records = [
-                based(1, "the-bolt"),
+                based(1, 1, "the-bolt"),
                 launch_of_first(),
                 no_repository,
                 another_form,
@@ -3372,7 +3403,7 @@ mod again {
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(answer.json["unrecorded"], json!([]));
             assert_eq!(answer.json["not_started"], json!([]));
-            assert_eq!(count_of_starts(&kit).await, 1);
+            assert_eq!(count_of_starts(&kit).await, 2);
         });
     }
 
@@ -3440,7 +3471,7 @@ mod again {
             let launch = calls.iter().find(|call| call.arguments[0] == "launch");
             assert!(launch.unwrap().arguments.contains(&launch_of_unit(1, 1)));
 
-            let written = events(&kit).await.split_off(2);
+            let written = events(&kit).await.split_off(3);
             let [(start, _), (end, args)] = &written[..] else {
                 panic!("{written:?}")
             };
@@ -3480,7 +3511,7 @@ mod again {
             flume.holds(5, 20, &[launch_of_first()]);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["name"], "first");
-            assert_eq!(count_of_starts(&kit).await, 1);
+            assert_eq!(count_of_starts(&kit).await, 2);
         });
     }
 
@@ -3493,7 +3524,7 @@ mod again {
             let (mut host, _) = planned(&kit, &[]).await;
             let flume = next(&mut host);
             let by_hand = launched(2, OTHER, "first", "flume/change@5", BASE);
-            let records = [based(1, "the-bolt"), by_hand, landed(6, OTHER)];
+            let records = [based(1, 1, "the-bolt"), by_hand, landed(6, OTHER)];
             flume.holds(0, 5, &records[..2]);
             flume.clones(Some(CLONE));
             let why = format!("the place change--first stands already as {OTHER}");
@@ -3508,7 +3539,7 @@ mod again {
             run(&mut host, None).await.unwrap();
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(state(&host, 1).await, UnitState::CameBack);
-            let written = events(&kit).await.split_off(2);
+            let written = events(&kit).await.split_off(3);
             let [(start, _), (end, args)] = &written[..] else {
                 panic!("{written:?}")
             };
@@ -4336,7 +4367,7 @@ mod stopped {
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::scripts::launch_of_unit;
+    use super::scripts::{launch_of_bolt, launch_of_unit};
     use super::*;
     use crate::commands::follow::world::{Step, World};
     use crate::commands::support::{self, approved, events, id, made_bolt, unit};
@@ -4481,7 +4512,11 @@ mod stopped {
             let ends = of("v1.WorkAttemptFinished");
             if refuses {
                 assert_eq!(states, [UnitState::CameBack, UnitState::Queued], "{at:?}");
-                assert_eq!(starts, [launch_of_unit(1, 1)], "{at:?}");
+                assert_eq!(
+                    starts,
+                    [launch_of_bolt(1, 1), launch_of_unit(1, 1)],
+                    "{at:?}"
+                );
                 let [end] = ends[..] else {
                     panic!("{at:?}: {ends:?}")
                 };
@@ -4494,7 +4529,11 @@ mod stopped {
                 assert_eq!(states, [UnitState::Merged; 2], "{at:?}");
                 assert_eq!(
                     starts,
-                    [launch_of_unit(1, 1), launch_of_unit(2, 1)],
+                    [
+                        launch_of_bolt(1, 1),
+                        launch_of_unit(1, 1),
+                        launch_of_unit(2, 1)
+                    ],
                     "{at:?}"
                 );
                 assert_eq!(ends, Vec::<&Value>::new(), "{at:?}");
@@ -4539,7 +4578,8 @@ mod fails {
     use weir_resident::store::DriveId;
 
     use super::scripts::{
-        based, brief_of, by_id, host, launch_of_unit, launched, refused, took, Looking, CLONE,
+        based, brief_of, by_id, host, launch_of_unit, launched, refused, starts_bolt, took,
+        Looking, CLONE,
     };
     use super::*;
     use crate::commands::printed;
@@ -4554,6 +4594,7 @@ mod fails {
         let (bolt, first) = (id(0xb1), id(0xc1));
         let units = [unit(&first, Some(&bolt), "first", &[])];
         approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+        starts_bolt(host, 1, 1).await;
     }
 
     /// A drive whose `host.toml` lists Rollway's store is refused, naming
@@ -4602,7 +4643,11 @@ mod fails {
             let refusal = run(&mut host, None).await.unwrap_err();
             assert_eq!(refusal, Refused::Words(why.to_owned()));
             assert_eq!(flume.asked(), ["launches 0"]);
-            assert_eq!(logged(&kit).await.len(), 2, "the plan's two events alone");
+            assert_eq!(
+                logged(&kit).await.len(),
+                3,
+                "the plan and its bolt's start alone"
+            );
         });
     }
 
@@ -4631,7 +4676,7 @@ mod fails {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(CLONE));
             let intent = "each-act-has-a-maker@5e6f7a8b9c0d";
             let (name, version) = intent.split_once('@').unwrap();
@@ -4660,7 +4705,7 @@ mod fails {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = "bolt/the-bolt";
@@ -4693,13 +4738,13 @@ mod fails {
             host.run = Box::new(next.clone());
             let flume = super::scripts::Flume(next);
             let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");
-            flume.holds(0, 20, &[based(1, "the-bolt"), by_id(start, &launch)]);
+            flume.holds(0, 20, &[based(1, 1, "the-bolt"), by_id(start, &launch)]);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(flume.asked(), ["launches 0"]);
             assert_eq!(answer.json["not_started"], json!([]));
             let starts = logged(&kit).await.into_iter();
             let starts = starts.filter(|name| name == "v1.WorkAttemptStarted");
-            assert_eq!(starts.count(), 1);
+            assert_eq!(starts.count(), 2, "the bolt's and the unit's");
         });
     }
 
@@ -4738,7 +4783,7 @@ mod fails {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, flume) = host(&kit);
             one_unit(&host).await;
-            flume.holds(0, 5, &[based(1, "the-bolt")]);
+            flume.holds(0, 5, &[based(1, 1, "the-bolt")]);
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = "bolt/the-bolt";
