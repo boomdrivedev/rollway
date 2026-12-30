@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
 use rollway_brief::Brief;
-use rollway_rules::{Change, Unit, UnitState};
+use rollway_rules::Change;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -1069,13 +1069,14 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let held = Held::read(&store).await?;
     let started = held.started(&brief);
     let known = held.known(&brief);
-    let again = known.plan.units.iter();
-    let own = |unit: &&Unit| known.waits_for_planning(unit) || unit.state == UnitState::CameBack;
-    let again = again.filter(own);
-    let again = again.map(|unit| unit.id.clone()).collect();
-    let standing = resting(&known, &started);
+    let again = find::asked_of_each(&known);
+    let mut standing = resting(&known, &started);
+    // What the rules superseded says which units wait for them, and the plans then
+    // say it.
     let plans = held.plans_of(&brief, &standing);
     let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
+    standing.newest = Some(find::newest(&brief, &standing, &supersedes));
+    let plans = held.plans_of(&brief, &standing);
     let (due, unplanned) = find::due(&brief, &plans, (&started, &again), &supersedes);
     let sorted = Sorted {
         due: &due,

@@ -13,6 +13,8 @@ use crate::commands::taken;
 
 /// The parts that a member sent back.
 mod back;
+/// A queued unit on a version that another took the place of.
+mod queued;
 /// A unit whose agent works while a rule of it changes.
 mod started;
 /// What a rule leaves open.

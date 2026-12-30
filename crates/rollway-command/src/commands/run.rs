@@ -53,6 +53,7 @@ use super::bolts::{approval_awaited, cancel_of, change_of, next_ask, taken_back,
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
 use super::{moment, next_command, planned, Answer, Host, Outcome, Refused, FOLLOW};
+use crate::boom::{self, InForce};
 use crate::commits;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch};
@@ -201,6 +202,7 @@ pub(super) async fn pass(
         standing,
         runs,
         refused: BTreeSet::new(),
+        in_force: None,
     };
 
     // The launch of a bolt's place is no unit's run, and no run holds each
@@ -243,6 +245,8 @@ pub(super) async fn pass(
     let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
     plan.refused = refused.map_err(Refused::Words)?;
     plan.amended();
+    let named = amendments::named_by_queued(&plan.standing);
+    plan.ask_boom(&*host.run, named);
 
     let closes = bolts.closes(&plan.standing, &plan.runs.entered);
     let closes: Vec<_> = closes
@@ -423,8 +427,9 @@ pub(super) async fn pass(
             Err(why) => Err(why),
         },
     };
-    // Last, so that a slow read of Boom holds back no launch, and so that a
-    // unit that this pass started gets its amendments in it.
+    // Last, so that a slow read of what the amendments need from Boom holds back no
+    // launch, and so that a unit that this pass started gets its amendments in it.
+    // The versions in force are read before, since each start rests on them.
     match amendments::looked((&host.store, &*host.run), clones, bolts).await {
         Ok(look) => pass.amendments = look.handed_over(&*host.run),
         Err(why) => {
@@ -560,6 +565,9 @@ pub(super) struct Plan {
     /// are, as the pass read them once. Each other one has its unit wait for
     /// planning, also one that was written since.
     pub(super) refused: BTreeSet<String>,
+    /// Which versions are in force, as Boom said it to the pass, or none before it
+    /// was asked.
+    pub(super) in_force: Option<InForce>,
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -740,13 +748,52 @@ impl Named {
 }
 
 impl Plan {
-    /// Gives the plan the amendments of its ended tries, so that the rules start
-    /// no unit that waits for planning.
+    /// Gives the plan the amendments of its ended tries and the versions in force,
+    /// so that the rules start no unit that waits for planning or for Boom.
     fn amended(&mut self) {
         let amended = self
             .standing
             .amended_tries(&self.runs.amended, &self.refused);
         self.standing.amended = amended;
+        let newest = self.in_force.as_ref().map(|said| said.newest.clone());
+        self.standing.newest = newest;
+    }
+
+    /// Asks Boom which version is in force in the place of each of `named`, and has
+    /// its answer take the place of what the pass knew of them. After a call that
+    /// Boom did not answer, the pass asks no more, and none of them is known.
+    fn ask_boom(&mut self, run: &dyn Run, named: BTreeSet<String>) {
+        let known = self.in_force.get_or_insert_default();
+        known.newest.retain(|one| !named.contains(&one.claim));
+        known.unread.retain(|claim, _| !named.contains(claim));
+        if let Some(why) = &known.silent {
+            let unread = named.into_iter().map(|claim| (claim, why.clone()));
+            known.unread.extend(unread);
+        } else {
+            let said = boom::in_force(run, &named, &self.drive);
+            known.newest.extend(said.newest);
+            known.unread.extend(said.unread);
+            known.silent = said.silent;
+        }
+        self.amended();
+    }
+
+    /// Whether the pass has asked Boom for what is in force in the place of `claim`.
+    fn has_asked(&self, claim: &str) -> bool {
+        let said = self.in_force.as_ref();
+        said.is_some_and(|said| {
+            said.unread.contains_key(claim) || said.newest.iter().any(|one| one.claim == claim)
+        })
+    }
+
+    /// Why the queued `unit` waits for planning or for Boom before it starts, or
+    /// none where it waits for neither.
+    pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
+        let for_planning = amendments::waits_for_planning(host, &self.standing, unit);
+        for_planning.or_else(|| {
+            let unread = &self.in_force.as_ref()?.unread;
+            amendments::waits_for_boom(&self.standing, unread, unit)
+        })
     }
 
     /// What is due, where `places` is what is known of the bolts.
@@ -767,8 +814,8 @@ impl Plan {
             .collect()
     }
 
-    /// Each queued unit that waits for planning before it starts again, in a bolt
-    /// that is open or in none, with what a person does about it.
+    /// Each queued unit that waits for planning or for Boom before it starts, in a
+    /// bolt that is open or in none, with what a person does about it.
     fn wait_for_planning(&self, host: &Host) -> Vec<(Named, String)> {
         let plan = &self.standing.plan;
         let units = plan.units.iter().filter(|unit| {
@@ -776,10 +823,16 @@ impl Plan {
             bolt.is_none_or(|bolt| bolt.is_open())
         });
         let waits = units.filter_map(|unit| {
-            let why = amendments::waits_for_planning(host, &self.standing, unit)?;
+            let why = self.why_waits(host, unit)?;
             Some((Named::of(unit), why))
         });
         waits.collect()
+    }
+
+    /// Whether a queued unit waits for Boom, which can answer at any time.
+    pub(super) fn waits_for_boom(&self) -> bool {
+        let mut units = self.standing.plan.units.iter();
+        units.any(|unit| amendments::is_for_boom(&self.standing, unit))
     }
 
     /// Takes `records`, the launches and ends of one read of flume's store,
@@ -991,12 +1044,21 @@ impl Plan {
     }
 
     /// Reads the plan again, as it stands right before flume is asked for
-    /// work: another command writes to the store beside a run.
+    /// work: another command writes to the store beside a run. Boom is asked, with
+    /// the store shut, for each version that a unit queued since then names, and
+    /// the plan is read once more after it.
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
-        let read = host.store.reading(|reading| reading.plan()).await?;
-        (self.standing, self.runs) = read;
-        self.amended();
-        Ok(())
+        loop {
+            let read = host.store.reading(|reading| reading.plan()).await?;
+            (self.standing, self.runs) = read;
+            self.amended();
+            let mut named = amendments::named_by_queued(&self.standing);
+            named.retain(|claim| !self.has_asked(claim));
+            if named.is_empty() {
+                return Ok(());
+            }
+            self.ask_boom(&*host.run, named);
+        }
     }
 
     /// Why nothing is asked of flume for `unit`, which was due as an earlier
@@ -1020,12 +1082,10 @@ impl Plan {
             UnitState::Queued if now != unit => {
                 format!("it was changed in the plan {before}, so a later pass starts it as it stands now")
             }
-            UnitState::Queued if self.standing.waits_for_planning(now) => {
-                return amendments::waits_for_planning(host, &self.standing, now);
-            }
             UnitState::Queued => {
                 let is_due = self.due(places).contains(&Due::StartUnit(unit.id.clone()));
-                return (!is_due).then(|| NOT_DUE.to_owned());
+                let why = self.why_waits(host, now);
+                return why.or_else(|| (!is_due).then(|| NOT_DUE.to_owned()));
             }
             state => format!("the plan holds it as {} {before}", state_words(state)),
         })
@@ -1076,6 +1136,10 @@ impl Plan {
             let given = branch.and_then(|branch| Ok((branch, asking.gathers(self, unit)?)));
             let started = match given {
                 Ok((branch, given)) => {
+                    // Last of what other programs give, since a member can accept a
+                    // newer version while flume makes an earlier launch.
+                    let named = unit.claims.iter().cloned().collect();
+                    self.ask_boom(&*asking.host.run, named);
                     let started = self.start(asking.host, unit, &branch, places).await;
                     started.map(|()| given)
                 }
@@ -1535,6 +1599,7 @@ pub(super) mod tests {
             standing,
             runs,
             refused: BTreeSet::new(),
+            in_force: None,
         }
     }
 
@@ -1585,6 +1650,7 @@ mod launches {
     use super::tests::{bolt, plan, unit};
     use super::*;
     use crate::commands::support::{self, id, CLAIM, PLACE};
+    use rollway_rules::Newest;
     use weir_resident::kit::{self, Setup};
 
     /// Has the unit 1 of `plan` be tried again after a try that had an amendment.
@@ -1604,6 +1670,28 @@ mod launches {
             },
         });
         plan.runs.amended = vec![serde_json::from_value(amended).unwrap()];
+        plan.amended();
+    }
+
+    /// Has the pass of `plan` know that another version took the place of the unit 1's.
+    fn replaced_since(plan: &mut Plan) {
+        let newest = Newest {
+            claim: CLAIM.to_owned(),
+            in_force: Some("rollway-keeps-the-plan@222222222222".to_owned()),
+        };
+        plan.in_force = Some(InForce {
+            newest: vec![newest],
+            ..InForce::default()
+        });
+        plan.amended();
+    }
+
+    /// Has Boom not give the pass of `plan` what is in force of the unit 1's rule.
+    fn not_given(plan: &mut Plan) {
+        plan.in_force = Some(InForce {
+            unread: BTreeMap::from([(CLAIM.to_owned(), "boom does not run".to_owned())]),
+            ..InForce::default()
+        });
         plan.amended();
     }
 
@@ -1699,7 +1787,7 @@ mod launches {
     #[test]
     fn a_unit_that_is_due_no_more() {
         type Change = fn(&mut Plan);
-        let cases: [(Change, Option<&str>); 7] = [
+        let cases: [(Change, Option<&str>); 9] = [
             (|_| {}, None),
             (
                 |plan| plan.standing.plan.units[0].state = UnitState::Dropped,
@@ -1722,6 +1810,8 @@ mod launches {
                 Some("the plan holds it as started"),
             ),
             (amended_before, Some(amendments::WAITS_FOR_PLANNING)),
+            (replaced_since, Some(amendments::WAITS_FOR_PLANNING)),
+            (not_given, Some(amendments::WAITS_FOR_BOOM)),
         ];
         kit::run(Setup::default(), |kit| async move {
             let host = support::host(&kit, "");
@@ -2122,6 +2212,20 @@ pub(super) mod scripts {
         read.join().unwrap().expect("the store is shut").0
     }
 
+    /// Approves the whole proposal `proposal` that waits in the drive `local`'s store
+    /// in `folders`, as another command does it.
+    pub(in crate::commands) fn says_yes(folders: &Folders, proposal: String) {
+        let store = beside(folders);
+        let says = move || {
+            runtime().block_on(async {
+                let host = support::host_of(store, "");
+                let yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+                support::write(&host, "v1.ProposalAnswered", yes).await;
+            });
+        };
+        std::thread::spawn(says).join().unwrap();
+    }
+
     /// Writes `event` into the drive `local`'s store in `folders`, as another
     /// command does it.
     pub(super) fn writes(folders: &Folders, event: Event) {
@@ -2210,6 +2314,7 @@ pub(super) mod scripts {
     pub(super) fn host(kit: &Kit) -> (Host, Flume) {
         let mut host = support::host(kit, "");
         let flume = Flume(Scripted::default());
+        support::holds_in_boom(&flume.0, &[support::CLAIM]);
         host.run = Box::new(flume.0.clone());
         (host, flume)
     }
@@ -2960,7 +3065,7 @@ mod again {
     use crate::commands::follow::world::World;
     use crate::commands::start::Session;
     use crate::commands::support::{
-        approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
+        self, approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
     };
 
     const BASE: &str = "bolt/the-bolt";
@@ -2990,6 +3095,7 @@ mod again {
     /// before.
     fn next(host: &mut Host) -> Flume {
         let flume = Flume(Scripted::default());
+        support::holds_in_boom(&flume.0, &[support::CLAIM]);
         host.run = Box::new(flume.0.clone());
         flume
     }
@@ -3662,10 +3768,11 @@ mod fails {
             });
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["started"][0]["number"], 20);
-            // flume is asked four times, and Boom once for the claim.
+            // flume is asked four times, and Boom once for the claim's intents and
+            // twice for its version in force.
             let read = read.lock().unwrap();
             let units = read.iter().map(|(_, plan)| plan.plan.units.len());
-            assert_eq!(units.collect::<Vec<_>>(), [1; 5]);
+            assert_eq!(units.collect::<Vec<_>>(), [1; 7]);
         });
     }
 }

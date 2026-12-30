@@ -349,7 +349,7 @@ pub async fn answer(
     let (head, id, columns, has_place, ledger) = read?;
     let told = Told::of(&*ledger);
     let known = amendments::known(host, &head.standing).await?;
-    let standing = &known;
+    let standing = &known.standing;
     let proposal = standing.proposal(&id).ok_or_else(|| Refused::NotFound {
         words: format!("no proposal {id} is made"),
         next: vec![PROPOSALS.to_owned()],
@@ -587,7 +587,7 @@ mod tests {
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
-    use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
     use weir_resident::store::DriveId;
 
     use super::*;
@@ -943,6 +943,53 @@ mod tests {
                 answer.unwrap().text(),flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"));
             assert_eq!(begun.take(), [5]);
         });
+    }
+
+    /// A yes to two units, of which one names a version that another took the place
+    /// of: the yes starts the other alone, and the words before the key signs name
+    /// that one. With Boom away it starts neither, and is signed all the same.
+    #[test]
+    fn a_yes_starts_no_unit_on_a_replaced_rule() {
+        const OLDER: &str = "a-rule@111111111111";
+        for (is_away, names, words) in [
+            (false, Some("tidy"), "1 unit starts now."),
+            (true, None, "No unit starts yet."),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let run = Scripted::default();
+                if !is_away {
+                    let held = [support::CLAIM, "a-rule@222222222222", OLDER];
+                    support::holds_in_boom(&run, &held);
+                }
+                host.run = Box::new(run);
+                let _begun = begins(&mut host, false);
+                let on = |n: u8, name: &str, rule: &str| {
+                    let mut unit = support::no_bolt(&id(0xc0 + n), name);
+                    unit["claims"] = json!([rule]);
+                    unit
+                };
+                let given = [on(1, "sweep-up", OLDER), on(2, "tidy", support::CLAIM)];
+                support::made(&host, &id(0xa1), &[], &given).await;
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), true).await;
+                let answer = answer.unwrap();
+                let told = flat(&keys.told());
+                let starts = "The units that can then start: ";
+                match names {
+                    Some(names) => {
+                        assert!(told.contains(&format!("{starts}{names}. ")), "{told}");
+                    }
+                    None => assert!(!told.contains(starts), "{told}"),
+                }
+                assert!(answer.text().contains(words), "{}", answer.text());
+                assert_eq!(answer.json["starts"], u64::from(names.is_some()));
+                assert_eq!(answer.json["from_before"], json!([]));
+                let read = host.store.reading(|reading| reading.standing()).await;
+                let state = read.unwrap().plan.units;
+                assert!(state.iter().all(|unit| unit.state == UnitState::Queued));
+            });
+        }
     }
 
     /// A part sent back, one of two parts approved and a part dropped start

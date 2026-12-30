@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
-use super::super::amendments::{goes_on, WAITS_FOR_PLANNING};
+use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
 use super::super::unit::word_for;
@@ -291,6 +291,9 @@ impl Given<'_> {
                     goes_on: Some((words.to_owned(), (self.on_drive)(&command))),
                     ..Line::new(State::Next, &title, WAITS_FOR_PLANNING)
                 }
+            }
+            UnitState::Queued if is_for_boom(self.standing, unit) => {
+                Line::new(State::Next, &title, WAITS_FOR_BOOM)
             }
             UnitState::Queued => match after(plan, unit) {
                 Some(after) => Line::new(State::Next, &title, after),

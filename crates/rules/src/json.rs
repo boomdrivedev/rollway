@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::error::Category;
 
 use crate::act::{Act, Unreadable};
-use crate::again::AmendedTry;
+use crate::again::{AmendedTry, Newest};
 use crate::brief::{unit_brief_with, Serves};
 use crate::changes::Replaced;
 use crate::counted::{judge_event, Judged, Ledger, Place};
@@ -368,8 +368,15 @@ pub fn owners_json(
 /// <id> }` or `{ "cancel_merge": <id> }`, or the words that say why a text cannot be read.
 /// The text `amended` is a list of the amendments of ended tries, each
 /// `{ "launch", "amendment" }`, which takes the place of the standing's own; with
-/// none given, the standing's own `amended` stands.
-pub fn due_json(standing: &str, places: &str, amended: Option<&str>) -> Result<String, String> {
+/// none given, the standing's own `amended` stands. So it does with `newest`, the
+/// text of a list of which version is in force in the place of each that a queued
+/// unit names, each `{ "claim", "in_force" }`.
+pub fn due_json(
+    standing: &str,
+    places: &str,
+    amended: Option<&str>,
+    newest: Option<&str>,
+) -> Result<String, String> {
     let mut standing = read_standing(standing)?;
     let places: Vec<BoltPlace> =
         serde_json::from_str(places).map_err(|error| unread("the bolts' places", &error))?;
@@ -377,6 +384,11 @@ pub fn due_json(standing: &str, places: &str, amended: Option<&str>) -> Result<S
         let amended: Vec<AmendedTry> = serde_json::from_str(amended)
             .map_err(|error| unread("the amendments of ended tries", &error))?;
         standing.amended = amended;
+    }
+    if let Some(newest) = newest {
+        let newest: Vec<Newest> = serde_json::from_str(newest)
+            .map_err(|error| unread("the versions in force", &error))?;
+        standing.newest = Some(newest);
     }
     Ok(written(&due(&standing, &places)))
 }

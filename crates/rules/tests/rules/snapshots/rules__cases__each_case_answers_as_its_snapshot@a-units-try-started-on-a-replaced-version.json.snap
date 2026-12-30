@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-units-try-started-on-a-replaced-version.json
+---
+{
+  "refused": {
+    "rule": "unit-waits-for-planning",
+    "words": "unit a0000000000000000000000000000002 (judge-a-yes) waits for planning, since a rule of it changed",
+    "offer": [],
+    "next": "rollway ask boomdrivedev/rollway the-greeting-names-its-reader"
+  }
+}

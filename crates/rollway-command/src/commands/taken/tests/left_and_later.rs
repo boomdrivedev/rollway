@@ -10,7 +10,13 @@ use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit};
 
+use weir_bounded::Halt;
+use weir_resident::children::{Call, Ended, Run as Runs};
+
 use super::*;
+use crate::commands::amendments::asked_in;
+use crate::commands::ask::{ask, Asked as ToAsk, Asking};
+use crate::commands::Refused;
 use crate::events::v1::WorkAttemptAmended;
 use crate::planning::answers::moved;
 use crate::planning::find::{self, Is as Sorted, Supersedes};
@@ -153,6 +159,17 @@ fn amended(replaces: &[&str]) -> WorkAttemptAmended {
     serde_json::from_value(amended).unwrap()
 }
 
+/// `standing` with what [`NEWER`] took the place of, where it supersedes the claims
+/// `superseded`, as Boom gives it of the units.
+fn with_newest(standing: &Standing, superseded: &[&str]) -> Standing {
+    let older = superseded.iter().map(|&one| one.to_owned()).collect();
+    let supersedes = Supersedes::from([(NEWER.to_owned(), older)]);
+    Standing {
+        newest: Some(find::newest(&brief(), standing, &supersedes)),
+        ..standing.clone()
+    }
+}
+
 /// What `waiting` says of [`NEWER`] over `standing`.
 fn by_waiting(standing: &Standing) -> Outcome {
     by_waiting_over(standing, &at_work(standing, &[]), &[])
@@ -161,7 +178,8 @@ fn by_waiting(standing: &Standing) -> Outcome {
 /// The same where the started units stand as `started` gives them and the rule
 /// supersedes the claims named `supersedes`.
 fn by_waiting_over(standing: &Standing, started: &[Started], supersedes: &[&str]) -> Outcome {
-    let (units, a_proposal_waits) = units(standing, ROLLWAY, started);
+    let standing = with_newest(standing, supersedes);
+    let (units, a_proposal_waits) = units(&standing, ROLLWAY, started);
     let given = Given {
         rules: vec![Accepted {
             rule: NEWER.to_owned(),
@@ -215,12 +233,9 @@ fn finds(
     started: &[Started],
     superseded: &[&str],
 ) -> (Vec<find::Due>, walk::Questions) {
-    let again = standing.plan.units.iter();
-    let own = |unit: &&Unit| standing.waits_for_planning(unit) || unit.state == UnitState::CameBack;
-    let again = again.filter(own);
-    let again = again.map(|unit| unit.id.clone()).collect();
+    let again = find::asked_of_each(standing);
     let brief = brief();
-    let standing = started::resting(standing, started);
+    let standing = started::resting(&with_newest(standing, superseded), started);
     let plans = [OpenPlan::of(&standing, ROLLWAY, &[])];
     let older: Vec<String> = superseded.iter().map(|&one| one.to_owned()).collect();
     let asked = find::may_supersede(&brief, &plans).into_iter();
@@ -316,8 +331,8 @@ fn a_claim_that_a_started_unit_is_behind() {
 /// for the rule and its find asks of the unit, also where another unit names the
 /// rule, but while a proposal waits. The question gives what the
 /// amendment said. Once the plan has an answer, the unit waits for nothing, and
-/// where the amendment was refused it is as any queued one. It makes no difference
-/// how the try ended.
+/// where the amendment was refused it waits as any queued one does whose rule was
+/// replaced. It makes no difference how the try ended.
 #[test]
 fn a_unit_that_waits_for_planning() {
     let again = |claim, is_beside: bool, proposes, outcome, refused: &BTreeSet<String>| {
@@ -384,7 +399,11 @@ fn a_unit_that_waits_for_planning() {
     let refused = BTreeSet::from([amended(&[OLDER]).amendment.id]);
     let standing = again(OLDER, true, Proposes::None, dropped, &refused);
     assert!(!standing.waits_for_planning(&standing.plan.units[0]));
-    assert_eq!(by_waiting(&standing), Outcome::Taken);
+    assert_eq!(by_waiting(&standing), Outcome::Answered);
+    assert_eq!(by_find(&standing), Outcome::Answered);
+    let (_, packets) = finds(&standing, &[], &[]);
+    assert_eq!(packets.questions.len(), 1);
+    assert_eq!(packets.questions[0].amended_before, []);
 }
 
 /// A unit that came back on an older version, beside another unit that names the
@@ -450,10 +469,10 @@ struct On {
 
 /// Each unit by each set of versions that it can name of a rule and of what the
 /// rule supersedes, started and queued, alone and beside a unit on the new
-/// version. A started unit is asked of whenever one of its claims is behind the
-/// rule, and a queued one where no unit names the new version. The question names
-/// each claim that is behind, and its one answer replaces them all: the next find
-/// asks nothing, and nothing waits.
+/// version. Each unit is asked of whenever one of its claims is behind the rule,
+/// whatever else names the new version. The question names each claim that is
+/// behind, and its one answer replaces them all: the next find asks nothing, and
+/// nothing waits.
 #[test]
 fn every_unit_on_a_rule_is_answered_once() {
     use UnitState::{Queued, Started};
@@ -517,7 +536,7 @@ fn answered_once(named: &str, case: On) {
     let mut started = at_work(&standing, &[]);
 
     let is_covered = case.newer || case.beside;
-    let is_asked = !behind.is_empty() && (case.state == UnitState::Started || !is_covered);
+    let is_asked = !behind.is_empty();
     let (due, packets) = finds(&standing, &started, &SUPERSEDES);
     let waits = by_waiting_over(&standing, &started, &SUPERSEDES);
     assert_eq!(packets.questions.len(), usize::from(is_asked), "{named}");
@@ -552,20 +571,22 @@ fn answered_once(named: &str, case: On) {
 
 /// A unit that the proposal itself touches: one that it adds on an older
 /// version, and a queued one of the plan that it changes to the rule's
-/// version, moves or drops. A part sent back starts its own run, which asks
-/// what becomes of each unit of the part, so the rule is later for every other.
+/// version, moves or drops. The unit of the plan waits until a member answered for
+/// the proposal, also where that puts it on the rule's version. A part sent back
+/// starts its own run, which asks what becomes of each unit of the part, so the rule
+/// is later for every other.
 #[test]
 fn a_unit_that_the_proposal_touches() {
     const LATER: Outcome = Outcome::Left(Until::AWaitingProposalHasEnded);
     let queued = |rule| unit(0xc1, "greet", rule, UnitState::Queued);
-    for (does, rule, waits, sent_back) in [
-        (Does::Add, OLDER, LATER, Outcome::Answered),
-        (Does::Change, NEWER, Outcome::Taken, LATER),
-        (Does::Move, OLDER, LATER, LATER),
-        (Does::Drop, OLDER, LATER, LATER),
+    for (does, rule, sent_back) in [
+        (Does::Add, OLDER, Outcome::Answered),
+        (Does::Change, NEWER, LATER),
+        (Does::Move, OLDER, LATER),
+        (Does::Drop, OLDER, LATER),
     ] {
         for (proposes, outcome, found) in [
-            (Proposes::Waits, waits.clone(), waits),
+            (Proposes::Waits, LATER, LATER),
             (Proposes::PartSentBack, sent_back, Outcome::Answered),
         ] {
             let of_plan = if does == Does::Add {
@@ -728,5 +749,142 @@ fn an_ask_answers_for_a_unit_with_no_intent_in_progress() {
         assert_eq!(packets.questions.len(), usize::from(is_asked), "{why}");
         assert_eq!(unplanned.is_empty(), is_asked, "{why}");
         assert_eq!(packets.unplanned.is_empty(), is_asked, "{why}");
+    }
+}
+
+/// The programs of an ask: `flume launch` gives a place whatever its arguments,
+/// and the script answers every other call.
+#[derive(Clone)]
+struct Launches(Scripted);
+
+impl Runs for Launches {
+    fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+        let arguments = call.command().get_args();
+        let arguments: Vec<&str> = arguments.map(|one| one.to_str().unwrap()).collect();
+        if arguments.first() == Some(&"launch") {
+            let place = json!({"launched": {"place": {
+                "place": "/places/own", "store_id": id(0x71), "identity": "rollway/plan@9",
+            }}});
+            let said = Said::code(0).stdout(place.to_string());
+            self.0.script("flume", &arguments, said);
+        }
+        self.0.output(call, halt)
+    }
+}
+
+/// Programs over which a member asks for [`CLAIM`] in [`ROLLWAY`]: the rule's one
+/// intent is done, and Boom has the versions `held`, the first of each name in force.
+fn asks_for_a_done_rule(held: &[&str]) -> Launches {
+    let programs = flume(None);
+    let gives = |program: &str, arguments: &[&str], answer: Value| {
+        let said = Said::code(0).stdout(answer.to_string());
+        programs.script(program, arguments, said);
+    };
+    let (name, version) = CLAIM.split_once('@').unwrap();
+    let remote = format!("github.com/{ROLLWAY}");
+    let registers = json!({"repositories": [{"name": "rollway", "remote": remote}]});
+    gives("boom", &["repo", "show", "--json"], registers);
+    let stands = json!({"claims": [{
+        "name": name, "kind": "decision", "version": version, "statement": "The rule's words.",
+    }]});
+    gives(
+        "boom",
+        &["query", "--repository", "rollway", "--json"],
+        stands,
+    );
+    let whole = json!({
+        "statement": "The rule's words.", "decided_in": 4725,
+        "intents": [{
+            "intent": "a-reader-is-greeted", "version": "5e6f7a8b9c0d",
+            "subject": "A reader is greeted.", "state": "done",
+        }],
+    });
+    gives("boom", &["show", CLAIM, "--json"], whole);
+    let kinds = json!({"status": {"places": [], "repositories": [
+        {"repository": FOLDER, "kinds": [{"kind": "flume/chore@2", "lands": true}]},
+    ]}});
+    let bound = ["status", "--binding", "--json", "--repository", FOLDER];
+    gives("flume", &bound, kinds);
+    support::holds_in_boom(&programs, held);
+    let (code, none) = support::boom_shows(held, record_name(OTHER));
+    let said = Said::code(code).stdout(none.to_string());
+    programs.script("boom", &["show", record_name(OTHER), "--json"], said);
+    Launches(programs)
+}
+
+/// An ask for a rule whose one intent is done, where a unit that never started is on
+/// an older version of it: its run is launched, and the ask says nothing of the run
+/// that planned the rule before. Where Boom gives no word of another rule of the
+/// unit, the ask goes on and says so. Where it does not have the version that the
+/// unit names, nothing is launched, and the words say what Boom does not give.
+#[test]
+fn an_ask_for_the_rule_of_a_queued_unit() {
+    let name = record_name(CLAIM);
+    let older = format!("{name}@000000000000");
+    for (named, held, is_on_another, is_launched) in [
+        ("both are read", vec![CLAIM, &older], false, true),
+        ("another rule is not read", vec![CLAIM, &older], true, true),
+        ("its version is not read", vec![CLAIM], false, false),
+    ] {
+        let older = older.clone();
+        let programs = asks_for_a_done_rule(&held);
+        kit::run(Setup::default(), move |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(programs.clone());
+            let mut waits = support::no_bolt(&id(0xc1), "tidy");
+            waits["claims"] = json!([older]);
+            if is_on_another {
+                waits["claims"] = json!([older, OTHER]);
+            }
+            let mut beside = support::no_bolt(&id(0xc2), "tidy-again");
+            beside["claims"] = json!([CLAIM]);
+            support::approved(&host, id(0xa1), &[], &[waits, beside]).await;
+            let planned = json!({
+                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+            });
+            support::write(&host, "v1.RepositoriesPlanned", planned).await;
+
+            let read = asked_in(&host.store, &*host.run, ROLLWAY).await;
+            let mut asking = Asking {
+                drive: crate::drive::local(),
+                run: Box::new(programs.clone()),
+                ids: Box::new(|| Ok(id(0x70))),
+                refused: Box::new(move |_| read.clone()),
+            };
+            let asked = ToAsk {
+                repository: ROLLWAY.to_owned(),
+                claims: vec![record_name(CLAIM).to_owned()],
+                folder: Some(FOLDER.into()),
+                ..ToAsk::default()
+            };
+            let outcome = ask(&mut asking, &asked);
+            if !is_launched {
+                let Err(Refused::Words(words)) = outcome else {
+                    panic!("{named}: it is not refused");
+                };
+                assert!(words.contains("nothing was launched"), "{named}: {words}");
+                let says = "it is not known whether a unit waits for the plan of one";
+                assert!(words.contains(says), "{named}: {words}");
+                assert!(
+                    words.contains("gives no version 000000000000"),
+                    "{named}: {words}"
+                );
+                return;
+            }
+            let Ok((mut answer, run)) = outcome else {
+                panic!("{named}: nothing was launched");
+            };
+            told(&host, &mut answer, &run).await;
+            assert_eq!(answer.json["already"], json!([]), "{named}");
+            let text = answer.text();
+            assert!(!text.contains("planned already in"), "{named}: {text}");
+            let unread = &answer.json["already_unread"];
+            if is_on_another {
+                let why = format!("no claim has the name {}", record_name(OTHER));
+                assert!(unread.as_str().unwrap().contains(&why), "{named}: {unread}");
+            } else {
+                assert_eq!(*unread, Value::Null, "{named}");
+            }
+        });
     }
 }

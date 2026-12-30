@@ -201,14 +201,14 @@ pub async fn retry(
     Ok(goes_on(host, answer).await)
 }
 
-/// Why the unit `id`, which is now tried again, waits for planning before it
-/// starts, or none where it does not.
+/// Why the unit `id`, which is now tried again, waits for planning or for Boom
+/// before it starts, or none where it does not.
 async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
     let read = host.store.reading(|reading| reading.standing());
     let standing = read.await.map_err(Refused::Words)?;
-    let standing = amendments::known(host, &standing).await?;
-    let unit = standing.plan.unit(id);
-    Ok(unit.and_then(|unit| amendments::waits_for_planning(host, &standing, unit)))
+    let known = amendments::known(host, &standing).await?;
+    let unit = known.standing.plan.unit(id);
+    Ok(unit.and_then(|unit| known.why_waits(host, unit)))
 }
 
 /// The work of the plan that a retry or a drop is of, as its command names it.
