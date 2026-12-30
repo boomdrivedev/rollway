@@ -1,0 +1,122 @@
+[ WARN 2026-12-29 22:57:51.150] moon_actions::actions::install_dependencies  No internet connection, skipping dependency install  root="" toolchain_id="rust"
+  rollway:lint | Blocking waiting for file lock on package cache
+  rollway:lint |     Blocking waiting for file lock on package cache
+  rollway:lint |     Blocking waiting for file lock on package cache
+  rollway:lint |     Blocking waiting for file lock on build directory
+  rollway:lint |     Checking smallvec v1.16.6
+  rollway:lint |     Checking once_cell v1.21.4
+  rollway:lint |     Checking tokio v1.54.1
+  rollway:lint |     Checking aho-corasick v1.1.5
+  rollway:lint |    Compiling libc v0.2.191
+  rollway:lint |     Checking ff v0.13.1
+  rollway:lint |     Checking regex-automata v0.4.19
+  rollway:lint |     Checking der v0.7.10
+  rollway:lint |     Checking base16ct v0.2.0
+  rollway:lint |    Compiling regex-syntax v0.8.12
+  rollway:lint |     Checking sec1 v0.7.3
+  rollway:lint |     Checking group v0.13.0
+  rollway:lint |     Checking elliptic-curve v0.13.8
+  rollway:lint |    Compiling clang-sys v1.9.1
+  rollway:lint |     Checking icu_normalizer v2.4.0
+  rollway:lint |    Compiling regex v1.13.2
+  rollway:lint |     Checking base64ct v1.8.3
+  rollway:lint |    Compiling bindgen v0.72.1
+  rollway:lint |     Checking rustls v0.23.48
+  rollway:lint |     Checking pem-rfc7468 v0.7.0
+  rollway:lint |     Checking idna_adapter v1.2.2
+  rollway:lint |    Compiling rustix v1.1.6
+  rollway:lint |     Checking idna v1.1.0
+  rollway:lint |     Checking ssh-encoding v0.2.0
+  rollway:lint |     Checking ecdsa v0.16.9
+  rollway:lint |     Checking parking_lot_core v0.9.12
+  rollway:lint |     Checking primeorder v0.13.6
+  rollway:lint |     Checking url v2.5.9
+  rollway:lint |     Checking p256 v0.13.2
+  rollway:lint |     Checking parking_lot v0.12.5
+  rollway:lint |     Checking ahash v0.8.17
+  rollway:lint |     Checking ssh-cipher v0.2.0
+  rollway:lint |     Checking livestore-schema v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+  rollway:lint |     Checking ssh-key v0.6.7
+  rollway:lint |     Checking jsonschema-value v0.60.2
+  rollway:lint |     Checking tokio-rustls v0.26.6
+  rollway:lint |     Checking hyper v1.13.1
+  rollway:lint |     Checking tower v0.5.3
+  rollway:lint |     Checking referencing v0.60.2
+  rollway:lint |     Checking hyper-util v0.1.22
+  rollway:lint |     Checking weir-sign v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking fancy-regex v0.19.2
+  rollway:lint |     Checking hyper-rustls v0.27.10
+  rollway:lint |     Checking rustls-platform-verifier v0.7.1
+  rollway:lint |     Checking tower-http v0.6.11
+  rollway:lint |     Checking jsonschema v0.60.2
+  rollway:lint |     Checking tokio-util v0.7.20
+  rollway:lint |     Checking tungstenite v0.30.0
+  rollway:lint |     Checking reqwest v0.13.5
+  rollway:lint |     Checking weir-drive-id v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |    Compiling libsqlite3-sys v0.35.0
+  rollway:lint |     Checking tlog_tiles v0.2.0
+  rollway:lint |     Checking tempfile v3.27.0
+  rollway:lint |     Checking tokio-tungstenite v0.30.0
+  rollway:lint |     Checking weir-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking weir-bounded v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking backon v1.7.0
+  rollway:lint |     Checking process-wrap v11.1.0
+  rollway:lint |     Checking terminal_size v0.4.4
+  rollway:lint |    Compiling weir-git-tree v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking textwrap v0.16.4
+  rollway:lint |    Compiling rollway v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Funits-come-back-builds-return+2F4/crates/rollway)
+  rollway:lint |     Checking weir-terminal v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking rollway-brief v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Funits-come-back-builds-return+2F4/crates/brief)
+  rollway:lint |     Checking rusqlite v0.37.0
+  rollway:lint |     Checking weir-instance v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking weir-attach v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking rollway-rules v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Funits-come-back-builds-return+2F4/crates/rules)
+  rollway:lint |     Checking livestore-sqlite v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+  rollway:lint |     Checking livestore-sync v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+  rollway:lint |     Checking livestore v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+  rollway:lint |     Checking livestore-sync-cf v0.0.0 (https://github.com/afterthought/livestore-contrib?rev=e25663e62255c4c09cedadc5088c56ec6d2f4d22#e25663e6)
+  rollway:lint |     Checking weir-resident v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking weir-ledger v0.0.0 (https://github.com/boomdrivedev/weir?rev=0b7ebf94dbe857847322b3e70c6c20575d9bc6c3#0b7ebf94)
+  rollway:lint |     Checking rollway-command v0.0.0 (/Users/chuck/.local/share/boomdrive/repositories/boomdrivedev/rollway/rollway.git/sluice/.places/sluice+2Ftry+2Fbolt+2Funits-come-back-builds-return+2F4/crates/rollway-command)
+  rollway:lint |     Finished `dev` profile [unoptimized + debuginfo] target(s) in 53.47s
+▮▮▮▮ rollway:format (a6466130)
+▮▮▮▮ rollway:lint (cached, 1ms, 949a42bb)
+▮▮▮▮ root:openspec (0a6f72a3)
+▮▮▮▮ root:format (c70e4a9e)
+▮▮▮▮ rollway:format (158ms, a6466130)
+ root:openspec | specs: the specs fail openspec validate --specs --strict:
+ root:openspec |   ✓ spec/background-runs
+ root:openspec |   ✓ spec/browser-rules
+ root:openspec |   ✓ spec/claude-plugin
+ root:openspec |   ✗ spec/command-archives
+ root:openspec |     ⚠ [WARNING] requirements[3]: Requirement text is very long (>500 characters). Move examples and edge cases into scenarios, or split it into separate requirements that each state one behavior.
+ root:openspec |   ✓ spec/dependency-licenses
+ root:openspec |   ✓ spec/drive-store
+ root:openspec |   ✓ spec/landing-policies
+ root:openspec |   ✓ spec/member-answers
+ root:openspec |   ✓ spec/next-elaborations
+ root:openspec |   ✓ spec/plan-commands
+ root:openspec |   ✓ spec/plan-rules
+ root:openspec |   ✓ spec/planning-asks
+ root:openspec |   ✓ spec/planning-briefs
+ root:openspec |   ✓ spec/planning-kind
+ root:openspec |   ✓ spec/planning-runs
+ root:openspec |   ✓ spec/proposal-commands
+ root:openspec |   ✓ spec/proposal-rules
+ root:openspec |   ✓ spec/release-version
+ root:openspec |   ✓ spec/terminal-output
+ root:openspec |   ✓ spec/unit-runs
+ root:openspec |   ✓ spec/unit-starts
+ root:openspec |   ✓ spec/versioning
+ root:openspec |   Totals: 21 passed, 1 failed (22 items)
+ root:openspec |   Details: openspec validate command-archives --type spec
+ root:openspec | changes: 0 open, each valid under openspec validate --strict and archiving to specs that pass it
+▮▮▮▮ root:openspec (715ms, 0a6f72a3)
+   root:format | traversed 1435 files
+   root:format | emitted 727 files for processing
+   root:format | formatted 727 files (0 changed) in 685ms
+▮▮▮▮ root:format (1s 654ms, c70e4a9e)
+
+Tasks: 3 completed (1 cached), 1 failed
+ Time: 1s 823ms
+
