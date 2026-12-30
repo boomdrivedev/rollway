@@ -20,11 +20,12 @@ tasks:
     tags: [check-fast, check-static]
     options: {runFromWorkspaceRoot: true}
   # Its unit test holds crates/rules/src/events/ byte for byte to what weir's
-  # generator writes from the published schemas that devenv.yaml pins. Another reads
+  # generator writes from the published schemas that devenv.yaml pins, and two more
+  # hold the rules' copies of the published examples to them. Another reads
   # the example answers that the prompts of rollway/plan@9 show.
   test:
     script: 'cargo test -p rollway-command'
-    inputs: ['/crates/rollway-command/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/rules/tests/waiting/**/*', '/plugins/boomdrive/tests/examples/plan@9-*.json', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
+    inputs: ['/crates/rollway-command/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/rules/tests/{signed,starts,waiting}/**/*', '/plugins/boomdrive/tests/examples/plan@9-*.json', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
     tags: [check-fast]
     options: {runFromWorkspaceRoot: true}
   # The program that the tests start, which cargo builds for the whole suite and
