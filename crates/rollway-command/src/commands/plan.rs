@@ -466,6 +466,8 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::WorkType;
+    use rollway_rules::launch_id;
     use serde_json::json;
     use weir_resident::kit::{self, Setup};
 
@@ -1109,6 +1111,68 @@ mod tests {
             assert_eq!(units[0]["priority"], Value::Null);
             assert_eq!(units[0]["priority_unread"], "the store is held");
             assert_eq!(units[1].get("priority_unread"), None);
+        });
+    }
+
+    /// A unit's priority is that of the launch that its start names, beside a
+    /// launch by hand of its name, or that of the place of an older start. One
+    /// whose launch flume does not hold has none.
+    #[test]
+    fn the_priority_of_a_unit_started_by_its_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let units = [
+                no_bolt(&id(0xc1), "by-launch"),
+                no_bolt(&id(0xc2), "by-place"),
+                no_bolt(&id(0xc3), "unasked"),
+            ];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let launch = |n: u8| launch_id("local", WorkType::Unit, &id(n), 1);
+            for n in [0xc1, 0xc3] {
+                let start = json!({
+                    "work": {"type": "unit", "id": id(n)},
+                    "launch": launch(n), "attempt": 1, "branch": "main", "at": AT,
+                });
+                support::write(&host, "v1.WorkAttemptStarted", start).await;
+            }
+            let start = json!({
+                "unit": id(0xc2), "place": support::PLACE, "branch": "main", "at": AT, "seq": 2,
+            });
+            support::write(&host, "v1.UnitStarted", start).await;
+            let held = |number: i64, place: &str, name: &str, launch: Value, priority: i64| {
+                json!({"number": number, "place": place, "launch": {
+                    "name": name, "kind": "flume/chore@5", "repository": ROLLWAY,
+                    "base": "main", "launched_at": AT, "priority": priority,
+                    "launch_id": launch,
+                }})
+            };
+            world.0.lock().unwrap().records = vec![
+                held(1, &id(0xf1), "by-launch", json!(launch(0xc1)), 5),
+                held(2, support::PLACE, "by-place", Value::Null, 7),
+                held(3, &id(0xf3), "by-launch", Value::Null, 9),
+            ];
+            let answer = plan(&mut host, false).await.unwrap();
+            let units = answer.json["repositories"][0]["no_bolt"]
+                .as_array()
+                .unwrap();
+            let given = units
+                .iter()
+                .map(|unit| (unit["name"].as_str().unwrap(), &unit["priority"]));
+            let given: BTreeMap<&str, &Value> = given.collect();
+            let expected = [
+                ("by-launch", json!(5)),
+                ("by-place", json!(7)),
+                ("unasked", Value::Null),
+            ];
+            assert_eq!(
+                given,
+                expected
+                    .iter()
+                    .map(|(name, given)| (*name, given))
+                    .collect()
+            );
         });
     }
 
