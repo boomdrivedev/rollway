@@ -41,8 +41,8 @@ use rollway_rules::records::{
     base, ended_unit, unread_unit, End, Fact, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::{
-    due, judge, launch_id, unit_brief, waits_for_approval, Act, BoltPlace, BoltStage, Due, Serves,
-    Standing, Unit, UnitState,
+    due, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace, BoltStage, Due,
+    Serves, Standing, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -50,7 +50,8 @@ use weir_resident::children::Run;
 use super::amendments::{self, Judged};
 use super::back;
 use super::bolts::{
-    approval_awaited, cancel_of, change_of, next_ask, taken_back, Bolts, Numbered, OfMerge,
+    approval_awaited, cancel_of, change_of, next_ask, started_from, taken_back, Bolts, Numbered,
+    OfMerge,
 };
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
@@ -84,7 +85,7 @@ fn unread_plan(why: &str) -> String {
     )
 }
 
-/// The same of a unit whose start Rollway's store did not take because of
+/// The same of a unit or a bolt whose start Rollway's store did not take because of
 /// `why`.
 fn unwritten(why: &str) -> String {
     format!("its start is not in the plan, so flume is not asked for it: {why}; the next pass tries again")
@@ -283,70 +284,8 @@ pub(super) async fn pass(
     }
 
     let mut places = bolts.known(host, &plan.standing, &plan.runs, clones);
-    let mut any = false;
-    for next in plan.due(&places) {
-        let Due::StartBolt(id) = next else { continue };
-        let Some(bolt) = plan.standing.plan.bolt(&id).cloned() else {
-            continue;
-        };
-        // flume can take its time to name the clone, so that comes first.
-        let _ = clones.folder(&*host.run, &bolt.repository);
-        if let Err(why) = plan.read_again(host).await {
-            let change = change_of(&bolt, What::NotStarted).with_words(unread_plan(&why));
-            bolts.refused.insert(id, change);
-            continue;
-        }
-        let is_due = plan.due(&places).contains(&Due::StartBolt(id.clone()));
-        let Some(bolt) = plan.standing.plan.bolt(&id).filter(|_| is_due) else {
-            let is_open = plan
-                .standing
-                .plan
-                .bolt(&id)
-                .is_some_and(|bolt| bolt.is_open());
-            let why = if is_open { NOT_DUE } else { DROPPED };
-            pass.of_bolt(&id, change_of(&bolt, What::NotStarted).with_words(why));
-            continue;
-        };
-        let given = clones.folder(&*host.run, &bolt.repository);
-        let given = given.and_then(|folder| {
-            let started = match plan.runs.bolts.get(&id) {
-                Some(started) => started.clone(),
-                None => Started {
-                    launch: Some(launch_id(
-                        &drive,
-                        WorkType::Bolt,
-                        &id,
-                        plan.standing.bolt_tries(&id).len() + 1,
-                    )),
-                    place: None,
-                    branch: flume::default_branch(&*host.run, &folder)?,
-                },
-            };
-            Ok((folder, started))
-        });
-        let asked = given.and_then(|(folder, started)| {
-            any = true;
-            let asked = bolts.start(host, (bolt, &started), folder, recipient);
-            asked.map_err(|why| why.words)
-        });
-        match asked {
-            Ok(change) => {
-                pass.of_bolt(&id, change);
-                places.push(BoltPlace {
-                    bolt: id,
-                    stage: BoltStage::BranchCreated,
-                    head_commit: None,
-                });
-            }
-            Err(why) => {
-                let change = Change {
-                    command: flume::unlocked(&why),
-                    ..change_of(bolt, What::NotStarted).with_words(why)
-                };
-                bolts.refused.insert(id, change);
-            }
-        }
-    }
+    let to = (&*host, recipient);
+    let any = start_bolts(to, &mut plan, clones, bolts, &mut places, &mut pass).await;
     for next in plan.due(&places) {
         let Due::CancelMerge(id) = next else { continue };
         take_back(host, &id, &mut plan, clones, bolts, &mut places, &mut pass).await;
@@ -433,6 +372,7 @@ pub(super) async fn pass(
                 last = second.last;
                 bolts.places.take(&second.records);
                 pass.numbered(&plan, &second.records);
+                pass.found(bolts, &plan);
                 let taken = plan.take(&bolts.places, &second.records);
                 match host.store.write_all(&taken.events).await {
                     Ok(_) => pass.wrote(taken),
@@ -497,6 +437,62 @@ async fn put(
     pass.events += 1;
     runs.merge_asks.insert(bolt.to_owned(), ask);
     Ok(true)
+}
+
+/// Has flume make the place of each bolt that is due, whose ends go to the
+/// recipient of `to`, by the start that the plan then holds
+/// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for), and gives whether
+/// flume was asked for any. `places` is what is known of the bolts, and takes
+/// each that has its place now.
+async fn start_bolts(
+    (host, recipient): (&Host, Option<&str>),
+    plan: &mut Plan,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+    places: &mut Vec<BoltPlace>,
+    pass: &mut Pass,
+) -> bool {
+    let mut any = false;
+    for next in plan.due(places) {
+        let Due::StartBolt(id) = next else { continue };
+        let Some(bolt) = plan.standing.plan.bolt(&id).cloned() else {
+            continue;
+        };
+        let folder = match plan.start_bolt(host, &bolt, clones, places, pass).await {
+            Ok(folder) => folder,
+            Err(Unasked::Over(why)) => {
+                pass.of_bolt(&id, change_of(&bolt, What::NotStarted).with_words(why));
+                continue;
+            }
+            Err(Unasked::Fails(why)) => {
+                bolts.not_started(&bolt, &why);
+                continue;
+            }
+        };
+        let held = plan.standing.plan.bolt(&id);
+        let Some((bolt, started)) = held.zip(plan.runs.bolts.get(&id)) else {
+            continue;
+        };
+        // A pass that stopped, or a Rollway that wrote no start, asked for it.
+        let launch = started.launch.as_deref();
+        if launch.is_some_and(|launch| bolts.places.holds(launch)) {
+            places.extend(bolts.place(host, &plan.standing, &plan.runs, bolt, clones));
+            continue;
+        }
+        any = true;
+        match bolts.start(host, (bolt, started), folder, recipient) {
+            Ok(change) => {
+                pass.of_bolt(&id, change);
+                places.push(BoltPlace {
+                    bolt: id,
+                    stage: BoltStage::BranchCreated,
+                    head_commit: None,
+                });
+            }
+            Err(why) => bolts.not_started(bolt, &why.words),
+        }
+    }
+    any
 }
 
 /// Takes back the ask for the merge of the bolt `id`, which a unit joined
@@ -593,6 +589,14 @@ pub(super) struct Plan {
     /// are, as the pass read them once. Each other one has its unit wait for
     /// planning, also one that was written since.
     pub(super) refused: BTreeSet<String>,
+}
+
+/// Why flume is not asked for a bolt that was due.
+enum Unasked {
+    /// The bolt is due no more.
+    Over(&'static str),
+    /// Something that the ask needs did not answer, for these words.
+    Fails(String),
 }
 
 /// What a pass asks flume for the launches of units with.
@@ -1023,6 +1027,71 @@ impl Plan {
         Ok(event)
     }
 
+    /// Has the plan hold a start of `bolt`, whose place is due, right before
+    /// flume is asked for it, and gives the folder of its repository's clone.
+    /// Where it holds none, the next try's is written, from the default branch
+    /// that flume names. The plan is read again after what other programs give,
+    /// since they can take their time, and once more after the write. `places`
+    /// is what is known of the bolts.
+    async fn start_bolt(
+        &mut self,
+        host: &Host,
+        bolt: &Bolt,
+        clones: &mut Clones,
+        places: &[BoltPlace],
+        pass: &mut Pass,
+    ) -> Result<PathBuf, Unasked> {
+        let (run, id) = (&*host.run, &bolt.bolt);
+        let folder = clones.folder(run, &bolt.repository);
+        let folder = folder.map_err(Unasked::Fails)?;
+        if !self.runs.bolts.contains_key(id) {
+            let branch = flume::default_branch(run, &folder).map_err(Unasked::Fails)?;
+            self.is_still_due(host, id, places).await?;
+            if !self.runs.bolts.contains_key(id) {
+                self.write_start(host, id, &branch).await?;
+                pass.events += 1;
+            }
+        }
+        self.is_still_due(host, id, places).await?;
+        Ok(folder)
+    }
+
+    /// Reads the plan again, and says why flume is not asked for the place of
+    /// the bolt `id` where it is due no more by it.
+    async fn is_still_due(
+        &mut self,
+        host: &Host,
+        id: &str,
+        places: &[BoltPlace],
+    ) -> Result<(), Unasked> {
+        let read = self.read_again(host).await;
+        read.map_err(|why| Unasked::Fails(unread_plan(&why)))?;
+        if self.due(places).contains(&Due::StartBolt(id.to_owned())) {
+            return Ok(());
+        }
+        let bolt = self.standing.plan.bolt(id);
+        let is_open = bolt.is_some_and(Bolt::is_open);
+        Err(Unasked::Over(if is_open { NOT_DUE } else { DROPPED }))
+    }
+
+    /// Writes the start of the next try of the bolt `id`, from `branch`, which
+    /// the rules judge at the head of the store.
+    async fn write_start(&self, host: &Host, id: &str, branch: &str) -> Result<(), Unasked> {
+        let attempt = self.standing.bolt_tries(id).len() + 1;
+        let start = json!({
+            "work": {"type": "bolt", "id": id},
+            "launch": launch_id(&self.drive, WorkType::Bolt, id, attempt),
+            "attempt": attempt,
+            "branch": branch,
+            "at": moment((host.clock)()),
+        });
+        let start = Event::write(v1::WorkAttemptStarted::NAME, start);
+        let start = start.map_err(|why| Unasked::Fails(why.to_string()))?;
+        let written = host.store.write(&start).await;
+        written.map_err(|error| Unasked::Fails(unwritten(&words_of(error))))?;
+        Ok(())
+    }
+
     /// Reads the plan again, as it stands right before flume is asked for
     /// work: another command writes to the store beside a run.
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
@@ -1364,6 +1433,25 @@ impl Pass {
         }
     }
 
+    /// Says that each bolt of `plan` started whose launch flume's store holds
+    /// now, though flume's answer to the ask did not read.
+    fn found(&mut self, bolts: &mut Bolts, plan: &Plan) {
+        for (id, started) in &plan.runs.bolts {
+            let is_unread = |change: &Change| change.change == What::NotStarted;
+            let launch = started.launch.as_deref();
+            if bolts.refused.get(id).is_some_and(is_unread)
+                && launch.is_some_and(|launch| bolts.places.holds(launch))
+            {
+                bolts.refused.remove(id);
+                let bolt = plan.standing.plan.bolt(id);
+                let change = bolt.map(|bolt| started_from(bolt, started));
+                change
+                    .into_iter()
+                    .for_each(|change| self.of_bolt(id, change));
+            }
+        }
+    }
+
     /// Takes what one read gave, once its runs are written.
     fn wrote(&mut self, taken: Taken) {
         self.events += taken.events.len() as u64;
@@ -1500,7 +1588,7 @@ fn record_words(number: Option<i64>) -> String {
 #[cfg(test)]
 pub(super) mod tests {
     use rollway_rules::records::Launched;
-    use rollway_rules::{Bolt, BoltState};
+    use rollway_rules::BoltState;
 
     use super::*;
     use crate::commands::support::{id, AT, CLAIM, ROLLWAY};
@@ -2203,6 +2291,43 @@ pub(super) mod scripts {
         }})
     }
 
+    /// The id of the launch of the try `attempt` of the bolt `0xb0 + n`.
+    pub(super) fn launch_of_bolt(n: u8, attempt: usize) -> String {
+        launch_id("local", WorkType::Bolt, &id(0xb0 + n), attempt)
+    }
+
+    /// Writes the start of the try `attempt` of the bolt `0xb0 + n` from `main`,
+    /// as a pass writes it before it asks for the launch.
+    pub(in crate::commands) async fn starts_bolt(host: &Host, n: u8, attempt: usize) {
+        let start = json!({
+            "work": {"type": "bolt", "id": id(0xb0 + n)},
+            "launch": launch_of_bolt(n, attempt),
+            "attempt": attempt,
+            "branch": "main",
+            "at": LATER,
+        });
+        support::write(host, "v1.WorkAttemptStarted", start).await;
+    }
+
+    /// A flume that writes `event`, as another command does it, before it
+    /// answers the first call whose arguments hold `at`.
+    pub(super) struct Meanwhile<T> {
+        pub(super) flume: T,
+        pub(super) folders: Folders,
+        pub(super) at: &'static str,
+        pub(super) event: Mutex<Option<Event>>,
+    }
+
+    impl<T: Run> Run for Meanwhile<T> {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            let is_it = call.command().get_args().any(|each| each == self.at);
+            if let Some(event) = self.event.lock().unwrap().take_if(|_| is_it) {
+                writes(&self.folders, event);
+            }
+            self.flume.output(call, halt)
+        }
+    }
+
     /// The JSON of the launch, as number `number`, of the place of the bolt
     /// named `name`.
     pub(super) fn based(number: i64, name: &str) -> Value {
@@ -2309,6 +2434,30 @@ pub(super) mod scripts {
                 asked.extend(["--rule", rule]);
             }
             asked.extend([&brief, "--id", id]);
+            self.0.script("flume", &asked, answer);
+        }
+
+        /// Scripts `answer` to the launch of the bolt named `name` from `base`, by
+        /// `id`.
+        pub(super) fn launch_bolt(&self, (name, base): (&str, &str), id: &str, answer: Said) {
+            let title = format!("--title=The goal of {name}");
+            let asked = [
+                "launch",
+                "--json",
+                "--drive",
+                "local",
+                "--repository",
+                CLONE,
+                "--kind",
+                "rollway/bolt",
+                "--name",
+                name,
+                &title,
+                "--base",
+                base,
+                "--id",
+                id,
+            ];
             self.0.script("flume", &asked, answer);
         }
 
@@ -3250,6 +3399,342 @@ mod again {
             );
             assert_eq!((&args["words"], &args["seq"]), (&json!(why), &Value::Null));
         });
+    }
+}
+
+/// A bolt's start, which is in the plan before flume is asked for its place, and
+/// the end of its launch.
+#[cfg(test)]
+mod of_bolts {
+    use std::sync::{Arc, Mutex};
+
+    use weir_resident::kit::{self, Kit, Scripted, Setup};
+
+    use super::scripts::{
+        brief_of, by_id, host, landed, launch_of_bolt, launch_of_unit, launched, refused,
+        starts_bolt, took, Flume, Looking, Meanwhile, CLONE,
+    };
+    use super::*;
+    use crate::commands::support::{
+        self, approved, events, id, made_bolt, removal, unit, CLAIM, OTHER, PLACE,
+    };
+    use crate::store::open::tests::folders;
+
+    const BASE: &str = "bolt/the-bolt";
+
+    /// Approves a plan of the bolt `the-bolt` with the unit `first` alone.
+    async fn one_unit(host: &Host) {
+        let units = [unit(&id(0xc1), Some(&id(0xb1)), "first", &[])];
+        approved(host, id(0xa1), &[made_bolt(&id(0xb1), "the-bolt")], &units).await;
+    }
+
+    /// The host over the plan of [`one_unit`], and the script of a flume that
+    /// holds `records`, names the default branch `main` and takes the launch of
+    /// `first`.
+    async fn planned(kit: &Kit, records: &[Value]) -> (Host, Flume) {
+        let (host, flume) = with_no_branch(kit).await;
+        flume.holds(0, 5, records);
+        flume.binds("main");
+        flume.holds(5, 21, &[]);
+        (host, flume)
+    }
+
+    /// The same host, and the script of the clone and of flume's taking of the
+    /// launch of `first` alone.
+    async fn with_no_branch(kit: &Kit) -> (Host, Flume) {
+        let (host, flume) = host(kit);
+        one_unit(&host).await;
+        flume.clones(Some(CLONE));
+        takes_first(&flume);
+        (host, flume)
+    }
+
+    fn takes_first(flume: &Flume) {
+        let brief = brief_of(1, "first", "the-bolt");
+        let of = ("first", "change", BASE);
+        flume.launch(of, &[CLAIM], &brief, &launch_of_unit(1, 1), took(PLACE));
+    }
+
+    /// The script of flume at the next pass, in the place of the one before.
+    fn next(host: &mut Host) -> Flume {
+        let flume = Flume(Scripted::default());
+        host.run = Box::new(flume.0.clone());
+        flume
+    }
+
+    /// The launch, as number `number`, of the place `place` of `the-bolt` by the
+    /// id `launch`.
+    fn its_launch(number: i64, place: &str, launch: &str) -> Value {
+        let launched = launched(number, place, "the-bolt", "rollway/bolt@1", "main");
+        by_id(launched, launch)
+    }
+
+    /// The events past the plan's two, each by its name and its arguments.
+    async fn written(kit: &Kit) -> Vec<(String, Value)> {
+        events(kit).await.split_off(2)
+    }
+
+    /// How many starts and ends of a bolt's tries the log holds.
+    async fn count_of(kit: &Kit) -> (usize, usize) {
+        let events = written(kit).await;
+        let count = |event: &str| {
+            let of_event = events.iter().filter(|(name, _)| name == event);
+            let of_bolt = of_event.filter(|(_, args)| args["work"]["type"] == "bolt");
+            of_bolt.count()
+        };
+        (
+            count("v1.WorkAttemptStarted"),
+            count("v1.WorkAttemptFinished"),
+        )
+    }
+
+    /// The plan's bolt `the-bolt`.
+    async fn held(host: &Host) -> Bolt {
+        let (standing, _) = host.store.read().await.unwrap();
+        standing.plan.bolt(&id(0xb1)).unwrap().clone()
+    }
+
+    /// The one change of the bolts of `answer`, and its words.
+    fn the_change(answer: &Answer) -> (&str, &str) {
+        let [change] = &answer.json["bolts"].as_array().unwrap()[..] else {
+            panic!("{}", answer.json)
+        };
+        let words = change["words"].as_str().unwrap_or_default();
+        (change["change"].as_str().unwrap(), words)
+    }
+
+    #[test]
+    fn a_bolt_launched_and_recorded() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let launch = launch_of_bolt(1, 1);
+            flume.launch_bolt(("the-bolt", "main"), &launch, took(OTHER));
+            let answer = run(&mut host, None).await.unwrap();
+            let asked = [
+                "launches 0",
+                "clone",
+                "status",
+                "launch the-bolt",
+                "launch first",
+                "launches 5",
+            ];
+            assert_eq!(flume.asked(), asked);
+            assert_eq!(the_change(&answer), ("started", ""));
+            assert_eq!(answer.json["bolts"][0]["branch"], "main");
+            assert_eq!(answer.json["started"][0]["name"], "first");
+
+            let written = written(&kit).await;
+            let start = json!({
+                "work": {"type": "bolt", "id": id(0xb1)},
+                "launch": launch,
+                "attempt": 1,
+                "branch": "main",
+                "at": support::NOW,
+            });
+            assert_eq!(written[0], ("v1.WorkAttemptStarted".to_owned(), start));
+            assert_eq!(written[1].1["work"]["type"], "unit");
+            assert_eq!(written.len(), 2);
+            let position = host.store.reading(|reading| reading.position()).await;
+            assert_eq!(position, Ok(0));
+        });
+    }
+
+    /// Another command that reads the plan finds the bolt started while flume is
+    /// asked for its launch, and not before.
+    #[test]
+    fn a_bolts_start_is_in_the_plan_while_flume_is_asked() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), took(OTHER));
+            let read = Arc::new(Mutex::new(Vec::new()));
+            host.run = Box::new(Looking {
+                script: flume.0.clone(),
+                folders: folders(&kit),
+                read: Arc::clone(&read),
+            });
+            run(&mut host, None).await.unwrap();
+            let read = read.lock().unwrap();
+            let started = read.iter().filter(|(act, _)| act != "show");
+            let started = started.map(|(act, plan)| (&**act, plan.plan.bolts[0].started));
+            assert_eq!(
+                started.collect::<Vec<_>>(),
+                [
+                    ("launches", false),
+                    ("clone", false),
+                    ("status", false),
+                    ("launch", true),
+                    ("launch", true),
+                    ("launches", true),
+                ]
+            );
+        });
+    }
+
+    /// The host's flume writes the drop of `the-bolt`, which `launch` names, once
+    /// it is asked for `at`.
+    async fn dropped_at(
+        kit: &Kit,
+        host: &mut Host,
+        flume: &Flume,
+        at: &'static str,
+        launch: Value,
+    ) {
+        let work = json!({"type": "bolt", "id": id(0xb1)});
+        let drop = removal(host, work, launch).await;
+        host.run = Box::new(Meanwhile {
+            flume: flume.0.clone(),
+            folders: folders(kit),
+            at,
+            event: Mutex::new(Some(drop)),
+        });
+    }
+
+    #[test]
+    fn a_bolt_dropped_before_its_start_is_written() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            dropped_at(&kit, &mut host, &flume, "--binding", Value::Null).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("not_started", DROPPED));
+            assert_eq!(flume.asked(), ["launches 0", "clone", "status"]);
+            assert_eq!(count_of(&kit).await, (0, 0));
+        });
+    }
+
+    #[test]
+    fn a_bolt_dropped_before_flume_is_asked() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            starts_bolt(&host, 1, 1).await;
+            let launch = json!(launch_of_bolt(1, 1));
+            dropped_at(&kit, &mut host, &flume, "clone", launch).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("not_started", DROPPED));
+            assert_eq!(flume.asked(), ["launches 0", "clone"]);
+            assert_eq!(count_of(&kit).await, (1, 0));
+        });
+    }
+
+    #[test]
+    fn a_bolt_from_another_default_branch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = with_no_branch(&kit).await;
+            flume.holds(0, 5, &[]);
+            flume.binds("trunk");
+            flume.holds(5, 5, &[]);
+            flume.launch_bolt(("the-bolt", "trunk"), &launch_of_bolt(1, 1), took(OTHER));
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("started", ""));
+            assert_eq!(answer.json["bolts"][0]["branch"], "trunk");
+            assert_eq!(written(&kit).await[0].1["branch"], "trunk");
+        });
+    }
+
+    /// Where flume names no default branch, nothing is written and flume is asked
+    /// for no launch, and the bolt is named with flume's words.
+    #[test]
+    fn a_default_branch_that_flume_does_not_give_of_a_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = with_no_branch(&kit).await;
+            flume.holds(0, 5, &[]);
+            let why = "the repository names no default branch";
+            let asked = ["status", "--binding", "--json", "--repository", CLONE];
+            flume.0.script("flume", &asked, refused(why));
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("not_started", why));
+            assert_eq!(flume.asked(), ["launches 0", "clone", "status"]);
+            assert_eq!(count_of(&kit).await, (0, 0));
+        });
+    }
+
+    /// A pass stopped once the plan held the start: the next asks for that launch
+    /// by its id, from the branch of the start, and writes no second start.
+    #[test]
+    fn a_bolts_start_whose_launch_flume_does_not_hold() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            starts_bolt(&host, 1, 1).await;
+            flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), took(OTHER));
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("started", ""));
+            let asked = [
+                "launches 0",
+                "clone",
+                "launch the-bolt",
+                "launch first",
+                "launches 5",
+            ];
+            assert_eq!(flume.asked(), asked);
+            assert_eq!(count_of(&kit).await, (1, 0));
+        });
+    }
+
+    #[test]
+    fn a_bolts_start_whose_launch_flume_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let launch = its_launch(3, OTHER, &launch_of_bolt(1, 1));
+            let (mut host, flume) = planned(&kit, &[launch]).await;
+            starts_bolt(&host, 1, 1).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(answer.json["bolts"], json!([]));
+            let asked = ["launches 0", "clone", "launch first", "launches 5"];
+            assert_eq!(flume.asked(), asked);
+            assert_eq!(count_of(&kit).await, (1, 0));
+        });
+    }
+
+    /// flume does not run at the launch: the bolt stays started and is named with
+    /// why, no unit of it starts, and the next pass asks by the same id. A
+    /// launch that flume holds all the same has started.
+    #[test]
+    fn a_flume_that_did_not_run_at_a_bolts_launch() {
+        kit::run(Setup::default(), |kit| async move {
+            // No answer is scripted to the launch, so the program is not there.
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let answer = run(&mut host, None).await.unwrap();
+            let (change, words) = the_change(&answer);
+            assert_eq!(change, "not_started");
+            assert!(words.contains("did not run"), "{words}");
+            let asked = [
+                "launches 0",
+                "clone",
+                "status",
+                "launch the-bolt",
+                "launches 5",
+            ];
+            assert_eq!(flume.asked(), asked);
+            assert!(held(&host).await.started);
+
+            let flume = next(&mut host);
+            flume.holds(0, 5, &[]);
+            flume.clones(Some(CLONE));
+            let launch = its_launch(6, OTHER, &launch_of_bolt(1, 1));
+            flume.holds(5, 21, &[launch]);
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(the_change(&answer), ("started", ""));
+            assert_eq!(flume.asked()[2], "launch the-bolt");
+            assert_eq!(count_of(&kit).await, (1, 0));
+        });
+    }
+
+    /// The place of an earlier bolt of the same repository and name, landed or
+    /// live, is another's: the bolt is launched by its own id.
+    #[test]
+    fn a_place_of_an_earlier_bolt_of_the_same_name() {
+        for is_landed in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let earlier = its_launch(1, OTHER, "lch-of-an-earlier-bolt");
+                let records = [earlier, landed(2, OTHER)];
+                let records = &records[..if is_landed { 2 } else { 1 }];
+                let (mut host, flume) = planned(&kit, records).await;
+                let place = "a".repeat(32);
+                flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), took(&place));
+                let answer = run(&mut host, None).await.unwrap();
+                assert_eq!(the_change(&answer), ("started", ""));
+                assert!(held(&host).await.is_open());
+                assert_eq!(count_of(&kit).await, (1, 0));
+            });
+        }
     }
 }
 

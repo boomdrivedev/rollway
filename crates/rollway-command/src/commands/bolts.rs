@@ -172,6 +172,14 @@ pub(super) fn change_of(bolt: &Bolt, change: What) -> Change {
     Change::of(&bolt.repository, &branch(&bolt.name), change).titled(goal_of(bolt))
 }
 
+/// The record that `bolt` started by `started`.
+pub(super) fn started_from(bolt: &Bolt, started: &Started) -> Change {
+    Change {
+        branch: Some(started.branch.clone()),
+        ..change_of(bolt, What::Started)
+    }
+}
+
 /// The command that drops `bolt`, on the drive `named` where the command that
 /// prints it named one.
 pub(super) fn drops(bolt: &Bolt, named: Option<&DriveId>) -> String {
@@ -487,10 +495,14 @@ impl Bolts {
         let place = flume::launch(&*host.run, &launch)?;
         self.no_priority = self.no_priority.take().or(place.no_priority);
         self.made.extend(started.launch.clone());
-        Ok(Change {
-            branch: Some(started.branch.clone()),
-            ..change_of(bolt, What::Started)
-        })
+        Ok(started_from(bolt, started))
+    }
+
+    /// Does nothing more of `bolt` in this pass, which has no place because of
+    /// `why`.
+    pub(super) fn not_started(&mut self, bolt: &Bolt, why: &str) {
+        let change = change_of(bolt, What::NotStarted).with_words(why);
+        self.refused.insert(bolt.bolt.clone(), change);
     }
 
     /// Asks flume for the merge of `bolt` by `ask`, which Rollway's store
