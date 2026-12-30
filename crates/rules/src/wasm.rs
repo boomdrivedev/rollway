@@ -259,7 +259,8 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// `Error` whose words say why where a text cannot be read.
 #[wasm_bindgen]
 pub fn due(standing: &str, places: &str, amended: Option<String>) -> Result<String, JsError> {
-    crate::due_json(standing, places, amended.as_deref()).map_err(|words| JsError::new(&words))
+    crate::due_json(standing, places, amended.as_deref(), None)
+        .map_err(|words| JsError::new(&words))
 }
 
 /// Gives the brief of the launch on `drive`, by its id, of the unit whose id
