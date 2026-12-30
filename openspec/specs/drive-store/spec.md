@@ -63,8 +63,8 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 
 #### Scenario: The pinned copy and its Rust
 
-- **WHEN** the devenv shell pins `boomdrivedev/schemas` at `d326e9eb8389e8da3bd0325f81b41a04ee493306`
-- **THEN** `moon run command:test` passes, and the generated Rust holds version 1 alone
+- **WHEN** the devenv shell pins a commit of `boomdrivedev/schemas` whose `stores/rollway/` holds `v1.WorkAttemptAmended`
+- **THEN** `moon run command:test` passes, and the generated Rust holds version 1 alone, that event among it
 
 #### Scenario: A schema changed and its Rust not
 
@@ -74,7 +74,16 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 #### Scenario: Each example reads as Rollway's rules read it
 
 - **WHEN** each example of each event of the Rust's list of names is read by Rollway's rules
-- **THEN** `v1.RepositoriesPlanned`, the start of the plan's work and the events of a bolt's branch and merge read as no act, and each example of each other event reads as the act of its event
+- **THEN** `v1.RepositoriesPlanned`, an amendment of that work and the events of a bolt's branch and merge read as no act, and each example of each other event reads as the act of its event
+
+### Requirement: An amendment's words may name a path
+
+The store SHALL take an amendment whose words, or whose text of what to change, name a file or a folder of a computer by its whole path, and SHALL keep them as they were written. It SHALL refuse one that holds a secret in either.
+
+#### Scenario: A unit whose words name a path
+
+- **WHEN** planning amends a started unit whose words name a file by its whole path
+- **THEN** the store takes the amendment, with that path in its words
 
 ### Requirement: The store holds each ask for a bolt's merge by its number
 
@@ -576,12 +585,12 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 
 ### Requirement: The tables hold each try that merged nothing
 
-The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the launch, the place where its start named one, and the branch where it ran, and the words and the time of the retry after it. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
+The store's tables SHALL hold each launch of a unit that ended with nothing merged, in the order of the tries: its outcome, the words of its end, the head that flume kept, the launch, the place where its start named one, and the branch where it ran, and the words and the time of the retry after it, with the member or the place that asked. They SHALL hold the same of a bolt's launch, but no place and no branch, and whether the bolt came back.
 
 #### Scenario: A try read back
 
 - **WHEN** a started unit's launch ends dropped, and the unit is tried again with words
-- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its branch, the place where its start named one, and the retry's words and time
+- **THEN** the tables give the unit queued, with one try that holds its launch, its outcome, its branch, the place where its start named one, and the retry's words, its time and who asked
 
 ### Requirement: An event that the rules refuse in the store's order is passed over
 
@@ -680,6 +689,29 @@ Where a command that only reads has a connection to the cloud, it SHALL wait up 
 
 - **WHEN** the cloud answers the pull of `rollway plan` within 2,000 milliseconds
 - **THEN** the answer holds what the cloud held, and says nothing of a last reading
+
+### Requirement: A computer with no key for the cloud waits for no answer of it
+
+On a drive with the cloud, each command SHALL look once whether the computer keeps the key that its `host.toml` signs in with. Where it keeps none, the command SHALL wait for no answer of the cloud: not for the ledger's head, the store's events or a push. A key store that does not answer SHALL NOT count as one that keeps no key.
+
+#### Scenario: A computer with no key
+
+- **WHEN** an account's `host.toml` attaches the drive, the computer keeps no key for it, and `rollway plan` runs
+- **THEN** it answers from the host's copy with no wait for the cloud
+
+#### Scenario: A key store that does not answer
+
+- **WHEN** the computer's key store does not answer whether it keeps the key
+- **THEN** the command does not say that the computer has no key for the cloud
+
+### Requirement: A computer with no key for the cloud says so and what to do
+
+Where the computer keeps no key for the cloud, and a command goes on from the copy as last read or is refused as a planning run is, its words SHALL say so, and not that the cloud can't be reached or that the copy did not catch up. They SHALL say to attach the computer again with an attach code from the account's Machines page, whose address they give, by the command that the page shows (`a-wait-or-a-failure-shows-where-the-person-acted`).
+
+#### Scenario: The first line on a computer with no key
+
+- **WHEN** an account's `host.toml` attaches the drive, the computer keeps no key for it, and `rollway plan` runs
+- **THEN** its first line says that the computer has no key for the cloud, how to attach it again and how old the copy is
 
 ### Requirement: A command that waits for the cloud says so
 
@@ -791,3 +823,17 @@ The store's tables SHALL hold the greatest `seq` of the unit runs in the store t
 
 - **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
 - **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer
+
+### Requirement: The store takes each amendment and judges none
+
+The store SHALL take each `v1.WorkAttemptAmended` that has the published form, also one that it holds already and one of work that is over. The event SHALL change nothing of the plan, and the store SHALL NOT name it among the events that it passed over. A read SHALL give the amendments in the store's order, each whole, with its unit, its launch and its host.
+
+#### Scenario: An amendment, again, and of ended work
+
+- **WHEN** the store is given an amendment of a started unit, the same event again, and an amendment of a unit that merged
+- **THEN** its log holds the three, the plan is as before, nothing is passed over, and a read gives the three in that order
+
+#### Scenario: An amendment and the store's tree
+
+- **WHEN** a member approves a proposal after an amendment entered the store
+- **THEN** the yes names the head at the amendment, and it counts

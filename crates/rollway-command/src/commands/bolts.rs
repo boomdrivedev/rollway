@@ -35,8 +35,9 @@ use super::record::Asks;
 use super::run::{words_of, Clones};
 use super::{command_on, moment, next_command, Host, FOLLOW, STATUS};
 use crate::background::Folder;
+use crate::events::v1::UnitAmendment;
 use crate::events::{v1, Event};
-use crate::flume::{self, Launch, MergeRequest, Place, Queued};
+use crate::flume::{self, Kept, Launch, MergeRequest, Place, Queued};
 use crate::sheet::{lands_under, title_of};
 use crate::sluice;
 use crate::store::drive_store::{MergeAsk, Reading, Runs};
@@ -61,6 +62,12 @@ pub(super) struct Bolts {
     pub(super) read: bool,
     /// Each place that flume's records give.
     pub(super) places: Places,
+    /// The amendments that the place of each attempt that is over took, by the
+    /// attempt's launch, since none is added to them.
+    pub(super) over: BTreeMap<String, Vec<UnitAmendment>>,
+    /// What flume's store says that each place took, once this pass read it, or
+    /// why it did not read.
+    pub(super) kept: Option<Result<Kept, String>>,
     /// The bolts whose place flume made for this command.
     made: BTreeSet<String>,
     /// Why flume refused the priority of a bolt's launch, until the pass
@@ -338,6 +345,7 @@ impl Bolts {
         self.refused.clear();
         self.submissions.clear();
         self.launches.clear();
+        self.kept = None;
     }
 
     /// The requests to merge that flume's store holds for the launch of
@@ -1235,6 +1243,45 @@ mod tests {
                 let next = words.get(given.len()).map(|next| long + 1 + next.chars().count());
                 prop_assert!(next.is_none_or(|next| next > 200), "{title:?}");
             }
+        }
+    }
+
+    proptest! {
+        /// Whatever paths a goal names and wherever they stand, the title of
+        /// its launch names none, and no part of one.
+        #[test]
+        fn a_goal_that_names_paths(
+            parts in prop::collection::vec(
+                (
+                    prop::sample::select(vec!["", "(", "`", "\"", "at:", "**"]),
+                    prop::sample::select(vec![
+                        "/Users/ada/plans", "/home/ada/plans/", "~/ada/plans.md", "~ada/plans",
+                        "/tmp/ada", "file:///home/ada/plans", "Keep", "src/cart.rs",
+                    ]),
+                    prop::sample::select(vec![" ", "\n", ". ", ", ", "` "]),
+                ),
+                1..30,
+            ),
+        ) {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = parts.iter().map(|(a, b, c)| format!("{a}{b}{c}")).collect();
+            let title = launch_title(&held);
+            prop_assert!(!weir_words::holds(&title, weir_words::Held::Path), "{title:?}");
+            prop_assert!(!title.contains("ada") && !title.contains("plans"), "{title:?}");
+        }
+    }
+
+    /// Each path in a goal gives way to `<path>`, and its other words stay.
+    #[test]
+    fn a_goal_with_a_path() {
+        for (goal, title) in [
+            ("Read /Users/ada/plans first.", "Read <path> first"),
+            ("Move ~/ada/plans.md, then stop.", "Move <path>, then stop"),
+            ("Keep src/cart.rs as it is.", "Keep src/cart.rs as it is"),
+        ] {
+            let mut held = bolt(1, "the-bolt");
+            held.goal = goal.to_owned();
+            assert_eq!(launch_title(&held), title);
         }
     }
 

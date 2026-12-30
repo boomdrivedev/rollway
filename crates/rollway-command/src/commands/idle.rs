@@ -13,6 +13,7 @@ use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
 
+use super::amendments;
 use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
 use crate::pages;
 
@@ -64,10 +65,10 @@ impl Idle {
         if host.store.syncing().is_some() {
             return Ok(None);
         }
-        let read = host
-            .store
-            .reading(|reading| Ok(Idle::of(host, &reading.standing()?)));
-        read.await.map_err(Refused::Words)
+        let read = host.store.reading(|reading| reading.standing());
+        let standing = read.await.map_err(Refused::Words)?;
+        let standing = amendments::known(host, &standing).await?;
+        Ok(Idle::of(host, &standing))
     }
 
     /// Whether approved work is left and nothing runs it.

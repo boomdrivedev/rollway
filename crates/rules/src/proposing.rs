@@ -204,12 +204,15 @@ impl View {
         left
     }
 
-    /// The bolts that `plan` holds the units in that the proposal drops.
-    pub fn drops_from(&self, plan: &Plan) -> BTreeSet<String> {
-        let dropped = self.units.values().filter(|unit| unit.does == Does::Drop);
-        dropped
-            .filter_map(|unit| plan.unit(&unit.id)?.bolt.clone())
-            .collect()
+    /// The bolts of `plan` that the proposal takes a unit out of: each that
+    /// holds a unit that it drops or puts elsewhere.
+    pub fn takes_from(&self, plan: &Plan) -> BTreeSet<String> {
+        let taken = self.units.values().filter_map(|unit| {
+            let held = plan.unit(&unit.id)?;
+            let leaves = unit.does == Does::Drop || unit.bolt != held.bolt;
+            held.bolt.clone().filter(|_| leaves)
+        });
+        taken.collect()
     }
 
     /// The units that the proposal adds, changes or moves.
@@ -905,7 +908,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     }
     let last = View::of(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&last, &standing.plan);
-    let mut drops_from = BTreeSet::new();
+    let mut takes_from = BTreeSet::new();
     let state = match answer.answer {
         Answer::Approved => {
             let view = View::of(proposal, &standing.plan, answer.changes);
@@ -915,7 +918,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             );
             units_agree(&view.staying().collect::<Vec<_>>(), &answer.units, &at)?;
             check(&standing.plan, &view, &proposal.repositories)?;
-            drops_from = view.drops_from(&standing.plan);
+            takes_from = view.takes_from(&standing.plan);
             standing.plan = view.leaves(&standing.plan);
             ProposalState::Approved
         }
@@ -938,7 +941,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
     };
     standing.proposals[index].state = state;
     standing.proposals[index].found = Some(found);
-    drop_empty(standing, &drops_from);
+    drop_empty(standing, &takes_from);
     Ok(())
 }
 

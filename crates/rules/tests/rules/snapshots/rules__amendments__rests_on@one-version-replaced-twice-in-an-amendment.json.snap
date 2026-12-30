@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/rests_on/one-version-replaced-twice-in-an-amendment.json
+---
+{
+  "claims": [
+    "an-export-writes-each-time-in-utc@111111111111",
+    "an-exported-order-has-one-row-for-each-line@555555555555"
+  ],
+  "last": null
+}

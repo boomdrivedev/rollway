@@ -32,6 +32,7 @@ use serde_json::{json, Value};
 use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
+use super::amendments;
 use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
@@ -72,6 +73,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         })
         .await
         .map_err(Refused::Words)?;
+    let standing = amendments::known(host, &standing).await?;
     let idle = Idle::of(host, &standing);
     let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
@@ -94,6 +96,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         over: &over,
         is_slow: unanswered.is_any(),
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
+        is_cloud: host.store.syncing().is_some(),
         on_drive: &|command| next_command(host, command),
     });
     let page = if is_done {
@@ -243,6 +246,11 @@ fn as_json(
     client: &str,
 ) -> Value {
     let plan = &standing.plan;
+    let unit_json = |unit: &Unit, owner: &Value, said: &[Change]| {
+        let mut json = unit_json(plan, unit, owner, said);
+        json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
+        json
+    };
     let mut repositories: BTreeSet<&str> = plan
         .lines
         .iter()
@@ -306,7 +314,7 @@ fn as_json(
                 "merge": said_of(&bolt.bolt),
                 "units": units
                     .iter()
-                    .map(|unit| unit_json(plan, unit, &owner, changes_of(&unit.id)))
+                    .map(|unit| unit_json(unit, &owner, changes_of(&unit.id)))
                     .collect::<Vec<_>>(),
             }));
         }
@@ -328,7 +336,7 @@ fn as_json(
                         .iter()
                         .map(|unit| {
                             let mut unit =
-                                unit_json(plan, unit, &owner_json(standing, &bolt.bolt), changes_of(&unit.id));
+                                unit_json(unit, &owner_json(standing, &bolt.bolt), changes_of(&unit.id));
                             unit["why"] = json!(LANDED);
                             unit
                         })
@@ -337,7 +345,7 @@ fn as_json(
                 .collect::<Vec<_>>(),
             "no_bolt": no_bolt
                 .iter()
-                .map(|unit| unit_json(plan, unit, &Value::Null, changes_of(&unit.id)))
+                .map(|unit| unit_json(unit, &Value::Null, changes_of(&unit.id)))
                 .collect::<Vec<_>>(),
         }));
     }
@@ -603,6 +611,7 @@ mod tests {
                             "state": "queued",
                             "claims": [support::CLAIM],
                             "waits": [],
+                            "waits_for_planning": false,
                             "asks": [],
                             "hold": null,
                             "owner": null,

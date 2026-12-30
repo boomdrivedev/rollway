@@ -1,7 +1,8 @@
 //! The answers' table of cases: each case of `tests/answers/` is a brief, a
 //! standing, the walk's questions, the answers and the settled answers or
 //! none, `{ "brief", "standing", "questions", "answers", "settled" }`, and
-//! its snapshot under `snapshots/` holds the acts that the run composes,
+//! its snapshot under `snapshots/` holds the acts that the run composes and
+//! the amendments of its started units, none of which has one before,
 //! with ids from a counter, a fixed moment and the questions' point as the
 //! store's count, each as the store's log holds its event, or the clashes
 //! (wrong-input-is-one-table-of-cases-for-each-input). Answers that are a
@@ -9,8 +10,11 @@
 //! JSON; answers or settled answers that are null or absent are not there.
 //! A case with no standing is read against an empty plan.
 
-use rollway_command::planning::acts::{self, Against, Failed};
+use std::collections::{BTreeMap, BTreeSet};
+
+use rollway_command::planning::acts::{self, Against, Amending, Failed};
 use rollway_command::planning::answers::{self, Clash};
+use rollway_command::planning::started;
 use rollway_command::planning::walk::Questions;
 use rollway_rules::signed::{Maker, ReadUpTo};
 use rollway_rules::Standing;
@@ -60,6 +64,7 @@ fn answer(case: &Case) -> String {
         text(&case.settled).as_deref(),
         &case.standing,
         None,
+        &BTreeSet::new(),
     ) {
         Ok(checked) => checked,
         Err(clashes) => return clashed(&clashes),
@@ -83,7 +88,24 @@ fn answer(case: &Case) -> String {
         at: AT,
         ids: &mut ids,
     };
-    match acts::composed(&brief, &case.questions, &checked, against) {
+    let started = started::started(
+        &brief.drive,
+        (&case.standing, &BTreeMap::new()),
+        &[],
+        &BTreeSet::new(),
+    );
+    let composed = acts::composed(&brief, &case.questions, &checked, against);
+    let composed = composed.and_then(|composed| {
+        let amending = Amending {
+            started: &started,
+            host: Ok(None),
+            at: AT,
+            ids: &mut ids,
+        };
+        let amendments = acts::amendments(&brief, &checked, amending)?;
+        Ok(acts::with_amendments(composed, &amendments))
+    });
+    match composed {
         Ok(composed) => {
             let events: Vec<Value> = composed
                 .iter()

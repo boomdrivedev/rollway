@@ -12,8 +12,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::read::{
-    are_kinds, are_of_one_point, due_intents, is_drive, is_due, repository, unread, Brief, Claim,
-    DueIntent, GivenDueIntent, GivenRepository, Repository,
+    are_amendments, are_kinds, are_of_one_point, due_intents, is_drive, is_due, repository, unread,
+    Brief, Claim, DueIntent, GivenDueIntent, GivenRepository, Repository,
 };
 
 /// The most code points that a launch's parameters hold: the `maxLength`
@@ -28,6 +28,8 @@ struct Due {
     kinds: Vec<String>,
     repositories: Vec<GivenRepository>,
     intents: Vec<GivenDueIntent>,
+    #[serde(default)]
+    refused_amendments: Vec<String>,
 }
 
 /// The brief's compact JSON text, its place null, of what is due, whose
@@ -47,6 +49,7 @@ pub fn compose(due: &str) -> Result<String, String> {
         .map(|(at, given)| repository(at, given))
         .collect::<Result<Vec<_>, _>>()?;
     let intents = due_intents(due.intents)?;
+    are_amendments(&due.refused_amendments)?;
     are_of_one_point("what is due", &repositories)?;
     are_one_version_each(&repositories)?;
     are_due_once(&intents)?;
@@ -56,6 +59,7 @@ pub fn compose(due: &str) -> Result<String, String> {
         kinds: due.kinds,
         repositories: joined(repositories)?,
         intents,
+        refused_amendments: due.refused_amendments,
     };
     let text = serde_json::to_string(&brief)
         .map_err(|error| format!("the brief is not written as JSON: {error}"))?;
