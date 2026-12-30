@@ -49,6 +49,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::WorkType;
@@ -115,6 +116,9 @@ const NEXT: &str = "; the next pass reads it again and records it";
 
 /// The same of a refusal, of which flume's store need hold no record.
 const ASKS_AGAIN: &str = "; the next pass asks flume for the launch again";
+
+/// How long the agent of a place that is to be dropped has to end by itself.
+const QUIET_WITHIN: Duration = Duration::from_secs(60);
 
 /// Makes one pass over the host's drive, whose places' ends go to
 /// `recipient`, or to the one that flume finds, or to Rollway itself.
@@ -263,7 +267,7 @@ pub(super) async fn pass(
         })?;
     pass.wrote(taken);
     // Before any launch, since a new one can have the name of the place.
-    end_canceled(host, &plan, clones, bolts, &records, &mut pass);
+    end_canceled(host, &plan, clones, bolts, &records, &mut pass).await;
     // Also of each unit that came back, which a member can have tried again
     // before this pass starts anything.
     let refused = amendments::refused_before((&host.store, &*host.run), clones, bolts).await;
@@ -626,7 +630,7 @@ pub(super) fn has_canceled(standing: &Standing) -> bool {
 /// work of a dropped unit landed first, by an end that this read gives in
 /// `records`, it says so and undoes nothing. The plan holds the end of each
 /// such launch already, so no event is written.
-fn end_canceled(
+async fn end_canceled(
     host: &Host,
     plan: &Plan,
     clones: &mut Clones,
@@ -651,7 +655,7 @@ fn end_canceled(
                 || flume::place_name(&unit.kind, &unit.name),
                 |made| flume::place_name(&made.kind, &made.name),
             );
-            let change = match drop_place(&*host.run, &name, place) {
+            let change = match drop_place(&*host.run, &name, place).await {
                 Ok(()) => {
                     settled.insert(launch.to_owned());
                     change(What::Dropped).with_words(format!("{made}, so the place is dropped"))
@@ -687,11 +691,22 @@ fn end_canceled(
 }
 
 /// Has flume drop the place on the host named `name` whose id in flume's store
-/// is `id`, or says why it is not dropped.
-fn drop_place(run: &dyn Run, name: &str, id: &str) -> Result<(), String> {
+/// is `id`, or says why it is not dropped. An agent at work there gets
+/// [`QUIET_WITHIN`] to end by itself, and is then dropped by force, as the
+/// family's runner does it
+/// (a-drop-refused-as-not-quiet-is-asked-again-forced-after-a-wait). flume keeps
+/// the branch. No other refusal is forced.
+async fn drop_place(run: &dyn Run, name: &str, id: &str) -> Result<(), String> {
     let found = flume::find(run, &Halt::default(), TRY_FOR, name, id)?;
     let found = found.ok_or("flume lists no such place on this host")?;
-    flume::drop(run, &found.repository, &found.place, false)
+    let drops = |force| flume::drop(run, &found.repository, &found.place, force);
+    match drops(false) {
+        Err(why) if why.contains("not quiet") => {
+            tokio::time::sleep(QUIET_WITHIN).await;
+            drops(true)
+        }
+        dropped => dropped,
+    }
 }
 
 /// The folder of the host's clone of each repository, asked of flume once,
@@ -3557,7 +3572,12 @@ mod pass {
 /// A launch that the plan names and that flume does not hold.
 #[cfg(test)]
 mod again {
+    use std::io;
+    use std::sync::{Arc, Mutex};
+
     use rollway_rules::Rule;
+    use tokio::time::Instant;
+    use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 
     use super::scripts::{
@@ -4043,6 +4063,52 @@ mod again {
                 }
             });
         }
+    }
+
+    /// The script, with the moment of each drop that flume is asked for on the
+    /// kit's clock.
+    struct Timed(Scripted, Arc<Mutex<Vec<Instant>>>);
+
+    impl Run for Timed {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            if call
+                .command()
+                .get_args()
+                .next()
+                .is_some_and(|act| act == "drop")
+            {
+                self.1.lock().unwrap().push(Instant::now());
+            }
+            self.0.output(call, halt)
+        }
+    }
+
+    /// flume refuses to drop the place of a launch taken back while its agent
+    /// works: a minute later the pass asks once more, by force.
+    #[test]
+    fn a_place_whose_agent_works_is_dropped_by_force() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = taken_back(&kit, &[]).await;
+            let flume = next(&mut host);
+            flume.holds(0, 20, &[based(1, 1, "the-bolt"), launch_of_first()]);
+            lists(&flume, &[(AT_FIRST, PLACE)]);
+            let why = "the place's agent is not quiet: it works";
+            drops(&flume, AT_FIRST, &[], refused(why));
+            drops(&flume, AT_FIRST, &["--force"], Said::code(0).stdout("{}"));
+            let at: Arc<Mutex<Vec<Instant>>> = Arc::default();
+            host.run = Box::new(Timed(flume.0.clone(), Arc::clone(&at)));
+            let answer = run(&mut host, None).await.unwrap();
+            let calls = flume.0.calls().into_iter().map(|call| call.arguments);
+            let calls: Vec<_> = calls.filter(|call| call[0] == "drop").collect();
+            let rest = ["--json", "--repository", CLONE];
+            let asked = [&["drop", AT_FIRST][..], &rest].concat();
+            let forced = [&["drop", AT_FIRST, "--force"][..], &rest].concat();
+            assert_eq!(calls, [asked, forced]);
+            let at = at.lock().unwrap().clone();
+            assert!(at[1] - at[0] >= Duration::from_secs(60), "{at:?}");
+            let change = change_of_first(&answer);
+            assert_eq!(change["change"], "dropped", "{change}");
+        });
     }
 
     /// What a drop of the started `first` does by what flume's store holds of its
