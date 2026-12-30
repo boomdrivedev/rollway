@@ -1028,7 +1028,7 @@ mod tests {
     use crate::commands::follow::{follow, passed, Told, What};
     use crate::commands::idle::Idle;
     use crate::commands::plan::plan;
-    use crate::commands::run::{pass, run, scripts::plan_now};
+    use crate::commands::run::{pass, run, scripts::plan_now, scripts::says_yes};
     use crate::commands::show::show;
     use crate::commands::start::Session;
     use crate::commands::status::status;
@@ -1111,6 +1111,8 @@ mod tests {
         calls: Vec<String>,
         /// What a test does at each call.
         at_each: Option<Box<dyn Fn() + Send>>,
+        /// What a test does at the next launch that flume is asked for.
+        at_launch: Option<Box<dyn FnOnce(&mut State) + Send>>,
     }
 
     impl Programs {
@@ -1240,6 +1242,9 @@ mod tests {
         fn launch(&mut self, arguments: &[&str]) -> (i32, Value) {
             let given = arguments.iter().map(|&each| each.to_owned());
             self.launched.push(given.collect());
+            if let Some(at_launch) = self.at_launch.take() {
+                at_launch(self);
+            }
             if let Some(why) = self.refuses_launch {
                 return (1, json!({"refused": {"refusal": {"reason": why}}}));
             }
@@ -2078,6 +2083,60 @@ mod tests {
             let ask = format!("rollway ask {ROLLWAY} a-rule-of-2");
             assert!(why.ends_with(&ask), "{why}");
             assert!(programs.state().launched.is_empty());
+        });
+    }
+
+    /// The names of the claims that Boom was asked for by their names since the last
+    /// look, which only the versions in force need, in order.
+    fn asked_in_force(programs: &Programs) -> Vec<String> {
+        let calls = programs.calls("boom show ").into_iter();
+        let of_a_name = calls.filter(|call| !call.contains('@'));
+        of_a_name
+            .map(|call| call.trim_start_matches("boom show ").to_owned())
+            .collect()
+    }
+
+    /// While flume is asked for the first launch, a member accepts a newer version of
+    /// the second unit's rule, and approves a proposal that queues a third unit. The
+    /// pass starts the first alone, says that the second waits for planning, and
+    /// asks Boom for the third's rule. The store is shut at each call.
+    #[test]
+    fn an_accept_while_an_earlier_launch_is_made() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let units = [1, 2].map(|n| on(n, &claim(n, 1), "add"));
+            approved(&host, id(0xa1), &[], &units).await;
+            let third = on(3, &claim(3, 1), "add");
+            support::made(&host, &id(0xa2), &[], &[third]).await;
+            let read = Arc::new(Mutex::new(0));
+            let (count, at_each) = (Arc::clone(&read), folders(&kit));
+            let at_launch = folders(&kit);
+            let mut state = programs.state();
+            state.at_each = Some(Box::new(move || {
+                assert!(plan_now(&at_each).plan.units.len() >= 2);
+                *count.lock().unwrap() += 1;
+            }));
+            state.at_launch = Some(Box::new(move |state| {
+                state.in_force.insert("a-rule-of-2".to_owned(), 2);
+                says_yes(&at_launch, id(0xa2));
+            }));
+            drop(state);
+            programs.forgets_calls();
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(1)]);
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(2));
+            assert!(why.starts_with(WAITS_FOR_PLANNING), "{why}");
+            assert_eq!(programs.state().launched.len(), 1);
+            let of = [1, 2, 1, 2, 3].map(|n| format!("a-rule-of-{n}"));
+            assert_eq!(asked_in_force(&programs), of);
+            assert_eq!(*read.lock().unwrap(), programs.calls("").len());
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(started_by(&answer.json), [name(3)]);
         });
     }
 

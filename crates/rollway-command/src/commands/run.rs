@@ -778,6 +778,14 @@ impl Plan {
         self.amended();
     }
 
+    /// Whether the pass has asked Boom for what is in force in the place of `claim`.
+    fn has_asked(&self, claim: &str) -> bool {
+        let said = self.in_force.as_ref();
+        said.is_some_and(|said| {
+            said.unread.contains_key(claim) || said.newest.iter().any(|one| one.claim == claim)
+        })
+    }
+
     /// Why the queued `unit` waits for planning or for Boom before it starts, or
     /// none where it waits for neither.
     pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
@@ -1030,12 +1038,21 @@ impl Plan {
     }
 
     /// Reads the plan again, as it stands right before flume is asked for
-    /// work: another command writes to the store beside a run.
+    /// work: another command writes to the store beside a run. Boom is asked, with
+    /// the store shut, for each version that a unit queued since then names, and
+    /// the plan is read once more after it.
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
-        let read = host.store.reading(|reading| reading.plan()).await?;
-        (self.standing, self.runs) = read;
-        self.amended();
-        Ok(())
+        loop {
+            let read = host.store.reading(|reading| reading.plan()).await?;
+            (self.standing, self.runs) = read;
+            self.amended();
+            let mut named = amendments::named_by_queued(&self.standing);
+            named.retain(|claim| !self.has_asked(claim));
+            if named.is_empty() {
+                return Ok(());
+            }
+            self.ask_boom(&*host.run, named);
+        }
     }
 
     /// Why nothing is asked of flume for `unit`, which was due as an earlier
@@ -1113,6 +1130,10 @@ impl Plan {
             let given = branch.and_then(|branch| Ok((branch, asking.gathers(self, unit)?)));
             let started = match given {
                 Ok((branch, given)) => {
+                    // Last of what other programs give, since a member can accept a
+                    // newer version while flume makes an earlier launch.
+                    let named = unit.claims.iter().cloned().collect();
+                    self.ask_boom(&*asking.host.run, named);
                     let started = self.start(asking.host, unit, &branch, places).await;
                     started.map(|()| given)
                 }
@@ -2158,6 +2179,20 @@ pub(super) mod scripts {
         let store = beside(folders);
         let read = std::thread::spawn(move || runtime().block_on(store.read()));
         read.join().unwrap().expect("the store is shut").0
+    }
+
+    /// Approves the whole proposal `proposal` that waits in the drive `local`'s store
+    /// in `folders`, as another command does it.
+    pub(in crate::commands) fn says_yes(folders: &Folders, proposal: String) {
+        let store = beside(folders);
+        let says = move || {
+            runtime().block_on(async {
+                let host = support::host_of(store, "");
+                let yes = support::yes_of(&host, &proposal, &support::a_key()).await;
+                support::write(&host, "v1.ProposalAnswered", yes).await;
+            });
+        };
+        std::thread::spawn(says).join().unwrap();
     }
 
     /// Writes `event` into the drive `local`'s store in `folders`, as another
