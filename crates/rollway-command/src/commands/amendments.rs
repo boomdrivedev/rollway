@@ -24,7 +24,7 @@ use rollway_rules::amendments::{
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{judge, launch_id, AmendedTry, Does, Rule, Standing, Unit, UnitState};
+use rollway_rules::{judge, launch_id, AmendedTry, Does, GoesOn, Rule, Standing, Unit, UnitState};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -130,6 +130,8 @@ struct Attempt {
     unread: Option<String>,
     /// Why the claims of an amendment did not read, by its id.
     claims_unread: BTreeMap<String, String>,
+    /// Each version of an amendment that Boom answered that it does not hold.
+    not_held: BTreeSet<String>,
 }
 
 /// Where an attempt stands, by the plan and by flume's records.
@@ -300,6 +302,7 @@ fn attempts(
                     || at.is_known && at.place.is_none()
             }),
             claims_unread: BTreeMap::new(),
+            not_held: BTreeSet::new(),
             launch,
         };
         if attempt.unread.is_none() {
@@ -319,10 +322,7 @@ fn attempts(
             boom.reads(run, drive, &mut attempt);
         }
         if as_it_worked {
-            // A version that a later one replaced since was in force.
-            let versions = attempt.given.versions.iter_mut();
-            let replaced = versions.filter(|version| version.status == "superseded");
-            replaced.for_each(|version| version.status = "accepted".to_owned());
+            attempt.is_settled();
         }
         attempts.push(attempt);
     }
@@ -342,7 +342,9 @@ fn records(run: &dyn Run, drive: &str, bolts: &mut Bolts) -> Result<(), String> 
 }
 
 /// The id of each amendment of an ended try that was refused for what it is,
-/// `follows`, `claims` or `made_by`, of a unit that came back or is queued again.
+/// `follows`, `claims` or `made_by`, of a unit that came back or is queued again. One
+/// of a version that Boom answers that it does not hold, or holds as proposed, is among
+/// them: no member accepted it, and planning writes none such.
 /// Each other one has its unit wait for planning before it starts again
 /// ([`Standing::amended_tries`]), whether or not a place took it: one whose
 /// launch was refused, or whose place ended before it, is lost in the same way.
@@ -406,6 +408,7 @@ impl Known {
     pub(super) fn given_to(&self, standing: &Standing) -> Standing {
         Standing {
             newest: self.standing.newest.clone(),
+            stands_for: self.standing.stands_for.clone(),
             ..standing.with_amended(&self.standing.amended)
         }
     }
@@ -483,14 +486,32 @@ pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Ref
     let written = read.map_err(Refused::Words)?;
     let drive = host.store.drive();
     let in_force = boom::in_force(&*host.run, &named_to_start(standing), drive.as_str());
-    let standing = Standing {
+    let mut standing = Standing {
         newest: Some(in_force.newest),
         ..standing.with_amended(&standing.amended_tries(&written, &refused))
     };
+    if in_force.silent.is_none() {
+        for repository in waits_for_an_ask(&standing) {
+            // Where Boom does not say it, the line gives the ask, and no drop.
+            if let Ok(rules) = boom::rules_for(&*host.run, &repository, drive.as_str()) {
+                standing.stands_for.insert(repository, rules);
+            }
+        }
+    }
     Ok(Known {
         standing,
         unread: in_force.unread,
     })
+}
+
+/// Each repository with a unit of `standing` that waits for planning and for no
+/// proposal: what its line gives turns on which rules stand there.
+pub(super) fn waits_for_an_ask(standing: &Standing) -> BTreeSet<String> {
+    let units = standing.plan.units.iter();
+    let waits = units.filter(|unit| {
+        standing.waits_for_planning(unit) && standing.goes_on(unit) != GoesOn::Proposal
+    });
+    waits.map(|unit| unit.repository.clone()).collect()
 }
 
 /// What the line of a unit says that waits for planning before it starts.
@@ -499,18 +520,29 @@ pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it ch
 /// What lets `unit` of `standing`, which waits for planning, go on, in words, and
 /// the command of that: the answer to the proposal that waits in its repository, or
 /// a member's ask for the plan of each rule that it waits for, which plans them
-/// whatever the state of their intents. On a drive with the cloud, `is_cloud`, a
+/// whatever the state of their intents, or the drop, where no rule stands for the
+/// repository in the place of one of them. On a drive with the cloud, `is_cloud`, a
 /// planning run starts by itself where an intent of the rule is in progress.
-pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (&'static str, String) {
-    let Some(ask) = standing.ask_for(unit) else {
-        return ("after the proposal that waits", WAITING.to_owned());
-    };
-    let words = if is_cloud {
-        "where no intent of the rule is in progress, ask for its plan"
-    } else {
-        "ask for the rule's plan"
-    };
-    (words, ask)
+pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (String, String) {
+    match standing.goes_on(unit) {
+        GoesOn::Proposal => (
+            "after the proposal that waits".to_owned(),
+            WAITING.to_owned(),
+        ),
+        GoesOn::Ask(command) if is_cloud => (
+            "where no intent of the rule is in progress, ask for its plan".to_owned(),
+            command,
+        ),
+        GoesOn::Ask(command) => ("ask for the rule's plan".to_owned(), command),
+        GoesOn::Drop { command, lost } => (
+            format!(
+                "no rule stands for {} in the place of {} any more, so drop the unit",
+                unit.repository,
+                lost.join(" and ")
+            ),
+            command,
+        ),
+    }
 }
 
 /// Why `unit` of `standing` does not start again, and what lets it go on, with the
@@ -522,10 +554,13 @@ pub(super) fn waits_for_planning(host: &Host, standing: &Standing, unit: &Unit) 
     }
     let (words, command) = goes_on(standing, unit, host.store.syncing().is_some());
     let command = next_command(host, &command);
-    Some(format!(
-        "{WAITS_FOR_PLANNING}; it starts by itself once its plan rests on the rule as it \
-         stands; {words}: {command}"
-    ))
+    // One that only a drop takes further starts by no plan.
+    let starts = if matches!(standing.goes_on(unit), GoesOn::Drop { .. }) {
+        ""
+    } else {
+        "it starts by itself once its plan rests on the rule as it stands; "
+    };
+    Some(format!("{WAITS_FOR_PLANNING}; {starts}{words}: {command}"))
 }
 
 /// What the line of a unit says that would start, but that Boom does not say which
@@ -784,6 +819,9 @@ impl Boom {
                                 held.supersedes.clone_from(&version.supersedes);
                             }
                         }
+                        if !versions.iter().any(|version| version.claim == of.0) {
+                            attempt.not_held.insert(of.0.clone());
+                        }
                     }
                     Err(why) => {
                         let unread = &mut attempt.claims_unread;
@@ -818,6 +856,28 @@ impl Attempt {
                 attempt.claims.push(replaced);
             }
         }
+    }
+
+    /// Has each version of its amendments judged as it settled for a try that is over:
+    /// one that a later one replaced since was in force, and one that is only proposed,
+    /// or that Boom answered that it does not hold, bound nothing.
+    fn is_settled(&mut self) {
+        const BOUND_NOTHING: &str = "withdrawn";
+        let versions = &mut self.given.versions;
+        for version in versions.iter_mut() {
+            match version.status.as_str() {
+                "superseded" => "accepted".clone_into(&mut version.status),
+                "proposed" => BOUND_NOTHING.clone_into(&mut version.status),
+                _ => {}
+            }
+        }
+        let not_held = std::mem::take(&mut self.not_held).into_iter();
+        versions.extend(not_held.map(|claim| Version {
+            claim,
+            status: BOUND_NOTHING.to_owned(),
+            base: None,
+            supersedes: None,
+        }));
     }
 
     /// The answer to each of its amendments that its place did not take. Where
@@ -1056,6 +1116,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
+    use crate::commands::ask::{ask, Asked, Asking};
     use crate::commands::back;
     use crate::commands::follow::world::screen;
     use crate::commands::follow::{follow, passed, Told, What};
@@ -1074,6 +1135,7 @@ mod tests {
     use crate::planning::answers::{Checked, ToAmend, Work};
     use crate::planning::started::Started;
     use crate::planning::walk::ChangedRule;
+    use crate::sign::soft::{Made, SoftKeys};
     use crate::store::open::tests::folders;
 
     /// A planning run of the drive, by the id of its place.
@@ -1135,6 +1197,10 @@ mod tests {
         supersedes: BTreeMap<String, String>,
         /// The versions that Boom does not show when it is asked for them.
         not_shown: Vec<String>,
+        /// The claims that Boom answers that it does not hold, by their names.
+        not_held: Vec<String>,
+        /// The claims that stand for no repository, though one can be in force.
+        binds_nothing: Vec<String>,
         /// Whether Boom gives no answer.
         is_boom_down: bool,
         /// Whether flume does not run where a launch is asked of it.
@@ -1239,7 +1305,8 @@ mod tests {
                 }
                 ["clone", ..] => (0, json!({"clone": {"folder": "/clones/rollway"}})),
                 ["status", "--binding", ..] => {
-                    let held = json!({"binding": {"read": {"branch": "main"}}, "kinds": []});
+                    let kinds = json!([{"kind": "flume/change@5", "lands": true}]);
+                    let held = json!({"binding": {"read": {"branch": "main"}}, "kinds": kinds});
                     (0, json!({"status": {"repositories": [held]}}))
                 }
                 ["launch", ..] => self.launch(arguments),
@@ -1290,6 +1357,15 @@ mod tests {
             };
             let (name, number) = (after("--name"), self.records.len() + 1);
             let place = format!("{number:032x}");
+            if after("--kind") == KIND {
+                return (
+                    0,
+                    json!({"launched": {"place": {
+                        "place": format!("/places/{name}"), "store_id": place,
+                        "identity": "rollway/plan@9",
+                    }}}),
+                );
+            }
             self.records
                 .push(json!({"number": number, "place": place, "launch": {
                     "name": name, "kind": "flume/change@5", "repository": ROLLWAY,
@@ -1324,7 +1400,22 @@ mod tests {
                     let older = self.supersedes.get(cited);
                     let older = older.and_then(|older| older.split_once('@'));
                     let older = older.map(|(name, at)| json!({"claim": name, "version": at}));
-                    json!({"format": "boom-show/3", "supersedes": older})
+                    json!({"format": "boom-show/3", "supersedes": older, "intents": []})
+                }
+                ["repo", "show", "--json"] => json!({"repositories": [
+                    {"name": "rollway", "remote": format!("github.com/{ROLLWAY}")},
+                ]}),
+                ["query", "--repository", "rollway", "--json"] => {
+                    let names = (1..=9).map(|n| format!("a-rule-of-{n}"));
+                    let stands = names.filter(|name| {
+                        !self.superseded_by.contains_key(name) && !self.binds_nothing.contains(name)
+                    });
+                    let claims = stands.map(|name| {
+                        let version = self.in_force.get(&name).unwrap_or(&1).to_string();
+                        json!({"name": name, "kind": "decision", "version": version.repeat(12),
+                            "statement": "The words of a rule."})
+                    });
+                    json!({"format": "boom-query/3", "claims": claims.collect::<Vec<_>>()})
                 }
                 ["show", name, "--json"] => {
                     let status = self.stands.get(name).unwrap_or(&"accepted");
@@ -1372,6 +1463,9 @@ mod tests {
                 "boom" if state.is_boom_down => return Err(io::ErrorKind::NotFound.into()),
                 "boom" if state.not_shown.iter().any(|one| one == arguments[1]) => {
                     return Err(io::ErrorKind::NotFound.into())
+                }
+                "boom" if state.not_held.iter().any(|one| one == arguments[1]) => {
+                    support::boom_shows(&[], arguments[1])
                 }
                 "boom" => (0, state.boom(&arguments)),
                 // This host has no clone whose commits a follow reads.
@@ -2374,22 +2468,34 @@ mod tests {
 
     /// An amendment that was refused for what it is holds no unit back, so the unit
     /// starts at once, and planning is told of it as refused: one that no planning
-    /// run made, one that does not follow the last, and one of a claim that no
-    /// member accepted.
+    /// run made, one that does not follow the last, one of a claim that no
+    /// member accepted, and one of a version that Boom answers that it does not hold,
+    /// by its claim's name or among that claim's versions, or holds as proposed.
     #[test]
     fn a_unit_tried_again_whose_amendment_was_refused() {
-        let forged = |change: fn(&mut Value)| {
+        type Case = (fn(&mut Value), fn(&mut State));
+        let cases: [Case; 6] = [
+            (|one| one["made_by"] = json!("0".repeat(32)), |_| ()),
+            (|one| one["follows"] = json!(id(0x69)), |_| ()),
+            (|one| one["claims"][0]["claim"] = json!(claim(2, 2)), |_| ()),
+            (|one| one["claims"][0]["claim"] = json!(claim(1, 7)), |_| ()),
+            (
+                |one| one["claims"][0]["claim"] = json!(claim(8, 1)),
+                |state| state.not_held.push("a-rule-of-8".to_owned()),
+            ),
+            (
+                |_| (),
+                |state| {
+                    state.stands.insert("a-rule-of-1".to_owned(), "proposed");
+                },
+            ),
+        ];
+        for (change, in_boom) in cases {
             let mut written = amendment(1, None, 1);
             change(&mut written);
-            written
-        };
-        for written in [
-            forged(|one| one["made_by"] = json!("0".repeat(32))),
-            forged(|one| one["follows"] = json!(id(0x69))),
-            forged(|one| one["claims"][0]["claim"] = json!(claim(2, 2))),
-        ] {
             kit::run(Setup::default(), |kit| async move {
                 let (mut host, programs) = planned(&kit, 1, 1).await;
+                in_boom(&mut programs.state());
                 amends(&kit, 1, 1, &written).await;
                 ends(&host, &programs, 1, 1, "dropped").await;
                 retried(&host, 1, 1).await;
@@ -2400,6 +2506,191 @@ mod tests {
                 assert_eq!(answer.json["started"][0]["name"], name(1), "{written}");
             });
         }
+    }
+
+    /// Where Boom gives no answer of the version of an ended try's amendment, the unit
+    /// waits, and planning is told of no refusal.
+    #[test]
+    fn a_unit_tried_again_whose_amendment_boom_does_not_answer_for() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = tried_again(&kit, false).await;
+            programs.state().not_shown.push("a-rule-of-1".to_owned());
+            assert!(waits(&host).await);
+            let refused = refused_in(&host.store, &*host.run, ROLLWAY).await;
+            assert_eq!(refused.unwrap(), Vec::<String>::new());
+        });
+    }
+
+    /// The commands that let the unit 1 go on, as `rollway status`, `plan`, `show`, a
+    /// pass and the rules' refusal of its start give it, which is one, with what
+    /// the status says before it.
+    async fn goes_on_by(host: &mut Host) -> (String, String) {
+        let shown = status(host).await.unwrap().text();
+        let line = shown.split("queued unit-1 ").nth(1).unwrap();
+        assert!(line.starts_with(WAITS_FOR_PLANNING), "{line}");
+        let (words, command) = line.split_once(": rollway ").unwrap();
+        let command = command.split(" refused ").next().unwrap().trim();
+        let command = format!("rollway {command}");
+        let answer = run(host, None).await.unwrap();
+        let why = answer.json["not_started"][0]["why"].as_str().unwrap();
+        assert!(why.ends_with(&format!(": {command}")), "{why}");
+        for shown in [
+            plan(host, false).await.unwrap(),
+            show(host, Some("unit-1"), false).await.unwrap(),
+        ] {
+            assert!(shown.text().contains(&command), "{}", shown.text());
+        }
+        let read = host.store.reading(|reading| reading.standing()).await;
+        let mut standing = known(host, &read.unwrap()).await.unwrap().standing;
+        let start = json!({
+            "work": {"type": "unit", "id": id(0xc1)}, "launch": launch(1, 2),
+            "attempt": 2, "branch": "main", "at": AT,
+        });
+        let act = Act::from_event("v1.WorkAttemptStarted", start).unwrap();
+        let refusal = judge(&mut standing, &act).unwrap_err();
+        assert_eq!(refusal.next.as_ref(), Some(&command));
+        (words.to_owned(), command)
+    }
+
+    /// That the `rollway ask` of `command` is taken: a planning run is launched for
+    /// each rule that it names.
+    async fn ask_is_taken(host: &Host, programs: &Programs, command: &str) {
+        let mut words = command.strip_prefix("rollway ask ").unwrap().split(' ');
+        let asked = Asked {
+            repository: words.next().unwrap().to_owned(),
+            claims: words.map(str::to_owned).collect(),
+            ..Asked::default()
+        };
+        let read = asked_in(&host.store, &*host.run, &asked.repository).await;
+        let read = read.unwrap();
+        let mut asking = Asking {
+            drive: host.store.drive().clone(),
+            run: Box::new(programs.clone()),
+            ids: Box::new(|| Ok(id(0xee))),
+            refused: Box::new(move |_| Ok(read.clone())),
+        };
+        let taken = ask(&mut asking, &asked);
+        let (answer, _) = taken.unwrap_or_else(|why| panic!("{command}: {why:?}"));
+        let claims = answer.json["claims"].as_array().unwrap();
+        assert_eq!(claims.len(), asked.claims.len());
+    }
+
+    /// Another rule took the place of the one that the ended try was amended to, so
+    /// the unit's line names that one alone, and the ask is taken.
+    #[test]
+    fn a_unit_tried_again_whose_amended_rule_was_superseded() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = tried_again(&kit, false).await;
+            {
+                let mut state = programs.state();
+                let by = ("a-rule-of-1".to_owned(), "a-rule-of-4".to_owned());
+                state.superseded_by.extend([by]);
+                state.stands.insert("a-rule-of-1".to_owned(), "superseded");
+            }
+            let (_, command) = goes_on_by(&mut host).await;
+            assert_eq!(command, format!("rollway ask {ROLLWAY} a-rule-of-4"));
+            ask_is_taken(&host, &programs, &command).await;
+        });
+    }
+
+    /// Where no rule stands for the repository in the place of the unit's, whether the
+    /// one in force binds others alone or none is in force, the line says so and gives
+    /// the drop, which is taken. So it is where another rule of the unit was replaced
+    /// too and still stands, since the unit could not start by its plan.
+    #[test]
+    fn a_unit_that_waits_for_a_rule_that_no_longer_stands() {
+        let binds_others: fn(&mut State) = |state| {
+            state.binds_nothing.push("a-rule-of-1".to_owned());
+        };
+        let not_in_force: fn(&mut State) = |state| {
+            let by = ("a-rule-of-1".to_owned(), "a-rule-of-1".to_owned());
+            state.superseded_by.extend([by]);
+            state.stands.insert("a-rule-of-1".to_owned(), "superseded");
+        };
+        let with_another: fn(&mut State) = |state| {
+            state.binds_nothing.push("a-rule-of-1".to_owned());
+            state.in_force.insert("a-rule-of-2".to_owned(), 2);
+        };
+        for in_boom in [binds_others, not_in_force, with_another] {
+            kit::run(Setup::default(), |kit| async move {
+                let (mut host, programs) = tried_again(&kit, false).await;
+                in_boom(&mut programs.state());
+                let (words, command) = goes_on_by(&mut host).await;
+                let says = format!("no rule stands for {ROLLWAY} in the place of a-rule-of-1");
+                assert!(words.contains(&says), "{words}");
+                assert!(!words.contains("starts by itself"), "{words}");
+                assert_eq!(command, "rollway drop --unit unit-1");
+
+                let keys = SoftKeys::default();
+                let key = kit.state().join("id_ed25519_sk");
+                keys.make(&key, Made::Ed25519Sk);
+                host.keys = Box::new(keys);
+                let named = back::Named::Unit("unit-1");
+                let dropped = back::drop(&mut host, named, None, Some(&key)).await;
+                dropped.unwrap_or_else(|why| panic!("{why:?}"));
+                let read = host.store.reading(|reading| reading.standing()).await;
+                assert_eq!(read.unwrap().plan.units[0].state, UnitState::Dropped);
+            });
+        }
+    }
+
+    /// Where Boom does not say which rules stand for the repository, the line gives the
+    /// ask, and tells nobody to drop work.
+    #[test]
+    fn a_unit_that_waits_while_boom_does_not_say_what_stands() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = tried_again(&kit, false).await;
+            {
+                let mut state = programs.state();
+                state.binds_nothing.push("a-rule-of-1".to_owned());
+                state.not_shown.push("--repository".to_owned());
+            }
+            let (_, command) = goes_on_by(&mut host).await;
+            assert_eq!(command, format!("rollway ask {ROLLWAY} a-rule-of-1"));
+        });
+    }
+
+    /// The line of a unit that came back names the amendment of its ended try, with
+    /// what it put the work on, beside the try and the drop, which are both taken. One
+    /// that was refused for what it is isn't named.
+    #[test]
+    fn a_unit_that_came_back_from_a_try_with_an_amendment() {
+        async fn came_back(kit: &Kit) -> (Host, Programs) {
+            let (host, programs) = planned(kit, 1, 1).await;
+            amends(kit, 1, 1, &amendment(1, None, 1)).await;
+            ends(&host, &programs, 1, 1, "dropped").await;
+            accepts(&programs, 1);
+            (host, programs)
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = came_back(&kit).await;
+            let shown = status(&mut host).await.unwrap().text();
+            let line = shown.split("came back unit-1").nth(1).unwrap();
+            for part in [
+                format!("the amendment {}", id(0x61)),
+                format!("{} in the place of {}", claim(1, 2), claim(1, 1)),
+                "try it again: rollway retry unit-1".to_owned(),
+                "drop it: rollway drop --unit unit-1".to_owned(),
+            ] {
+                assert!(line.contains(&part), "{part}: {line}");
+            }
+            let session = Session::Place(Some(RUN.to_owned()));
+            let named = back::Named::Unit("unit-1");
+            let tried = back::retry(&mut host, &session, named, None, None).await;
+            let text = tried.unwrap().answer.text();
+            assert!(text.contains(WAITS_FOR_PLANNING), "{text}");
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = came_back(&kit).await;
+            programs
+                .state()
+                .stands
+                .insert("a-rule-of-1".to_owned(), "proposed");
+            let shown = status(&mut host).await.unwrap().text();
+            let line = shown.split("came back unit-1").nth(1).unwrap();
+            let line = line.split("rollway drop").next().unwrap();
+            assert!(!line.contains("amendment"), "{line}");
+        });
     }
 
     /// Where flume does not say what is behind the amendment of an ended try, it

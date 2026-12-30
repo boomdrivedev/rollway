@@ -624,7 +624,7 @@ fn accepted<'a>(
             next: vec![shows.to_owned()],
         });
     };
-    if !matches!(claim.kind.as_str(), "decision" | "invariant") {
+    if !boom::is_asked_for(&claim.kind) {
         return Err(Refused::InvalidInput(format!(
             "{name} is of the kind {} in Boom: an ask names decisions and invariants",
             claim.kind
