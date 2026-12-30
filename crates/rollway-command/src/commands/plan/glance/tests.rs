@@ -171,6 +171,8 @@ fn a_unit_that_waits_for_planning() {
         words: None,
         head: None,
         asked: None,
+        asked_member: None,
+        asked_place: None,
     };
     made.standing.tries.insert(id(0xc1), vec![ended]);
     assert_eq!(lines(&made.glance()), [("again", "next")]);

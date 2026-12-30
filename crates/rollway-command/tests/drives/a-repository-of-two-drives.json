@@ -1,0 +1,7 @@
+{
+  "own": "format = \"weir-host-drives/1\"\n\n[[drives]]\nid = \"d1\"\nrepositories = [\"example/crew\"]\n\n[[drives]]\nid = \"d2\"\nrepositories = [\"example/crew\"]\n",
+  "accounts": {},
+  "named": null,
+  "variable": null,
+  "repository": "example/crew"
+}

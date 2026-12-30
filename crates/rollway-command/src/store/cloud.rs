@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use tokio::net::TcpStream;
+use weir_attach::Attachment;
 
 /// How long a command that only reads waits for a connection to the cloud.
 pub const REACHED_IN: Duration = Duration::from_millis(1000);
@@ -31,6 +32,9 @@ pub enum Wait {
     /// Not at all, for a command that only reads while the cloud is out of
     /// reach.
     None,
+    /// Not at all, for any command of a computer that keeps no key for the
+    /// cloud, which gives it nothing however long it waits.
+    NoKey,
 }
 
 impl Wait {
@@ -39,11 +43,24 @@ impl Wait {
     /// no last reading to answer from.
     pub fn bound(self, whole: Duration, was_read: bool) -> Duration {
         match self {
-            Wait::None => Duration::ZERO,
+            Wait::None | Wait::NoKey => Duration::ZERO,
             Wait::Usual if was_read => whole.min(USUALLY_IN),
             Wait::Usual | Wait::Whole => whole,
         }
     }
+}
+
+/// What a person is told on a computer that keeps no key for the cloud of
+/// `attachment`, with what to do. The account's page gives the command that
+/// attaches a computer, so no command of another tool is named here
+/// (a-wait-or-a-failure-shows-where-the-person-acted,
+/// a-machine-attaches-once-through-weir-attach-for-every-tool).
+pub fn no_key(attachment: &Attachment) -> String {
+    format!(
+        "this computer has no key for the cloud, so it can't sign in there. Attach it again: take \
+         an attach code at {}/a/{}/machines, and run the command that the page shows with it",
+        attachment.cloud_origin, attachment.account_id
+    )
 }
 
 /// Tries one connection to the cloud that `host_toml` names, and gives why
@@ -117,6 +134,8 @@ mod tests {
             (Wait::Usual, false, whole),
             (Wait::None, true, Duration::ZERO),
             (Wait::None, false, Duration::ZERO),
+            (Wait::NoKey, true, Duration::ZERO),
+            (Wait::NoKey, false, Duration::ZERO),
         ] {
             assert_eq!(wait.bound(whole, was_read), expected, "{wait:?} {was_read}");
         }

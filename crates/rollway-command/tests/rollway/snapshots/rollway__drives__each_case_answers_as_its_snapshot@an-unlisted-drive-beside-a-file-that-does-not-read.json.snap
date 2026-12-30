@@ -1,0 +1,7 @@
+---
+source: crates/rollway-command/tests/rollway/drives.rs
+expression: answer
+input_file: crates/rollway-command/tests/drives/an-unlisted-drive-beside-a-file-that-does-not-read.json
+---
+failed: the drive `d3` was named, and no host.toml of the host that reads lists it, beside a host.toml that does not read:
+<folder>/accounts/a/host.toml: is not TOML: key with no value, expected `=`

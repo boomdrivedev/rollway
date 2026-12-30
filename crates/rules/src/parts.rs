@@ -496,7 +496,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         Answer::SentBack => true,
         Answer::Dropped => !stays_at_a_drop(yes),
     });
-    let mut drops_from = BTreeSet::new();
+    let mut takes_from = BTreeSet::new();
     if answer.answer != Answer::SentBack {
         let standings: Vec<PartStanding> = parts
             .into_iter()
@@ -521,14 +521,14 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             } else {
                 let kept = without(&view, &dropped);
                 check(plan, &kept, &proposal.repositories)?;
-                drops_from = kept.drops_from(plan);
+                takes_from = kept.takes_from(plan);
                 standing.plan = kept.leaves(plan);
                 next.state = ProposalState::Approved;
             }
         }
     }
     standing.proposals[index] = next;
-    drop_empty(standing, &drops_from);
+    drop_empty(standing, &takes_from);
     Ok(())
 }
 

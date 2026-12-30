@@ -42,6 +42,7 @@ use weir_terminal::{Page, Weight, Words};
 
 use super::amendments;
 use super::idle::Idle;
+use super::lands;
 use super::planned;
 use super::proposals::own;
 use super::signing;
@@ -330,11 +331,12 @@ pub async fn answer(
             idle.tell(host);
         }
     }
+    let named = host.store.named();
     let read = host
         .store
         .reading_to_sign(|reading| {
             let head = reading.head()?;
-            let id = match one_waiting(&head.standing, given, &[]) {
+            let id = match one_waiting(&head.standing, given, &[], named) {
                 Ok(id) => id,
                 Err(refused) => return Ok(Err(refused)),
             };
@@ -360,6 +362,7 @@ pub async fn answer(
         parts.first().and_then(|part| part.owner.clone())
     };
     let judged = Judged::of(standing, answering, &id, owner)?;
+    let unread = lands::check_yes(host, standing, &id, &judged.units)?;
 
     let signer = signing::signer(host, key, "the answer").await?;
 
@@ -438,6 +441,7 @@ pub async fn answer(
     let event = judged.signed(host, &head, &[], signer.as_ref(), given, &tells)?;
     let reached = host.store.write(&event).await?;
     let mut args = event.args();
+    unread.put(&mut args);
     args["key"] = json!(fingerprint);
     signing::put_touch(&mut args, signer.public_key());
     if reached == Reached::Waits {
@@ -584,6 +588,7 @@ mod tests {
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::store::DriveId;
 
     use super::*;
     use crate::commands::propose::propose;
@@ -1227,7 +1232,7 @@ mod tests {
     async fn overtaken(kit: Kit, answering: Answering, is_change: bool) {
         let (mut host, _, path) = host_with_key(&kit);
         let (store, cloud) = support::synced(&kit).await;
-        host.store = store;
+        host.store = store.naming(Some(DriveId::new("d1").unwrap()));
         let proposal = waiting(&host).await;
         // Read before the answer, which holds the store until its push ends.
         let (read, _) = host.store.read().await.unwrap();
@@ -1272,7 +1277,7 @@ mod tests {
         }
         let words = format!("{:?}", answered.expect_err("the answer does not count"));
         assert!(words.contains("the store passed over"), "{words}");
-        assert!(words.contains("rollway show"), "{words}");
+        assert!(words.contains("`rollway show --drive d1`"), "{words}");
         assert!(!words.to_lowercase().contains("signed"), "{words}");
         assert_eq!(held.answers, []);
     }
@@ -1624,6 +1629,77 @@ mod tests {
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(standing.plan.unit(&id(0xc2)).unwrap().points, 8);
         });
+    }
+
+    /// A member's signed change gives a unit another kind. A yes is refused
+    /// where the kind lands nothing, before the key is told anything, and a
+    /// send back is taken. A yes to a kind that flume does not know is taken,
+    /// and names it. One of a unit whose kind nobody changed asks flume
+    /// nothing of kinds, and so does one of a changed unit that was dropped.
+    #[test]
+    fn a_yes_after_a_change_of_a_kind() {
+        let kind = |kind: &str| json!({"act": "kind", "unit": id(0xc2), "kind": kind});
+        let drop = json!({"act": "drop", "unit": id(0xc2)});
+        for (changes, answering, refused, unread, asks) in [
+            (vec![kind("research")], Answering::Approve, true, false, 1),
+            (vec![kind("research")], Answering::SendBack, false, false, 0),
+            (vec![kind("polsh")], Answering::Approve, false, true, 1),
+            (vec![kind("fix")], Answering::Approve, false, false, 1),
+            (
+                vec![kind("research"), kind("fix")],
+                Answering::Approve,
+                false,
+                false,
+                1,
+            ),
+            (
+                vec![kind("research"), drop],
+                Answering::Approve,
+                false,
+                false,
+                0,
+            ),
+            (vec![], Answering::Approve, false, false, 0),
+        ] {
+            kit::run(Setup::default(), |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                let flume = support::flume_of_kinds(&json!([
+                    {"kind": "flume/research@1", "lands": false},
+                    {"kind": "flume/fix@1", "lands": true},
+                ]));
+                host.run = Box::new(flume.clone());
+                let proposal = waiting(&host).await;
+                for change in changes {
+                    support::a_member_changes(&host, &proposal, change).await;
+                }
+                let before = support::logged(&kit).await;
+                let given = answer(&mut host, answering, None, None, None, Some(&path), false);
+                let given = given.await;
+                let calls = flume.calls();
+                let asked = calls.iter().filter(|call| {
+                    let mut given = call.arguments.iter();
+                    given.any(|argument| argument == "--binding")
+                });
+                assert_eq!(asked.count(), asks);
+                if refused {
+                    let words = flat(&crate::commands::printed(&given, false).stderr);
+                    let unit = format!(
+                        "unit second of {} is of the kind research",
+                        support::ROLLWAY
+                    );
+                    assert!(words.contains(&unit), "{words}");
+                    let back = format!("rollway send-back {proposal}");
+                    assert!(words.contains(&back), "{words}");
+                    assert_eq!(support::kind(given).0, "invalid_input");
+                    assert_eq!((keys.signatures(), &*keys.told()), (0, ""));
+                    assert_eq!(support::logged(&kit).await, before);
+                    return;
+                }
+                let json = given.unwrap().json;
+                let named = json["kinds_not_read"][0].as_str().unwrap_or_default();
+                assert_eq!(named.contains("polsh"), unread, "{json}");
+            });
+        }
     }
 
     /// Keys whose first signature waits until an agent has proposed a draft of

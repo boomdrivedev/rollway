@@ -19,7 +19,7 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
           "repository": "boomdrivedev/rollway",
           "name": "the-store-keeps-the-plan",
           "goal": "The the store keeps the plan lands.",
-          "state": "open"
+          "state": "dropped"
         },
         {
           "bolt": "b0000000000000000000000000000009",
@@ -109,7 +109,6 @@ input_file: crates/rules/tests/cases/a-yes-taken.json
       "lines": {
         "boomdrivedev/rollway": [
           "b0000000000000000000000000000001",
-          "b0000000000000000000000000000002",
           "b0000000000000000000000000000009"
         ]
       }
