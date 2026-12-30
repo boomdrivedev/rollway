@@ -4793,6 +4793,12 @@ mod stopped {
             let [bolt] = &standing.plan.bolts[..] else {
                 panic!("{at:?}: {:?}", standing.plan.bolts)
             };
+            // None where flume refused the bolt's launch, which made no place.
+            let made = of("v1.BoltBranchCreated").into_iter();
+            let made: Vec<_> = made.map(|made| made["launch"].clone()).collect();
+            let is_made = refused != Some(BOLT);
+            let expected = is_made.then(|| json!(of_bolt));
+            assert_eq!(made, expected.into_iter().collect::<Vec<_>>(), "{at:?}");
             let Some(kind) = refused else {
                 assert_eq!(states, [UnitState::Merged; 2], "{at:?}");
                 assert_eq!(starts, [of_bolt, of_first, of_second], "{at:?}");
@@ -4828,9 +4834,10 @@ mod stopped {
     /// A run stopped before or after any one of its calls, and started again
     /// until nothing is left, ends as one that never stopped: one start of the
     /// bolt and of each unit in the plan, each there before flume was asked for
-    /// its launch, and one launch of each in flume. Where flume refuses the first
-    /// unit's launch or the bolt's, one end of it, with flume's words, and
-    /// nothing after it.
+    /// its launch, one launch of each in flume, and one record that the bolt's
+    /// branch was made. Where flume refuses the first unit's launch or the bolt's,
+    /// one end of it, with flume's words, and nothing after it; a refused bolt has
+    /// no such record.
     #[test]
     fn stopped_at_each_point_and_started_again() {
         let each = |refused: Option<&'static str>| {
