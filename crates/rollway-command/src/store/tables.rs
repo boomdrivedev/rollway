@@ -18,6 +18,7 @@ use std::fmt::Display;
 
 use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::act::Answer;
+use rollway_rules::joining::ChangeMaker;
 use rollway_rules::{
     Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Owner,
     OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal, ProposalState, ProposedBolt,
@@ -1253,6 +1254,8 @@ pub struct ProposalColumns {
     pub signature: Option<String>,
     /// Why it is due, in its order.
     pub reasons: Vec<Reason>,
+    /// Who made each of its changes, in their order.
+    pub makers: Vec<ChangeMaker>,
 }
 
 /// The whole number of the column `column` of `row`, or none where it is
@@ -1288,6 +1291,24 @@ pub fn proposal_columns<E: Display>(
                 link: optional_of(table, &row, "link")?,
             });
     }
+    let mut makers: BTreeMap<String, Vec<ChangeMaker>> = BTreeMap::new();
+    let table = "proposal_changes";
+    for row in read(
+        &query,
+        table,
+        "SELECT proposal, number, place, signature IS NOT NULL AS signed FROM proposal_changes ORDER BY proposal, number",
+    )? {
+        let number = number_of(table, &row, "number")?;
+        makers
+            .entry(text_of(table, &row, "proposal")?)
+            .or_default()
+            .push(ChangeMaker {
+                number: u64::try_from(number)
+                    .map_err(|_| unread(table, format!("number is {number}")))?,
+                place: optional_of(table, &row, "place")?,
+                signed: boolean_of(table, &row, "signed")?,
+            });
+    }
     let table = "proposals";
     read(
         &query,
@@ -1304,6 +1325,7 @@ pub fn proposal_columns<E: Display>(
             notes: optional_of(table, &row, "notes")?,
             signature: optional_of(table, &row, "signature")?,
             reasons: reasons.remove(&proposal).unwrap_or_default(),
+            makers: makers.remove(&proposal).unwrap_or_default(),
             proposal,
         })
     })
@@ -3140,6 +3162,53 @@ pub(crate) mod tests {
                     "v1.ElaborationAnswered"
                 ]
             );
+        });
+    }
+
+    /// A change of a place, one that a member signed and one of neither: the
+    /// proposal's columns say so of each by its number, and those of a
+    /// proposal with no change say nothing.
+    #[test]
+    fn the_columns_give_who_made_each_change() {
+        kit::run(Setup::default(), |kit| async move {
+            let (first, other) = (id(0xa1), id(0xa2));
+            let store = opened(&kit).await;
+            let made = proposal_made(&first, &id(1), &[unit(&id(2), &id(1), "first", &[])]);
+            committed(&store, "v1.ProposalMade", made).await;
+            let mut made = proposal_made(&other, &id(3), &[]);
+            made["repositories"] = json!(["boomdrivedev/flume"]);
+            made["bolts"][0]["repository"] = json!("boomdrivedev/flume");
+            committed(&store, "v1.ProposalMade", made).await;
+            let makers = [(Some(PLACE), None), (None, Some(SIGNATURE)), (None, None)];
+            for (number, (place, signature)) in (1..).zip(makers) {
+                let change = json!({
+                    "proposal": first,
+                    "number": number,
+                    "change": {"act": "points", "unit": id(2), "points": 5},
+                    "place": place,
+                    "signature": signature,
+                    "at": AT,
+                });
+                committed(&store, "v1.ProposalChanged", change).await;
+            }
+            let columns = proposal_columns(|sql, binds| query(&store, sql, binds)).unwrap();
+            let [first, other] = &columns[..] else {
+                panic!("{columns:?}");
+            };
+            let maker = |number, place: Option<&str>, signed| ChangeMaker {
+                number,
+                place: place.map(str::to_owned),
+                signed,
+            };
+            assert_eq!(
+                first.makers,
+                [
+                    maker(1, Some(PLACE), false),
+                    maker(2, None, true),
+                    maker(3, None, false),
+                ]
+            );
+            assert_eq!(other.makers, []);
         });
     }
 
