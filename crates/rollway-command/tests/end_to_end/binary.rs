@@ -469,21 +469,35 @@ fn an_ask_end_to_end() {
 
 /// The stand-in `flume`, which keeps the arguments of each call, a line
 /// each, and answers as flume does: one clone, a launch taken, and the
-/// launch in its store once it is taken.
+/// launch in its store once it is taken, by its id; and none twice for one id.
 const FLUME: &str = r#"#!/bin/sh
 here=$(dirname "$0")
 echo "$*" | head -n 1 >> "$here/asked"
 place=0af7651916cd43dd8448eb211c80319c
 case "$1" in
 clone) echo '{"clone": {"repository": "boomdrivedev/rollway", "folder": "/clones/rollway", "fetched": null, "copies": null}}' ;;
+status) echo '{"status": {"repositories": [{"binding": {"read": {"branch": "main"}}, "kinds": []}]}}' ;;
 launch)
-  touch "$here/launched"
+  id=null
+  while [ $# -gt 0 ]; do
+    case "$1" in
+    --name) name=$2 ;;
+    --id) id="\"$2\"" ;;
+    esac
+    shift
+  done
+  if [ "$id" != null ] && [ "$(cat "$here/launched--$name" 2>/dev/null)" = "$id" ]; then
+    echo "{\"already_launched\": {\"launch_id\": $id, \"place\": \"$place\", \"end\": null}}"
+    exit 0
+  fi
+  echo "$id" > "$here/launched--$name"
   echo "{\"launched\": {\"place\": {\"place\": \"$place\"}}}"
   ;;
 launches)
   records=
-  if [ -e "$here/launched" ]; then
-    records="{\"number\": 20, \"place\": \"$place\", \"launch\": {\"name\": \"first\", \"kind\": \"flume/change@5\", \"repository\": \"boomdrivedev/rollway\", \"branch\": \"change/first\", \"base\": \"bolt/the-bolt\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"stream\": null, \"priority\": null}}"
+  if [ -e "$here/launched--first" ]; then
+    id=$(cat "$here/launched--first")
+    records="{\"number\": 20, \"place\": \"$place\", \"launch\": {\"name\": \"first\", \"kind\": \"flume/change@5\", \"repository\": \"boomdrivedev/rollway\", \"branch\": \"change/first\", \"base\": \"bolt/the-bolt\", \"launched_at\": \"2026-12-12T10:00:00Z\", \"stream\": null, \"priority\": null, \"launch_id\": $id}}"
   fi
   echo "{\"launches\": {\"drive\": \"local\", \"after\": 0, \"launches\": [$records], \"last\": 20}}"
   ;;

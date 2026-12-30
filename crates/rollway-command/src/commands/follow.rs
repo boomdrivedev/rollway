@@ -2240,8 +2240,8 @@ pub(super) mod world {
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
         pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
-        /// Whether flume knows `flume merge`, and so keeps the id of each
-        /// launch and the requests to merge the bolt `the-bolt`.
+        /// Whether flume knows `flume merge`, and so says the id of each
+        /// place's launch and keeps the requests to merge the bolt `the-bolt`.
         pub(in crate::commands) merges: bool,
         /// The id of the launch of each bolt's place, by the place's name.
         ids: BTreeMap<String, String>,
@@ -2349,6 +2349,13 @@ pub(super) mod world {
                 0 | 1 => id_of(place),
                 n => format!("{n:x}{}", &id_of(place)[1..]),
             }
+        }
+
+        /// The launch `id` with its place's id, where flume holds it.
+        fn held(&self, id: &str) -> Option<(String, Value)> {
+            let mut records = self.records.iter();
+            let held = records.find(|each| each["launch"]["launch_id"] == id)?;
+            Some((id.to_owned(), held["place"].clone()))
         }
 
         /// Whether this call of `act`, which is not kept yet, is stopped.
@@ -2488,6 +2495,12 @@ pub(super) mod world {
                     }}))
                 }
                 "launch" => {
+                    let given = after("--id");
+                    if let Some((id, place)) = given.as_ref().and_then(|id| self.held(id)) {
+                        return Ok(json!({"already_launched": {
+                            "launch_id": id, "place": place, "end": null,
+                        }}));
+                    }
                     let kind = after("--kind").unwrap();
                     if self.unknown == Some(&*kind) {
                         return Err(format!("flume knows no kind {kind}"));
@@ -2509,7 +2522,7 @@ pub(super) mod world {
                         );
                     }
                     let priority = priority.map(|each| each.parse::<i64>().unwrap());
-                    let launch = json!({
+                    let mut launch = json!({
                         "name": after("--name").unwrap(),
                         "kind": match after("--kind").unwrap() {
                             kind if kind.contains('/') => format!("{kind}@1"),
@@ -2521,6 +2534,10 @@ pub(super) mod world {
                         "launched_at": "2026-12-12T10:00:00Z",
                         "priority": priority,
                     });
+                    // As flume does, a launch with no id gives none.
+                    if let Some(id) = &given {
+                        launch["launch_id"] = json!(id);
+                    }
                     let place = place_of(&launch);
                     let launch_kind = launch["kind"].clone();
                     let number = self.records.len() + 1;
@@ -2528,13 +2545,16 @@ pub(super) mod world {
                     self.records.push(record);
                     let id = self.id_now(&place);
                     self.records[number - 1]["place"] = json!(id);
-                    if let Some(given) = after("--id").filter(|_| self.merges) {
+                    if let Some(given) = given.filter(|_| self.merges) {
                         self.ids.insert(place.clone(), given);
                     }
                     Ok(
                         json!({"launched": {"place": {"place": place, "store_id": id, "identity": launch_kind}}}),
                     )
                 }
+                "binding" => Ok(json!({"status": {"repositories": [
+                    {"binding": {"read": {"branch": "main"}}, "kinds": []},
+                ]}})),
                 "status" if arguments[2] == "--line" => {
                     let place = &arguments[1];
                     self.lined.remove(place);
@@ -2682,6 +2702,10 @@ pub(super) mod world {
                 .get_args()
                 .map(|each| each.to_str().unwrap().to_owned());
             let mut arguments: Vec<String> = arguments.collect();
+            // How flume holds the repository is no read of a place.
+            if arguments.get(1).is_some_and(|line| line == "--binding") {
+                "binding".clone_into(&mut arguments[0]);
+            }
             let mut state = self.0.lock().unwrap();
             let refused = |why| {
                 (
@@ -3480,6 +3504,28 @@ mod tests {
             super::super::run::run(&mut host, None).await.unwrap();
             assert_eq!(world.launched(), ["bolt--the-bolt", "change--first"]);
         });
+    }
+
+    /// The tests' flume makes one place for one id, as flume does: asked again
+    /// it names that place, and its records give the id.
+    #[test]
+    fn a_launch_asked_twice_by_one_id_makes_one_place() {
+        let world = World::default();
+        let launch = |id: &str| Launch {
+            kind: "change".into(),
+            name: "first".into(),
+            id: Some(id.into()),
+            ..Launch::default()
+        };
+        let made = flume::launch(&world, &launch("lch-1")).unwrap();
+        let again = flume::launch(&world, &launch("lch-1")).unwrap();
+        assert_eq!(again.store_id, made.store_id);
+        assert_eq!(world.launched(), ["change--first"]);
+        let mut places = rollway_rules::records::Places::default();
+        places.take(&flume::launches(&world, "local", 0).unwrap().records);
+        assert!(places.holds("lch-1") && !places.holds("lch-2"));
+        flume::launch(&world, &launch("lch-2")).unwrap();
+        assert_eq!(world.launched().len(), 2);
     }
 
     /// A bolt that Sluice sends back is said with its words, by the follow

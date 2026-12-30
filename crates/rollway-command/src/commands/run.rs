@@ -1896,6 +1896,12 @@ mod scripts {
         }})
     }
 
+    /// `launch`, a record of `launched`, whose launch had the id `id`.
+    pub(super) fn by_id(mut launch: Value, id: &str) -> Value {
+        launch["launch"]["launch_id"] = json!(id);
+        launch
+    }
+
     /// The JSON of the end of the place `place` as number `number`, landed.
     pub(super) fn landed(number: i64, place: &str) -> Value {
         json!({"number": number, "place": place, "end": {
@@ -1980,8 +1986,19 @@ mod scripts {
             self.0.script("flume", &asked, said);
         }
 
+        /// Scripts flume's answer of how it holds the repository in `CLONE`,
+        /// whose default branch is `branch`.
+        pub(super) fn binds(&self, branch: &str) {
+            let answer = json!({"status": {"repositories": [
+                {"binding": {"read": {"branch": branch}}, "kinds": []},
+            ]}});
+            let asked = ["status", "--binding", "--json", "--repository", CLONE];
+            let said = Said::code(0).stdout(answer.to_string());
+            self.0.script("flume", &asked, said);
+        }
+
         /// Scripts `answer` to the launch of the unit named `name` of `kind`
-        /// from `base`, with `rules` and `brief`.
+        /// from `base`, with `rules` and `brief`, by `id` where one is given.
         pub(super) fn launch(
             &self,
             name: &str,
@@ -1989,6 +2006,7 @@ mod scripts {
             base: Option<&str>,
             rules: &[&str],
             brief: &str,
+            id: Option<&str>,
             answer: Said,
         ) {
             let brief = format!("--brief={brief}");
@@ -2001,6 +2019,9 @@ mod scripts {
                 asked.extend(["--rule", rule]);
             }
             asked.push(&brief);
+            if let Some(id) = id {
+                asked.extend(["--id", id]);
+            }
             self.0.script("flume", &asked, answer);
         }
 
@@ -2078,6 +2099,7 @@ mod pass {
             Some("bolt/the-bolt"),
             &[CLAIM],
             &brief,
+            None,
             took(place),
         );
     }
@@ -2271,7 +2293,7 @@ mod pass {
             flume.holds(0, 5, &[]);
             flume.clones(Some(super::scripts::CLONE));
             let brief = brief_of_no_bolt(1, "tidy");
-            flume.launch("tidy", "chore", None, &[], &brief, took(PLACE));
+            flume.launch("tidy", "chore", None, &[], &brief, None, took(PLACE));
             let start = launched(20, PLACE, "tidy", "flume/chore@2", "trunk");
             flume.holds(5, 20, &[start]);
             let answer = run(&mut host, None).await.unwrap();
@@ -2356,7 +2378,15 @@ mod pass {
             let why = "no branch bolt/new-bolt stands";
             let brief = brief_of(2, "branchless", "new-bolt");
             let base = Some("bolt/new-bolt");
-            flume.launch("branchless", "change", base, &[CLAIM], &brief, refused(why));
+            flume.launch(
+                "branchless",
+                "change",
+                base,
+                &[CLAIM],
+                &brief,
+                None,
+                refused(why),
+            );
             let start = launched(20, PLACE, "first", CHANGE, "bolt/the-bolt");
             flume.holds(5, 20, &[start]);
 
@@ -2398,7 +2428,7 @@ mod pass {
             takes(&flume, 2, "second", OTHER_PLACE);
             let why = "no recipient is found";
             let brief = brief_of_no_bolt(3, "tidy");
-            flume.launch("tidy", "chore", None, &[], &brief, refused(why));
+            flume.launch("tidy", "chore", None, &[], &brief, None, refused(why));
             let start = launched(40, OTHER_PLACE, "second", CHANGE, "bolt/the-bolt");
             flume.holds(31, 40, &[start]);
 
@@ -2563,7 +2593,7 @@ mod fails {
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
-            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, None, took(PLACE));
             flume.read(5, refused("the store is held"));
             let answer = run(&mut host, None).await.unwrap();
             let [lost] = &answer.json["unrecorded"].as_array().unwrap()[..] else {
@@ -2581,7 +2611,7 @@ mod fails {
             let flume = super::scripts::Flume(unheld);
             flume.holds(0, 5, &[based(1, "the-bolt")]);
             flume.clones(Some(CLONE));
-            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, None, took(PLACE));
             flume.holds(5, 6, &[]);
             let answer = run(&mut host, None).await.unwrap();
             assert_eq!(answer.json["unrecorded"][0]["name"], "first");
@@ -2636,7 +2666,7 @@ mod fails {
             flume.clones(Some(CLONE));
             let brief = brief_of(1, "first", "the-bolt");
             let base = Some("bolt/the-bolt");
-            flume.launch("first", "change", base, &[CLAIM], &brief, took(PLACE));
+            flume.launch("first", "change", base, &[CLAIM], &brief, None, took(PLACE));
             let start = launched(20, PLACE, "first", "flume/change@5", "bolt/the-bolt");
             flume.holds(5, 20, &[start]);
             let read = Arc::new(Mutex::new(Vec::new()));
