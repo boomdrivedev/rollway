@@ -100,7 +100,9 @@ fn row(
     // The proposal, the bolt, the unit, the place, the member and the
     // signature that each event names.
     let [proposal, bolt, unit, place, member, signature] = match name {
-        v1::ProposalMade::NAME => [Some("/proposal"), None, None, Some("/place"), None, None],
+        v1::ProposalMade::NAME | v1::ProposalWithdrawn::NAME => {
+            [Some("/proposal"), None, None, Some("/place"), None, None]
+        }
         v1::ProposalChanged::NAME => [
             Some("/proposal"),
             None,
@@ -463,6 +465,33 @@ fn an_elaborations_life() {
             "v1.IntentLeft",
         ]
     );
+    held_in_a_store(events);
+}
+
+/// A plan that an agent takes back while it waits: the tables hold it
+/// withdrawn, with the words and the reasons, as the rules leave it.
+#[test]
+fn a_plan_withdrawn() {
+    let seeds = [
+        Seed {
+            c: 1,
+            ..Seed::default()
+        },
+        Seed {
+            kind: 4,
+            c: 1,
+            d: 0xd0,
+            ..Seed::default()
+        },
+    ];
+    let events = generate::sequence(&seeds);
+    let mut judged = Judged::default();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+    }
+    assert_eq!(judged.refused, []);
+    assert_eq!(events[1].name, "v1.ProposalWithdrawn");
+    assert!(judged.standing.proposals[0].withdrawn.is_some());
     held_in_a_store(events);
 }
 

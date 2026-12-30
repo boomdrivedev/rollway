@@ -104,6 +104,8 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
         no_work: Vec::new(),
         milestones: Default::default(),
         left_out: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         changes: Vec::new(),
         state: rollway_rules::ProposalState::Waiting,
         answers: Vec::new(),

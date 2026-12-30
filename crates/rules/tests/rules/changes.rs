@@ -57,6 +57,7 @@ fn read(standing: &Standing) -> Proposed {
 fn change(standing: &mut Standing, changes: impl IntoIterator<Item = Change>) {
     for (number, change) in (1..).zip(changes) {
         let act = Act::Change(ChangeProposal {
+            by_member: false,
             proposal: PROPOSAL.to_owned(),
             number,
             change,

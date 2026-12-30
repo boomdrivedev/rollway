@@ -517,6 +517,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::PartsDiffer
         | Rule::PartUnknown
         | Rule::ProposalHasParts
+        | Rule::ProposalSignedByMember
+        | Rule::ClaimWithNoReason
         | Rule::PlaceWithNoWork => Some(PROPOSALS),
         Rule::BoltExists
         | Rule::BoltNotOpen
@@ -952,6 +954,8 @@ mod tests {
                     "parts-differ",
                     "part-unknown",
                     "proposal-has-parts",
+                    "proposal-signed-by-member",
+                    "claim-with-no-reason",
                 ],
             ),
             (

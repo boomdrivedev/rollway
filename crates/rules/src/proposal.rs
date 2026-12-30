@@ -9,6 +9,7 @@ use crate::changes::{BoltChange, UnitChange};
 use crate::milestones::{MilestonePlace, Offered};
 use crate::plan::{is_no_event, present, NewUnit, Plan, Wait};
 use crate::reasons::NoWork;
+use crate::withdrawing::Withdrawn;
 
 /// A proposal: the repositories that it covers, its bolts and units as it
 /// was made, each change to it in its order, where it stands, each set of
@@ -50,7 +51,15 @@ pub struct Proposal {
     /// none, as in a standing written before the rules kept it.
     #[serde(default, skip_serializing_if = "is_no_event")]
     pub must_read: u64,
-    /// What it touches of the plan, as the answer that ended it found it, by
+    /// Whether a member answered a part of it or made one of its changes, also
+    /// where that answer stands no more: an agent then withdraws it no more.
+    /// Left out of the text where none did.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub member_signed: bool,
+    /// What its withdrawal said, or none where no agent took it back.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub withdrawn: Option<Withdrawn>,
+    /// What it touches of the plan, as the act that ended it found it, by
     /// which a reader says what it changed once the plan has gone on. It holds
     /// no line and no approval. Absent and left out while it waits, and in a
     /// standing written before the rules kept it.
@@ -140,7 +149,8 @@ pub struct PartStanding {
     pub stands: bool,
 }
 
-/// Where a proposal stands: it waits until a member answers it.
+/// Where a proposal stands: it waits until a member answers it, or the agent
+/// that made it takes it back.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProposalState {
@@ -148,6 +158,7 @@ pub enum ProposalState {
     Approved,
     SentBack,
     Dropped,
+    Withdrawn,
 }
 
 /// A bolt that a proposal touches: the store's `bolt`, which the proposal

@@ -21,6 +21,7 @@ use crate::plan::{
 use crate::proposing::{self, View};
 use crate::tries;
 use crate::verdict::{Refusal, Rule, Verdict};
+use crate::withdrawing;
 
 /// Judges `act` against `standing`. A taken act leaves `standing` as the
 /// act leaves it, each list in the order of its ids; a refused act leaves
@@ -68,6 +69,7 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::Propose(propose) => proposing::propose(standing, propose),
         Act::Change(change) => proposing::change(standing, change, offering),
         Act::Answer(answer) => proposing::answer(standing, answer),
+        Act::Withdraw(withdraw) => withdrawing::withdraw(standing, withdraw),
         Act::AddUnit(add) => add_unit(standing, add),
         Act::SetWaits(set) => set_waits(standing, set),
         Act::MoveBolt(moved) => reorder(standing, moved),

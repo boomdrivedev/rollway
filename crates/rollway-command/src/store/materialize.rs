@@ -72,6 +72,7 @@ pub fn schema(drive: &DriveId, ledger: Arc<dyn Ledger>) -> SchemaBuilder {
         .materialize::<v1::ProposalMade, _>(judging(&by))
         .materialize::<v1::ProposalChanged, _>(judging(&by))
         .materialize::<v1::ProposalAnswered, _>(judging(&by))
+        .materialize::<v1::ProposalWithdrawn, _>(judging(&by))
         .materialize::<v1::UnitAdded, _>(judging(&by))
         .materialize::<v1::UnitWaitsSet, _>(judging(&by))
         .materialize::<v1::BoltMoved, _>(judging(&by))
@@ -314,7 +315,9 @@ fn named_at(name: &str) -> Option<Named> {
     const MEMBER: Option<&[&str]> = Some(&["member"]);
     const WORK: Option<&[&str]> = Some(&["work", "id"]);
     Some(match name {
-        v1::ProposalMade::NAME => [PROPOSAL, None, None, PLACE, None, None],
+        v1::ProposalMade::NAME | v1::ProposalWithdrawn::NAME => {
+            [PROPOSAL, None, None, PLACE, None, None]
+        }
         v1::ProposalChanged::NAME => [PROPOSAL, None, None, PLACE, None, SIGNATURE],
         v1::ProposalAnswered::NAME | v1::ProposalPartAnswered::NAME => {
             [PROPOSAL, None, None, None, None, SIGNATURE]
@@ -477,7 +480,7 @@ fn taken_away(
 /// proposal on each bolt and unit that its yes makes, with when each unit
 /// entered the plan; when a unit added entered it; a start's place and
 /// branch, and a merge's revision; a close's branch and
-/// revision; an elaboration's place and time; its answer's notes,
+/// revision; a withdrawal's place and time; an elaboration's place and time; its answer's notes,
 /// signature and time; its start's place and time, and the time of its end; who set a bolt's policy and when; an approval's
 /// row, with its artifact, approver, time and signature; a bolt owner's
 /// branch and time, of a bolt owned or left with no owner; a parts set's
@@ -548,6 +551,13 @@ fn event_columns(
             statements.extend(made_by(args, before, after));
             statements
         }
+        Act::Withdraw(_) => vec![at(
+            "withdrawn_in = ?, withdrawn_at = ?",
+            "proposals",
+            "proposal = ?",
+            &["place", "at"],
+            &["proposal"],
+        )],
         Act::SetParts(_) => vec![at(
             "at = ?",
             "proposal_parts",

@@ -177,6 +177,12 @@ pub enum Rule {
     /// A whole answer to a proposal that holds a parts set or a part's
     /// answer (a-proposal-takes-a-yes-for-each-owners-part).
     ProposalHasParts,
+    /// An agent's withdrawal of a proposal that a member answered in part or
+    /// changed.
+    ProposalSignedByMember,
+    /// An agent's withdrawal of a proposal with no reason for a claim that the
+    /// plan then loses.
+    ClaimWithNoReason,
     /// A milestone whose id names one of the drive's, a dropped one too.
     MilestoneExists,
     /// An act on no milestone of the drive, or a place in none.
@@ -221,7 +227,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 69] = [
+    pub const ALL: [Rule; 71] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -276,6 +282,8 @@ impl Rule {
         Rule::PartsDiffer,
         Rule::PartUnknown,
         Rule::ProposalHasParts,
+        Rule::ProposalSignedByMember,
+        Rule::ClaimWithNoReason,
         Rule::MilestoneExists,
         Rule::MilestoneUnknown,
         Rule::MilestoneReached,

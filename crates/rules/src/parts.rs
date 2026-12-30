@@ -401,6 +401,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         })
     };
     let mut next = proposal.clone();
+    next.member_signed = true;
     next.take_answer(taken, |yes| match answer.answer {
         Answer::Approved => false,
         Answer::SentBack => true,

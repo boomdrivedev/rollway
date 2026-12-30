@@ -238,6 +238,7 @@ pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
         ProposalState::Approved => ("approved", "approved"),
         ProposalState::SentBack => ("sent back", "sent-back"),
         ProposalState::Dropped => ("dropped", "dropped"),
+        ProposalState::Withdrawn => ("withdrawn", "withdrawn"),
     }
 }
 
@@ -337,6 +338,7 @@ fn head<'a>(
         ProposalState::Approved => return answered("Approved"),
         ProposalState::SentBack => return answered("Sent back"),
         ProposalState::Dropped => return answered("Dropped"),
+        ProposalState::Withdrawn => return answered("Withdrawn"),
     }
     let (given, owner) = answering.unwrap_or((Given::Approved, None));
     let of = parts

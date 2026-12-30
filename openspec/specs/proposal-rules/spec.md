@@ -193,7 +193,7 @@ The hash of a proposal and the hash of each of its parts SHALL hold the proposal
 
 ### Requirement: A proposal's reasons stand by its yes
 
-The reasons of a proposal SHALL stand once the proposal has its yes, as its last change leaves them, and never after a send back or a drop.
+The reasons of a proposal SHALL stand once the proposal has its yes, as its last change leaves them, and never after a send back, a drop or a withdrawal. The reasons that a withdrawal gives SHALL stand with no yes.
 
 #### Scenario: A proposal sent back with a reason
 
@@ -301,6 +301,43 @@ A whole answer's send back and drop SHALL end a proposal that waits, and SHALL l
 
 - **WHEN** a member answers a proposal of two changes, naming change 3
 - **THEN** the rules refuse it under the rule that a change is unknown
+
+### Requirement: An agent withdraws a proposal that waits
+
+`v1.ProposalWithdrawn`, which carries no signature, SHALL end a proposal that waits, and SHALL leave the plan as it stood and each of its repositories free. It SHALL name the proposal by `proposal_hash`, and one that names another hash SHALL be refused. The rules SHALL take no answer, no change and no parts of a proposal after it. Of a yes and a withdrawal, the first in the store's order SHALL count, and the other SHALL be refused under the rule that a proposal does not wait.
+
+#### Scenario: A proposal withdrawn
+
+- **WHEN** an agent withdraws a waiting proposal, and a new proposal of one of its repositories is then made
+- **THEN** the rules take both, and the plan stands as before
+
+#### Scenario: A yes and a withdrawal at the same moment
+
+- **WHEN** a member's yes and an agent's withdrawal were each made as the proposal waited
+- **THEN** the first in the store's order counts and the second is refused, whichever comes first
+
+### Requirement: A withdrawal gives a reason for each claim that the plan loses
+
+A withdrawal SHALL give a reason in `no_work` for each claim, in its repository, that a unit of the proposal ever named, as it was made or in one of its changes, also where that unit was dropped from it since. A claim that an open unit of the drive's plan names there without the proposal needs none. The rules SHALL refuse a withdrawal that lacks a reason, in words that name each such claim and its repository.
+
+#### Scenario: A dropped unit's claim
+
+- **WHEN** a change drops a unit from a waiting proposal, and an agent withdraws it with no reason for that unit's claim
+- **THEN** the rules refuse it under the rule that a claim has no reason
+
+#### Scenario: A queued unit that the proposal wanted to drop
+
+- **WHEN** a proposal drops a queued unit of the plan, and an agent withdraws it with no reason for that unit's claim
+- **THEN** the rules take it, since the unit stays queued and holds its claim
+
+### Requirement: An agent ends nothing that a member signed
+
+The rules SHALL refuse a withdrawal once any member answered a part of the proposal, with a yes, a send back or a drop, also where that answer stands no more, and once a member made one of its changes.
+
+#### Scenario: A yes that a change undid
+
+- **WHEN** a member approves one part, an agent's change to that part undoes the yes, and an agent withdraws the proposal
+- **THEN** the rules refuse it under the rule that a member signed the proposal
 
 ### Requirement: A parts set holds the proposal's work at its last change
 

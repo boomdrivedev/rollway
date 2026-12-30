@@ -71,13 +71,17 @@ impl Proposal {
 
 impl Standing {
     /// Each reason of a proposal that stands: those of each proposal that has
-    /// its yes, and of none that was sent back or dropped. A run that made no
+    /// its yes, those that a withdrawal gave, which need none, and of no
+    /// proposal that was sent back or dropped. A run that made no
     /// proposal keeps its reasons with its result, which the rules do not
     /// hold.
     pub fn reasons_that_stand(&self) -> impl Iterator<Item = &NoWork> {
         self.proposals
             .iter()
-            .filter(|proposal| proposal.state == ProposalState::Approved)
-            .flat_map(Proposal::reasons)
+            .flat_map(|proposal| match (&proposal.state, &proposal.withdrawn) {
+                (ProposalState::Approved, _) => proposal.reasons(),
+                (ProposalState::Withdrawn, Some(withdrawn)) => &withdrawn.no_work,
+                _ => &[],
+            })
     }
 }

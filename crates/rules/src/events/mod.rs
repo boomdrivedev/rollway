@@ -37,6 +37,7 @@ pub const NAMES: &[&str] = &[
     "v1.ProposalMade",
     "v1.ProposalPartAnswered",
     "v1.ProposalPartsSet",
+    "v1.ProposalWithdrawn",
     "v1.RepositoriesPlanned",
     "v1.UnitAdded",
     "v1.UnitMerged",
@@ -101,6 +102,7 @@ pub enum Event {
     ProposalMade(v1::ProposalMade),
     ProposalPartAnswered(v1::ProposalPartAnswered),
     ProposalPartsSet(v1::ProposalPartsSet),
+    ProposalWithdrawn(v1::ProposalWithdrawn),
     RepositoriesPlanned(v1::RepositoriesPlanned),
     UnitAdded(v1::UnitAdded),
     UnitMerged(v1::UnitMerged),
@@ -237,6 +239,11 @@ impl ::std::convert::From<v1::ProposalPartsSet> for Event {
         Event::ProposalPartsSet(event)
     }
 }
+impl ::std::convert::From<v1::ProposalWithdrawn> for Event {
+    fn from(event: v1::ProposalWithdrawn) -> Self {
+        Event::ProposalWithdrawn(event)
+    }
+}
 impl ::std::convert::From<v1::RepositoriesPlanned> for Event {
     fn from(event: v1::RepositoriesPlanned) -> Self {
         Event::RepositoriesPlanned(event)
@@ -319,6 +326,7 @@ impl Event {
             Event::ProposalMade(_) => "v1.ProposalMade",
             Event::ProposalPartAnswered(_) => "v1.ProposalPartAnswered",
             Event::ProposalPartsSet(_) => "v1.ProposalPartsSet",
+            Event::ProposalWithdrawn(_) => "v1.ProposalWithdrawn",
             Event::RepositoriesPlanned(_) => "v1.RepositoriesPlanned",
             Event::UnitAdded(_) => "v1.UnitAdded",
             Event::UnitMerged(_) => "v1.UnitMerged",
@@ -359,6 +367,7 @@ impl Event {
             Event::ProposalMade(_) => 1,
             Event::ProposalPartAnswered(_) => 1,
             Event::ProposalPartsSet(_) => 1,
+            Event::ProposalWithdrawn(_) => 1,
             Event::RepositoriesPlanned(_) => 1,
             Event::UnitAdded(_) => 1,
             Event::UnitMerged(_) => 1,
@@ -400,6 +409,7 @@ impl Event {
             Event::ProposalMade(event) => ::serde_json::to_value(event),
             Event::ProposalPartAnswered(event) => ::serde_json::to_value(event),
             Event::ProposalPartsSet(event) => ::serde_json::to_value(event),
+            Event::ProposalWithdrawn(event) => ::serde_json::to_value(event),
             Event::RepositoriesPlanned(event) => ::serde_json::to_value(event),
             Event::UnitAdded(event) => ::serde_json::to_value(event),
             Event::UnitMerged(event) => ::serde_json::to_value(event),
@@ -557,6 +567,9 @@ impl Event {
             "v1.ProposalPartsSet" => ::serde_json::from_value(args)
                 .map(Event::ProposalPartsSet)
                 .map_err(|_| unread()),
+            "v1.ProposalWithdrawn" => ::serde_json::from_value(args)
+                .map(Event::ProposalWithdrawn)
+                .map_err(|_| unread()),
             "v1.RepositoriesPlanned" => ::serde_json::from_value(args)
                 .map(Event::RepositoriesPlanned)
                 .map_err(|_| unread()),
@@ -650,6 +663,7 @@ impl Event {
                 ::livestore_schema::EventInput::from(event.clone())
             }
             Event::ProposalPartsSet(event) => ::livestore_schema::EventInput::from(event.clone()),
+            Event::ProposalWithdrawn(event) => ::livestore_schema::EventInput::from(event.clone()),
             Event::RepositoriesPlanned(event) => {
                 ::livestore_schema::EventInput::from(event.clone())
             }

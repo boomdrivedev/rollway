@@ -53,6 +53,7 @@ pub mod verdict;
 pub mod waiting;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
+mod withdrawing;
 mod written;
 
 pub use act::{Act, Unreadable};
@@ -83,4 +84,5 @@ pub use reasons::{LookedAt, NoWork};
 pub use tries::{launch_id, Try, TryEnd};
 pub use turns::turns;
 pub use verdict::{Refusal, Rule, Verdict};
+pub use withdrawing::{ClaimThere, Withdrawn};
 pub use written::{Note, On, Written};

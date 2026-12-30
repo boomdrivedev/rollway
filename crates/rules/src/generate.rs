@@ -24,8 +24,8 @@ use crate::act::{
     AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
     ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt, MoveTo, OnBolt,
     OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, ReachMilestone, Read, Remove,
-    RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration, UnownBolt, Work,
-    WorkType,
+    RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration, UnownBolt, Withdraw,
+    Work, WorkType,
 };
 use crate::elaborations::{elaboration_launch_id, first_elaboration, Cause};
 use crate::events::v1;
@@ -253,6 +253,7 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     match kind {
         0 | 1 => propose(standing, seed, fresh),
         2 | 3 => change(standing, seed, fresh),
+        4 if seed.d >= 0xd0 => withdraw(standing, seed),
         4 => answer(standing, seed),
         5 if seed.b >= 0xc0 && queued => set_waits(standing, seed),
         5 => add_unit(standing, seed, fresh),
@@ -875,6 +876,38 @@ fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
     (bolt, repository)
 }
 
+/// An agent's withdrawal of a proposal that waits, with a reason for each claim
+/// that the plan loses, and now and then without one of them.
+fn withdraw(standing: &Standing, seed: &Seed) -> Act {
+    let waiting: Vec<&Proposal> = standing
+        .proposals
+        .iter()
+        .filter(|made| made.waits())
+        .collect();
+    let proposal =
+        pick(&waiting, seed.a).map_or_else(|| "e".repeat(32), |made| made.proposal.clone());
+    let lost = standing.claims_without(&proposal).unwrap_or_default();
+    let no_work = lost
+        .into_iter()
+        .skip(usize::from(seed.c.is_multiple_of(4)))
+        .map(|lost| NoWork {
+            repository: lost.repository,
+            claim: lost.claim,
+            why: "It holds since a merge of yesterday.".to_owned(),
+            looked_at: LookedAt {
+                revision: "4".repeat(40),
+                paths: Vec::new(),
+            },
+        })
+        .collect();
+    Act::Withdraw(Withdraw {
+        proposal_hash: proposal_hash(standing, &proposal).unwrap_or_else(no_hash),
+        proposal,
+        words: "Each claim holds on main.".to_owned(),
+        no_work,
+    })
+}
+
 /// A next elaboration proposed, of one of two intents or of both, each at
 /// one of two versions, now and then under the id of one already proposed.
 fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
@@ -1124,6 +1157,8 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         .collect();
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Change(ChangeProposal {
+            // Its event says it, by its signature.
+            by_member: false,
             proposal: "e".repeat(32),
             proposal_hash: no_hash(),
             number: 1,
@@ -1220,6 +1255,8 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     };
     let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
     Act::Change(ChangeProposal {
+        // Its event says it, by its signature.
+        by_member: false,
         proposal: proposal.proposal.clone(),
         proposal_hash: hash_by(standing, seed, &proposal.proposal),
         number,
@@ -1406,6 +1443,11 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             v1::ProposalAnswered::NAME,
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::Withdraw(withdraw) => (
+            v1::ProposalWithdrawn::NAME,
+            read_args(withdraw),
+            json!({"place": place, "at": at}),
         ),
         Act::AddUnit(add) => (
             v1::UnitAdded::NAME,

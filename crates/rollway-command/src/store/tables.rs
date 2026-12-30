@@ -110,11 +110,15 @@ pub fn tables() -> Vec<Table> {
             .column(Column::json("no_work"))
             .column(Column::json("milestones"))
             .column(Column::json("left_out"))
+            .column(Column::boolean("member_signed"))
+            .column(Column::json("withdrawn").nullable())
             .column(Column::text("place").nullable())
             .column(Column::integer("point").nullable())
             .column(Column::integer("changes").nullable())
             .column(Column::text("notes").nullable())
-            .column(Column::text("signature").nullable()),
+            .column(Column::text("signature").nullable())
+            .column(Column::text("withdrawn_in").nullable())
+            .column(Column::text("withdrawn_at").nullable()),
         Table::new("proposal_reasons")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("position").primary_key())
@@ -492,6 +496,8 @@ const SHAPES: [Shape; 16] = [
             "no_work",
             "milestones",
             "left_out",
+            "member_signed",
+            "withdrawn",
         ],
     },
     Shape {
@@ -696,6 +702,8 @@ fn rows(standing: &Standing) -> [Rows; 16] {
                 json(&proposal.no_work),
                 json(&proposal.milestones),
                 json(&proposal.left_out),
+                boolean(proposal.member_signed),
+                proposal.withdrawn.as_ref().map_or(SqlValue::Null, json),
             ],
         );
         for bolt in &proposal.bolts {
@@ -1237,7 +1245,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read, found, no_work, milestones, left_out FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
@@ -1247,6 +1255,11 @@ pub fn standing<E: Display>(
             no_work: json_of(table, &row, "no_work")?,
             milestones: json_of(table, &row, "milestones")?,
             left_out: json_of(table, &row, "left_out")?,
+            member_signed: boolean_of(table, &row, "member_signed")?,
+            withdrawn: match optional_of(table, &row, "withdrawn")? {
+                Some(_) => Some(json_of(table, &row, "withdrawn")?),
+                None => None,
+            },
             changes: changes.remove(&id).unwrap_or_default(),
             state: word_of::<ProposalState>(table, &row, "state")?,
             parts: parts.remove(&id).unwrap_or_default(),

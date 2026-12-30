@@ -419,6 +419,8 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
         state: ProposalState::Waiting,
         parts: Vec::new(),
         answers: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         found: None,
     });
     Ok(())
@@ -658,7 +660,9 @@ pub(crate) fn change(
         }
         return Err(refusal);
     }
-    standing.proposals[index].changes.push(NumberedChange {
+    let held = &mut standing.proposals[index];
+    held.member_signed |= change.by_member;
+    held.changes.push(NumberedChange {
         number: change.number,
         change: change.change.clone(),
     });
@@ -939,6 +943,7 @@ fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> 
             number,
             change: each.clone(),
             proposal_hash,
+            by_member: change.by_member,
         });
         if take(&mut trial, &act, false).is_err() {
             return Vec::new();
@@ -1104,6 +1109,7 @@ pub(crate) fn not_waiting(proposal: &Proposal) -> Refusal {
         ProposalState::Approved => "approved",
         ProposalState::SentBack => "sent back",
         ProposalState::Dropped => "dropped",
+        ProposalState::Withdrawn => "withdrawn",
     };
     Refusal::new(
         Rule::ProposalNotWaiting,
@@ -1225,6 +1231,7 @@ mod tests {
         ];
         for (number, change) in (1..).zip(changes) {
             let act = Act::Change(ChangeProposal {
+                by_member: false,
                 proposal: p.clone(),
                 proposal_hash: proposal_hash(&standing, &p).unwrap(),
                 number,

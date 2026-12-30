@@ -1,0 +1,73 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000001",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-1",
+            "kind": "change",
+            "words": "Do unit-1.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000002",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-2",
+            "kind": "change",
+            "words": "Do unit-2.",
+            "points": 3,
+            "claims": ["each-page-loads-in-a-second@5e6f7a8b9c0d"],
+            "waits": []
+          }
+        ],
+        "changes": [
+          {
+            "number": 1,
+            "change": {
+              "act": "drop",
+              "unit": "00000000000000000000000000000001"
+            }
+          }
+        ],
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalWithdrawn",
+    "args": {
+      "proposal": "000000000000000000000000000000a1",
+      "proposal_hash": "4c2d2b33afb151f5b6d15cea5d74d10b54f40b8ad10dcebfd1261ea3b2d404c1",
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "words": "Each claim holds on main since yesterday's merge.",
+      "no_work": [
+        {
+          "repository": "acme/atlas",
+          "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+          "why": "It holds since yesterday's merge.",
+          "looked_at": {
+            "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "paths": ["src/page.ts"]
+          }
+        }
+      ],
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

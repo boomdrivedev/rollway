@@ -1,5 +1,5 @@
 //! The acts on a drive's plan, on a waiting proposal, on the drive's
-//! milestones or on an elaboration: twenty-eight events of Rollway's store, each read with
+//! milestones or on an elaboration: twenty-nine events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
@@ -26,6 +26,8 @@ pub enum Act {
     Change(ChangeProposal),
     /// `v1.ProposalAnswered`.
     Answer(AnswerProposal),
+    /// `v1.ProposalWithdrawn`: a waiting proposal that an agent took back.
+    Withdraw(Withdraw),
     /// `v1.UnitAdded`: a unit added to an open bolt.
     AddUnit(AddUnit),
     /// `v1.UnitWaitsSet`: a member's change of what a queued unit waits for
@@ -113,6 +115,27 @@ pub struct ChangeProposal {
     pub proposal_hash: String,
     pub number: u64,
     pub change: Change,
+    /// Whether a member made it, as its signature says; an agent's has none.
+    #[serde(
+        default,
+        rename = "signature",
+        deserialize_with = "is_signed",
+        skip_serializing
+    )]
+    pub by_member: bool,
+}
+
+/// The arguments of `v1.ProposalWithdrawn` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Withdraw {
+    pub proposal: String,
+    /// The proposal as the agent read it, by [`crate::signed::proposal_hash`].
+    pub proposal_hash: String,
+    /// Why, in words.
+    pub words: String,
+    /// A reason for each claim that the plan then loses, by
+    /// [`Standing::claims_without`](crate::Standing::claims_without).
+    pub no_work: Vec<NoWork>,
 }
 
 /// The arguments of an answer to a whole proposal that the rules read.
@@ -497,6 +520,7 @@ impl Act {
         Ok(match name {
             v1::ProposalMade::NAME => Act::Propose(read(name, args)?),
             v1::ProposalChanged::NAME => Act::Change(read(name, args)?),
+            v1::ProposalWithdrawn::NAME => Act::Withdraw(read(name, args)?),
             v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
             v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
             v1::UnitWaitsSet::NAME => Act::SetWaits(read(name, args)?),

@@ -829,6 +829,8 @@ mod tests {
             no_work: Vec::new(),
             milestones: Default::default(),
             left_out: Vec::new(),
+            member_signed: false,
+            withdrawn: None,
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: Vec::new(),
@@ -1009,6 +1011,8 @@ mod tests {
             no_work: Vec::new(),
             milestones: Default::default(),
             left_out: Vec::new(),
+            member_signed: false,
+            withdrawn: None,
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: vec![PartsSet {

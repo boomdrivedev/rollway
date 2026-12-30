@@ -293,6 +293,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
     let mut number = change.number;
     for offered in &refusal.offer {
         let made = Act::Change(ChangeProposal {
+            by_member: false,
             proposal: change.proposal.clone(),
             proposal_hash: hash_of(&trial, &change.proposal),
             number,
@@ -304,6 +305,7 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
     }
     // Its maker reads the proposal again, as the offers leave it.
     let again = Act::Change(ChangeProposal {
+        by_member: false,
         number,
         proposal_hash: hash_of(&trial, &change.proposal),
         ..change.clone()
@@ -610,6 +612,7 @@ fn a_move_that_leaves_a_wait_behind_offers_its_wait() {
     let proposal = standing.proposals[1].clone();
     let target = proposal.bolts[0].bolt.clone();
     let moved = Act::Change(ChangeProposal {
+        by_member: false,
         proposal: proposal.proposal.clone(),
         proposal_hash: hash_of(&standing, &proposal.proposal),
         number: 1,
@@ -820,6 +823,7 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
         })
     };
     let points = Act::Change(ChangeProposal {
+        by_member: false,
         proposal: proposal.proposal.clone(),
         proposal_hash: hash_of(&standing, &proposal.proposal),
         number: 1,
