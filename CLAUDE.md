@@ -115,17 +115,22 @@ runs the checks, tagged by layer (`.moon/workspace.yml`).
 every branch, for the projects a candidate affects, and the program's
 three archives, `rollway:dist-x86_64-linux`,
 `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
-GitHub's runner of its own system. A gate builds none on a host. By hand, a
-Mac builds the two Linux ones too, to try a version before GitHub builds it:
+GitHub's runner of its own system, and the two WebAssembly modules',
+`rules:dist-wasm` and `brief:dist-wasm`, both on GitHub's `linux-x64`
+runner, since a module is the same for every system. A gate builds none on a
+host. By hand, a Mac builds the program's two Linux ones too, to try a version
+before GitHub builds it:
 `sluice exec main -- moon run rollway:dist-aarch64-linux`. A merge into a bolt
-builds the same three as a merge into main
+builds the same five as a merge into main
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`), and waits
 about six minutes for them.
 While nobody uses Rollway, a merge checks format, lint, types and specs,
 and the tests run by hand, through `sluice exec`: no gate requires
 `#check-fast`. While nobody uses Rollway, its shape comes first, so a
-merge runs no tests. No slow tier is in any gate: the user, 2026-12-03,
-"we do not want the slow tests running anywhere".
+merge runs no tests, but for the modules' two tasks: they alone run cases of a
+test in a merge, bun's over the module that each then packs. No slow tier is
+in any gate: the user, 2026-12-03, "we do not want the slow tests running
+anywhere".
 
 | tag | what | who requires it |
 |---|---|---|
@@ -186,20 +191,30 @@ of the notes (`no-file-of-a-tree-carries-a-version`).
 `.config/timber.toml` declares Rollway to timber as one component,
 `rollway`, of the program's three archives,
 `rollway-x86_64-linux.tar.gz`, `rollway-aarch64-linux.tar.gz` and
-`rollway-aarch64-darwin.tar.gz`, with the paths that version it, what the
-archives and the flake build from and the plugins a host takes at the tag,
-the prefix `v` and its bump (`a-version-belongs-to-a-declared-component`).
-`rollway:dist-<system>` builds each by `crates/rollway/dist.sh`, with the
-zig and the cargo-zigbuild that `.prototools` lists
+`rollway-aarch64-darwin.tar.gz`, and the two modules',
+`rollway-rules-wasm.tar.gz` and `rollway-brief-wasm.tar.gz`, with the paths
+that version it, what the archives and the flake build from and the plugins a
+host takes at the tag, the prefix `v` and its bump
+(`a-version-belongs-to-a-declared-component`).
+`rollway:dist-<system>` builds each of the program's by
+`crates/rollway/dist.sh`, with the zig and the cargo-zigbuild that
+`.prototools` lists
 (`the-linux-archives-build-with-zig-from-the-trees-pins`), and fails where
 the program names no tree, a Linux one is not static or a Mac's links
 outside the system; `rollway:dist-cases` holds that script to its answers.
-Its inputs are the component's paths, the flake's among them, so no
-version carries an archive that another merge built
+`rules:dist-wasm` and `brief:dist-wasm` build the modules' by
+`crates/rules/dist-wasm.sh`, which packs the module that passed its cases
+(`a-tools-webassembly-module-has-one-recipe-built-for-size`), with the bun
+and the wasm-bindgen that `.prototools` lists and the binaryen that
+`crates/rules/wasm-opt/bun.lock` locks. The inputs of
+`rollway:dist-<system>` are the component's paths, the flake's among them, so
+no version carries an archive of the program that another merge built
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`): a path
-added to one list is added to the other. The publish takes
+added to one list is added to the other. The modules' tasks name only what a
+module is built from and tested with, each under a path of the component. The
+publish takes
 each archive from the pool's cache entry on `forge`'s verdict and builds
-none, and the GitHub release that holds the three follows `beta`; stable
+none, and the GitHub release that holds the five follows `beta`; stable
 moves only by a person's promotion.
 `.github/workflows/` holds `timber.yml`, timber's one workflow
 (`every-merge-and-each-deploy-runs-one-timber-workflow`), and `sluice.yml`
@@ -217,7 +232,7 @@ action, `boomdrivedev/timber-action@v1`, and holds no step of its own;
 the policy lists it as the signer `main`
 (`timber-signs-in-a-ci-job-by-its-workflow-identity`). deneb runs
 `#check-static` and `#check-openspec`, and GitHub's machines run the
-three archives' tasks alone. The flake at a
+five archives' tasks alone. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
