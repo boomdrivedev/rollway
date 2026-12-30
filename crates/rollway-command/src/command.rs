@@ -30,7 +30,7 @@ use crate::commands::record::Scroll;
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
 use crate::commands::watch::Written;
 use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refused, Stdout, Vars};
-use crate::drive::{self, ROLLWAY_DRIVE};
+use crate::drive::{self, Taken, ROLLWAY_DRIVE};
 use crate::ledger::Ledger;
 use crate::programs::Programs;
 use crate::sign::SshKeygen;
@@ -51,7 +51,8 @@ use crate::version::{self, Build};
 #[derive(Parser)]
 #[command(name = "rollway", version)]
 struct Cli {
-    /// The drive, else ROLLWAY_DRIVE, else `local`
+    /// The drive, by its id or its name, else ROLLWAY_DRIVE, else the one
+    /// that keeps the repository of this folder, else the computer's default
     #[arg(long, global = true)]
     drive: Option<String>,
     /// Answer as JSON
@@ -401,7 +402,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
         background::leaves_the_terminal();
     }
     let terminal = terminal();
-    let outcome = run(
+    let (named, outcome) = run(
         build,
         ledger,
         offset,
@@ -410,7 +411,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
         cli.json,
         cli.command,
     );
-    let printed = printed_on(&outcome, cli.json, cli.drive.as_deref());
+    let printed = printed_on(&outcome, cli.json, named.as_ref().map(DriveId::as_str));
     if is_background {
         // A run's last words are in the drive's file, and a head that was not
         // taken is in the drive's folder of them.
@@ -439,9 +440,12 @@ fn arguments(line: String) -> Cli {
 }
 
 /// Runs `command` on the store, opened with the build `build`, of the drive
-/// that `drive`, else `ROLLWAY_DRIVE`, else `local` names, refused before any store is made
-/// where the drive is of no drive's form. A planning run's step takes its
-/// drive from its brief alone.
+/// that `drive`, else `ROLLWAY_DRIVE`, names, else of its folder's
+/// repository, else the computer's default
+/// (rollway-takes-the-named-drive-else-its-repositorys-else-the-default),
+/// refused before any store is made where there is none. It gives the drive
+/// beside the outcome where the command named it. A planning run's step takes
+/// its drive from its brief alone.
 fn run(
     build: Build,
     ledger: Option<Arc<dyn Ledger>>,
@@ -450,13 +454,59 @@ fn run(
     drive: Option<&str>,
     json: bool,
     command: Command,
-) -> Outcome {
+) -> (Option<DriveId>, Outcome) {
     let command = match command {
-        Command::Planning(step) => return planning(build, step),
+        Command::Planning(step) => return (None, planning(build, step)),
         command => command,
     };
-    let variable = std::env::var(ROLLWAY_DRIVE).ok();
-    let drive = drive::drive(drive, variable.as_deref()).map_err(Refused::InvalidInput)?;
+    match taken(drive) {
+        Ok(taken) => {
+            let named = taken.named().cloned();
+            let outcome = run_on(build, ledger, offset, terminal, taken.drive, json, command);
+            (named, outcome)
+        }
+        Err(refused) => (None, Err(refused)),
+    }
+}
+
+/// The drive that a command takes by this process's variables and folder,
+/// where `drive` is what `--drive` gives.
+fn taken(drive: Option<&str>) -> Result<Taken, Refused> {
+    let variable = variable(ROLLWAY_DRIVE);
+    drive::take(&host_folder()?, drive, variable.as_deref(), || {
+        drive::repository(&programs())
+    })
+}
+
+/// The folder of this computer's `host.toml` files.
+fn host_folder() -> Result<PathBuf, Refused> {
+    let vars = Vars::of_process();
+    open::host_folder(vars.xdg_config_home.as_deref(), vars.home.as_deref()).ok_or_else(|| {
+        Refused::Words(
+            "the folder of this computer's host.toml is unknown: neither XDG_CONFIG_HOME nor HOME names a folder"
+                .to_owned(),
+        )
+    })
+}
+
+/// The child call of a command that opens no store.
+fn programs() -> Programs {
+    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
+    Programs::new(state)
+}
+
+/// Runs `command`, which is no step of a planning run, on the store of
+/// `drive`.
+fn run_on(
+    build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
+    offset: Option<UtcOffset>,
+    terminal: &Terminal,
+    drive: DriveId,
+    json: bool,
+    command: Command,
+) -> Outcome {
     let command = match command {
         Command::Ask {
             repository,
@@ -717,11 +767,9 @@ fn host(
 /// the `flume` on `PATH`, each through the child call of [`Programs`]. It
 /// opens no store.
 fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let mut asking = Asking {
         drive,
-        run: Box::new(Programs::new(state)),
+        run: Box::new(programs()),
         ids: Box::new(commands::new_id),
     };
     commands::ask::ask(&mut asking, asked)
@@ -731,8 +779,6 @@ fn ask(drive: DriveId, asked: &Asked) -> Result<(Answer, Followed), Refused> {
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
 fn planning(build: Build, step: Step) -> Outcome {
-    let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let state = open::state_folder(var("XDG_STATE_HOME").as_deref(), var("HOME").as_deref());
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
@@ -744,7 +790,7 @@ fn planning(build: Build, step: Step) -> Outcome {
         ids: Box::new(commands::new_id),
         git: PathBuf::from("git"),
         place: variable(FLUME_PLACE_ID),
-        run: Box::new(Programs::new(state)),
+        run: Box::new(programs()),
     };
     runtime()?.block_on(async {
         match step {

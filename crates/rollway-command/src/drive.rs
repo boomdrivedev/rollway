@@ -1,7 +1,9 @@
-//! The drive that a command reaches: `--drive`, else `ROLLWAY_DRIVE`, else
-//! `local`, as boom, timber, millpond and headwater take theirs
-//! (rollway-takes-its-drive-from-drive-rollway-drive-or-local;
-//! boom-takes-its-drive-from-drive-boom-drive-or-local).
+//! The drive that a command reaches: the one that `--drive` names, else
+//! `ROLLWAY_DRIVE`, else the one that keeps the repository of the folder
+//! that the command runs in, else the computer's default, as each tool of
+//! the family takes its own
+//! (rollway-takes-the-named-drive-else-its-repositorys-else-the-default;
+//! a-tool-takes-the-named-drive-else-its-repositorys-else-the-default).
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -14,9 +16,9 @@ use weir_resident::store::DriveId;
 
 use crate::commands::Refused;
 
-/// The drive that a command reaches where it names none. Rollway names it,
-/// as weir names no drive: its store takes its backend by the rule of
-/// every drive's (a-drive-is-the-same-with-or-without-the-cloud).
+/// The drive that each command took by itself before a computer listed its
+/// drives, so a plan that a person has already lies there. It is a drive like
+/// any other (a-drive-is-the-same-with-or-without-the-cloud).
 pub const LOCAL: &str = "local";
 
 /// The variable that names a command's drive where `--drive` does not.
@@ -27,24 +29,23 @@ pub fn local() -> DriveId {
     DriveId::new(LOCAL).expect("local is a drive")
 }
 
-/// The drive that a command names: `named`, its `--drive`, else
-/// `variable`, `ROLLWAY_DRIVE`, else `local`, each empty one passed over.
-/// A drive that is not letters, digits, `-` and `_` is refused naming it,
-/// before any store is made: a `DriveStore` takes the `DriveId` that this
-/// gives.
-pub fn drive(named: Option<&str>, variable: Option<&str>) -> Result<DriveId, String> {
-    let drive = named
-        .filter(|drive| !drive.is_empty())
-        .or(variable.filter(|drive| !drive.is_empty()))
-        .unwrap_or(LOCAL);
-    DriveId::new(drive).map_err(|error| error.to_string())
-}
-
 /// The drive that a command takes, and which of the four gave it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Taken {
     pub drive: DriveId,
     pub from: DriveFrom,
+}
+
+impl Taken {
+    /// The drive where `--drive` or `ROLLWAY_DRIVE` named it, which the next
+    /// command must name too, or none where the folder or the default gave
+    /// it, which the next command takes by itself.
+    pub fn named(&self) -> Option<&DriveId> {
+        match self.from {
+            DriveFrom::Named | DriveFrom::Variable => Some(&self.drive),
+            DriveFrom::Repository | DriveFrom::Default => None,
+        }
+    }
 }
 
 /// Takes a command's drive from the drives that the `host.toml` files of
@@ -434,26 +435,5 @@ mod tests {
         }
         let refused = take(folder.path(), None, None, || repository(&Git::Late));
         assert!(matches!(refused, Err(Refused::Words(_))), "{refused:?}");
-    }
-
-    /// No `--drive`, with `ROLLWAY_DRIVE` set to `d1`, reaches `d1`; an
-    /// empty `--drive` with `ROLLWAY_DRIVE` unset reaches `local`; and
-    /// `--drive` is taken before the variable.
-    #[test]
-    fn the_drive_from_the_variable() {
-        assert_eq!(drive(None, Some("d1")).unwrap().as_str(), "d1");
-        assert_eq!(drive(Some(""), None).unwrap().as_str(), LOCAL);
-        assert_eq!(drive(Some(""), Some("")).unwrap().as_str(), LOCAL);
-        assert_eq!(drive(None, None).unwrap().as_str(), LOCAL);
-        assert_eq!(drive(Some("d2"), Some("d1")).unwrap().as_str(), "d2");
-    }
-
-    /// `--drive a/b` is refused naming `a/b`, with no `DriveId`, so no
-    /// `DriveStore` is made and no store is opened.
-    #[test]
-    fn a_drive_of_no_drives_form() {
-        let why = drive(Some("a/b"), Some("d1")).unwrap_err();
-        assert!(why.contains("`a/b`"), "{why}");
-        assert!(why.contains("is not a drive's id"), "{why}");
     }
 }
