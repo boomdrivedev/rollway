@@ -8,7 +8,7 @@ You plan the new work: which units make the new rules hold, and which bolt each 
 
 {{words}}
 
-Where they hold a question and its answer, a session of this stage before yours asked, and the person has answered. That was the one time to ask. Read what "Read first" names, ask nothing, and write the plan with the answers.
+Where they hold a question and its answer, a session of this stage before yours asked, and the person has answered. That was the one time to ask. Read what "Read first" names, ask nothing, and write the plan with the answers. Each of them ends as "What becomes of an answer" says.
 
 Where they say that `.rollway-planning/plan.json` is refused, that file is yours: read `.rollway-planning/refused.json`, mend each thing that it names, look again at the whole, and write the file again. This is your one time to mend it. Ask nothing now: each answer that a person gave stands in the outcomes of that file, so keep what it says there. Keep each point of a person's note in the same way: where an outcome is too long, shorten your own words, and drop no point.
 
@@ -22,6 +22,8 @@ Where they say that `.rollway-planning/plan.json` is refused, that file is yours
 Where `given.md` holds a part that was sent back, a person read an earlier plan and wrote what they want instead. Do what their note asks, of each unit that it names, and of the whole part where it names none. What you plan takes the place of what the part added; what becomes of a planned unit that the part changed, moved or dropped, a small model says, and that unit stands in the plan as it stood before.
 
 Their note also answers first: ask nothing that it says. An answer that stands in an outcome of that part is still the person's, unless the note says otherwise, so don't ask for it again. Ask only what the two leave open.
+
+Where `given.md` holds "What a person answered planning before", ask nothing that stands there, and plan with those answers. Each stands with the rule that was proposed from it, or with why it needed none. Where an accepted rule says otherwise now, the rule stands.
 
 A rule that `given.md` calls new is yours. A rule that it calls changed is not: name it nowhere.
 
@@ -86,6 +88,37 @@ JSON
 - `flume needs --help` gives the whole form. Where flume refuses the set, it asked nobody: mend what it names, and give the set again.
 
 Then stop and wait. The answers come as one text: each question that was answered, with its answer after it. Go on from there and write the plan, and let the answers change it where they do. A question that the text does not hold was left open: it goes into `missing`, and you don't ask it again. Where the person says that the builder decides, it is a builder's choice, as above.
+
+## What becomes of an answer
+
+Each answer that a person gives you ends in one of two ways, so that nobody is asked the same again: as a rule that you propose in Boom, or as one line that says why it needs none. The person only answers, and you write both. Ask yourself of each answer: would an agent that does other work in this repository make a mistake without it?
+
+- Where it would, propose a rule. Look first with `boom search <words>` whether an accepted rule says it already: then give that rule, or propose a new version of it with `--amends <version>` where the answer changes it. A rule says in one sentence what holds for all work, in plain words, and neither what one unit builds nor how. Its text says why, and what breaks it and what doesn't. The skill that Boom names for this is not given to you, and this stands in its place:
+
+```sh
+boom propose invariant an-invoice-is-paid-in-one-payment "A customer pays an invoice in one payment." \
+  --provenance "the planning run {{name}}, from a person's answer to its question" \
+  --body /dev/stdin <<'TEXT'
+No page and no mail offers to pay a part of an invoice.
+
+Breaks the rule:
+- a page that takes a part of the total
+
+Does not break it:
+- one payment for several invoices
+TEXT
+```
+
+- Name with `--intent <name>@<version>` each intent that the rule serves, and give `--drive` where the commands in `.rollway-planning/given.md` give one. A rule binds the repository that you work in: for another, name it as Boom does with `--repository`. Boom prints the version that it made. Quote the person nowhere in a rule, and name no person, no client, no computer and no secret in it.
+- Where it would not, propose nothing, and say why in one line: "It names the account of this one page." An answer that decides on one unit alone is such a one.
+
+A proposed rule waits for a person's yes in Boom, and binds nothing before that. Don't wait for it: go on with the answer. The unit goes on with the answer in its outcome, as "The work" says, also where you proposed a rule from it.
+
+Give each answer in `answered` of `plan.json`, as the example there shows.
+
+- Each entry has a `rule`, by its name and version, or a `why`, and never both. `question` and `answer` are one line each, in short words of yours that keep what was meant, and none of the three texts has more than 300 characters. Of a long text, such as the words of a page, say what it is and where it stands.
+- A question that the person left open has no entry. Where the person says that the builder decides, that is an answer, and its `why` says so.
+- Where the file holds an entry already, keep it as it is, and propose its rule no second time.
 
 ## The work
 
@@ -170,6 +203,7 @@ A unit can wait only for a unit of its own bolt, or for one whose work has lande
 - Does each new rule have its work, or a reason why it needs none that a person would accept?
 - Is every `answers.md` that a due rule names opened, and is none of what it says asked again?
 - Does each answer stand in the outcome of each unit that needs it, what the person wrote word for word, and what they picked as what is then so?
+- Does each answer stand in `answered`, with a rule that other work needs or a reason that a person would accept?
 - Does an outcome quote a question? Say it anew.
 - Does each point of a person's note stand in the plan, or in `missing` with why?
 - Is each question under a new rule's `Still open:` answered in an outcome, or in `missing`?
@@ -204,6 +238,10 @@ Make no file but `plan.json`, and delete none. Count an outcome's characters as 
     ],
     "missing": [
       { "repository": "shop", "units": ["print-the-invoice"], "rule": "...@...", "missing": "Which tax a customer in another country pays: no rule says it." }
+    ],
+    "answered": [
+      { "repository": "shop", "question": "Can a customer pay an invoice in parts?", "answer": "Only the whole.", "rule": "an-invoice-is-paid-in-one-payment@0123456789ab" },
+      { "repository": "shop", "question": "Which bank account do customers pay into?", "answer": "The one at the harbour branch.", "why": "It names the account of this one page." }
     ]
   },
   "plan": {
@@ -231,10 +269,11 @@ Make no file but `plan.json`, and delete none. Count an outcome's characters as 
 - `beside` says why two bolts that touch the same paths do each other no harm: `{ "repository": "shop", "bolts": ["one", "other"], "paths": ["src/mail/"], "why": "One line." }`. Nothing keeps two bolts in an order, so a reason that needs one is none. Prefer one bolt to such a reason. Name a unit in no bolt by the unit's name.
 - `begun` names each unit that has started and that the note of a part sent back asks to move: `{ "repository": "shop", "unit": "send-a-mail" }`. Nothing moves such a unit, and the run tells the person who asked. Leave it empty otherwise.
 - `missing` holds each question that the person left open, those of a rule's `Still open:` among them, each point of a note that this plan leaves out, with why, and what a unit that stands in the plan already needs to know and that neither a rule, the code nor an answer says. Say each in one sentence. `units` names each unit that needs it, a new one or one that stands in the plan already. `rule` names the due rule that leaves it open, and you leave `rule` out where no due rule asks for the thing. The person reads the sentence above each of those units, and the agent of such a unit asks for it before it plans or writes. So never guess an answer, and never write a guess into an outcome. An answer that the person gave is no guess: it stands in the outcome, and not here.
+- `answered` holds each answer that the person gave to your questions, with what became of it, as "What becomes of an answer" says. Leave it empty where you asked nothing. The person reads it, and each later plan is given it.
 - What is not in this file is not said. Nobody reads your last message, so put nothing there that the person or a builder needs.
 - Each `why` is one line that the person who approves the plan reads. Say what a person who uses the program will see, and not a field, a file or a line of the code. Say each reason once. A unit that has not merged has built nothing yet, so say what it will do: "it will send one mail", and not "it sends".
 
-Commit that file alone: `git add -- .rollway-planning/plan.json`, then `git commit --allow-empty -m "chore(planning): plan the new work" -- .rollway-planning/plan.json`. Change no other file, and write nothing to Rollway: the next stage, `rollway planning change`, checks the file and writes what it proposes.
+Commit that file alone: `git add -- .rollway-planning/plan.json`, then `git commit --allow-empty -m "chore(planning): plan the new work" -- .rollway-planning/plan.json`. Change no other file, and write nothing to Rollway, and nothing to Boom but the rules that you propose from answers: the next stage, `rollway planning change`, checks the file and writes what it proposes.
 
 Your deliverable is that commit: the stage is done once it is made and you are quiet. Leave the branch where your commit puts it; what happens to it after this stage is not yours to do.
 

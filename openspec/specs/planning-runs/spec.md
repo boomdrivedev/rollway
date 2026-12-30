@@ -504,7 +504,7 @@ Where the answers of a run clash, `rollway planning propose` with `--json` SHALL
 
 ### Requirement: The find writes all that is due and the whole plan
 
-`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; each intent that a due rule serves; and each due rule.
+`rollway planning find <brief>` SHALL commit `.rollway-planning/given.md`, `found.json` and `questions.json`. `given.md` SHALL hold, in this order: the drive's constitution and its context map as Boom holds them, or that Boom has none; each open bolt of each other repository in one line; the whole plan of each due repository; what a person answered earlier runs, where a proposal keeps any of it; each intent that a due rule serves; and each due rule.
 
 #### Scenario: A drive with no constitution
 
@@ -749,6 +749,42 @@ Each entry of `missing` in `plan.json` SHALL give one line that says what is mis
 
 - **WHEN** an entry names a started unit, and the run makes a new proposal
 - **THEN** the proposal's reasons as the store keeps them hold the sentence, and the proposal touches the unit in nothing
+
+### Requirement: Each answer of a person ends as a rule or as why it needs none
+
+The check SHALL read `answered` where `plan.json` in its `work`, `answers.json` or `settled.json` gives it: each question of the run that a person answered, with its `repository`, `question` and `answer`, and either `rule`, a claim that Boom holds by its version, or `why`, the line that says why it needs none.
+
+#### Scenario: An answer of each kind
+
+- **WHEN** `plan.json` gives one answer with a `rule` that Boom holds and one with a `why`
+- **THEN** the check takes both
+
+### Requirement: The check refuses an answer that ends as nothing
+
+The check SHALL refuse an entry of `answered` with both `rule` and `why` or neither, one whose rule Boom does not give, a question given twice in one repository, a repository in which nothing is due, and a text that is empty, over more than one line or longer than 300 characters. In `plan.json` that is a refusal of the file. In `answers.json` and `settled.json` it is a clash `unreadable` that names no question.
+
+#### Scenario: An answer that ends as nothing
+
+- **WHEN** an entry of `answered` in `plan.json` has no `rule` and no `why`
+- **THEN** `refused.json` names its question and asks for one of the two, and the store holds nothing new
+
+### Requirement: The settled list of answers stands in place of the first
+
+Where a run has a `settled.json`, its `answered` SHALL take the place of the one in `answers.json`, also where it gives none.
+
+#### Scenario: A list that is mended
+
+- **WHEN** an entry in `answers.json` has neither, and `settled.json` gives the same question with a `why`
+- **THEN** the run first clashes, and then proposes and says the answer with that line
+
+### Requirement: A run says what became of each answer, and later runs are given it
+
+`rollway planning change` SHALL say each entry of `answered` in one line, with its question, its answer, and the rule or why it needs none. `planned.json` SHALL give them in `answered`, and so SHALL a new proposal, as a reason `signal` whose link is `Answered: <that line>`. Work that joins a waiting proposal adds no reason to it. `given.md` SHALL hold each such line that a proposal on a due repository keeps, once, whatever became of the proposal.
+
+#### Scenario: Two answers in a new proposal
+
+- **WHEN** a run gives one answer with a rule and one with a `why`, and makes a new proposal
+- **THEN** its words give both, and `given.md` of the next run on the repository holds both lines
 
 ### Requirement: The session's file says where each unit goes and why
 

@@ -34,6 +34,20 @@
         "rule": "...@...",
         "missing": "Which tax a customer in another country pays: no rule says it."
       }
+    ],
+    "answered": [
+      {
+        "repository": "shop",
+        "question": "Can a customer pay an invoice in parts?",
+        "answer": "Only the whole.",
+        "rule": "an-invoice-is-paid-in-one-payment@0123456789ab"
+      },
+      {
+        "repository": "shop",
+        "question": "Which bank account do customers pay into?",
+        "answer": "The one at the harbour branch.",
+        "why": "It names the account of this one page."
+      }
     ]
   },
   "plan": {

@@ -50,6 +50,7 @@ use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::{Ledger, Told};
 use crate::pages::{self, labelled};
 use crate::passed;
+use crate::planning::answered::ANSWERED;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
 
@@ -358,11 +359,15 @@ fn head<'a>(
 
 /// Why a proposal is due, in words.
 fn due(reasons: &[Reason]) -> String {
+    let reasons: Vec<&Reason> = reasons
+        .iter()
+        .filter(|reason| answered(reason).is_none())
+        .collect();
     if reasons.is_empty() {
         return "no reason given".to_owned();
     }
     reasons
-        .iter()
+        .into_iter()
         .map(|reason| match &reason.link {
             Some(link) => format!("{}, {link}", reason.why),
             None => reason.why.clone(),
@@ -383,6 +388,18 @@ fn unversioned(claim: &str) -> &str {
 /// has started, and whose words no proposal changes.
 pub(crate) const MISSING_FOR: &str = "Missing for ";
 
+/// What `reason` says that a person answered the proposal's run, with what
+/// became of the answer, or none.
+fn answered(reason: &Reason) -> Option<&str> {
+    reason.link.as_deref()?.strip_prefix(ANSWERED)
+}
+
+/// Whether `reason` says why a proposal is due, and not what a unit lacks or
+/// what a person answered.
+fn is_cause(reason: &Reason) -> bool {
+    lacks(reason).is_none() && answered(reason).is_none()
+}
+
 /// What `reason` says that a started unit lacks, or none.
 fn lacks(reason: &Reason) -> Option<&str> {
     reason.link.as_deref()?.strip_prefix(MISSING_FOR)
@@ -392,7 +409,7 @@ fn lacks(reason: &Reason) -> Option<&str> {
 /// reason is given.
 fn because(reasons: &[Reason]) -> Option<String> {
     let mut said: Vec<String> = Vec::new();
-    for reason in reasons.iter().filter(|reason| lacks(reason).is_none()) {
+    for reason in reasons.iter().filter(|reason| is_cause(reason)) {
         let words = match reason.why.as_str() {
             "asked" => "you asked".to_owned(),
             "not-holding" => "a claim does not hold yet".to_owned(),
@@ -425,7 +442,7 @@ fn why(reasons: &[Reason]) -> Option<String> {
             None => words,
         }
     };
-    let reasons = reasons.iter().filter(|reason| lacks(reason).is_none());
+    let reasons = reasons.iter().filter(|reason| is_cause(reason));
     let said: Vec<String> = reasons.map(said).collect();
     (!said.is_empty()).then(|| said.join("; "))
 }
@@ -545,6 +562,9 @@ pub fn drawn(
     }
     for intent in &serves {
         text.push_str(&purpose_line(intent, look));
+    }
+    for says in columns.reasons.iter().filter_map(answered) {
+        text.push_str(&labelled("answered: ", says));
     }
     put(&mut page, &text);
     for lacks in columns.reasons.iter().filter_map(lacks) {

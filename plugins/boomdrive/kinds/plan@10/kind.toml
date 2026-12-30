@@ -25,6 +25,9 @@
 # that line. A new bolt's name has five words at most, so that a list and a branch
 # show it whole. It is for the Rollway that reads the first line of a goal as its
 # title. The flume that runs it takes a set of questions, `flume needs --set`.
+# Each answer that a person gives an agent of it ends as a rule that the agent
+# proposes in Boom, or as one line that says why it needs none
+# (each-answer-given-to-a-unit-becomes-a-claim-or-a-line-that-says-why-not).
 #
 # Each of its agents lists what it starts with, as `context`: the goals, the rules
 # of the repository, the intent and the brief, in that order, since each plans

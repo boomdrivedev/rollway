@@ -440,6 +440,17 @@ const ANSWER_FIELDS: [&str; 10] = [
     "answers[].units[].waits",
 ];
 
+/// What version 10 has an agent say of each answer that a person gave it, under
+/// the field `answered` of its file.
+const ANSWERED_FIELDS: [&str; 6] = [
+    "answered",
+    "answered[].repository",
+    "answered[].question",
+    "answered[].answer",
+    "answered[].rule",
+    "answered[].why",
+];
+
 /// Each field of `value` by its path, `[]` for the items of a list.
 fn fields(value: &serde_json::Value, at: &str, found: &mut BTreeSet<String>) {
     match value {
@@ -489,7 +500,7 @@ fn what_version_4_writes_is_read_by_the_rollway_of_version_3() {
 }
 
 /// Each example answer of the two prompts of versions 9 and 10 that answer packets holds no
-/// field but those of the versions before and `change`; one of each prompt is an
+/// field but those of the versions before, `change` and version 10's `answered`; one of each prompt is an
 /// amend of a started unit with its words and its change; and `settle` is told of
 /// the clash of a started unit.
 #[test]
@@ -514,7 +525,9 @@ fn what_versions_9_and_10_say_of_a_started_unit() {
         let mut found = BTreeSet::new();
         fields(&shown, "", &mut found);
         let is_known = |field: &&String| {
-            known.contains(&field.as_str()) || ANSWER_FIELDS.contains(&field.as_str())
+            known.contains(&field.as_str())
+                || ANSWER_FIELDS.contains(&field.as_str())
+                || file.starts_with("plan@10") && ANSWERED_FIELDS.contains(&field.as_str())
         };
         let unknown: Vec<_> = found.iter().filter(|field| !is_known(field)).collect();
         assert!(unknown.is_empty(), "{file} holds {unknown:?}");
@@ -555,7 +568,7 @@ fn texts<'a>(value: &'a serde_json::Value, names: &[&str], found: &mut Vec<&'a s
 
 /// Each unit's words and each new bolt's goal that version 10 shows an agent open
 /// with a title: a line of at most 72 characters with no full stop, an empty line,
-/// and words under it. Its plan holds no field but those of version 4's and `begun`.
+/// and words under it. Its plan holds no field but those of version 4's, `begun` and `answered`.
 #[test]
 fn what_version_10_shows_opens_with_a_title() {
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
@@ -579,7 +592,30 @@ fn what_version_10_shows_opens_with_a_title() {
             let mut held = BTreeSet::new();
             fields(&shown, "", &mut held);
             held.retain(|field| !PLAN_FIELDS.contains(&field.as_str()));
-            assert_eq!(held, BTreeSet::from(["plan.begun".to_owned()]));
+            let answered = ANSWERED_FIELDS.map(|field| format!("work.{field}"));
+            let known = answered.into_iter().chain(["plan.begun".to_owned()]);
+            assert_eq!(held, known.collect::<BTreeSet<_>>());
+        }
+    }
+}
+
+/// Each file of version 10 shows an answer that ended as a rule and one that ended as
+/// why it needs none, and no answer that has both or neither.
+#[test]
+fn what_version_10_shows_of_an_answer() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/examples");
+    for (file, list) in [
+        ("plan@10-plan.json", "/work/answered"),
+        ("plan@10-answers.json", "/answered"),
+        ("plan@10-settled.json", "/answered"),
+    ] {
+        let text = std::fs::read_to_string(path.join(file)).unwrap();
+        let shown: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let shown = shown.pointer(list).unwrap().as_array().unwrap();
+        let rules = shown.iter().filter(|one| one.get("rule").is_some()).count();
+        assert_eq!((rules, shown.len()), (1, 2), "{file}");
+        for one in shown {
+            assert_ne!(one.get("rule").is_some(), one.get("why").is_some(), "{one}");
         }
     }
 }

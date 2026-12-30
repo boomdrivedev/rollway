@@ -9,6 +9,7 @@ use rollway_brief::Brief;
 use serde::{Deserialize, Serialize};
 use weir_terminal::{Page, Weight};
 
+use super::answered::Answered;
 use super::answers::{Checked, Placement};
 use super::change::{Becomes, PlanFile};
 use super::find::{Due, Held};
@@ -57,6 +58,10 @@ pub struct Planned {
     /// nothing of it. Its rules wait for another run.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
+    /// Each question of the run that a person answered, with the rule proposed
+    /// from the answer or why it needs none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answered: Vec<Answered>,
 }
 
 /// A started unit that the run kept or amended, by its name.
@@ -519,7 +524,9 @@ impl Planned {
                 add(Weight::Plain, 2, &intents);
             }
         }
+        let answered = self.answered.iter().map(|one| (2, one.says()));
         for (heading, lines) in [
+            ("What became of your answers:", answered.collect()),
             ("Why the plan is so:", why),
             ("Told to work that has begun:", self.of_amended()),
             ("Left for another run:", left.collect()),

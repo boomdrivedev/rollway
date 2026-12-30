@@ -385,6 +385,7 @@ async fn made(
                     kept.contains(says.trim_matches('"'))
                 };
                 planned.untold.retain(|one| !is_kept(&one.says));
+                planned.answered.retain(|one| !is_kept(&one.says()));
                 if let Some(mut words) = planned.page() {
                     words.blank();
                     sheet.first(words);

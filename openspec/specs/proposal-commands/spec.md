@@ -340,6 +340,15 @@ Where a proposal's reason has a link that begins `Missing for `, a sheet SHALL g
 - **WHEN** a proposal whose reasons and whose units' words say what is missing is shown, with `--full` and without it, and the run that made it has no files left
 - **THEN** both sheets give each missing thing, and the JSON holds it
 
+### Requirement: What a person answered stands on the sheet
+
+Where a proposal's reason has a link that begins `Answered: `, a sheet SHALL give it on a line of its own above the repositories, as `answered:` with the question, the answer, and its rule or why it needs none, and not among the words of why the plan is asked for. The list of proposals SHALL leave it out.
+
+#### Scenario: A proposal of a run that asked
+
+- **WHEN** a proposal whose reasons hold two answers is shown, with `--full` and without it
+- **THEN** both sheets give both lines, and neither says that a signal came in
+
 ### Requirement: A changed unit says what changes
 
 For a unit that a proposal changes, a sheet SHALL say what differs from the unit as the plan holds it: the rules that it keeps more, no more or at a new version, its words, what is missing, its kind, its points and what it comes after. The sheet's JSON SHALL give the same as the unit's `changed`.
