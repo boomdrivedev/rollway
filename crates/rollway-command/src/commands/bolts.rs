@@ -505,6 +505,17 @@ impl Bolts {
         self.refused.insert(bolt.bolt.clone(), change);
     }
 
+    /// Does nothing more of `bolt` in this pass, whose place ended, or whose
+    /// launch flume refused, and whose end is not in the plan because of `why`.
+    /// `drop` is the command that drops it, where no later pass records the end.
+    pub(super) fn not_ended(&mut self, bolt: &Bolt, why: String, drop: Option<String>) {
+        let change = Change {
+            drop_command: drop,
+            ..change_of(bolt, What::NotRecorded).with_words(why)
+        };
+        self.refused.insert(bolt.bolt.clone(), change);
+    }
+
     /// Asks flume for the merge of `bolt` by `ask`, which Rollway's store
     /// holds: by its number and at its head, or, where flume takes no ask by
     /// a number, by a retry of the submission.

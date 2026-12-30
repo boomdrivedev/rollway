@@ -38,11 +38,11 @@ use std::path::{Path, PathBuf};
 use livestore_schema::Event as _;
 use rollway_rules::act::WorkType;
 use rollway_rules::records::{
-    base, ended_unit, unread_unit, End, Fact, Places, Record, Started, UnitEnd,
+    base, ended_unit, unread_unit, End, Fact, OfLaunch, Places, Record, Started, UnitEnd,
 };
 use rollway_rules::{
     due, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace, BoltStage, Due,
-    Serves, Standing, Unit, UnitState,
+    Serves, Standing, TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -50,8 +50,8 @@ use weir_resident::children::Run;
 use super::amendments::{self, Judged};
 use super::back;
 use super::bolts::{
-    approval_awaited, cancel_of, change_of, next_ask, started_from, taken_back, Bolts, Numbered,
-    OfMerge,
+    approval_awaited, cancel_of, change_of, drops, next_ask, started_from, taken_back, Bolts,
+    Numbered, OfMerge,
 };
 use super::follow::{not_given, Change, What, SLOW_WORK};
 use super::plan::state_words;
@@ -247,13 +247,18 @@ pub(super) async fn pass(
     plan.refused = refused.map_err(Refused::Words)?;
     plan.amended();
 
+    plan.end_bolts(host, bolts, &mut pass).await;
     let closes = bolts.closes(&plan.standing, &plan.runs);
     let closes: Vec<_> = closes
         .into_iter()
         .map(|(bolt, close)| (bolt.clone(), close))
         .collect();
     for (bolt, close) in closes {
-        let closed = match plan.closed(close) {
+        let close = UnitRun {
+            name: v1::BoltClosed::NAME,
+            args: close,
+        };
+        let closed = match plan.moves_bolt(&bolt.bolt, close) {
             Ok(event) => host
                 .store
                 .write(&event)
@@ -378,6 +383,7 @@ pub(super) async fn pass(
                     Ok(_) => pass.wrote(taken),
                     Err(error) => pass.lost(taken, &words_of(error)),
                 }
+                plan.end_bolts(host, bolts, &mut pass).await;
             }
             // Each start is in the plan already, so this is of no unit.
             Err(why) => {
@@ -488,6 +494,15 @@ async fn start_bolts(
                     stage: BoltStage::BranchCreated,
                     head_commit: None,
                 });
+            }
+            Err(why) if why.is_refusal => {
+                let (bolt, started) = (bolt.clone(), started.clone());
+                let end = refusal(why.words, moment((host.clock)()));
+                let ended = plan.end_bolt(host, &bolt, &started, TryEnd::Refused, None, &end);
+                match ended.await {
+                    Ok(()) => pass.events += 1,
+                    Err(why) => bolts.not_ended(&bolt, format!("{why}{ASKS_AGAIN}"), None),
+                }
             }
             Err(why) => bolts.not_started(bolt, &why.words),
         }
@@ -888,8 +903,6 @@ impl Plan {
     /// branch, by the end `end` of flume's record `number`, or by a refusal
     /// that flume holds no record of
     /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
-    /// flume's words are cleaned here, so that the store takes each end and the
-    /// plan in memory says the same. A reason of no characters is no words.
     fn finished(
         &self,
         unit: &Unit,
@@ -903,21 +916,61 @@ impl Plan {
             let attempt = self.standing.tries(&unit.id).len() + 1;
             launch_id(&self.drive, WorkType::Unit, &unit.id, attempt)
         });
-        let words = end.reason.as_deref().map(flume::recorded);
-        UnitRun {
-            name: v1::WorkAttemptFinished::NAME,
-            args: json!({
-                "work": {"type": "unit", "id": unit.id},
-                "launch": launch,
-                "outcome": outcome.into(),
-                "branch": null,
-                "revision": null,
-                "words": words.filter(|words| !words.is_empty()),
-                "head": end.head,
-                "seq": number.into(),
-                "at": end.ended_at,
-            }),
+        finished((WorkType::Unit, &unit.id), &launch, outcome, number, end)
+    }
+
+    /// Writes the end of the launch of each bolt that flume's store holds ended
+    /// with nothing merged, each in a write of its own, so that one which the
+    /// store does not take loses no other. A bolt whose end the plan cannot hold,
+    /// or does not hold yet, is named in `bolts` with why.
+    async fn end_bolts(&mut self, host: &Host, bolts: &mut Bolts, pass: &mut Pass) {
+        for (id, started) in self.runs.bolts.clone() {
+            let Some(bolt) = self.standing.plan.bolt(&id).cloned() else {
+                continue;
+            };
+            let launch = started.launch.as_deref().unwrap_or_default();
+            let ended = match bolts.places.of_launch(launch) {
+                OfLaunch::CameBack {
+                    outcome,
+                    number,
+                    end,
+                } => {
+                    let ended = self.end_bolt(host, &bolt, &started, outcome, Some(number), end);
+                    ended.await.map_err(|why| (format!("{why}{NEXT}"), None))
+                }
+                OfLaunch::Other { why, .. } => Err((
+                    format!("{why}; it stays started and nothing of it goes on"),
+                    Some(drops(&bolt, host.store.named())),
+                )),
+                _ => continue,
+            };
+            match ended {
+                Ok(()) => pass.events += 1,
+                Err((why, drop)) => bolts.not_ended(&bolt, why, drop),
+            }
         }
+    }
+
+    /// Writes the end `end` of the launch of `bolt` that `started` names, which
+    /// merged nothing, by flume's record `number` or by its refusal of the
+    /// launch, and only then moves the plan by it; or says why the store did not
+    /// take it
+    /// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+    async fn end_bolt(
+        &mut self,
+        host: &Host,
+        bolt: &Bolt,
+        started: &Started,
+        outcome: TryEnd,
+        number: Option<i64>,
+        end: &End,
+    ) -> Result<(), String> {
+        let launch = started.launch.as_deref().unwrap_or_default();
+        let work = (WorkType::Bolt, bolt.bolt.as_str());
+        let run = finished(work, launch, json!(outcome), number, end);
+        let event = Event::write(run.name, run.args.clone()).map_err(|why| why.to_string())?;
+        host.store.write(&event).await.map_err(words_of)?;
+        self.moves_bolt(&bolt.bolt, run).map(|_| ())
     }
 
     /// Ends the launch of the unit `named`, which flume refused in `words`, at
@@ -937,13 +990,7 @@ impl Plan {
         let Some(unit) = self.standing.plan.unit(&named.unit) else {
             return;
         };
-        let end = End {
-            outcome: "refused".to_owned(),
-            commit: None,
-            ended_at: at.to_owned(),
-            reason: Some(words),
-            head: None,
-        };
+        let end = refusal(words, at.to_owned());
         let run = self.finished(unit, "refused", None, &end);
         match self.written(host, run).await {
             Ok(written) => {
@@ -1017,13 +1064,13 @@ impl Plan {
         Ok((event, state))
     }
 
-    /// The event of the close of a bolt, whose arguments are `close`, judged
-    /// by the rules over the plan, which it moves, or why it is refused.
-    fn closed(&mut self, close: Value) -> Result<Event, String> {
-        let name = v1::BoltClosed::NAME;
-        let event = Event::write(name, close.clone()).map_err(|why| why.to_string())?;
-        let act = Act::from_event(name, close).map_err(|why| format!("{why:?}"))?;
+    /// The event of `run`, which ends the start of the bolt `id`, judged by the
+    /// rules over the plan, which it moves, or why it is refused.
+    fn moves_bolt(&mut self, id: &str, run: UnitRun) -> Result<Event, String> {
+        let event = Event::write(run.name, run.args.clone()).map_err(|why| why.to_string())?;
+        let act = Act::from_event(run.name, run.args).map_err(|why| format!("{why:?}"))?;
         judge(&mut self.standing, &act).map_err(|refusal| refusal.words)?;
+        self.runs.bolts.remove(id);
         Ok(event)
     }
 
@@ -1292,6 +1339,45 @@ impl Plan {
 struct UnitRun {
     name: &'static str,
     args: Value,
+}
+
+/// The end `end` of the launch `launch` of the work `kind` and `id` that merged
+/// nothing, by flume's record `number`, or by a refusal that flume holds no record
+/// of. flume's words are cleaned here, so that the store takes each end and the
+/// plan in memory says the same. A reason of no characters is no words.
+fn finished(
+    (kind, id): (WorkType, &str),
+    launch: &str,
+    outcome: impl Into<Value>,
+    number: impl Into<Option<i64>>,
+    end: &End,
+) -> UnitRun {
+    let words = end.reason.as_deref().map(flume::recorded);
+    UnitRun {
+        name: v1::WorkAttemptFinished::NAME,
+        args: json!({
+            "work": {"type": kind, "id": id},
+            "launch": launch,
+            "outcome": outcome.into(),
+            "branch": null,
+            "revision": null,
+            "words": words.filter(|words| !words.is_empty()),
+            "head": end.head,
+            "seq": number.into(),
+            "at": end.ended_at,
+        }),
+    }
+}
+
+/// The end of a launch that flume refused in `words`, at the moment `at`.
+fn refusal(words: String, at: String) -> End {
+    End {
+        outcome: "refused".to_owned(),
+        commit: None,
+        ended_at: at,
+        reason: Some(words),
+        head: None,
+    }
 }
 
 /// What Rollway asks of flume to run `unit`, by the launch and from the branch
@@ -3415,6 +3501,7 @@ mod of_bolts {
         starts_bolt, took, Flume, Looking, Meanwhile, CLONE,
     };
     use super::*;
+    use crate::commands::follow::world::World;
     use crate::commands::support::{
         self, approved, events, id, made_bolt, removal, unit, CLAIM, OTHER, PLACE,
     };
@@ -3714,6 +3801,233 @@ mod of_bolts {
             assert_eq!(the_change(&answer), ("started", ""));
             assert_eq!(flume.asked()[2], "launch the-bolt");
             assert_eq!(count_of(&kit).await, (1, 0));
+        });
+    }
+
+    /// The host over the plan of [`one_unit`], and a flume that goes on as its
+    /// places do.
+    async fn of_a_world(kit: &Kit) -> (Host, World) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        host.run = Box::new(world.clone());
+        one_unit(&host).await;
+        (host, world)
+    }
+
+    /// The one end of a bolt's try that the log holds.
+    async fn the_end(kit: &Kit) -> Value {
+        let ends = written(kit).await.into_iter();
+        let ends = ends.filter(|(name, args)| {
+            name == "v1.WorkAttemptFinished" && args["work"]["type"] == "bolt"
+        });
+        let ends: Vec<Value> = ends.map(|(_, args)| args).collect();
+        let [end] = &ends[..] else { panic!("{ends:?}") };
+        end.clone()
+    }
+
+    /// A bolt whose place is dropped comes back at the next pass, by flume's
+    /// record, and no later pass starts it again or ends it twice.
+    #[test]
+    fn a_bolts_place_that_is_dropped() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = of_a_world(&kit).await;
+            run(&mut host, None).await.unwrap();
+            let place = "bolt--the-bolt";
+            world.0.lock().unwrap().end(place, "dropped", None);
+            for _ in 0..2 {
+                run(&mut host, None).await.unwrap();
+                let bolt = held(&host).await;
+                assert_eq!((bolt.started, bolt.came_back), (false, true));
+                assert_eq!(count_of(&kit).await, (1, 1));
+                assert_eq!(world.launched(), [place, "change--first"]);
+            }
+            let end = json!({
+                "work": {"type": "bolt", "id": id(0xb1)},
+                "launch": launch_of_bolt(1, 1),
+                "outcome": "dropped", "branch": null, "revision": null,
+                "words": null, "head": null, "seq": 3,
+                "at": "2026-12-12T11:00:03Z",
+            });
+            assert_eq!(the_end(&kit).await, end);
+        });
+    }
+
+    /// flume refuses the launch of one bolt: it comes back with flume's words, no
+    /// unit of it starts, and the bolt beside it and that one's unit start.
+    #[test]
+    fn a_bolts_launch_that_flume_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = host(&kit);
+            let bolts = [
+                made_bolt(&id(0xb1), "the-bolt"),
+                made_bolt(&id(0xb2), "other"),
+            ];
+            let units = [
+                unit(&id(0xc1), Some(&id(0xb1)), "first", &[]),
+                unit(&id(0xc2), Some(&id(0xb2)), "second", &[]),
+            ];
+            approved(&host, id(0xa1), &bolts, &units).await;
+            flume.holds(0, 5, &[]);
+            flume.clones(Some(CLONE));
+            // Asked for each bolt.
+            flume.binds("main");
+            flume.binds("main");
+            let why = "the branch bolt/the-bolt stands already";
+            flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), refused(why));
+            flume.launch_bolt(("other", "main"), &launch_of_bolt(2, 1), took(OTHER));
+            let brief = brief_of(2, "second", "other");
+            let of = ("second", "change", "bolt/other");
+            flume.launch(of, &[CLAIM], &brief, &launch_of_unit(2, 1), took(PLACE));
+            flume.holds(5, 5, &[]);
+            let answer = run(&mut host, None).await.unwrap();
+            let launches = flume.asked().into_iter();
+            let launches: Vec<String> = launches
+                .filter(|each| each.starts_with("launch "))
+                .collect();
+            assert_eq!(launches.len(), 3, "{launches:?}");
+            assert!(
+                !launches.contains(&"launch first".to_owned()),
+                "{launches:?}"
+            );
+            assert_eq!(answer.json["started"][0]["name"], "second");
+            let end = the_end(&kit).await;
+            assert_eq!(
+                (
+                    &end["launch"],
+                    &end["outcome"],
+                    &end["words"],
+                    &end["seq"],
+                    &end["at"]
+                ),
+                (
+                    &json!(launch_of_bolt(1, 1)),
+                    &json!("refused"),
+                    &json!(why),
+                    &Value::Null,
+                    &json!(support::NOW)
+                )
+            );
+            assert!(held(&host).await.came_back);
+        });
+    }
+
+    #[test]
+    fn a_refusal_of_a_bolt_with_a_path_in_its_words() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            let why = "the clone at /Users/ada/code/atlas is gone";
+            flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), refused(why));
+            run(&mut host, None).await.unwrap();
+            assert_eq!(the_end(&kit).await["words"], "the clone at <path> is gone");
+            let (standing, _) = host.store.read().await.unwrap();
+            let last = standing.bolt_came_back(&id(0xb1)).unwrap();
+            assert_eq!(last.words.as_deref(), Some("the clone at <path> is gone"));
+        });
+    }
+
+    /// A place launched by hand under the bolt's name is not the bolt's: flume
+    /// refuses the bolt's own launch for it, the bolt comes back with flume's
+    /// words, and what then becomes of the place changes nothing.
+    #[test]
+    fn a_bolts_place_launched_by_hand() {
+        for outcome in ["landed", "dropped"] {
+            kit::run(Setup::default(), move |kit| async move {
+                let by_hand = launched(2, OTHER, "the-bolt", "rollway/bolt@1", "main");
+                let (mut host, flume) = planned(&kit, std::slice::from_ref(&by_hand)).await;
+                let why = format!("the place bolt--the-bolt stands already as {OTHER}");
+                flume.launch_bolt(("the-bolt", "main"), &launch_of_bolt(1, 1), refused(&why));
+                run(&mut host, None).await.unwrap();
+                assert_eq!(the_end(&kit).await["words"], why);
+
+                let flume = next(&mut host);
+                let mut end = landed(6, OTHER);
+                end["end"]["outcome"] = json!(outcome);
+                flume.holds(0, 6, &[by_hand, end]);
+                run(&mut host, None).await.unwrap();
+                assert_eq!(flume.asked(), ["launches 0"]);
+                assert_eq!(count_of(&kit).await, (1, 1));
+                let bolt = held(&host).await;
+                assert!(bolt.is_open() && bolt.came_back);
+            });
+        }
+    }
+
+    /// The bolt's place landed and its end names no commit, which the plan cannot
+    /// hold: each pass says so with the command that drops the bolt, and nothing
+    /// of the bolt is due.
+    #[test]
+    fn a_bolts_landing_with_no_commit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = planned(&kit, &[]).await;
+            starts_bolt(&host, 1, 1).await;
+            let mut end = landed(4, OTHER);
+            end["end"]["commit"] = Value::Null;
+            let records = [its_launch(3, OTHER, &launch_of_bolt(1, 1)), end];
+            for _ in 0..2 {
+                let flume = next(&mut host);
+                flume.holds(0, 5, &records);
+                let answer = run(&mut host, None).await.unwrap();
+                let (change, words) = the_change(&answer);
+                assert_eq!(change, "not_recorded");
+                let why = "its place landed, and the end names no commit";
+                assert!(words.starts_with(why), "{words}");
+                let drop = "rollway drop --bolt the-bolt --repository boomdrivedev/rollway";
+                assert_eq!(answer.json["bolts"][0]["drop_command"], drop);
+                assert_eq!(flume.asked(), ["launches 0"]);
+                assert_eq!(count_of(&kit).await, (1, 0));
+            }
+        });
+    }
+
+    /// The end of a bolt's launch that the store does not take, of a dropped place
+    /// and of a refused launch: the bolt is named as not recorded, nothing of
+    /// it is due, and no other end is lost.
+    #[test]
+    fn a_bolts_end_that_the_store_does_not_take() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = planned(&kit, &[]).await;
+            starts_bolt(&host, 1, 1).await;
+            let end = json!({"number": 4, "place": OTHER, "end": {
+                "outcome": "dropped", "commit": null, "head": "no commit",
+                "ended_at": "2026-12-12T11:00:00Z",
+            }});
+            let records = [its_launch(3, OTHER, &launch_of_bolt(1, 1)), end];
+            for _ in 0..2 {
+                let flume = next(&mut host);
+                flume.holds(0, 5, &records);
+                let answer = run(&mut host, None).await.unwrap();
+                let (change, words) = the_change(&answer);
+                assert_eq!(change, "not_recorded");
+                assert!(words.ends_with(NEXT), "{words}");
+                assert_eq!(flume.asked(), ["launches 0"]);
+                assert_eq!(count_of(&kit).await, (1, 0));
+            }
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, flume) = planned(&kit, &[]).await;
+            starts_bolt(&host, 1, 1).await;
+            let launch = launch_of_bolt(1, 1);
+            flume.launch_bolt(("the-bolt", "main"), &launch, refused("Flume's words."));
+            // Another command ends the same launch while flume is asked for it.
+            let end = json!({
+                "work": {"type": "bolt", "id": id(0xb1)}, "launch": launch,
+                "outcome": "refused", "words": "Another command's words.",
+                "branch": null, "revision": null, "head": null, "seq": null,
+                "at": support::NOW,
+            });
+            let end = Event::write(v1::WorkAttemptFinished::NAME, end).unwrap();
+            host.run = Box::new(Meanwhile {
+                flume: flume.0.clone(),
+                folders: folders(&kit),
+                at: "launch",
+                event: Mutex::new(Some(end)),
+            });
+            let answer = run(&mut host, None).await.unwrap();
+            let (change, words) = the_change(&answer);
+            assert_eq!(change, "not_recorded");
+            assert!(words.ends_with(ASKS_AGAIN), "{words}");
+            assert_eq!(answer.json["started"], json!([]));
+            assert_eq!(the_end(&kit).await["words"], "Another command's words.");
         });
     }
 
