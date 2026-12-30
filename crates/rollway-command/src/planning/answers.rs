@@ -18,7 +18,7 @@ use super::change::{is_name, over};
 use super::commit::{path, ANSWERS, SETTLED};
 use super::kinds::why_left_out;
 use super::open::{BoltStands, OpenPlan};
-use super::walk::{record_name, Ask, BackPart, Question, Questions};
+use super::walk::{record_name, Ask, BackPart, ChangedRule, Question, Questions};
 
 /// An answer to a question that asks where a claim's unit goes.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -39,8 +39,8 @@ struct Place {
     waits: Vec<String>,
 }
 
-/// An answer to a question that asks what becomes of a queued unit on
-/// another version, as it is written.
+/// An answer to a question that asks what becomes of a unit on another
+/// version, as it is written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct GivenVersion {
@@ -49,6 +49,9 @@ struct GivenVersion {
     answer: String,
     #[serde(default)]
     words: Option<String>,
+    /// For a unit that has started, what its agent is to change.
+    #[serde(default)]
+    change: Option<String>,
     #[serde(default)]
     units: Option<Vec<Part>>,
     #[serde(default)]
@@ -76,11 +79,16 @@ struct Part {
     waits: Vec<String>,
 }
 
-/// What becomes of a queued unit on another version.
+/// What becomes of a unit on another version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Version {
     Keep,
-    Amend(String),
+    Amend {
+        words: String,
+        /// For a unit that has started, what its agent is to change; none in an
+        /// answer of `rollway/plan@8`, whose prompt asks for none.
+        change: Option<String>,
+    },
     Split(Vec<Part>),
     /// With why the new version leaves the unit nothing to do; none in an
     /// answer of versions 1 and 2, whose prompts ask for none.
@@ -169,6 +177,9 @@ pub enum Kind {
     /// A change that crosses a context's edge, which the larger model
     /// answers.
     CrossesContext,
+    /// A split, a cancel or a move of a unit that has started, on which a
+    /// member decides.
+    UnitStarted,
     /// An act that Rollway's rules, its schema or its store refuse.
     Refused,
 }
@@ -240,6 +251,24 @@ pub struct Touched {
     pub question: u32,
 }
 
+/// A started unit that an answer keeps or amends. The plan holds it as it did,
+/// and its agent gets an amendment.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToAmend {
+    /// The unit, by its id.
+    pub unit: String,
+    pub name: String,
+    /// The launch of the attempt that the question asked of.
+    pub launch: String,
+    /// Each changed rule, with the version that the unit rests on.
+    pub rules: Vec<ChangedRule>,
+    /// Its new words, or none where the answer keeps it.
+    pub words: Option<String>,
+    /// What its agent is to change, where the answer says it.
+    pub change: Option<String>,
+    pub question: u32,
+}
+
 /// A queued unit that an answer puts into another bolt. It is among the
 /// amended ones too, with its claims and its words.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -280,6 +309,8 @@ pub struct Work {
     pub units: Vec<NewUnit>,
     /// Each amended unit, with its new words, and each kept one, with its own.
     pub amended: Vec<(Touched, String)>,
+    /// Each started unit that is kept or amended, for which no proposal is.
+    pub to_amend: Vec<ToAmend>,
     /// Where each amended or kept unit goes that leaves its bolt.
     pub moved: Vec<Moved>,
     /// Each unit that a note asks to move and that has begun.
@@ -298,7 +329,8 @@ pub struct Work {
 }
 
 impl Work {
-    /// Whether the answers ask for nothing in the repository.
+    /// Whether the answers ask for nothing of the repository's plan. An
+    /// amendment of a started unit changes nothing there.
     pub fn is_empty(&self) -> bool {
         self.bolts.is_empty()
             && self.units.is_empty()
@@ -329,6 +361,7 @@ impl Work {
         }
         self.units.extend(packets.units);
         self.amended.extend(packets.amended);
+        self.to_amend.extend(packets.to_amend);
         self.moved.extend(packets.moved);
         self.begun.extend(packets.begun);
         let cancelled = packets.cancelled.iter().map(|(touched, _)| touched);
@@ -412,6 +445,7 @@ struct Drafted {
     bolts: Vec<NewBolt>,
     units: Vec<Draft>,
     amended: Vec<(Touched, String)>,
+    to_amend: Vec<ToAmend>,
     moved: Vec<DraftMove>,
     begun: Vec<Begun>,
     split: Vec<Touched>,
@@ -432,7 +466,8 @@ struct DraftMove {
 /// settled answer in place of its question's answers, and checks them
 /// against `walked`, the questions, `brief` and `standing`.
 /// Words of a unit over `longest` characters clash, where it is given, and so
-/// does a cancel with no reason.
+/// does a cancel with no reason. The questions of `left`, by their numbers, are
+/// not asked any more, so nothing of their answers counts or clashes.
 pub fn checked(
     brief: &Brief,
     walked: &Questions,
@@ -440,9 +475,11 @@ pub fn checked(
     settled: Option<&str>,
     standing: &Standing,
     longest: Option<usize>,
+    left: &BTreeSet<u32>,
 ) -> Result<Checked, Vec<Clash>> {
     let mut clashes = Vec::new();
-    let every: Vec<u32> = walked.questions.iter().map(|q| q.question).collect();
+    let every = walked.questions.iter().map(|q| q.question);
+    let every: Vec<u32> = every.filter(|number| !left.contains(number)).collect();
     let questions: BTreeMap<u32, &Question> = walked
         .questions
         .iter()
@@ -487,8 +524,16 @@ pub fn checked(
             given.insert(question, answers);
         }
     }
+    // An answer that nobody needs clashes with nothing.
+    clashes.retain(|clash: &Clash| {
+        let mut questions = clash.questions.iter();
+        clash.questions.is_empty() || questions.any(|question| !left.contains(question))
+    });
     for question in &walked.questions {
         let number = question.question;
+        if left.contains(&number) {
+            continue;
+        }
         if let Some(why) = question
             .crosses
             .as_ref()
@@ -529,7 +574,7 @@ pub fn checked(
         let words: Vec<&String> = match answer {
             Given::Place(place) => vec![&place.words],
             Given::Version { version, .. } => match version {
-                Version::Amend(words) => vec![words],
+                Version::Amend { words, .. } => vec![words],
                 Version::Split(parts) => parts.iter().map(|part| &part.words).collect(),
                 Version::Move(to) => to.words.iter().collect(),
                 Version::Keep | Version::Cancel(_) => Vec::new(),
@@ -697,7 +742,7 @@ fn read_file(
             ));
             continue;
         };
-        match read_answer(question.ask, answer) {
+        match read_answer(question, answer) {
             Ok(read) => given.entry(number).or_default().push(read),
             Err(why) => {
                 unreadable.insert(number);
@@ -711,9 +756,9 @@ fn read_file(
     }
 }
 
-/// The answer `answer` read in the form of the ask `ask`, or why not.
-fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
-    match ask {
+/// The answer `answer` read in the form of the ask of `question`, or why not.
+fn read_answer(question: &Question, answer: Value) -> Result<Given, String> {
+    match question.ask {
         Ask::Place => {
             let place: Place = serde_json::from_value(answer).map_err(|e| e.to_string())?;
             if place.bolt.is_none() && place.goal.is_some() {
@@ -730,11 +775,17 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
             if (given.bolt.is_some() || given.goal.is_some()) && !is_move {
                 return Err("only a move gives a bolt and a goal".to_owned());
             }
+            if given.change.is_some() && !(question.begun && given.answer == "amend") {
+                return Err("only an amend of a unit that has started gives a change".to_owned());
+            }
             let begun = given.begun;
             let version = match (given.answer.as_str(), given.words, given.units) {
                 ("keep", None, None) => Version::Keep,
                 ("cancel", None, None) => Version::Cancel(given.why),
-                ("amend", Some(words), None) => Version::Amend(words),
+                ("amend", Some(words), None) => Version::Amend {
+                    words,
+                    change: given.change,
+                },
                 ("split", None, Some(units)) if !units.is_empty() => Version::Split(units),
                 ("move", words, None) => {
                     let Some(bolt) = given.bolt else {
@@ -778,8 +829,9 @@ fn read_answer(ask: Ask, answer: Value) -> Result<Given, String> {
 }
 
 /// Each claim of `claims` that names a claim of `repository` of the brief,
-/// moved to the brief's version, and every other as it is.
-fn moved(brief: &Brief, repository: &str, claims: &[String]) -> Vec<String> {
+/// moved to the brief's version, each that a rule of `rules` took the place of
+/// moved to that rule, and every other as it is.
+fn moved(brief: &Brief, repository: &str, claims: &[String], rules: &[ChangedRule]) -> Vec<String> {
     let briefed: Vec<&String> = brief
         .repositories
         .iter()
@@ -788,10 +840,13 @@ fn moved(brief: &Brief, repository: &str, claims: &[String]) -> Vec<String> {
         .collect();
     let mut moved: Vec<String> = Vec::new();
     for claim in claims {
-        let to = briefed
-            .iter()
-            .find(|briefed| record_name(briefed) == record_name(claim))
-            .map_or_else(|| claim.clone(), |briefed| (*briefed).clone());
+        let mut same = briefed.iter();
+        let same = same.find(|briefed| record_name(briefed) == record_name(claim));
+        let by_rule = || rules.iter().find(|rule| rule.names == *claim);
+        let to = same
+            .map(|briefed| (*briefed).clone())
+            .or_else(|| by_rule().map(|rule| rule.claim.clone()))
+            .unwrap_or_else(|| claim.clone());
         if !moved.contains(&to) {
             moved.push(to);
         }
@@ -919,6 +974,14 @@ fn draft(
                 };
                 clashes.push(Clash::new(Kind::NameUnknown, [number], words));
             }
+            if question.begun {
+                let started = has_begun(named).filter(|unit| unit.state == UnitState::Started);
+                match to_amend(question, version, started) {
+                    Ok(to_amend) => work.to_amend.push(to_amend),
+                    Err(clash) => clashes.push(clash),
+                }
+                return;
+            }
             let Some(unit) = queued(standing, repository, named) else {
                 // It began after the run asked. Where it names each rule as it
                 // is due, nothing else is left of the question.
@@ -944,7 +1007,7 @@ fn draft(
             };
             let touched = Touched {
                 unit: unit.id.clone(),
-                claims: moved(brief, repository, &unit.claims),
+                claims: moved(brief, repository, &unit.claims, &question.rules),
                 question: number,
             };
             match version {
@@ -953,7 +1016,7 @@ fn draft(
                 // version 6), which asks for no card
                 // (a-changed-claim-reaches-work-in-flight-as-an-amendment).
                 Version::Keep => work.amended.push((touched, unit.words.clone())),
-                Version::Amend(words) => work.amended.push((touched, words.clone())),
+                Version::Amend { words, .. } => work.amended.push((touched, words.clone())),
                 Version::Move(to) => {
                     if let Some(goal) = &to.goal {
                         make_bolt(work, (&to.bolt, goal), number, repository, clashes);
@@ -1008,6 +1071,51 @@ fn draft(
             }
         }
     }
+}
+
+/// What the answer `version` to `question` makes of its started unit, which is
+/// `unit` in the plan, or the clash. A proposal cannot touch running work, and
+/// nothing but a member ends it, so any other answer than a keep or an amend is
+/// a member's (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+fn to_amend(question: &Question, version: &Version, unit: Option<&Unit>) -> Result<ToAmend, Clash> {
+    let (number, repository) = (question.question, &question.repository);
+    let name = question.unit.as_ref().map_or("", |unit| unit.name.as_str());
+    let (Some(unit), Some(launch)) = (unit, &question.launch) else {
+        return Err(Clash::new(
+            Kind::NameUnknown,
+            [number],
+            format!(
+                "question {number} asks of the unit {name} of {repository}, which is no started unit of {repository} now"
+            ),
+        ));
+    };
+    let (words, change) = match version {
+        Version::Keep => (None, None),
+        Version::Amend { words, change } => (Some(words.clone()), change.clone()),
+        Version::Split(_) | Version::Cancel(_) | Version::Move(_) => {
+            let does = match version {
+                Version::Split(_) => "splits",
+                Version::Cancel(_) => "cancels",
+                _ => "moves",
+            };
+            return Err(Clash::new(
+                Kind::UnitStarted,
+                [number],
+                format!(
+                    "the answer to question {number} {does} the unit {name} of {repository}, whose agent works now: keep it or amend it, or a member ends its place in Flume first"
+                ),
+            ));
+        }
+    };
+    Ok(ToAmend {
+        unit: unit.id.clone(),
+        name: unit.name.clone(),
+        launch: launch.clone(),
+        rules: question.rules.clone(),
+        words,
+        change,
+        question: number,
+    })
 }
 
 /// `waits`, sorted, each once.
@@ -1273,6 +1381,7 @@ fn resolved(
         bolts: work.bolts.clone(),
         units,
         amended: work.amended.clone(),
+        to_amend: work.to_amend.clone(),
         moved: moved_to(standing, repository, work, drafted, clashes),
         begun: work.begun.clone(),
         split: work.split.clone(),
@@ -1280,5 +1389,70 @@ fn resolved(
         named: Vec::new(),
         none: Vec::new(),
         lacks: Vec::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::Path;
+
+    use serde_json::json;
+
+    use super::*;
+
+    /// Each kind of clash. A new one does not compile until it is here.
+    fn kinds() -> Vec<Kind> {
+        let next = |kind| match kind {
+            Kind::Unreadable => Some(Kind::Unanswered),
+            Kind::Unanswered => Some(Kind::AnsweredTwice),
+            Kind::AnsweredTwice => Some(Kind::UnitDiffers),
+            Kind::UnitDiffers => Some(Kind::BoltDiffers),
+            Kind::BoltDiffers => Some(Kind::KindUnknown),
+            Kind::KindUnknown => Some(Kind::NameUnknown),
+            Kind::NameUnknown => Some(Kind::OtherRepository),
+            Kind::OtherRepository => Some(Kind::WordsTooLong),
+            Kind::WordsTooLong => Some(Kind::CrossesContext),
+            Kind::CrossesContext => Some(Kind::UnitStarted),
+            Kind::UnitStarted => Some(Kind::Refused),
+            Kind::Refused => None,
+        };
+        std::iter::successors(Some(Kind::Unreadable), |kind| next(*kind)).collect()
+    }
+
+    /// Each answer that the prompts of version 9 show reads, for a started unit
+    /// where it says what to change; and the kinds of clash that its `settle` is
+    /// told of are those that the code writes, since its agent finds none
+    /// elsewhere. The examples are files that the prompts' writers keep the
+    /// prompts equal to (no-task-reads-markdown).
+    #[test]
+    fn each_answer_that_version_9_shows_reads() {
+        let examples =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/boomdrive/tests/examples");
+        let read = |name: &str| std::fs::read_to_string(examples.join(name)).unwrap();
+        for name in ["plan@9-answers.json", "plan@9-settled.json"] {
+            let file: File = serde_json::from_str(&read(name)).unwrap();
+            let mut changes = 0;
+            for answer in file.answers {
+                let asked = json!({
+                    "question": answer["question"], "repository": "boomdrivedev/rollway",
+                    "ask": "version", "bolts": [], "units": [], "kinds": ["change"],
+                    "begun": answer.get("change").is_some(),
+                });
+                let asked: Question = serde_json::from_value(asked).unwrap();
+                let shown = answer.to_string();
+                let read = read_answer(&asked, answer);
+                let read = read.unwrap_or_else(|why| panic!("{name}: {shown}: {why}"));
+                if let Given::Version {
+                    version: Version::Amend { change, .. },
+                    ..
+                } = read
+                {
+                    changes += usize::from(change.is_some());
+                }
+            }
+            assert_eq!(changes, 1, "{name}");
+        }
+        let told: Vec<Kind> = serde_json::from_str(&read("plan@9-clashes.json")).unwrap();
+        assert_eq!(told, kinds());
     }
 }

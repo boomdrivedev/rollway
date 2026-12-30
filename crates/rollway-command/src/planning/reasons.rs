@@ -50,6 +50,47 @@ pub struct Planned {
     /// and that stays as it is, since its work has begun.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub begun: Vec<HasBegun>,
+    /// Each started unit that the run kept or amended.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amended: Vec<Amended>,
+    /// Each started unit that changed since the find, so that the run wrote
+    /// nothing of it. Its rules wait for another run.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<Left>,
+}
+
+/// A started unit that the run kept or amended, by its name.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Amended {
+    pub repository: String,
+    pub unit: String,
+    /// Each rule's new version, with the version that the unit rested on.
+    pub claims: Vec<Replaces>,
+    /// Whether its work stays as it is.
+    pub is_kept: bool,
+    pub words: String,
+    /// What its agent is to change.
+    pub change: String,
+}
+
+/// A rule's new version and the version whose place it takes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Replaces {
+    pub claim: String,
+    pub replaces: String,
+}
+
+/// A started unit that the run left as it is, by its name, with the changed
+/// rules, each by its new version, and why.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Left {
+    pub repository: String,
+    pub unit: String,
+    pub rules: Vec<String>,
+    pub why: String,
 }
 
 /// A planned unit that goes into another bolt, each by its name.
@@ -104,7 +145,11 @@ pub fn cancelled(checked: &Checked, due: &[Due], held: &[Held]) -> Vec<Cancelled
                     || work
                         .amended
                         .iter()
-                        .any(|(unit, _)| unit.claims.contains(rule));
+                        .any(|(unit, _)| unit.claims.contains(rule))
+                    || work
+                        .to_amend
+                        .iter()
+                        .any(|unit| unit.rules.iter().any(|one| one.claim == *rule));
                 let mut held = held.iter();
                 let is_held = held.any(|held| held.repository == *repository && held.rule == *rule);
                 let mut said = all.iter();
@@ -282,6 +327,27 @@ impl Planned {
         planned
     }
 
+    /// The lines of each started unit that the run kept or amended: its title
+    /// with the rules' new versions, and under it its words and what its agent
+    /// is to change.
+    fn of_amended(&self) -> Lines {
+        let mut lines = Lines::new();
+        for one in &self.amended {
+            let unit = self.unit(&one.repository, &one.unit);
+            let rules = one.claims.iter().map(|each| each.claim.as_str());
+            let rules: Vec<&str> = rules.collect();
+            lines.push((2, format!("{unit}, for {}", rules.join(" and "))));
+            let words = one.words.trim();
+            if one.is_kept {
+                lines.push((4, format!("its work stays as it is: {words}")));
+            } else {
+                lines.push((4, format!("its words now: {words}")));
+                lines.push((4, format!("to change: {}", one.change.trim())));
+            }
+        }
+        lines
+    }
+
     /// Each due rule that needs no work.
     pub fn nothing_to_build(&self) -> &[NothingToBuild] {
         &self.nothing_to_build
@@ -431,6 +497,11 @@ impl Planned {
                 format!("{unit}: asked of by {by}, who sent the part back"),
             )
         });
+        let left = self.left.iter().map(|one| {
+            let unit = self.unit(&one.repository, &one.unit);
+            let rules = one.rules.join(" and ");
+            (2, format!("{unit}: {}, so {rules} waits again", one.why))
+        });
         let mut page = None;
         let mut add = |weight: Weight, inset: usize, text: &str| {
             pages::add(page.get_or_insert_default(), weight, inset, text);
@@ -445,6 +516,8 @@ impl Planned {
         }
         for (heading, lines) in [
             ("Why the plan is so:", why),
+            ("Told to work that has begun:", self.of_amended()),
+            ("Left for another run:", left.collect()),
             ("For you to decide:", decide),
             ("Not moved, since its work has begun:", begun.collect()),
             (
@@ -465,3 +538,58 @@ impl Planned {
 
 /// Lines of a page, each with its inset.
 type Lines = Vec<(usize, String)>;
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::commands::support::{flat, plain};
+
+    /// Each amended unit is said by its title with its rules, its new words and
+    /// what to change, one that was kept by its words alone, and each unit that
+    /// was left with why. A file of an older Rollway, with neither, still reads.
+    #[test]
+    fn the_words_of_amended_and_left_units() {
+        const ROLLWAY: &str = "boomdrivedev/rollway";
+        const NEWER: &str = "a-greeting@222222222222";
+        let amended = |unit: &str, is_kept: bool| Amended {
+            repository: ROLLWAY.to_owned(),
+            unit: unit.to_owned(),
+            claims: vec![Replaces {
+                claim: NEWER.to_owned(),
+                replaces: "a-greeting@111111111111".to_owned(),
+            }],
+            is_kept,
+            words: format!("The words of {unit}."),
+            change: "Greet by the first name.".to_owned(),
+        };
+        let planned = Planned {
+            amended: vec![amended("greet", false), amended("greet-again", true)],
+            left: vec![Left {
+                repository: ROLLWAY.to_owned(),
+                unit: "greet-aloud".to_owned(),
+                rules: vec![NEWER.to_owned()],
+                why: "it is not at work any more".to_owned(),
+            }],
+            ..Planned::default()
+        };
+        let text = plain(&[planned.page().unwrap()]);
+        for says in [
+            format!("Told to work that has begun: greet, for {NEWER} its words now: The words of greet. to change: Greet by the first name."),
+            format!("greet again, for {NEWER} its work stays as it is: The words of greet-again."),
+            format!("Left for another run: greet aloud: it is not at work any more, so {NEWER} waits again"),
+        ] {
+            assert!(flat(&text).contains(&flat(&says)), "{says}: {text}");
+        }
+
+        let kept = json!(planned);
+        assert_eq!(kept["amended"][0]["claims"][0]["claim"], NEWER);
+        assert_eq!(serde_json::from_value::<Planned>(kept).unwrap(), planned);
+        let older = json!({"new": null, "held": []});
+        let older: Planned = serde_json::from_value(older).unwrap();
+        assert_eq!(older, Planned::default());
+        let kept = json!(older);
+        assert_eq!((kept.get("amended"), kept.get("left")), (None, None));
+    }
+}

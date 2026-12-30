@@ -322,10 +322,10 @@ fn printed_last(place: &flume::Place) -> Option<String> {
 
 /// The sheet of the proposal that the ended planning run `run` made or
 /// changed, with the reason of each choice that it left in `folder`, its
-/// place's. Where it made none, a run that is over and found that a rule
-/// needs no work, or that a unit of a part sent back has begun, answers with
-/// that and why, and another is refused with
-/// `why`.
+/// place's. Where it made none, a run that is over answers with what it did
+/// instead and why: it found that a rule needs no work, or that a unit of a part
+/// sent back has begun, or it amended a started unit or left one for another
+/// run. Another is refused with `why`.
 async fn made(
     host: &mut Host,
     run: &Followed,
@@ -365,7 +365,10 @@ async fn made(
         None => {
             let planned = folder.filter(|_| is_over).and_then(planned);
             let says_why = |planned: &Planned| {
-                !planned.nothing_to_build().is_empty() || !planned.begun.is_empty()
+                !planned.nothing_to_build().is_empty()
+                    || !planned.begun.is_empty()
+                    || !planned.amended.is_empty()
+                    || !planned.left.is_empty()
             };
             match planned.filter(says_why) {
                 Some(planned) => Ok(Answer::new(
@@ -1302,7 +1305,7 @@ mod tests {
             gives(&json!({"launched": {"place": {
                 "place": PLACE,
                 "store_id": ID,
-                "identity": "rollway/plan@8",
+                "identity": "rollway/plan@9",
                 "kind": "plan",
             }}}))
         }
@@ -1622,7 +1625,7 @@ mod tests {
                     " asked for work in {REPOSITORY}, to make hold:\n   \
                      {GREETS_ACCEPTED}\n   \
                      {FALLS_BACK_ACCEPTED}\n \
-                     launched rollway/plan@8 at {PLACE}, place\n \
+                     launched rollway/plan@9 at {PLACE}, place\n \
                      {ID}\n"
                 )
             );
@@ -1633,7 +1636,7 @@ mod tests {
                 json!({
                     "repository": REPOSITORY,
                     "claims": [GREETS_ACCEPTED, FALLS_BACK_ACCEPTED],
-                    "kind": "rollway/plan@8",
+                    "kind": "rollway/plan@9",
                     "place": PLACE,
                     "id": ID,
                     "brief": serde_json::from_str::<Value>(&parameters).unwrap(),
@@ -1691,14 +1694,14 @@ mod tests {
         /// the kind.
         #[test]
         fn a_kind_that_is_not_locked() {
-            let why = "the kind rollway/plan@8 is recorded in no lock: record it by `flume kinds lock rollway/plan@8` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@8` (155; core.34)";
+            let why = "the kind rollway/plan@9 is recorded in no lock: record it by `flume kinds lock rollway/plan@9` in the repository, committed on its base, or by `flume kinds lock --host rollway/plan@9` (155; core.34)";
             let answer = json!({"refused": {"refusal": {"reason": why}}});
             let flume = host(
                 Some(FOLDER),
                 kit::Answer::code(1).stdout(answer.to_string()),
             );
             let outcome = ask(&mut asking(flume.clone()), &asked(&[GREETS]));
-            let lock = "flume kinds lock --host rollway/plan@8 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
             assert_eq!(
                 support::kind(outcome.clone()),
                 ("not_found".to_owned(), json!([lock]))
@@ -2043,6 +2046,54 @@ mod tests {
                     )
                 );
             });
+        }
+
+        /// The amended units of a run come before the sheet of the proposal that
+        /// it made beside them, and are the whole answer where it made none.
+        #[test]
+        fn an_ask_whose_run_amended_a_unit() {
+            for is_proposed in [true, false] {
+                kit::run(Setup::default(), move |kit| async move {
+                    let mut host = support::host(&kit, "");
+                    let place = kit.state().join("place");
+                    let files = place.join(".rollway-planning");
+                    std::fs::create_dir_all(&files).unwrap();
+                    let amended = |unit: &str, is_kept: bool| {
+                        json!({
+                            "repository": REPOSITORY, "unit": unit, "is_kept": is_kept,
+                            "claims": [{"claim": GREETS_ACCEPTED, "replaces": "the-greeting-names-its-reader@111111111111"}],
+                            "words": format!("The words of {unit}."), "change": "The mails too.",
+                        })
+                    };
+                    let amended = json!([amended("greet", false), amended("greet-twice", true)]);
+                    let planned = json!({"new": null, "held": [], "amended": amended});
+                    std::fs::write(files.join("planned.json"), planned.to_string()).unwrap();
+                    let world = World::default();
+                    let over = json!({"place": place, "statechart": {"over": true}});
+                    world.goes(RUN, &[Step::Is(over)]);
+                    host.run = Box::new(world);
+                    if is_proposed {
+                        support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                    }
+                    let (mut screen, _) = screen(pending());
+                    let outcome = wait(&mut host, &mut screen, &run()).await;
+                    assert_eq!(
+                        outcome.as_ref().unwrap().json["planned"]["amended"],
+                        amended
+                    );
+                    let shown = printed(&outcome, false);
+                    assert_eq!(shown.exit, 0, "{shown:?}");
+                    let text = flat(&shown.stdout());
+                    let told = format!(
+                        "Told to work that has begun: greet, for {GREETS_ACCEPTED} its words now: The words of greet. to change: The mails too. greet twice, for {GREETS_ACCEPTED} its work stays as it is: The words of greet-twice."
+                    );
+                    let at = text.find(&flat(&told));
+                    assert!(at.is_some(), "{text}");
+                    let sheet = text.find("Build this unit?");
+                    assert_eq!(sheet.is_some(), is_proposed, "{text}");
+                    assert!(sheet.is_none() || at < sheet, "{text}");
+                });
+            }
         }
 
         /// A person who stops the waiting stops that alone, and is told.

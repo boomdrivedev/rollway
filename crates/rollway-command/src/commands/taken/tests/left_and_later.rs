@@ -9,8 +9,10 @@ use rollway_rules::waiting::Until;
 use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Unit};
 
 use super::*;
-use crate::planning::find::{self, Is as Sorted};
+use crate::events::v1::WorkAttemptAmended;
+use crate::planning::find::{self, Is as Sorted, Supersedes};
 use crate::planning::open::OpenPlan;
+use crate::planning::started;
 use crate::planning::walk;
 
 const NEWER: &str = "a-greeting-names-its-reader@111111111111";
@@ -118,15 +120,27 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
     standing
 }
 
+/// The started units of `standing`, with the amendments `amended`, of which
+/// none was refused.
+fn at_work(standing: &Standing, amended: &[WorkAttemptAmended]) -> Vec<Started> {
+    started::started("local", standing, amended, &BTreeSet::new())
+}
+
 /// What `waiting` says of [`NEWER`] over `standing`.
 fn by_waiting(standing: &Standing) -> Outcome {
-    let (units, a_proposal_waits) = units(standing, ROLLWAY);
+    by_waiting_over(standing, &at_work(standing, &[]), &[])
+}
+
+/// The same where the started units stand as `started` gives them and the rule
+/// supersedes the claims named `supersedes`.
+fn by_waiting_over(standing: &Standing, started: &[Started], supersedes: &[&str]) -> Outcome {
+    let (units, a_proposal_waits) = units(standing, ROLLWAY, started);
     let given = Given {
         rules: vec![Accepted {
             rule: NEWER.to_owned(),
             binds: Binds::WholeSystem,
             accepted_in: None,
-            supersedes: Vec::new(),
+            supersedes: supersedes.iter().map(|&name| name.to_owned()).collect(),
             intents: Vec::new(),
             held_in: Vec::new(),
             judged: Vec::new(),
@@ -162,11 +176,18 @@ fn by_find(standing: &Standing) -> Outcome {
             boom_point: None,
         }],
         intents: Vec::new(),
+        refused_amendments: Vec::new(),
     };
     let plans = [OpenPlan::of(standing, ROLLWAY, &[])];
-    let (due, unplanned) = find::due(&brief, &plans);
+    let (started, supersedes) = (at_work(standing, &[]), Supersedes::new());
+    let (due, unplanned) = find::due(&brief, &plans, &started, &supersedes);
     assert_eq!(unplanned, []);
-    let packets = find::packets(&brief, standing, 0, &[]);
+    let sorted = find::Sorted {
+        due: &due,
+        started: &started,
+        supersedes: &supersedes,
+    };
+    let packets = find::packets(&brief, standing, 0, &[], &sorted);
     let Some(one) = due.first() else {
         return Outcome::Taken;
     };
@@ -206,9 +227,9 @@ fn a_unit_in_each_state() {
                 (UnitState::Queued, Proposes::Waits | Proposes::PartSentBack) => {
                     Outcome::Left(Until::AWaitingProposalHasEnded)
                 }
-                (UnitState::Started | UnitState::CameBack, _) => {
-                    Outcome::Left(Until::AStartedUnitHasEnded)
-                }
+                // Its amendment changes no plan, so no proposal is in its way.
+                (UnitState::Started, _) => Outcome::Answered,
+                (UnitState::CameBack, _) => Outcome::Left(Until::AStartedUnitHasEnded),
                 (UnitState::Merged | UnitState::Dropped, _) => Outcome::Answered,
             };
             let at = format!("{state:?}, {proposes:?}");
@@ -216,6 +237,40 @@ fn a_unit_in_each_state() {
             assert_eq!(by_find(&standing), outcome, "find: {at}");
         }
     }
+}
+
+/// A claim that a started unit is behind is not planned, though another unit
+/// names it: at an older version, or at a claim that it supersedes. Once the
+/// attempt has its amendment, it is.
+#[test]
+fn a_claim_that_a_started_unit_is_behind() {
+    let at_work_on = |rule| unit(0xc1, "greet", rule, UnitState::Started);
+    let beside = || unit(0xc2, "greet-again", NEWER, UnitState::Queued);
+    let none = proposed(Does::Add, beside());
+    let of = |units| standing(units, Proposes::None, none.clone());
+
+    let behind = of(vec![at_work_on(OLDER), beside()]);
+    assert_eq!(by_waiting(&behind), Outcome::Answered);
+    let amended = json!({
+        "unit": id(0xc1), "host": null, "at": support::AT,
+        "launch": rollway_rules::launch_id(
+            "local", rollway_rules::act::WorkType::Unit, &id(0xc1), 1,
+        ),
+        "amendment": {
+            "id": id(0x61), "follows": null, "made_by": support::PLACE,
+            "claims": [{"claim": NEWER, "replaces": OLDER}],
+            "words": "The new words.", "change": "What to change.",
+        },
+    });
+    let amended: WorkAttemptAmended = serde_json::from_value(amended).unwrap();
+    let started = at_work(&behind, &[amended]);
+    assert_eq!(by_waiting_over(&behind, &started, &[]), Outcome::Taken);
+
+    let on_another = of(vec![at_work_on(OTHER), beside()]);
+    let started = at_work(&on_another, &[]);
+    let supersedes = |names| by_waiting_over(&on_another, &started, names);
+    assert_eq!(supersedes(&[]), Outcome::Taken);
+    assert_eq!(supersedes(&["a-mail-goes-once"]), Outcome::Answered);
 }
 
 /// A unit that the proposal itself touches: one that it adds on an older
@@ -258,7 +313,7 @@ fn the_other_rule_of_a_cancelled_unit() {
     let cancelled = proposed(Does::Drop, of_plan.clone());
     let mut standing = standing(vec![of_plan], Proposes::Waits, cancelled);
     standing.proposals[0].state = ProposalState::Approved;
-    let (units, a_proposal_waits) = units(&standing, ROLLWAY);
+    let (units, a_proposal_waits) = units(&standing, ROLLWAY, &[]);
     assert_eq!(units[0].state, Some(UnitIs::DroppedByPlan));
     assert!(!a_proposal_waits);
     let given = Given {

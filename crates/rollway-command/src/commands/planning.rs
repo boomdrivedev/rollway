@@ -12,7 +12,7 @@
 //! store holds an act that nothing can judge, and says why: it neither joins
 //! work to what may be approved nor says that nothing is to build.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use livestore_schema::Event as _;
@@ -24,23 +24,24 @@ use time::OffsetDateTime;
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::{moment, Answer, Outcome, Refused};
+use super::{amendments, moment, Answer, Outcome, Refused};
 use crate::boom;
 use crate::draft::is_id;
 use crate::events::{v1, Event};
 use crate::flume;
 use crate::pages;
-use crate::planning::acts::{self, Against, Composed, Failed};
+use crate::planning::acts::{self, Against, Amending, Composed, Failed};
 use crate::planning::answers::{self, Checked, Clash, Kind};
 use crate::planning::change::{self as plan_change, PlanFile, Refusals};
 use crate::planning::commit::{
     self, ANSWERS, CLASHES, FOUND, GIVEN, PLAN, PLANNED, PROPOSED, QUESTIONS, REFUSED, SETTLED,
 };
-use crate::planning::find::{self, Changed, Found, Next};
+use crate::planning::find::{self, Changed, Found, Next, Sorted, Supersedes};
 use crate::planning::given::{self, Drive, Giving};
 use crate::planning::kinds::Runs;
 use crate::planning::open::{MembersChange, OpenPlan};
-use crate::planning::reasons::{self, Planned};
+use crate::planning::reasons::{self, Left, Planned};
+use crate::planning::started::{self, resting, Started};
 use crate::planning::walk::{self, record_name, Questions};
 use crate::store::drive_store::{Reading, WriteError};
 use crate::store::DriveStore;
@@ -173,8 +174,8 @@ pub async fn walk(planning: &mut Planning, file: &Path) -> Outcome {
 }
 
 /// What a run proposed or wrote: the proposal, each change joined to a
-/// waiting proposal, each new bolt's owner, each proposal's parts set, and
-/// each next elaboration.
+/// waiting proposal, each new bolt's owner, each proposal's parts set, each
+/// started unit's amendment, and each next elaboration.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Proposed {
     /// The proposal made, by its id, or none.
@@ -187,6 +188,9 @@ pub struct Proposed {
     /// Each parts set, by its proposal and the change that it follows.
     #[serde(default)]
     pub parts: Vec<ProposedParts>,
+    /// Each amendment of a started unit.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amendments: Vec<WrittenAmendment>,
     /// Each next elaboration proposed.
     pub elaborations: Vec<ProposedElaboration>,
 }
@@ -215,6 +219,15 @@ pub struct ProposedParts {
     pub change: u64,
 }
 
+/// An amendment of a started unit, by its id, with the unit and the launch of
+/// the attempt that it is of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WrittenAmendment {
+    pub unit: String,
+    pub launch: String,
+    pub amendment: String,
+}
+
 /// A next elaboration proposed, with its subject, its intents and its kind.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProposedElaboration {
@@ -238,6 +251,14 @@ impl Proposed {
             v1::ProposalPartsSet::NAME => self.parts.push(ProposedParts {
                 proposal: text("proposal"),
                 change: args["change"].as_u64().unwrap_or_default(),
+            }),
+            v1::WorkAttemptAmended::NAME => self.amendments.push(WrittenAmendment {
+                unit: text("unit"),
+                launch: text("launch"),
+                amendment: args["amendment"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_owned(),
             }),
             v1::BoltOwnerSet::NAME => self.owners.push(ProposedOwner {
                 bolt: text("bolt"),
@@ -278,6 +299,10 @@ impl Proposed {
         }
         if !self.parts.is_empty() {
             parts.push(counted(self.parts.len(), "parts set", "parts sets"));
+        }
+        if !self.amendments.is_empty() {
+            let count = self.amendments.len();
+            parts.push(counted(count, "amendment", "amendments"));
         }
         if !self.elaborations.is_empty() {
             parts.push(counted(
@@ -362,6 +387,7 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
         settled.as_deref(),
         &standing,
         None,
+        &BTreeSet::new(),
     ) {
         Err(clashes) => Err(clashes),
         Ok(checked) => {
@@ -378,8 +404,9 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
                     let plans = plans
                         .map(|due| OpenPlan::of(&standing, &due.repository, &part_answers))
                         .collect::<Vec<_>>();
-                    let (due, unplanned) = find::due(&brief, &plans);
-                    let whole = find::planned_whole(&brief, &due, &unplanned, &walked);
+                    let none = Supersedes::new();
+                    let (due, unplanned) = find::due(&brief, &plans, &[], &none);
+                    let whole = find::planned_whole(&brief, &due, &unplanned, &walked, &[]);
                     Ok(with_planned(composed, whole, &brief, &at))
                 }
                 Err(Failed::Clashes(clashes)) => Err(clashes),
@@ -421,8 +448,8 @@ fn with_planned(
 /// The writes of `composed`, in order: the acts of each write that the
 /// composition gives them, so that a new proposal, its bolts' owners and
 /// its parts set are one write, all of one waiting proposal's joined
-/// changes, their bolts' owners and its parts set are one write, and each
-/// next elaboration a write of its own
+/// changes, their bolts' owners and its parts set are one write, the amendments
+/// of started units are one, and each next elaboration a write of its own
 /// (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
 /// a-unit-is-in-the-part-of-each-owner-of-its-intents).
 fn writes(composed: &[Composed]) -> Vec<&[Composed]> {
@@ -534,17 +561,48 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
     write_kept(planning, &composition.store, kept).await
 }
 
+/// The events of one write that the store of `reading` does not hold, by their
+/// places in it. A write is in the store whole or not at all, and an amendment
+/// is known by its own id, so that none is there twice.
+fn missing(reading: &Reading<'_>, events: &[Event]) -> Result<Vec<usize>, String> {
+    let id = |event: &Event| {
+        let is_amendment = event.name() == v1::WorkAttemptAmended::NAME;
+        let id = is_amendment.then(|| event.args()["amendment"]["id"].clone())?;
+        id.as_str().map(str::to_owned)
+    };
+    if id(&events[0]).is_none() {
+        let is_held = reading.holds(&events[0])?;
+        return Ok((0..events.len()).filter(|_| !is_held).collect());
+    }
+    let held = reading.amendments()?;
+    let mut missing = Vec::new();
+    for (at, event) in events.iter().enumerate() {
+        let is_held = match id(event) {
+            Some(id) => held.iter().any(|held| held.amendment.id == id),
+            None => reading.holds(event)?,
+        };
+        if !is_held {
+            missing.push(at);
+        }
+    }
+    Ok(missing)
+}
+
 /// Writes each write of `kept` that the store does not hold, and commits
 /// what the run proposed, as [`write`] says.
 async fn write_kept(planning: &Planning, store: &DriveStore, mut kept: Kept) -> Outcome {
     let mut written = Proposed::default();
     let mut refused = Vec::new();
     for (events, questions) in kept.events().map_err(Refused::InvalidInput)? {
-        let is_held = store.reading(|reading| reading.holds(&events[0])).await;
-        let outcome = match is_held {
-            Ok(true) => Ok(()),
-            Ok(false) => store.write_all(&events).await.map(|_| ()),
-            Err(why) => Err(WriteError::Failed(why)),
+        let missing = store.reading(|reading| missing(reading, &events)).await;
+        // The events of a write that go to the store, by their place in it.
+        let outcome = match &missing {
+            Ok(missing) if missing.is_empty() => Ok(()),
+            Ok(missing) => {
+                let missing: Vec<Event> = missing.iter().map(|at| events[*at].clone()).collect();
+                store.write_all(&missing).await.map(|_| ())
+            }
+            Err(why) => Err(WriteError::Failed(why.clone())),
         };
         match outcome {
             Ok(()) => {
@@ -553,6 +611,7 @@ async fn write_kept(planning: &Planning, store: &DriveStore, mut kept: Kept) -> 
                 }
             }
             Err(WriteError::Refused { event, refusal }) => {
+                let event = missing.map_or(event, |missing| missing[event]);
                 refused.push(Clash {
                     clash: Kind::Refused,
                     questions: questions[event].clone(),
@@ -616,6 +675,12 @@ fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
         text.push_str(&format!(
             "the parts of proposal {} are set at change {}\n",
             set.proposal, set.change
+        ));
+    }
+    for one in &written.amendments {
+        text.push_str(&format!(
+            "the amendment {} of the unit {} is written\n",
+            one.amendment, one.unit
         ));
     }
     for elaboration in &written.elaborations {
@@ -687,6 +752,8 @@ struct Held {
     answers: Vec<crate::store::tables::PartAnswerColumns>,
     acts: rollway_rules::signed::Maker,
     members: Vec<MembersChange>,
+    /// Each amendment of a unit's attempt that the store holds.
+    amended: Vec<v1::WorkAttemptAmended>,
 }
 
 impl Held {
@@ -717,6 +784,7 @@ impl Held {
                 answers: acts.signed(reading.part_answers()?),
                 acts: acts.maker(None),
                 members,
+                amended: reading.amendments()?,
             })
         };
         store.reading(read).await.map_err(Refused::Words)
@@ -724,9 +792,29 @@ impl Held {
 
     /// The plan of each due repository of `brief`, in its order.
     fn plans(&self, brief: &Brief) -> Vec<OpenPlan> {
+        self.plans_of(brief, &self.standing)
+    }
+
+    /// The same of `standing`, the plan with its started units as their
+    /// attempts leave them.
+    fn plans_of(&self, brief: &Brief, standing: &rollway_rules::Standing) -> Vec<OpenPlan> {
         let due = brief.repositories.iter();
-        due.map(|due| OpenPlan::of(&self.standing, &due.repository, &self.answers))
+        due.map(|due| OpenPlan::of(standing, &due.repository, &self.answers))
             .collect()
+    }
+
+    /// Each started unit as its attempt leaves it.
+    async fn started(
+        &self,
+        planning: &Planning,
+        store: &DriveStore,
+        brief: &Brief,
+    ) -> Result<Vec<Started>, Refused> {
+        let by = (store, &*planning.run);
+        let refused = &brief.refused_amendments;
+        amendments::started(by, &self.standing, &self.amended, refused)
+            .await
+            .map_err(Refused::Words)
     }
 }
 
@@ -875,6 +963,21 @@ fn from_boom(
     Ok(drive)
 }
 
+/// What each rule of `brief` superseded that no unit in work of `plans` names by
+/// its own name. The run stops where Boom does not say it: the rule would pass
+/// for a new one beside the unit that made the older claim hold.
+fn supersedes(run: &dyn Run, brief: &Brief, plans: &[OpenPlan]) -> Result<Supersedes, String> {
+    let rules = find::may_supersede(brief, plans).into_iter();
+    rules
+        .map(|rule| {
+            let older = boom::superseded(run, rule, &brief.drive).map_err(|why| {
+                format!("the run stops, since Boom does not say which claims the rule {rule} superseded: {why}")
+            })?;
+            Ok((rule.to_owned(), older))
+        })
+        .collect()
+}
+
 /// The paths that the branch of each bolt in progress has changed, from the
 /// clone that the run's place is a tree of, and each bolt whose branch is not
 /// in it.
@@ -954,9 +1057,17 @@ fn able(planning: &Planning, brief: &Brief, repositories: &[&str]) -> Result<Vec
 pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let held = Held::read(&store).await?;
-    let plans = held.plans(&brief);
-    let (due, unplanned) = find::due(&brief, &plans);
-    let mut packets = find::packets(&brief, &held.standing, held.point, &held.answers);
+    let started = held.started(planning, &store, &brief).await?;
+    let standing = resting(&held.standing, &started);
+    let plans = held.plans_of(&brief, &standing);
+    let supersedes = supersedes(&*planning.run, &brief, &plans).map_err(Refused::Words)?;
+    let (due, unplanned) = find::due(&brief, &plans, &started, &supersedes);
+    let sorted = Sorted {
+        due: &due,
+        started: &started,
+        supersedes: &supersedes,
+    };
+    let mut packets = find::packets(&brief, &standing, held.point, &held.answers, &sorted);
     let drive = if due.is_empty() {
         Drive::default()
     } else {
@@ -984,7 +1095,7 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
     } else {
         given::text(&Giving {
             brief: &brief,
-            standing: &held.standing,
+            standing: &standing,
             plans: &plans,
             found: &found,
             drive: &drive,
@@ -1051,7 +1162,9 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
 /// answers that clash, or that do not fit the new work, with exit 3: it then
 /// writes nothing to the store. A second refusal of either exits 1. Where
 /// nothing is due and nothing changed, it says so, and proposes the due
-/// elaborations alone. Run again on the same files, it proposes nothing twice.
+/// elaborations alone. A started unit that an answer keeps or amends gets an
+/// amendment beside the acts, which no yes waits for. Run again on the same
+/// files, it proposes nothing twice.
 pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
     let (brief, store) = briefed(planning, file)?;
     let found = found(planning, &brief)?;
@@ -1100,6 +1213,15 @@ async fn changing(
 ) -> Result<(Planned, Result<Vec<Composed>, Vec<Clash>>), Refused> {
     let held = Held::read(store).await?;
     let at = moment((planning.clock)());
+    // A unit that is not as the find read it is left as it is.
+    let is_any = walked.questions.iter().any(|question| question.begun);
+    let started = if is_any {
+        held.started(planning, store, brief).await?
+    } else {
+        Vec::new()
+    };
+    let (numbers, left): (BTreeSet<u32>, Vec<Left>) =
+        started::left(walked, &started).into_iter().unzip();
 
     let (new, file) = if matches!(next, Next::Plan | Next::Both) {
         match new_work(planning, brief, &found, &held, walked, &at)? {
@@ -1110,13 +1232,14 @@ async fn changing(
         (Checked::default(), None)
     };
     let read = |name: &str| commit::read(&planning.folder, name).map_err(Refused::Words);
-    let packets = if walked.questions.is_empty() {
+    let packets = if walked.questions.len() == numbers.len() {
         Ok(Checked::default())
     } else {
         let (answers, settled) = (read(ANSWERS)?, read(SETTLED)?);
         let (answers, settled) = (answers.as_deref(), settled.as_deref());
         let longest = Some(plan_change::LONGEST);
-        answers::checked(brief, walked, answers, settled, &held.standing, longest)
+        let standing = &held.standing;
+        answers::checked(brief, walked, answers, settled, standing, longest, &numbers)
     };
     let (composed, cancelled, checked) = match packets.and_then(|packets| new.with(packets)) {
         Err(clashes) => (Err(clashes), Vec::new(), Checked::default()),
@@ -1126,11 +1249,31 @@ async fn changing(
             checked,
         ),
     };
-    let whole = find::planned_whole(brief, &found.due, &found.unplanned, walked);
+    let amending = Amending {
+        started: &started,
+        host: store.host_id(),
+        at: &at,
+        ids: &mut *planning.ids,
+    };
+    let (composed, amendments) = match acts::amendments(brief, &checked, amending) {
+        Ok(amendments) => {
+            let with = |composed| acts::with_amendments(composed, &amendments);
+            (composed.map(with), amendments)
+        }
+        Err(Failed::Clashes(more)) => {
+            let mut clashes = composed.err().unwrap_or_default();
+            clashes.extend(more);
+            (Err(clashes), Vec::new())
+        }
+        Err(Failed::Words(words)) => return Err(Refused::Words(words)),
+    };
+    let whole = find::planned_whole(brief, &found.due, &found.unplanned, walked, &left);
     let composed = composed.map(|composed| with_planned(composed, whole, brief, &at));
     let plans = held.plans(brief);
     let planned = Planned::of(brief, file, found.held, &cancelled, &plans);
-    let planned = planned.with_moves(&checked, &plans);
+    let mut planned = planned.with_moves(&checked, &plans);
+    planned.amended = amendments.into_iter().map(|one| one.says).collect();
+    planned.left = left;
     if composed.is_ok() {
         commit::committed_all(
             &planning.git,

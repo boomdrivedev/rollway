@@ -429,6 +429,40 @@ pub fn versions(
     Ok(found)
 }
 
+/// Each claim of another name that the version `rule`, `<name>@<version>`, or
+/// one before it in its line superseded, at the version that it took the place
+/// of, the newest first.
+pub fn superseded(run: &dyn Run, rule: &str, drive: &str) -> Result<Vec<String>, String> {
+    #[derive(Deserialize)]
+    struct Answer {
+        versions: Vec<Held>,
+    }
+    #[derive(Deserialize)]
+    struct Held {
+        version: String,
+        base: Option<String>,
+    }
+    #[derive(Deserialize)]
+    struct Whole {
+        supersedes: Option<Superseded>,
+    }
+    let (name, newest) = rule.split_once('@').unwrap_or((rule, ""));
+    let answer: Answer = asked(run, &["show", name], drive)?;
+    let mut found: Vec<String> = Vec::new();
+    let mut met = BTreeSet::new();
+    let mut next = Some(newest.to_owned());
+    while let Some(version) = next.take().filter(|version| met.insert(version.clone())) {
+        let cited = format!("{name}@{version}");
+        let whole: Whole = asked(run, &["show", &cited], drive)?;
+        let of_another = whole.supersedes.filter(|one| one.claim != name);
+        found.extend(of_another.map(|one| format!("{}@{}", one.claim, one.version)));
+        let mut versions = answer.versions.iter();
+        let held = versions.find(|held| held.version == version);
+        next = held.and_then(|held| held.base.clone());
+    }
+    Ok(found)
+}
+
 /// Where a version came from: of what Boom gives, an elaboration,
 /// `<repository>/<name>`, and none for a file.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -557,6 +591,44 @@ mod tests {
         boom.script("boom", &["show", "none", "--json"], said);
         let why = versions(&boom, "none@111111111111", "old@aaaaaaaaaaaa", LOCAL).unwrap_err();
         assert!(why.contains("no claim has the name"), "{why}");
+    }
+
+    /// The claims of other names that a rule's versions superseded: each at its
+    /// version, back along the rule's own line, with no version beside the line
+    /// asked; and Boom's words where one of the line does not read.
+    #[test]
+    fn the_claims_that_a_rule_supersedes() {
+        let boom = Scripted::default();
+        let versions = [
+            ("333333333333", "accepted", Some("222222222222")),
+            ("999999999999", "rejected", Some("222222222222")),
+            ("222222222222", "superseded", Some("111111111111")),
+            ("111111111111", "superseded", None),
+        ];
+        gives(&boom, "new", &versions);
+        supersedes(&boom, "new@333333333333", Some(("old", "bbbbbbbbbbbb")));
+        supersedes(&boom, "new@222222222222", None);
+        supersedes(&boom, "new@111111111111", Some(("older", "aaaaaaaaaaaa")));
+        let found = superseded(&boom, "new@333333333333", LOCAL).unwrap();
+        assert_eq!(found, ["old@bbbbbbbbbbbb", "older@aaaaaaaaaaaa"]);
+        let found = superseded(&boom, "new@222222222222", LOCAL).unwrap();
+        assert_eq!(found, ["older@aaaaaaaaaaaa"]);
+
+        gives(&boom, "alone", &[("111111111111", "accepted", None)]);
+        supersedes(&boom, "alone@111111111111", None);
+        let found = superseded(&boom, "alone@111111111111", LOCAL).unwrap();
+        assert_eq!(found, Vec::<String>::new());
+
+        let refused = json!({"format": "boom-refused/1",
+            "refused": {"reason": "the store does not open"}});
+        let said = || Answer::code(1).stdout(refused.to_string());
+        gives(&boom, "torn", &[("111111111111", "accepted", None)]);
+        boom.script("boom", &["show", "torn@111111111111", "--json"], said());
+        boom.script("boom", &["show", "none", "--json"], said());
+        for rule in ["torn@111111111111", "none@111111111111"] {
+            let why = superseded(&boom, rule, LOCAL).unwrap_err();
+            assert!(why.contains("the store does not open"), "{why}");
+        }
     }
 
     /// The entries of the log that accept a claim, in the log's order, and none

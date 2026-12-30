@@ -123,11 +123,14 @@ const MERGE_ASKS: [&str; 2] = [
 ];
 
 /// The names of the events that a write commits as they are, since they are
-/// no acts: [`MERGE_ASKS`], and which repositories a planning run planned.
-const NO_ACTS: [&str; 3] = [
+/// no acts: [`MERGE_ASKS`], which repositories a planning run planned, and an
+/// amendment of a unit's attempt, which the drive's judge answers after it
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment).
+const NO_ACTS: [&str; 4] = [
     v1::BoltMergeRequested::NAME,
     v1::BoltMergeCancelRequested::NAME,
     v1::RepositoriesPlanned::NAME,
+    v1::WorkAttemptAmended::NAME,
 ];
 
 /// The newest ask for a bolt's merge that the store holds.
@@ -1361,6 +1364,27 @@ impl DriveStore {
         self.accounts.as_ref()?.naming(&self.drive)
     }
 
+    /// This computer's id, as the cloud that the store syncs with names it, or
+    /// none where the drive has no cloud, and a computer has no such id; and why
+    /// it is not known where the drive has one.
+    pub fn host_id(&self) -> Result<Option<String>, String> {
+        let Some(host_toml) = self.syncing() else {
+            return Ok(None);
+        };
+        let unknown = |why: String| {
+            format!(
+                "{} does not give this computer's id: {why}",
+                host_toml.display()
+            )
+        };
+        let attachment = weir_attach::read_attachment(&host_toml);
+        let attachment = attachment.map_err(|error| unknown(error.to_string()))?;
+        let id = attachment.map(|attachment| attachment.host_id);
+        let id = id.filter(|id| !id.is_empty());
+        let id = id.ok_or_else(|| unknown("its `host_id` is not there".to_owned()))?;
+        Ok(Some(id))
+    }
+
     /// The address of the drive's page in the cloud that the store syncs
     /// with, where a member answers too; none where the store has no cloud,
     /// whose page would not hold its plan.
@@ -1758,6 +1782,31 @@ mod tests {
         SIGNATURE,
     };
     use crate::store::tables::Reason;
+
+    /// A drive whose store syncs has the id that its account's `host.toml`
+    /// gives this computer, and one with no cloud has none.
+    #[test]
+    fn the_computers_id_on_a_drive_with_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            assert_eq!(local_store(&kit).host_id(), Ok(None));
+
+            let accounts = accounts(&kit.state().join("accounts"));
+            attach(accounts.folder(), "a", &[("another", ROLLWAYS)]);
+            let store = |accounts| {
+                DriveStore::new(
+                    Some(kit.data().to_path_buf()),
+                    Some(kit.state().to_path_buf()),
+                    local(),
+                    Some(accounts),
+                    build(),
+                )
+            };
+            assert_eq!(store(accounts.clone()).host_id(), Ok(None));
+            attach(accounts.folder(), "b", &[("local", ROLLWAYS)]);
+            let id = "hst-21fe31dfa154a261626bf854046fd227".to_owned();
+            assert_eq!(store(accounts).host_id(), Ok(Some(id)));
+        });
+    }
 
     fn given() -> Arc<dyn Ledger> {
         Arc::new(Given::members())

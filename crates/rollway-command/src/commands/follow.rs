@@ -3726,7 +3726,7 @@ mod tests {
             let Err(Refused::Words(words)) = outcome else {
                 panic!("{outcome:?}");
             };
-            let lock = "flume kinds lock --host rollway/plan@8 rollway/bolt@1";
+            let lock = "flume kinds lock --host rollway/plan@9 rollway/bolt@1";
             assert!(words.contains(lock), "{words}");
             assert_eq!(world.launched(), Vec::<String>::new());
         });

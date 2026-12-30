@@ -402,7 +402,7 @@ pub(super) async fn pass(
     };
     // Last, so that a slow read of Boom holds back no launch, and so that a
     // unit that this pass started gets its amendments in it.
-    match amendments::looked(host, clones, bolts).await {
+    match amendments::looked((&host.store, &*host.run), clones, bolts).await {
         Ok(look) => pass.amendments = look.handed_over(&*host.run),
         Err(why) => {
             let change = Change::of("", "the amendments", What::NotRead).with_words(why);

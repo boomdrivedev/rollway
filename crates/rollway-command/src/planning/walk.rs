@@ -95,11 +95,13 @@ pub struct Question {
     /// sent-back part's note alone asks of the unit, and for `place`.
     #[serde(default)]
     pub rules: Vec<ChangedRule>,
-    /// For `version`, the queued unit whole.
+    /// For `version`, the unit whole. One that has started has the claims and
+    /// the words that its attempt rests on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unit: Option<WholeUnit>,
     /// The repository's open bolts, in its line's order, and for `version`
-    /// then those that its waiting proposal makes, to which a unit can move.
+    /// then those that its waiting proposal makes, to which a unit can move;
+    /// none for a unit that has started, which nothing moves.
     pub bolts: Vec<BoltLine>,
     /// The repository's queued and started units, by name.
     pub units: Vec<UnitLine>,
@@ -119,13 +121,25 @@ pub struct Question {
     /// context's edge, so that the larger model answers it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crosses: Option<String>,
+    /// For a packet of version 3, whether the unit has started, so that an
+    /// answer amends its work and changes nothing of the plan.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub begun: bool,
+    /// For a unit that has started, the launch of its attempt.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub launch: Option<String>,
+    /// For a unit that has started, each amendment of its attempt that the
+    /// find read, by its id.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub amended: Vec<String>,
 }
 
-/// A rule of a queued unit that stands at another version in the brief.
+/// A rule of a unit that stands at another version in the brief.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangedRule {
-    /// The rule at the version that the unit names.
+    /// The rule at the version that the unit names, or in a packet of version 3
+    /// the claim of another name that the rule superseded.
     pub names: String,
     /// The rule by the brief's version.
     pub claim: String,
@@ -157,7 +171,7 @@ pub enum Ask {
     /// Which unit makes the claim hold, and in which bolt.
     Place,
     /// Whether to keep, amend, move, split or cancel a queued unit that names the
-    /// claim at another version.
+    /// claim at another version, or to keep or amend one that has started.
     Version,
 }
 
@@ -247,7 +261,7 @@ pub struct SentBack {
 
 impl SentBack {
     /// The part with its units named `units`, as a question gives it.
-    fn about(&self, units: Vec<String>) -> Back {
+    pub fn about(&self, units: Vec<String>) -> Back {
         Back {
             owner: self.whole.owner.clone(),
             by: self.whole.by.clone(),
@@ -394,6 +408,64 @@ pub fn of_plan(unit: &Unit) -> ProposedUnit {
     }
 }
 
+/// Each unit of `repository` that is in work, by name.
+fn in_work<'a>(standing: &'a Standing, repository: &str) -> Vec<&'a Unit> {
+    let units = standing.plan.units.iter();
+    let units = units.filter(|unit| unit.repository == repository && unit.in_work());
+    let mut units: Vec<&Unit> = units.collect();
+    units.sort_by(|a, b| a.name.cmp(&b.name));
+    units
+}
+
+/// The name of the bolt of `unit`, or none where it has no bolt.
+fn bolt_name(standing: &Standing, unit: &Unit) -> Option<String> {
+    let id = unit.bolt.as_ref()?;
+    let bolt = standing.plan.bolt(id);
+    Some(bolt.map_or_else(|| id.clone(), |bolt| bolt.name.clone()))
+}
+
+/// Each unit of `repository` that is in work, on one line.
+pub fn unit_lines(standing: &Standing, repository: &str) -> Vec<UnitLine> {
+    let units = in_work(standing, repository).into_iter();
+    units
+        .map(|unit| UnitLine {
+            name: unit.name.clone(),
+            bolt: bolt_name(standing, unit),
+            kind: unit.kind.clone(),
+            claims: unit.claims.clone(),
+            begun: unit.state != UnitState::Queued,
+        })
+        .collect()
+}
+
+/// Each bolt of `repository` into which a unit can move, those that its
+/// waiting proposal makes last.
+pub fn bolts_into(standing: &Standing, repository: &str) -> Vec<BoltLine> {
+    let open = OpenPlan::of(standing, repository, &[]).bolts.into_iter();
+    open.map(|bolt| BoltLine {
+        name: bolt.name,
+        goal: bolt.goal,
+    })
+    .collect()
+}
+
+/// `unit` of the plan whole, as a question gives it.
+pub fn whole_unit(standing: &Standing, unit: &Unit) -> WholeUnit {
+    let name = |id: &String| {
+        let waited = standing.plan.unit(id);
+        waited.map_or_else(|| id.clone(), |waited| waited.name.clone())
+    };
+    WholeUnit {
+        name: unit.name.clone(),
+        bolt: bolt_name(standing, unit),
+        kind: unit.kind.clone(),
+        words: unit.words.clone(),
+        points: unit.points,
+        claims: unit.claims.clone(),
+        waits: unit.waits.iter().map(name).collect(),
+    }
+}
+
 /// Walks `brief` over `standing`, the plan that the store held after
 /// `point` events, with `answers`, the rows of the store's parts' answers.
 pub fn walk(
@@ -417,24 +489,7 @@ pub fn walk(
             .proposals
             .iter()
             .find(|proposal| proposal.waits() && proposal.covers(name));
-        let in_work: Vec<&Unit> = {
-            let mut units: Vec<&Unit> = standing
-                .plan
-                .units
-                .iter()
-                .filter(|unit| unit.repository == name && unit.in_work())
-                .collect();
-            units.sort_by(|a, b| a.name.cmp(&b.name));
-            units
-        };
-        let bolt_name = |id: &Option<String>| {
-            id.as_ref().map(|id| {
-                standing
-                    .plan
-                    .bolt(id)
-                    .map_or_else(|| id.clone(), |bolt| bolt.name.clone())
-            })
-        };
+        let in_work = in_work(standing, name);
         let bolts: Vec<BoltLine> = standing
             .plan
             .lines
@@ -447,23 +502,8 @@ pub fn walk(
                 goal: bolt.goal.clone(),
             })
             .collect();
-        let units: Vec<UnitLine> = in_work
-            .iter()
-            .map(|unit| UnitLine {
-                name: unit.name.clone(),
-                bolt: bolt_name(&unit.bolt),
-                kind: unit.kind.clone(),
-                claims: unit.claims.clone(),
-                begun: unit.state != UnitState::Queued,
-            })
-            .collect();
-        let open = OpenPlan::of(standing, name, &[]).bolts.into_iter();
-        let into: Vec<BoltLine> = open
-            .map(|bolt| BoltLine {
-                name: bolt.name,
-                goal: bolt.goal,
-            })
-            .collect();
+        let units = unit_lines(standing, name);
+        let into = bolts_into(standing, name);
         // The units that a waiting proposal touches in a part whose send back
         // stands: as the proposal has them, they cover no claim.
         let backs = waits.map_or_else(Vec::new, |proposal| {
@@ -548,30 +588,16 @@ pub fn walk(
                         claim: None,
                         statement: None,
                         rules: changed(&repository.claims, unit),
-                        unit: Some(WholeUnit {
-                            name: unit.name.clone(),
-                            bolt: bolt_name(&unit.bolt),
-                            kind: unit.kind.clone(),
-                            words: unit.words.clone(),
-                            points: unit.points,
-                            claims: unit.claims.clone(),
-                            waits: unit
-                                .waits
-                                .iter()
-                                .map(|wait| {
-                                    standing
-                                        .plan
-                                        .unit(wait)
-                                        .map_or_else(|| wait.clone(), |waited| waited.name.clone())
-                                })
-                                .collect(),
-                        }),
+                        unit: Some(whole_unit(standing, unit)),
                         bolts: into.clone(),
                         units: units.clone(),
                         kinds: brief.kinds.clone(),
                         left_out: Vec::new(),
                         back: back.collect(),
                         crosses: None,
+                        begun: false,
+                        launch: None,
+                        amended: Vec::new(),
                     });
                 }
             }
@@ -604,6 +630,9 @@ pub fn walk(
                 left_out: Vec::new(),
                 back,
                 crosses: None,
+                begun: false,
+                launch: None,
+                amended: Vec::new(),
             });
         }
     }
@@ -704,6 +733,7 @@ mod tests {
                 boom_point: None,
             }],
             intents,
+            refused_amendments: Vec::new(),
         }
     }
 
@@ -880,6 +910,9 @@ mod tests {
                 left_out: Vec::new(),
                 back: Vec::new(),
                 crosses: None,
+                begun: false,
+                launch: None,
+                amended: Vec::new(),
             }]
         );
     }

@@ -25,7 +25,11 @@ use rollway_rules::{
 };
 use serde_json::{json, Value};
 
-use super::answers::{Checked, Clash, Kind, Moved, NewBolt, NewUnit, Placement, Wait, Work};
+use super::answers::{
+    Checked, Clash, Kind, Moved, NewBolt, NewUnit, Placement, ToAmend, Wait, Work,
+};
+use super::reasons::{Amended, Replaces};
+use super::started::Started;
 use super::walk::{self, Questions};
 use crate::events::{v1, Event};
 
@@ -699,6 +703,147 @@ pub fn composed(
     }
 }
 
+/// What the amendments are composed from, beside the answers.
+pub struct Amending<'a> {
+    /// The started units, as the run read them now.
+    pub started: &'a [Started],
+    /// This computer's id on a drive with the cloud, none on another, or why it
+    /// is not known.
+    pub host: Result<Option<String>, String>,
+    pub at: &'a str,
+    pub ids: &'a mut dyn FnMut() -> Result<String, String>,
+}
+
+/// An amendment of a started unit, composed.
+#[derive(Clone, Debug)]
+pub struct Amendment {
+    pub event: Event,
+    pub question: u32,
+    /// What the run says of it.
+    pub says: Amended,
+}
+
+/// The one amendment of each started unit that `checked` keeps or amends, by
+/// `amending`. The rules read none as an act of the plan, so none is judged
+/// here: the drive's judge does it before the unit's agent gets one
+/// (a-changed-claim-reaches-work-in-flight-as-an-amendment). A run that knows
+/// no place, or no id of its computer where the drive has a cloud, composes
+/// none, since the judge refuses an amendment that does not say who made it.
+pub fn amendments(
+    brief: &Brief,
+    checked: &Checked,
+    amending: Amending<'_>,
+) -> Result<Vec<Amendment>, Failed> {
+    let Amending {
+        started,
+        host,
+        at,
+        ids,
+    } = amending;
+    let all = checked.work.iter();
+    let all: Vec<(&Work, &ToAmend)> = all
+        .flat_map(|work| work.to_amend.iter().map(move |one| (work, one)))
+        .collect();
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
+    let no = |why: &str| Failed::Words(format!("no started unit is amended: {why}"));
+    let place = brief.place.as_ref();
+    let place = place.ok_or_else(|| no("neither the brief nor Flume names the run's place"))?;
+    let host = host.map_err(|why| no(&why))?;
+    let (mut amendments, mut clashes) = (Vec::new(), Vec::new());
+    for (work, one) in all {
+        let mut units = started.iter();
+        let is_it = |unit: &&Started| unit.unit == one.unit && unit.launch == one.launch;
+        let unit = units.find(is_it).ok_or_else(|| {
+            let name = &one.name;
+            no(&format!("the attempt of {name} that was asked of is over"))
+        })?;
+        let claims = one.rules.iter().map(|rule| Replaces {
+            claim: rule.claim.clone(),
+            replaces: rule.names.clone(),
+        });
+        let claims: Vec<Replaces> = claims.collect();
+        let says = Amended {
+            repository: work.repository.clone(),
+            unit: one.name.clone(),
+            is_kept: one.words.is_none(),
+            words: one.words.as_ref().unwrap_or(&unit.words).clone(),
+            change: match (&one.change, &one.words) {
+                (Some(change), _) => change.clone(),
+                (None, Some(_)) => format!(
+                    "The unit's new words hold now, since it rests on newer rules: {}. Make the work hold them.",
+                    in_place(&claims)
+                ),
+                (None, None) => format!(
+                    "Nothing: the work and its words stay as they are. They make the newer rules hold: {}.",
+                    in_place(&claims)
+                ),
+            },
+            claims,
+        };
+        let args = json!({
+            "unit": one.unit,
+            "launch": one.launch,
+            "host": host,
+            "amendment": {
+                "id": ids().map_err(Failed::Words)?,
+                "follows": unit.last,
+                "made_by": place,
+                "claims": says.claims,
+                "words": says.words,
+                "change": says.change,
+            },
+            "at": at,
+        });
+        let name = v1::WorkAttemptAmended::NAME;
+        match Event::write(name, args) {
+            Ok(event) => amendments.push(Amendment {
+                event,
+                question: one.question,
+                says,
+            }),
+            Err(why) => clashes.push(Clash {
+                clash: Kind::Refused,
+                questions: vec![one.question],
+                act: Some(name.to_owned()),
+                rule: None,
+                words: format!("the schema refuses {name}: {why}"),
+            }),
+        }
+    }
+    if clashes.is_empty() {
+        Ok(amendments)
+    } else {
+        Err(Failed::Clashes(clashes))
+    }
+}
+
+/// Each rule of `claims` with both of its versions, in words.
+fn in_place(claims: &[Replaces]) -> String {
+    let each = claims.iter();
+    let each = each.map(|one| format!("{} in the place of {}", one.claim, one.replaces));
+    each.collect::<Vec<_>>().join(", and ")
+}
+
+/// `composed` with `amendments` as one write of their own, after what the run
+/// proposes and before its next elaborations.
+pub fn with_amendments(mut composed: Vec<Composed>, amendments: &[Amendment]) -> Vec<Composed> {
+    let is_elaboration = |act: &Composed| act.event.name() == v1::ElaborationProposed::NAME;
+    let at = composed.iter().position(is_elaboration);
+    let at = at.unwrap_or(composed.len());
+    let write = composed.iter().map(|act| act.write + 1).max();
+    let write = write.unwrap_or_default();
+    let amendments = amendments.iter().map(|one| Composed {
+        event: one.event.clone(),
+        questions: vec![one.question],
+        write,
+    });
+    let amendments: Vec<Composed> = amendments.collect();
+    composed.splice(at..at, amendments);
+    composed
+}
+
 /// Each unit that `proposal` adds in a part whose send back stands and
 /// that names a claim that `work` answers again, by a unit that places it, a
 /// unit that is said to make it hold, an answer about a unit of the plan or a
@@ -724,6 +869,10 @@ fn placed_again(
         let had = held.map_or(&[][..], |held| &held.claims);
         let given = touched.claims.iter().filter(|claim| !had.contains(claim));
         answered.extend(given.map(|claim| (claim, vec![touched.question])));
+    }
+    for one in &work.to_amend {
+        let given = one.rules.iter().map(|rule| &rule.claim);
+        answered.extend(given.map(|claim| (claim, vec![one.question])));
     }
     let mut dropped: Vec<(ProposedUnit, Vec<u32>)> = Vec::new();
     for part in walk::sent_back(standing, &proposal.proposal, &[]) {
@@ -1237,5 +1386,193 @@ pub fn rule_word(refusal: &rollway_rules::Refusal) -> String {
     match serde_json::to_value(refusal.rule) {
         Ok(Value::String(rule)) => rule,
         other => format!("{other:?}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::planning::walk::ChangedRule;
+
+    const ROLLWAY: &str = "boomdrivedev/rollway";
+    const PLACE: &str = "0af7651916cd43dd8448eb211c80319c";
+    const HOST: &str = "hst-21fe31dfa154a261626bf854046fd227";
+    const LAUNCH: &str = "lch-7034704878bf24b504bbad616e392bb4";
+    const AT: &str = "2026-12-11T09:00:00Z";
+    /// Two rules, each at the version that is due and at the one that the unit
+    /// rests on.
+    const GREETS: (&str, &str) = ("a-greeting@222222222222", "a-greeting@111111111111");
+    const MAILS: (&str, &str) = ("a-mail@444444444444", "a-letter@333333333333");
+
+    fn brief(place: Option<&str>) -> Brief {
+        let claim = |claim: &str| {
+            json!({
+                "claim": claim, "statement": "The words.", "held": false, "intents": [],
+            })
+        };
+        let brief = json!({
+            "drive": "local", "place": place, "kinds": ["change"], "intents": [],
+            "repositories": [{
+                "repository": ROLLWAY, "owner": null, "reasons": [],
+                "claims": [claim(GREETS.0), claim(MAILS.0)],
+            }],
+        });
+        rollway_brief::read(&brief.to_string()).unwrap()
+    }
+
+    /// The amendment of the unit `greet`, whose last one is `last`, by an answer
+    /// that gives `words` and `change` for `rules`.
+    fn composed(
+        (words, change): (Option<&str>, Option<&str>),
+        rules: &[(&str, &str)],
+        last: Option<&str>,
+        place: Option<&str>,
+        host: Result<Option<String>, String>,
+    ) -> Result<Vec<Amendment>, Failed> {
+        let unit = "0".repeat(30) + "c1";
+        let started = Started {
+            unit: unit.clone(),
+            repository: ROLLWAY.to_owned(),
+            name: "greet".to_owned(),
+            launch: LAUNCH.to_owned(),
+            amended: last.iter().map(|&id| id.to_owned()).collect(),
+            claims: rules.iter().map(|rule| rule.1.to_owned()).collect(),
+            words: "The present words.".to_owned(),
+            last: last.map(str::to_owned),
+        };
+        let rules = rules.iter().map(|(claim, names)| ChangedRule {
+            names: (*names).to_owned(),
+            claim: (*claim).to_owned(),
+            statement: "The words.".to_owned(),
+            differs: Vec::new(),
+        });
+        let to_amend = ToAmend {
+            unit,
+            name: "greet".to_owned(),
+            launch: LAUNCH.to_owned(),
+            rules: rules.collect(),
+            words: words.map(str::to_owned),
+            change: change.map(str::to_owned),
+            question: 3,
+        };
+        let checked = Checked {
+            work: vec![Work {
+                repository: ROLLWAY.to_owned(),
+                to_amend: vec![to_amend],
+                ..Work::default()
+            }],
+        };
+        let amending = Amending {
+            started: &[started],
+            host,
+            at: AT,
+            ids: &mut || Ok("0".repeat(30) + "e0"),
+        };
+        amendments(&brief(place), &checked, amending)
+    }
+
+    /// The one amendment of each answer about a started unit: a keep, which has
+    /// the present words, an amend of two rules, one that says no change, one
+    /// that follows another, and one of a computer on a drive with the cloud. A
+    /// run with no place, and one whose computer has no id there, compose none.
+    #[test]
+    fn the_amendment_of_each_answer() {
+        const EARLIER: &str = "6e1b9d3f5a7c4e2b8d0f6a1c3e5b7d92";
+        const NEW: &str = "The new words.";
+        const CHANGE: &str = "Greet by the first name.";
+        const BOTH: &str = "a-greeting@222222222222 in the place of a-greeting@111111111111, and a-mail@444444444444 in the place of a-letter@333333333333";
+        const ONE: &str = "a-greeting@222222222222 in the place of a-greeting@111111111111";
+        let keeps = |rules| {
+            format!("Nothing: the work and its words stay as they are. They make the newer rules hold: {rules}.")
+        };
+        let told = |rules| {
+            format!("The unit's new words hold now, since it rests on newer rules: {rules}. Make the work hold them.")
+        };
+        let present = "The present words.";
+        let one = &[GREETS][..];
+        let both = &[GREETS, MAILS][..];
+        for (named, answer, rules, last, host, words, change) in [
+            ("a keep", (None, None), one, None, None, present, keeps(ONE)),
+            (
+                "two rules",
+                (Some(NEW), Some(CHANGE)),
+                both,
+                None,
+                None,
+                NEW,
+                CHANGE.to_owned(),
+            ),
+            (
+                "a keep of two",
+                (None, None),
+                both,
+                None,
+                None,
+                present,
+                keeps(BOTH),
+            ),
+            (
+                "no change",
+                (Some(NEW), None),
+                both,
+                None,
+                None,
+                NEW,
+                told(BOTH),
+            ),
+            (
+                "one that follows",
+                (Some(NEW), Some(CHANGE)),
+                one,
+                Some(EARLIER),
+                None,
+                NEW,
+                CHANGE.to_owned(),
+            ),
+            (
+                "the cloud",
+                (Some(NEW), Some(CHANGE)),
+                one,
+                None,
+                Some(HOST),
+                NEW,
+                CHANGE.to_owned(),
+            ),
+        ] {
+            let of = Ok(host.map(str::to_owned));
+            let made = composed(answer, rules, last, Some(PLACE), of).unwrap();
+            assert_eq!(made.len(), 1, "{named}");
+            assert_eq!(made[0].question, 3, "{named}");
+            assert_eq!(made[0].event.name(), "v1.WorkAttemptAmended", "{named}");
+            let pairs = rules.iter();
+            let pairs = pairs.map(|(claim, names)| json!({"claim": claim, "replaces": names}));
+            let expected = json!({
+                "unit": "0".repeat(30) + "c1",
+                "launch": LAUNCH,
+                "host": host,
+                "amendment": {
+                    "id": "0".repeat(30) + "e0",
+                    "follows": last,
+                    "made_by": PLACE,
+                    "claims": pairs.collect::<Vec<_>>(),
+                    "words": words,
+                    "change": change,
+                },
+                "at": AT,
+            });
+            assert_eq!(made[0].event.args(), expected, "{named}");
+            assert_eq!(made[0].says.is_kept, answer.0.is_none(), "{named}");
+        }
+
+        for (place, host, says) in [
+            (None, Ok(None), "names the run's place"),
+            (Some(PLACE), Err("no id".to_owned()), "no id"),
+        ] {
+            let failed = composed((None, None), one, None, place, host);
+            let Err(Failed::Words(why)) = failed else {
+                panic!("{says}: {failed:?}");
+            };
+            assert!(why.contains(says), "{why}");
+        }
     }
 }

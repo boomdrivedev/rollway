@@ -32,11 +32,12 @@ use weir_resident::children::Run;
 use super::ask::KIND;
 use super::bolts::Bolts;
 use super::run::{Clones, Named};
-use super::Host;
 use crate::boom;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
+use crate::planning::started::{self, Started};
+use crate::store::DriveStore;
 
 /// Why an amendment is refused whose launch Rollway never made.
 const NO_ATTEMPT: &str = "its launch is of no attempt of a unit of the plan";
@@ -186,11 +187,11 @@ fn is_over(stands: Stands) -> bool {
 /// start, and else takes them; and it keeps what each attempt that is over
 /// took, so that a follow asks for it once.
 pub(super) async fn looked(
-    host: &Host,
+    (store, run): (&DriveStore, &dyn Run),
     clones: &mut Clones,
     bolts: &mut Bolts,
 ) -> Result<Look, String> {
-    let read = host.store.reading(|reading| {
+    let read = store.reading(|reading| {
         let amended = reading.amendments()?;
         if amended.is_empty() {
             return Ok(None);
@@ -204,8 +205,7 @@ pub(super) async fn looked(
             ledger: None,
         });
     };
-    let run = &*host.run;
-    let drive = host.store.drive().as_str();
+    let drive = store.drive().as_str();
     let mut records_unread = None;
     if !bolts.read {
         match flume::launches(run, drive, 0) {
@@ -276,6 +276,42 @@ pub(super) async fn looked(
         attempts,
         ledger: Some(ledger),
     })
+}
+
+/// Each started unit of `standing`, as the amendments `amended` of its present
+/// attempt leave it, both as one read of `store` gave them.
+///
+/// An amendment that was refused leaves nothing. On a drive with no cloud
+/// [`looked`] says which was, so that planning takes a unit to rest on what
+/// `rollway status` does; on one with the cloud the broker does, and `by_broker`
+/// gives its word, the ids in the run's brief. One that is refused since its
+/// work landed or ended is not left out: that work takes no other amendment.
+/// flume and Boom are asked only where a started unit has an amendment.
+pub(super) async fn started(
+    (store, run): (&DriveStore, &dyn Run),
+    standing: &Standing,
+    amended: &[WorkAttemptAmended],
+    by_broker: &[String],
+) -> Result<Vec<Started>, String> {
+    let drive = store.drive().as_str();
+    let is_any = started::started(drive, standing, amended, &BTreeSet::new());
+    if is_any.iter().all(|one| one.amended.is_empty()) {
+        return Ok(is_any);
+    }
+    let refused = if store.syncing().is_some() {
+        by_broker.iter().cloned().collect()
+    } else {
+        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+        let look = looked((store, run), &mut clones, &mut bolts).await?;
+        let cannot_stand = [Reason::Follows, Reason::Claims, Reason::MadeBy];
+        let cannot_stand = cannot_stand.map(|reason| Some(word_of(&reason)));
+        let refused = look
+            .given()
+            .into_iter()
+            .filter(|each| each.answer == Became::Refused && cannot_stand.contains(&each.reason));
+        refused.map(|each| each.id).collect()
+    };
+    Ok(started::started(drive, standing, amended, &refused))
 }
 
 /// The unit `id`, which the plan does not have.
@@ -670,6 +706,10 @@ mod tests {
         self, a_key, approved, by_ledger, commit, id, logged, unit, with_a_silent_cloud, write, AT,
         ROLLWAY,
     };
+    use crate::commands::Host;
+    use crate::planning::acts::{self, Amending};
+    use crate::planning::answers::{Checked, ToAmend, Work};
+    use crate::planning::walk::ChangedRule;
     use crate::store::open::tests::folders;
 
     /// A planning run of the drive, by the id of its place.
@@ -927,7 +967,7 @@ mod tests {
             unit
         });
         approved(&host, id(0xa1), &[], &units.collect::<Vec<_>>()).await;
-        programs.launches(RUN, "rollway/plan@8", "ask-1");
+        programs.launches(RUN, "rollway/plan@9", "ask-1");
         programs.ends(RUN, "done");
         for n in 1..=started {
             starts(&host, &programs, n, 1).await;
@@ -1074,6 +1114,140 @@ mod tests {
             for (unit, launch) in [(first, launch(1, 2)), (None, launch(9, 1))] {
                 assert_eq!(stands(plan, unit, &launch, &[], &places), no_attempt);
             }
+        });
+    }
+
+    /// The first started unit of `host`, where the drive's broker refused
+    /// `by_broker`.
+    async fn rests(host: &Host, by_broker: &[String]) -> Started {
+        let read = host
+            .store
+            .reading(|reading| Ok((reading.standing()?, reading.amendments()?)));
+        let (standing, amended) = read.await.unwrap();
+        let by = (&host.store, &*host.run);
+        let all = super::started(by, &standing, &amended, by_broker).await;
+        all.unwrap().remove(0)
+    }
+
+    /// What a started unit rests on: the plan's versions and words where its
+    /// attempt has no amendment, and also after one that was refused, by the
+    /// look on a drive with no cloud and by the brief on one with it; those of
+    /// an amendment that waits; and the plan's again at a second attempt.
+    #[test]
+    fn what_a_started_unit_rests_on() {
+        let of_plan = || Started {
+            unit: id(0xc1),
+            repository: ROLLWAY.to_owned(),
+            name: name(1),
+            launch: launch(1, 1),
+            amended: Vec::new(),
+            claims: vec![claim(1, 1), claim(2, 1), claim(3, 1)],
+            words: "The words of unit-1.".to_owned(),
+            last: None,
+        };
+        let with_one = || Started {
+            amended: vec![id(0x61)],
+            ..of_plan()
+        };
+        let amended = || Started {
+            claims: vec![claim(1, 2), claim(2, 1), claim(3, 1)],
+            words: "The new words of 1.".to_owned(),
+            last: Some(id(0x61)),
+            ..with_one()
+        };
+
+        kit::run(Setup::default(), |kit| async move {
+            let (host, programs) = planned(&kit, 1, 1).await;
+            assert_eq!(rests(&host, &[]).await, of_plan());
+            assert_eq!(programs.calls(""), Vec::<String>::new());
+
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            programs.state().is_boom_down = true;
+            assert_eq!(rests(&host, &[]).await, amended(), "one that waits");
+            programs.state().is_boom_down = false;
+            assert_eq!(rests(&host, &[]).await, amended(), "one that is due");
+
+            ends(&host, &programs, 1, 1, "dropped").await;
+            retried(&host, 1, 1).await;
+            starts(&host, &programs, 1, 2).await;
+            let second = Started {
+                launch: launch(1, 2),
+                ..of_plan()
+            };
+            assert_eq!(rests(&host, &[]).await, second, "a second attempt");
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = planned(&kit, 1, 1).await;
+            let mut of_no_rule = amendment(1, None, 1);
+            of_no_rule["claims"] = json!([{"claim": claim(1, 2), "replaces": claim(9, 1)}]);
+            amends(&kit, 1, 1, &of_no_rule).await;
+            assert_eq!(rests(&host, &[]).await, with_one(), "refused for claims");
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            with_a_silent_cloud(&kit, &mut host);
+            assert_eq!(rests(&host, &[]).await, amended(), "none in the brief");
+            let refused = [id(0x61)];
+            assert_eq!(rests(&host, &refused).await, with_one(), "by the brief");
+            assert_eq!(programs.calls(""), Vec::<String>::new());
+        });
+    }
+
+    /// What a planning run writes of a started unit, a pass hands to flume whole
+    /// and once: the run made it, and a member's signed accept is behind its
+    /// claim.
+    #[test]
+    fn an_amendment_that_planning_wrote_is_handed_over() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            let brief = json!({
+                "drive": "local", "place": RUN, "kinds": ["change"], "intents": [],
+                "repositories": [{
+                    "repository": ROLLWAY, "owner": null, "reasons": [],
+                    "claims": [{
+                        "claim": claim(1, 2), "statement": "The newer words.",
+                        "held": false, "intents": [],
+                    }],
+                }],
+            });
+            let brief = rollway_brief::read(&brief.to_string()).unwrap();
+            let unit = rests(&host, &[]).await;
+            let to_amend = ToAmend {
+                unit: unit.unit.clone(),
+                name: unit.name.clone(),
+                launch: unit.launch.clone(),
+                rules: vec![ChangedRule {
+                    names: claim(1, 1),
+                    claim: claim(1, 2),
+                    statement: "The newer words.".to_owned(),
+                    differs: Vec::new(),
+                }],
+                words: Some("The new words of 1.".to_owned()),
+                change: Some("What to change.".to_owned()),
+                question: 1,
+            };
+            let checked = Checked {
+                work: vec![Work {
+                    repository: ROLLWAY.to_owned(),
+                    to_amend: vec![to_amend],
+                    ..Work::default()
+                }],
+            };
+            let amending = Amending {
+                started: &[unit],
+                host: host.store.host_id(),
+                at: AT,
+                ids: &mut || Ok(id(0x61)),
+            };
+            let composed = acts::amendments(&brief, &checked, amending).unwrap();
+            host.store.write(&composed[0].event).await.unwrap();
+
+            let first = run(&mut host, None).await.unwrap();
+            assert_eq!(answers(&first.json), [(1, "handed_over", None)]);
+            assert_eq!(programs.state().amended, [amendment(1, None, 1)]);
+            let second = run(&mut host, None).await.unwrap();
+            assert_eq!(second.json["amendments"], json!([]));
         });
     }
 
@@ -1350,7 +1524,8 @@ mod tests {
             let (mut host, programs) = planned(&kit, 1, 1).await;
             amends(&kit, 1, 1, &amendment(1, None, 1)).await;
             let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-            let look = looked(&host, &mut clones, &mut bolts).await;
+            let read = (&host.store, &*host.run);
+            let look = looked(read, &mut clones, &mut bolts).await;
             let mut look = look.unwrap();
             look.ledger = Some(Arc::new(NotRead));
             let [waits] = &look.handed_over(&*host.run)[..] else {

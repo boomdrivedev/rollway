@@ -87,7 +87,8 @@ pub async fn status(host: &mut Host) -> Outcome {
     json["amendments"] = Value::Null;
     if host.store.syncing().is_none() {
         let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
-        let look = amendments::looked(host, &mut clones, &mut bolts).await;
+        let read = (&host.store, &*host.run);
+        let look = amendments::looked(read, &mut clones, &mut bolts).await;
         let given = look.map_err(Refused::Words)?.given();
         for each in &given {
             let line = format!("{:<9} {}  {}", each.word(), each.unit.name, each.told());
