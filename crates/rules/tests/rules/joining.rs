@@ -1,13 +1,17 @@
 //! How a draft joins the proposal that waits: each change that the joining
 //! gives is judged here in turn, as the store judges it at the write.
 
+use std::collections::BTreeSet;
+
+use proptest::prelude::*;
 use rollway_rules::act::{ChangeProposal, Propose};
+use rollway_rules::generate::{self, Event, Seed};
 use rollway_rules::joining::{
     joined, ChangeMaker, Drafted, DraftedBolt, DraftedUnit, Joining, Makers, TakenOut,
 };
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::{
-    judge, Act, Change, Does, NewUnit, Proposed, ProposedUnit, Refusal, Rule, Standing,
+    judge, Act, Change, Does, NewUnit, Proposal, Proposed, ProposedUnit, Refusal, Rule, Standing,
 };
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
@@ -326,4 +330,170 @@ fn a_unit_given_as_it_stands_changes_nothing() {
     };
     let same = draft(vec![first, drafted("f2", "second", &["first"])]);
     assert_eq!(waiting.joining(&same), Ok(Joining::default()));
+}
+
+/// The last standing that `events` leave with a proposal that waits, and who
+/// made each change of each proposal, by the proposal's id.
+fn last_waiting(events: &[Event]) -> Option<(Standing, Vec<(String, ChangeMaker)>)> {
+    let mut standing = Standing::default();
+    let mut makers = Vec::new();
+    let mut last = None;
+    for event in events {
+        let act = Act::from_event(&event.name, event.args.clone()).unwrap();
+        if judge(&mut standing, &act).is_err() {
+            continue;
+        }
+        if let Act::Change(change) = &act {
+            let maker = ChangeMaker {
+                number: change.number,
+                place: event.args["place"].as_str().map(str::to_owned),
+                signed: event.args["signature"].is_string(),
+            };
+            makers.push((change.proposal.clone(), maker));
+        }
+        if standing.proposals.iter().any(Proposal::waits) {
+            last = Some((standing.clone(), makers.clone()));
+        }
+    }
+    last
+}
+
+/// The unit that `change` names, if it names one.
+fn unit_named(change: &Change) -> Option<&str> {
+    match change {
+        Change::Add { unit } => Some(&unit.id),
+        Change::Move { unit, .. }
+        | Change::RenameUnit { unit, .. }
+        | Change::Kind { unit, .. }
+        | Change::Points { unit, .. }
+        | Change::Waits { unit, .. }
+        | Change::Drop { unit } => Some(unit),
+        Change::NewBolt { .. } | Change::RenameBolt { .. } => None,
+    }
+}
+
+/// The draft that `seeds` pick for `proposal`, each name one that the
+/// proposal or the plan has or had, or a new one. It names nothing twice.
+fn drawn(standing: &Standing, proposal: &Proposal, place: Option<&str>, seeds: &[Seed]) -> Drafted {
+    let pick = |names: &[String], at: u8| names[usize::from(at) % names.len()].clone();
+    let last = proposal.last_change();
+    let (mut units, mut bolts) = (vec!["a-new-one".to_owned()], vec!["a-new-bolt".to_owned()]);
+    units.extend(standing.plan.units.iter().map(|unit| unit.name.clone()));
+    bolts.extend(standing.plan.bolts.iter().map(|bolt| bolt.name.clone()));
+    // Each as it was made and at each change: the names that it had too.
+    for at in 0..=last {
+        let proposed = standing.proposed(&proposal.proposal, at).unwrap();
+        units.extend(proposed.units.iter().map(|unit| unit.name.clone()));
+        bolts.extend(proposed.bolts.iter().map(|bolt| bolt.name.clone()));
+    }
+    let mut draft = Drafted {
+        place: place.map(str::to_owned),
+        ..Drafted::default()
+    };
+    let mut seen = BTreeSet::new();
+    for (at, seed) in seeds.iter().enumerate() {
+        let repository = pick(&proposal.repositories, seed.a);
+        if seed.kind % 8 == 0 {
+            let name = pick(&bolts, seed.b);
+            if seen.insert(("bolt", repository.clone(), name.clone())) {
+                draft.bolts.push(DraftedBolt {
+                    id: format!("d{at:031x}"),
+                    repository,
+                    name,
+                    goal: String::new(),
+                });
+            }
+            continue;
+        }
+        let name = pick(&units, seed.b);
+        if !seen.insert(("unit", repository.clone(), name.clone())) {
+            continue;
+        }
+        if seed.kind % 8 < 3 {
+            draft.take_out.push(TakenOut { repository, name });
+            continue;
+        }
+        draft.units.push(DraftedUnit {
+            id: format!("f{at:031x}"),
+            repository,
+            bolt: (seed.c % 3 == 0).then(|| pick(&bolts, seed.d)),
+            name,
+            kind: "flume/change".to_owned(),
+            words: format!("The words {}.", seed.d),
+            points: 5,
+            claims: Vec::new(),
+            waits: (seed.c % 5 == 0)
+                .then(|| pick(&units, seed.d))
+                .into_iter()
+                .collect(),
+        });
+    }
+    draft
+}
+
+/// The rules that a draft can break. Any other would say that the joining
+/// asked for a change that it had to know better than to ask for.
+const OF_A_DRAFT: [Rule; 5] = [
+    Rule::NameTaken,
+    Rule::UnitWaitedFor,
+    Rule::WaitAcrossBolts,
+    Rule::WaitsCircle,
+    Rule::PointsOffScale,
+];
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(1024))]
+
+    /// Whatever a draft names, the rules take each change that the joining
+    /// gives or the whole draft is refused, and each unit that a signed
+    /// change names is after it as it was before.
+    #[test]
+    fn what_a_member_changed_stays(
+        events in generate::sequences(),
+        seeds in prop::collection::vec(
+            any::<(u8, u8, u8, u8, u8)>()
+                .prop_map(|(kind, a, b, c, d)| Seed { kind, a, b, c, d }),
+            1..6,
+        ),
+        by in 0u8..6,
+    ) {
+        let Some((standing, makers)) = last_waiting(&events) else {
+            return Ok(());
+        };
+        let proposal = standing.proposals.iter().find(|each| each.waits()).unwrap();
+        let id = proposal.proposal.as_str();
+        let mut makers = makers;
+        makers.retain(|(of, _)| of == id);
+        let changes: Vec<ChangeMaker> = makers.into_iter().map(|(_, maker)| maker).collect();
+        let place = |given: bool| given.then_some(generate::PLACE);
+        let makers = Makers { place: place(by % 2 == 0), changes: &changes };
+        let draft = drawn(&standing, proposal, place((by % 2 == 0) == (by < 4)), &seeds);
+        let Ok(joining) = joined(&standing, id, makers, &draft) else {
+            return Ok(());
+        };
+        let mut after = standing.clone();
+        for (number, change) in (proposal.last_change() + 1..).zip(joining.changes) {
+            let act = Act::Change(ChangeProposal {
+                proposal: id.to_owned(),
+                proposal_hash: proposal_hash(&after, id).unwrap(),
+                number,
+                change,
+            });
+            if let Err(refusal) = judge(&mut after, &act) {
+                prop_assert!(OF_A_DRAFT.contains(&refusal.rule), "{act:?}: {refusal:?}");
+                return Ok(());
+            }
+        }
+        let unit = |standing: &Standing, unit: &str| {
+            let last = standing.proposal(id).unwrap().last_change();
+            let units = standing.proposed(id, last).unwrap().units;
+            units.into_iter().find(|each| each.id == unit)
+        };
+        for change in &proposal.changes {
+            let signed = changes.iter().any(|one| one.number == change.number && one.signed);
+            if let Some(named) = unit_named(&change.change).filter(|_| signed) {
+                prop_assert_eq!(unit(&standing, named), unit(&after, named));
+            }
+        }
+    }
 }
