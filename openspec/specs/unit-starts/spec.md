@@ -70,19 +70,23 @@ Before the key signs, a start SHALL say in one line the kind, the repository, th
 - **WHEN** nothing runs the plan, which holds one approved unit that never started, and a person starts a unit with no bolt
 - **THEN** the words told are `This also starts 1 unit that you approved before:` with its title, then the line of the unit, then `Goes to main by itself once its checks pass.`
 
-### Requirement: A start that cannot stand is refused before the key is asked
+### Requirement: A start of a kind that lands nothing is refused
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, where Rollway's rules refuse its proposal or its yes, or where Flume says that its kind lands nothing in the repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`). Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
-
-#### Scenario: Each start that cannot stand
-
-- **WHEN** a person starts a unit with words of spaces alone, with a bolt that the repository does not have, and in a repository that a waiting proposal covers
-- **THEN** each is refused with words that say why, the last under `repository-waits` with `rollway proposals` as the command that helps, no key is asked, and the store holds what it held
+A start SHALL be refused, with no key asked and nothing written, where Flume says that its kind lands nothing in the repository (`a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged`).
 
 #### Scenario: A kind that lands nothing
 
 - **WHEN** a start names a kind that Flume says lands nothing in the repository, once by a person and once in a session with a place
 - **THEN** each is refused as `invalid_input` with words that name the kind and the repository, no key is asked, and nothing is written
+
+### Requirement: A start that cannot stand is refused before the key is asked
+
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret or a path of the computer.
+
+#### Scenario: Each start that cannot stand
+
+- **WHEN** a person starts a unit with words of spaces alone, with a bolt that the repository does not have, and in a repository that a waiting proposal covers
+- **THEN** each is refused with words that say why, the last under `repository-waits` with `rollway proposals` as the command that helps, no key is asked, and the store holds what it held
 
 #### Scenario: Words that the store refuses
 
