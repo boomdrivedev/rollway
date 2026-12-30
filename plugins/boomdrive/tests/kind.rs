@@ -18,6 +18,8 @@ const VERSIONS: [u32; 2] = [1, 2];
 /// The versions that plan new work by reasoning and changed work by
 /// packets.
 const REASONS: [u32; 7] = [3, 4, 5, 7, 8, 9, 10];
+/// The stages of those versions that run an agent.
+const AGENT_STAGES: [&str; 4] = ["answer", "answer-first", "plan", "settle"];
 
 fn package(version: u32) -> PathBuf {
     rollway_boomdrive::kinds().join(format!("plan@{version}"))
@@ -300,13 +302,48 @@ fn the_agents_of_the_versions_that_reason() {
     }
 }
 
-/// Versions 4 to 10 run as version 3 does, state for state: their session
-/// stops short for an answer inside `plan`, which moves no state and counts
-/// against no bound.
+/// Versions 4 to 10 run as version 3 does, state for state, but for what
+/// version 10 lists that its agents start with: their session stops short for an
+/// answer inside `plan`, which moves no state and counts against no bound.
 #[test]
 fn the_versions_that_ask_change_no_state_of_the_chart() {
     for version in [4, 5, 7, 8, 9, 10] {
-        assert_eq!(states(version), states(3), "version {version}");
+        let mut states = states(version);
+        if version == 10 {
+            for stage in AGENT_STAGES {
+                let params = states[stage]["params"].as_table_mut().unwrap();
+                for list in ["context", "skills", "tools"] {
+                    assert!(params.remove(list).is_some(), "{stage} gives {list}");
+                }
+            }
+        }
+        assert_eq!(states, self::states(3), "version {version}");
+    }
+}
+
+/// Each agent of version 10 lists what it starts with: the goals, the
+/// repository's rules, the intent and the brief, in that order, Boom's skill and
+/// the six tools that every stage has.
+#[test]
+fn what_each_agent_of_version_10_starts_with() {
+    let states = states(10);
+    for stage in AGENT_STAGES {
+        let params = &states[stage]["params"];
+        assert_eq!(
+            params["context"],
+            value(
+                r#"["goals",
+                { from = "boom", of = "repository", kinds = ["invariant", "decision", "assumption"] },
+                "intent", "brief"]"#
+            ),
+            "{stage}"
+        );
+        assert_eq!(params["skills"], value(r#"["boom:using-boom"]"#), "{stage}");
+        assert_eq!(
+            params["tools"],
+            value(r#"["shell", "wait", "skill", "read", "edit", "write"]"#),
+            "{stage}"
+        );
     }
 }
 
