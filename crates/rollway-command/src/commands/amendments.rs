@@ -977,6 +977,9 @@ mod tests {
         /// The status of the newest version of a claim in Boom, by the claim's
         /// name, where that is not `accepted`.
         stands: BTreeMap<String, &'static str>,
+        /// The number of the version of a claim that is in force in Boom, by the
+        /// claim's name, where that is not the first.
+        in_force: BTreeMap<String, u8>,
         /// The claims whose accept Boom's log does not hold.
         not_accepted: Vec<String>,
         /// The version of another claim that a version supersedes.
@@ -1171,10 +1174,16 @@ mod tests {
                 }
                 ["show", name, "--json"] => {
                     let status = self.stands.get(name).unwrap_or(&"accepted");
-                    json!({"format": "boom-show/3", "claim": name, "versions": [
-                        {"version": "2".repeat(12), "status": status, "base": "1".repeat(12)},
-                        {"version": "1".repeat(12), "status": "superseded", "base": null},
-                    ]})
+                    if support::CLAIM.starts_with(name) {
+                        return support::boom_shows(&[support::CLAIM], name).1;
+                    }
+                    let held = [2, 1].map(|at: u8| format!("{name}@{}", at.to_string().repeat(12)));
+                    let held = [held[0].as_str(), held[1].as_str()];
+                    let (_, mut shown) = support::boom_shows(&held, name);
+                    let in_force = self.in_force.get(name).unwrap_or(&1);
+                    shown["accepted"] = json!(in_force.to_string().repeat(12));
+                    shown["versions"][0]["status"] = json!(status);
+                    shown
                 }
                 _ => panic!("boom {arguments:?} was asked"),
             }

@@ -2210,6 +2210,7 @@ pub(super) mod scripts {
     pub(super) fn host(kit: &Kit) -> (Host, Flume) {
         let mut host = support::host(kit, "");
         let flume = Flume(Scripted::default());
+        support::holds_in_boom(&flume.0, &[support::CLAIM]);
         host.run = Box::new(flume.0.clone());
         (host, flume)
     }
@@ -2960,6 +2961,7 @@ mod again {
     use crate::commands::follow::world::World;
     use crate::commands::start::Session;
     use crate::commands::support::{
+        self,
         approved, events, id, logged, made_bolt, unit, CLAIM, OTHER, PLACE,
     };
 
@@ -2990,6 +2992,7 @@ mod again {
     /// before.
     fn next(host: &mut Host) -> Flume {
         let flume = Flume(Scripted::default());
+        support::holds_in_boom(&flume.0, &[support::CLAIM]);
         host.run = Box::new(flume.0.clone());
         flume
     }

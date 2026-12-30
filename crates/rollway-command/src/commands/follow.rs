@@ -2308,8 +2308,13 @@ pub(super) mod world {
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
         pub(in crate::commands) again: Vec<Step>,
-        /// Each call's words.
+        /// Each call's words, but Boom's.
         pub(in crate::commands) calls: Vec<Vec<String>>,
+        /// The versions that Boom holds before [`support::CLAIM`], the one in
+        /// force of each name first.
+        pub(in crate::commands) in_force: Vec<String>,
+        /// Whether Boom does not run.
+        pub(in crate::commands) is_boom_away: bool,
         /// The repository that flume gives of a launch, or none.
         pub(in crate::commands) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
@@ -2840,8 +2845,24 @@ pub(super) mod world {
                         state.withdraws(&arguments)
                     }
                 }
-                // This host has no Boom, so each brief goes without an intent.
-                "boom" => return Err(io::ErrorKind::NotFound.into()),
+                // This Boom says which version of a rule is in force, and no more,
+                // so each brief goes without an intent.
+                "boom" => match (&arguments[..], state.is_boom_away) {
+                    ([show, name, ..], false) if show == "show" && !name.contains('@') => {
+                        let held = state.in_force.iter().map(String::as_str);
+                        let held: Vec<&str> = held.chain([support::CLAIM]).collect();
+                        let (code, shown) = support::boom_shows(&held, name);
+                        return Ok(Ended {
+                            status: Some(ExitStatus::from_raw(code << 8)),
+                            stopped: None,
+                            stdout: shown.to_string().into_bytes(),
+                            stderr: Vec::new(),
+                            stdout_cut: false,
+                            stderr_cut: false,
+                        });
+                    }
+                    _ => return Err(io::ErrorKind::NotFound.into()),
+                },
                 other => panic!("{other} was asked"),
             };
             state.calls.push(arguments);
