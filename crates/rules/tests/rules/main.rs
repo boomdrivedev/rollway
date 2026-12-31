@@ -19,6 +19,7 @@ mod pace;
 mod properties;
 mod reach;
 mod readings;
+mod rest;
 mod signed;
 mod since;
 mod starts;

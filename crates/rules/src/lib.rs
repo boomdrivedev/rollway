@@ -47,6 +47,7 @@ pub mod proposal;
 mod proposing;
 pub mod reach;
 pub mod records;
+pub mod rest;
 pub mod signed;
 pub mod since;
 pub mod starts;
