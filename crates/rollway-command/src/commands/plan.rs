@@ -485,10 +485,10 @@ mod tests {
     use crate::background::Lines;
     use crate::commands::follow::world::{works, Step, World, FIX};
     use crate::commands::follow::{Change, Hold, What};
-    use crate::commands::printed;
-    use crate::commands::record::Asks;
+    use crate::commands::record::{Asks, Works};
     use crate::commands::show::show;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::commands::{moment, printed};
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -1311,6 +1311,99 @@ mod tests {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
         });
+    }
+
+    /// The moment at which a restart cut a stage off, and that stage as flume
+    /// then gives it.
+    const CUT_AT: i64 = 1_798_648_953;
+    const CUT_OFF: Step = Step::CutOff {
+        stage: "main.apply#1/1",
+        since: CUT_AT,
+        by: Some("computer_stopped"),
+    };
+
+    /// A unit whose stage a restart cut off, by `rollway plan` and `rollway
+    /// show`: at work while a follow has flume start it again, whatever that said
+    /// of an earlier question, and else waiting for the person, also beside a
+    /// single pass, which starts nothing again.
+    #[test]
+    fn a_unit_that_a_restart_cut_off() {
+        let said = |change: What, seconds: i64| {
+            let mut said = Change::of(support::ROLLWAY, "tidy", change).with_words("Its words.");
+            let at = time::OffsetDateTime::from_unix_timestamp(CUT_AT + seconds).unwrap();
+            said.shown.at = Some(moment(at));
+            said.answer().record.unwrap().line()
+        };
+        let over = || json!({"done": false, "next": []});
+        for (case, is_held, line, is_slow, goes_on) in [
+            ("a follow that said nothing yet", true, None, false, true),
+            ("no run", false, None, false, false),
+            ("a single pass", true, Some(over()), false, false),
+            (
+                "a follow that left it to the person",
+                true,
+                Some(said(What::Waits, 60)),
+                false,
+                false,
+            ),
+            (
+                "a follow that said an earlier wait",
+                true,
+                Some(said(What::Waits, -60)),
+                false,
+                true,
+            ),
+            (
+                "flume's line alone, after what the follow said",
+                true,
+                Some(said(What::GoesOn, 2)),
+                true,
+                true,
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                host.run = Box::new(world.clone());
+                let tidy = id(0xc1);
+                support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy")]).await;
+                let started = json!({
+                    "unit": tidy, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+                world.goes("chore--tidy", &[CUT_OFF]);
+                let folder = host.store.run().unwrap();
+                let lock = folder.take().await.unwrap().unwrap();
+                let lock = Some(lock).filter(|_| is_held);
+                let mut lines = Lines::of(&folder);
+                lines.opens(&Works::default());
+                if let Some(line) = line {
+                    lines.write(&line);
+                }
+                if is_slow {
+                    world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+                }
+
+                let answer = plan(&mut host, false).await.unwrap();
+                let text = answer.text();
+                let asks = &answer.json["repositories"][0]["no_bolt"][0]["asks"];
+                let shown = show(&mut host, Some("tidy"), false).await.unwrap();
+                let shown_text = shown.text();
+                let stops = "An agent does not go on rollway show tidy";
+                let retry = "flume retry chore--tidy --stage main.apply#1/1";
+                assert_eq!(text.contains(stops), !goes_on, "{case}: {text}");
+                assert_eq!(shown_text.contains(retry), !goes_on, "{case}: {shown_text}");
+                assert_eq!(shown.json["unit"]["asks"], *asks, "{case}");
+                if goes_on {
+                    assert!(text.contains("tidy at work"), "{case}: {text}");
+                    assert_eq!(*asks, json!([]), "{case}");
+                } else {
+                    let command = asks[0]["command"].as_str().unwrap();
+                    assert!(command.starts_with(retry), "{case}: {command}");
+                }
+                drop(lock);
+            });
+        }
     }
 
     /// A slow flume beside what the drive's run found before: a unit whose
