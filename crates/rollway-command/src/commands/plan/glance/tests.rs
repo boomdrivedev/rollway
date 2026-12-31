@@ -61,6 +61,7 @@ impl Made {
             is_slow: self.is_slow,
             idle: self.idle.clone(),
             held_back: None,
+            joins: None,
             is_cloud: false,
             on_drive,
         })

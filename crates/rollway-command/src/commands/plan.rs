@@ -39,6 +39,7 @@ use super::idle::Idle;
 use super::run::{Clones, LANDED};
 use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
+use crate::new_work;
 use crate::passed;
 use crate::store::drive_store::MergedBolt;
 use crate::store::tables::{ApprovalColumns, PassedOver};
@@ -97,6 +98,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         is_slow: unanswered.is_any(),
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
         held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
+        joins: new_work::of_drive(&standing.new_work, host.now()),
         is_cloud: host.store.syncing().is_some(),
         on_drive: &|command| next_command(host, command),
     });
@@ -112,7 +114,17 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let drive = has_no_cloud.then(|| host.store.drive().as_str());
     prioritized(&mut json, &*host.run, drive, &starts);
     json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
+    json["new_work"] = new_work_json(host, standing);
     Ok(Answer::new(page, json))
+}
+
+/// Whether new work may start in the drive of `host`, whose plan is `standing`, as JSON:
+/// null on a drive with the cloud, whose broker starts its work.
+pub(super) fn new_work_json(host: &Host, standing: &Standing) -> Value {
+    match host.store.syncing() {
+        Some(_) => Value::Null,
+        None => new_work::json(&standing.new_work),
+    }
 }
 
 /// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
@@ -251,6 +263,7 @@ fn as_json(
     let unit_json = |unit: &Unit, owner: &Value, said: &[Change]| {
         let mut json = unit_json(plan, unit, owner, said);
         json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
+        json["waits_for_join"] = json!(known.waits_for_join(unit));
         json["rules_unread"] = json!(known.rules_unread(unit));
         json
     };
@@ -478,7 +491,7 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
 #[cfg(test)]
 mod tests {
     use rollway_rules::act::WorkType;
-    use rollway_rules::launch_id;
+    use rollway_rules::{launch_id, NewWork};
     use serde_json::json;
     use weir_resident::kit::{self, Setup};
 
@@ -517,6 +530,106 @@ mod tests {
             "intent": intent,
             "at": AT,
         })
+    }
+
+    /// The plan of three queued units, on a drive that joins a cloud: `tidy`, which waits
+    /// for nothing else, `next`, which waits for it, and `ruled`, a rule of which changed.
+    async fn three_queued(kit: &kit::Kit) -> Host {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        let (rule, _) = support::CLAIM.split_once('@').unwrap();
+        world.0.lock().unwrap().in_force = vec![format!("{rule}@222222222222")];
+        host.run = Box::new(world);
+        let mut units = [
+            no_bolt(&id(0xc1), "tidy"),
+            unit(&id(0xc2), None, "next", &[&id(0xc1)]),
+            no_bolt(&id(0xc3), "ruled"),
+        ];
+        for unit in &mut units[..2] {
+            unit["claims"] = json!([]);
+        }
+        units[2]["claims"] = json!([support::CLAIM]);
+        support::approved(&host, id(0xa1), &[], &units).await;
+        support::new_work(&mut host, support::joining());
+        host
+    }
+
+    /// Of three queued units the one with its turn waits for the join, and each other
+    /// says what it waits for first. Nothing of them waits for a run.
+    #[test]
+    fn one_unit_of_three_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = three_queued(&kit).await;
+            let says = "This drive is joining a cloud since 8:15 AM UTC. \
+                        What has started goes on, and nothing new starts here.";
+            let shown = plan(&mut host, false).await.unwrap();
+            let text = shown.text();
+            let first = format!("Your plan 3 to come {says}");
+            assert!(text.starts_with(&first), "{text}");
+            for line in [
+                "tidy waits for this drive to join a cloud",
+                "next after tidy",
+                "ruled waits for planning: a rule of it changed",
+            ] {
+                assert!(text.contains(line), "{line}: {text}");
+            }
+            assert_eq!(text.matches("join a cloud").count(), 1, "{text}");
+            assert!(!text.contains("Nothing runs on this drive"), "{text}");
+            assert!(!text.contains("waits on you"), "{text}");
+            assert_eq!(shown.json["run"]["with_turn"], 0);
+            let units = shown.json["repositories"][0]["no_bolt"].as_array();
+            let units = units.unwrap().iter();
+            let waits: Vec<_> = units.map(|unit| &unit["waits_for_join"]).collect();
+            assert_eq!(waits, [&json!(true), &json!(false), &json!(false)]);
+
+            let done = plan(&mut host, true).await.unwrap().text();
+            assert!(done.contains(says), "{done}");
+        });
+    }
+
+    /// Each of the four answers in the JSON of the plan and of the status, and the line
+    /// of each.
+    #[test]
+    fn the_answer_by_which_a_unit_waits_for_a_join() {
+        let of = |starts: bool, since: Value, why: Value| json!({"starts": starts, "joining_since_at": since, "why": why});
+        let cases = [
+            (NewWork::Starts, of(true, json!(null), json!(null)), None),
+            (
+                support::joining_since(support::JOINED_BEFORE),
+                of(false, json!(support::JOINED_BEFORE), json!(null)),
+                Some("This drive is joining a cloud since 8:15 AM UTC on 10 December. "),
+            ),
+            (
+                support::not_known(),
+                of(false, json!(null), json!("host.toml does not read")),
+                Some("What has started goes on, and nothing new starts here: it is not known"),
+            ),
+        ];
+        kit::run(Setup::default(), move |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (new_work, expected, line) in cases {
+                let is_held = new_work != NewWork::Starts;
+                support::new_work(&mut host, new_work);
+                for shown in [
+                    plan(&mut host, false).await.unwrap(),
+                    status(&mut host).await.unwrap(),
+                ] {
+                    assert_eq!(shown.json["new_work"], expected);
+                    let text = shown.text();
+                    assert_eq!(text.contains("joining a cloud"), is_held, "{text}");
+                    assert!(line.is_none_or(|line| text.contains(line)), "{text}");
+                }
+            }
+            support::with_a_silent_cloud(&kit, &mut host);
+            support::new_work(&mut host, support::joining());
+            for shown in [
+                plan(&mut host, false).await.unwrap(),
+                status(&mut host).await.unwrap(),
+            ] {
+                assert_eq!(shown.json.get("new_work"), Some(&json!(null)));
+                assert!(!shown.text().contains("joining a cloud"));
+            }
+        });
     }
 
     /// The repository's line holds the open bolts A and B in that order,
