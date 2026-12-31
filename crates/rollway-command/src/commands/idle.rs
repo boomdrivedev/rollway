@@ -14,6 +14,7 @@ use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
 
 use super::amendments;
+use super::follow::{Change, What};
 use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
 use crate::pages;
 
@@ -79,14 +80,7 @@ impl Idle {
             let since = when(since, (host.clock)(), host.offset);
             format!(" since {since}")
         });
-        let of = |count: usize, one: &str| match count {
-            0 => None,
-            1 => Some(format!("1 {one}")),
-            more => Some(format!("{more} {one}s")),
-        };
         let units = self.with_turn + self.started;
-        let left = [of(units, "unit"), of(self.merges, "bolt")];
-        let left: Vec<String> = left.into_iter().flatten().collect();
         let wait = if units + self.merges == 1 {
             "waits"
         } else {
@@ -95,8 +89,37 @@ impl Idle {
         Some(format!(
             "Nothing runs on this drive{}, and {} {wait} for it",
             since.unwrap_or_default(),
-            left.join(" and ")
+            self.left()
         ))
+    }
+
+    /// How many units and bolts are left, such as `2 units and 1 bolt`.
+    fn left(&self) -> String {
+        let of = |count: usize, one: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            more => Some(format!("{more} {one}s")),
+        };
+        let units = self.with_turn + self.started;
+        let left = [of(units, "unit"), of(self.merges, "bolt")];
+        let left: Vec<String> = left.into_iter().flatten().collect();
+        left.join(" and ")
+    }
+
+    /// The first record of a run that the resident starts, which goes on with this
+    /// after a pause: since when nothing ran, and with how much the run goes on.
+    /// None where no approved work is left, and where nothing ever ran.
+    pub(super) fn went_on(&self, host: &Host) -> Option<Change> {
+        let since = self.since.filter(|_| self.is_left())?;
+        let now = (host.clock)();
+        let mut change = Change::of("", "", What::WentOn).with_words(format!(
+            "Nothing ran on this drive since {}. Rollway went on with {} by itself.",
+            when(since, now, host.offset),
+            self.left()
+        ));
+        change.since_at = Some(moment(since));
+        change.shown.at = Some(moment(now));
+        Some(change)
     }
 
     /// Tells the person at once where approved work is left and nothing runs
@@ -200,5 +223,38 @@ mod tests {
             when(at, of("2026-12-27T00:00:00Z"), None),
             "8:51 PM UTC on 26 December"
         );
+    }
+
+    /// How much a run went on with, in each of its forms, and nothing of a drive on
+    /// which nothing ever ran, or with nothing left.
+    #[test]
+    fn how_much_a_run_went_on_with() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let since = OffsetDateTime::parse(support::NOW, &Rfc3339).unwrap();
+            let idle = |with_turn, started, merges| Idle {
+                at_work: false,
+                since: Some(since),
+                with_turn,
+                started,
+                merges,
+            };
+            for (idle, left) in [
+                (idle(1, 0, 0), "1 unit"),
+                (idle(1, 1, 0), "2 units"),
+                (idle(0, 0, 1), "1 bolt"),
+                (idle(0, 2, 1), "2 units and 1 bolt"),
+            ] {
+                let words = idle.went_on(&host).unwrap().words.unwrap();
+                let end = format!(". Rollway went on with {left} by itself.");
+                assert!(words.ends_with(&end), "{words}");
+            }
+            assert_eq!(idle(0, 0, 0).went_on(&host), None);
+            let never = Idle {
+                since: None,
+                ..idle(1, 0, 0)
+            };
+            assert_eq!(never.went_on(&host), None);
+        });
     }
 }

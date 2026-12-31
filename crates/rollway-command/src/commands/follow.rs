@@ -402,6 +402,9 @@ pub enum What {
     NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
+    /// The resident started this run after a pause, in which nothing ran on the
+    /// drive since `since_at`.
+    WentOn,
     /// flume keeps an amendment for its agent, as `amendment` says which.
     Amended,
     AmendmentWaits,
@@ -518,6 +521,9 @@ pub struct Change {
     /// now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_since_at: Option<String>,
+    /// Since when nothing ran on the drive, where a run went on after a pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_at: Option<String>,
     /// What its text gives besides, which is no field of its JSON.
     #[serde(default, skip_serializing, deserialize_with = "flume::or_none")]
     pub shown: Shown,
@@ -546,6 +552,7 @@ impl Change {
             asks_again_at: None,
             amendment: None,
             known_since_at: None,
+            since_at: None,
             shown: Shown::default(),
         }
     }
@@ -1370,10 +1377,23 @@ pub async fn follow_for_host(
 ) -> Outcome {
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
-    match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => run_under(lock, Lines::kept(&folder), host, recipient, screen).await,
-        None => Ok(Answer::new(Page::new(), json!({"done": false}))),
+    // Before the lock is taken, which is then in use.
+    let idle = Idle::read(host).await?;
+    let Some(lock) = folder.take().await.map_err(Refused::Words)? else {
+        return Ok(Answer::new(Page::new(), json!({"done": false})));
+    };
+    let mut lines = Lines::kept(&folder);
+    if let Some(went_on) = idle.and_then(|idle| idle.went_on(host)) {
+        let read = StoreRead::read(host).await.map_err(Refused::Words)?;
+        // Nothing paused for a yes that no run has read.
+        if folder
+            .last_read()
+            .is_some_and(|last| last.has(&read.newest()))
+        {
+            lines.write(&went_on.line());
+        }
     }
+    run_under(lock, lines, host, recipient, screen).await
 }
 
 /// Makes the drive's passes while `lock` is held, with each line in the run's file
@@ -4880,6 +4900,78 @@ mod tests {
                     assert_eq!(file.iter().filter(ends).count(), 2);
                 }
             }
+        });
+    }
+
+    /// The unit `tidy`, whose run ended at `ended` with the unit left, as at a
+    /// restart of the computer. flume takes its launch from now on.
+    async fn paused(host: &mut Host, world: &World, ended: &str) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+        left(followed(host).await.1);
+        world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+        let ended = OffsetDateTime::parse(ended, &Rfc3339).unwrap();
+        let lock = host.store.run().unwrap().path().join("lock");
+        let lock = std::fs::File::options().write(true).open(lock).unwrap();
+        lock.set_modified(ended.into()).unwrap();
+    }
+
+    /// The run that the resident starts after a pause says so first, with the day
+    /// where it is not today, and prints nothing itself. A window that opens later
+    /// prints it, and its JSON names the moment.
+    #[test]
+    fn a_run_that_went_on_after_a_pause() {
+        for (ended, since) in [
+            ("2026-12-11T08:51:00Z", "8:51 AM UTC"),
+            ("2026-12-10T15:51:00Z", "3:51 PM UTC on 10 December"),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused(&mut host, &world, ended).await;
+                let before = lines(&host, |_| true).len();
+                let (mut quiet, _) = screen(pending());
+                follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+
+                let words = format!(
+                    "Nothing ran on this drive since {since}. Rollway went on with 1 unit by itself."
+                );
+                let file = lines(&host, |_| true);
+                let Line::Record(change, value) = &file[before] else {
+                    panic!("{file:?}");
+                };
+                assert_eq!(value["change"], "went_on");
+                assert_eq!(value["since_at"], ended);
+                assert_eq!(value["words"], *words);
+                let page = Scroll::at(None).page(change);
+                assert!(tagged(&[page], 200).starts_with(" Nothing ran"));
+
+                let (mut window, told) = screen(pending());
+                watch::watch(&host, watch::Since::LastYes, &mut window)
+                    .await
+                    .unwrap();
+                let said = records(&told.lock().unwrap());
+                assert!(said.contains(&format!("\n{words}\n")), "{said}");
+            });
+        }
+    }
+
+    /// A yes that no run has read, on a drive on which nothing ran since yesterday:
+    /// nothing paused for it.
+    #[test]
+    fn a_new_yes_that_no_run_went_on_from() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            paused(&mut host, &world, "2026-12-10T15:51:00Z").await;
+            later(&host).await;
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let (mut quiet, _) = screen(pending());
+            follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+            let is_said = lines(
+                &host,
+                |line| matches!(line, Line::Record(change, _) if change.change == What::WentOn),
+            );
+            assert_eq!(is_said, []);
+            assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
         });
     }
 
