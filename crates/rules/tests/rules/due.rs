@@ -7,7 +7,8 @@
 //! module's `due` is held to the same snapshots in bun
 //! (tests/wasm/cases.test.mjs).
 
-use serde_json::Value;
+use rollway_rules::{for_a_run, BoltPlace, BoltStage, ForARun, Standing};
+use serde_json::{json, Value};
 
 #[test]
 fn each_case_is_due_as_its_snapshot() {
@@ -24,4 +25,196 @@ fn each_case_is_due_as_its_snapshot() {
         let given = given.unwrap_or_else(|words| format!("error: {words}"));
         insta::assert_snapshot!("due", given);
     });
+}
+
+const BOLT: &str = "b0000000000000000000000000000001";
+const UNIT: &str = "a0000000000000000000000000000001";
+
+/// A plan of one bolt, with `more` among its fields, and one unit of it in `state`.
+fn planned(more: Value, state: &str) -> Standing {
+    let mut bolt = json!({
+        "bolt": BOLT, "repository": "acme/atlas", "name": "greeting", "goal": "Greet.",
+        "state": "open",
+    });
+    let fields = bolt.as_object_mut().unwrap();
+    fields.extend(more.as_object().unwrap().clone());
+    let is_open = bolt["state"] == "open";
+    let line = if is_open { vec![BOLT] } else { vec![] };
+    let standing = json!({
+        "plan": {
+            "bolts": [bolt],
+            "units": [{
+                "id": UNIT, "repository": "acme/atlas", "bolt": BOLT, "name": "first",
+                "kind": "change", "words": "Do first.", "points": 3, "claims": [], "waits": [],
+                "state": state,
+            }],
+            "lines": {"acme/atlas": line},
+        },
+        "proposals": [],
+    });
+    serde_json::from_value(standing).unwrap()
+}
+
+/// The place of the bolt at `stage`, whose branch stands at `head`.
+fn at(stage: BoltStage, head: Option<&str>) -> Vec<BoltPlace> {
+    vec![BoltPlace {
+        bolt: BOLT.to_owned(),
+        stage,
+        head_commit: head.map(str::to_owned),
+    }]
+}
+
+fn approved(commit: &str) -> Value {
+    json!({"policy": "manual", "approvals": [{"artifact": commit, "approver": "someone"}]})
+}
+
+fn with_a_launch_taken_back(mut standing: Standing) -> Standing {
+    let ran = json!([{
+        "launch": "lch-1", "outcome": "canceled", "words": null, "head": null, "asked": null,
+    }]);
+    let ran = serde_json::from_value(ran).unwrap();
+    standing.tries.insert(UNIT.to_owned(), ran);
+    standing
+}
+
+/// Each thing that a run would take further, alone in a plan.
+#[test]
+fn each_thing_that_is_due_is_for_a_run() {
+    use BoltStage::{BranchCreated, MergeFailed, MergeRequested};
+    let none = ForARun::default();
+    let auto = || json!({});
+    let made = || at(BranchCreated, None);
+    let (merges, asked) = (1, 1);
+    let cases = [
+        (
+            "a unit whose turn has come",
+            planned(auto(), "queued"),
+            made(),
+            ForARun {
+                with_turn: 1,
+                ..none
+            },
+        ),
+        (
+            "a started unit",
+            planned(auto(), "started"),
+            made(),
+            ForARun { started: 1, ..none },
+        ),
+        (
+            "a bolt with no place",
+            planned(json!({"policy": "manual"}), "merged"),
+            Vec::new(),
+            ForARun { places: 1, ..none },
+        ),
+        (
+            "a merge to ask for",
+            planned(auto(), "merged"),
+            made(),
+            ForARun { merges, ..none },
+        ),
+        (
+            "a merge that an approval of the head lets through",
+            planned(approved("c1"), "merged"),
+            at(BranchCreated, Some("c1")),
+            ForARun { merges, ..none },
+        ),
+        (
+            "a merge that was asked for",
+            planned(auto(), "merged"),
+            at(MergeRequested, None),
+            ForARun {
+                merges,
+                asked,
+                ..none
+            },
+        ),
+        (
+            "a merge that the queue sent back",
+            planned(auto(), "merged"),
+            at(MergeFailed, None),
+            ForARun {
+                merges,
+                asked,
+                ..none
+            },
+        ),
+        (
+            "an ask to take back of a bolt that is manual now",
+            planned(json!({"policy": "manual"}), "merged"),
+            at(MergeRequested, None),
+            ForARun { asked, ..none },
+        ),
+        (
+            "a launch that a member took back",
+            with_a_launch_taken_back(planned(json!({"state": "closed"}), "dropped")),
+            Vec::new(),
+            ForARun {
+                taken_back: 1,
+                ..none
+            },
+        ),
+    ];
+    for (what, standing, places, counts) in cases {
+        let found = for_a_run(&standing, &places);
+        assert_eq!(found, counts, "{what}");
+        assert!(found.is_any(), "{what}");
+    }
+}
+
+/// Each thing that waits for the person, and a plan that is done.
+#[test]
+fn what_waits_for_the_person_is_for_no_run() {
+    use BoltStage::{BranchCreated, Dropped, MergeRequested};
+    let mut waits_for_planning = planned(json!({}), "queued");
+    waits_for_planning.plan.units[0].claims = vec!["a-rule@111111111111".to_owned()];
+    let newest = json!([{"claim": "a-rule@111111111111", "in_force": "a-rule@222222222222"}]);
+    waits_for_planning.newest = Some(serde_json::from_value(newest).unwrap());
+    let cases = [
+        (
+            "a plan that is done",
+            planned(json!({"state": "closed"}), "merged"),
+            Vec::new(),
+        ),
+        (
+            "a unit that came back",
+            planned(json!({}), "came-back"),
+            at(BranchCreated, None),
+        ),
+        (
+            "a bolt that came back, with a unit that would have its turn",
+            planned(json!({"came_back": true}), "queued"),
+            Vec::new(),
+        ),
+        (
+            "a bolt that came back once its units had ended",
+            planned(json!({"came_back": true}), "merged"),
+            at(MergeRequested, None),
+        ),
+        (
+            "a manual bolt with no approval",
+            planned(json!({"policy": "manual"}), "merged"),
+            at(BranchCreated, Some("c1")),
+        ),
+        (
+            "a manual bolt with an approval of an older head",
+            planned(approved("c1"), "merged"),
+            at(BranchCreated, Some("c2")),
+        ),
+        (
+            "a unit that waits for planning",
+            waits_for_planning,
+            at(BranchCreated, None),
+        ),
+        (
+            "a bolt whose units were dropped",
+            planned(json!({}), "dropped"),
+            at(Dropped, None),
+        ),
+    ];
+    for (what, standing, places) in cases {
+        let found = for_a_run(&standing, &places);
+        assert_eq!(found, ForARun::default(), "{what}");
+        assert!(!found.is_any(), "{what}");
+    }
 }

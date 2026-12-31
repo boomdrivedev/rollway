@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
+use crate::records::{canceled_launches, Places};
 use crate::turns::turns;
 
 /// What is known of the place of an open bolt. A bolt that no such record
@@ -121,6 +122,68 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
         due.extend(with_no_bolt.map(start));
     }
     due
+}
+
+/// How much of a plan a run would take further, as [`for_a_run`] counts it. One
+/// bolt can be in more than one of the counts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ForARun {
+    /// The queued units whose turn has come.
+    pub with_turn: usize,
+    /// The units that have started and not ended.
+    pub started: usize,
+    /// The bolts whose units have ended and whose merge is let through.
+    pub merges: usize,
+    /// The bolts whose place is to be made.
+    pub places: usize,
+    /// The bolts whose merge was asked for and has not ended.
+    pub asked: usize,
+    /// The launches that a member took back, whose place flume can still make.
+    pub taken_back: usize,
+}
+
+impl ForARun {
+    /// Whether a run has anything to take further.
+    pub fn is_any(&self) -> bool {
+        *self != ForARun::default()
+    }
+}
+
+/// Counts what of `standing` a run would take further, where `places` is what is
+/// known of its bolts, as [`due`] reads them. What waits for an answer counts for
+/// nothing: a unit or a bolt that came back, and a manual bolt with no approval of
+/// the head of its place. A bolt with no place yet has no head, so any approval of
+/// it counts.
+pub fn for_a_run(standing: &Standing, places: &[BoltPlace]) -> ForARun {
+    let plan = &standing.plan;
+    let place_of = |bolt: &Bolt| places.iter().find(|place| place.bolt == bolt.bolt);
+    let is_merged_next = |bolt: &&Bolt| {
+        let is_let = match place_of(bolt) {
+            Some(place) => is_let_through(bolt, place),
+            None => bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty(),
+        };
+        is_let && plan.has_ended_units(&bolt.bolt)
+    };
+    let is_asked = |bolt: &&Bolt| {
+        let stage = place_of(bolt).map(|place| place.stage);
+        matches!(
+            stage,
+            Some(BoltStage::MergeRequested | BoltStage::MergeFailed)
+        )
+    };
+    let at_work = || plan.bolts.iter().filter(|bolt| is_at_work(bolt));
+    let units = plan.units.iter();
+    let started = units.filter(|unit| unit.state == UnitState::Started);
+    let due = due(standing, places);
+    let starts = due.iter().filter(|due| matches!(due, Due::StartBolt(_)));
+    ForARun {
+        with_turn: turns(standing).len(),
+        started: started.count(),
+        merges: at_work().filter(is_merged_next).count(),
+        places: starts.count(),
+        asked: at_work().filter(is_asked).count(),
+        taken_back: canceled_launches(standing, &Places::default()).len(),
+    }
 }
 
 /// Whether something can be due of `bolt`: it is open, and it waits for
