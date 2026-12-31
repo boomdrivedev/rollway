@@ -34,6 +34,7 @@ use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refus
 use crate::drive::{self, Taken, ROLLWAY_DRIVE};
 use crate::ledger::Ledger;
 use crate::programs::Programs;
+use crate::resident;
 use crate::sign::SshKeygen;
 use crate::store::{open, DriveStore};
 use crate::timber::OnHost;
@@ -218,6 +219,11 @@ enum Command {
         #[arg(long, hide = true, requires = "follow", conflicts_with = "for_yes")]
         for_host: bool,
     },
+    /// Keep running, and go on with the approved work of each drive of this
+    /// computer that no cloud leads: once a minute it starts the run of each
+    /// drive that has something due and no run. The computer's service starts
+    /// it at your sign-in, and a signal ends it
+    Host,
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
     #[command(name = background::GIVE_HEAD, hide = true)]
@@ -455,7 +461,7 @@ fn arguments(line: String) -> Cli {
 /// (rollway-takes-the-named-drive-else-its-repositorys-else-the-default),
 /// refused before any store is made where there is none. It gives the drive
 /// beside the outcome where the command named it. A planning run's step takes
-/// its drive from its brief alone.
+/// its drive from its brief alone, and the resident takes none, as it keeps each.
 fn run(
     build: Build,
     ledger: Option<Arc<dyn Ledger>>,
@@ -467,6 +473,7 @@ fn run(
 ) -> (Option<DriveId>, Outcome) {
     let command = match command {
         Command::Planning(step) => return (None, planning(build, step)),
+        Command::Host => return (None, resident(build, ledger, drive)),
         command => command,
     };
     match taken(drive) {
@@ -825,6 +832,45 @@ fn planning(build: Build, step: Step) -> Outcome {
     })
 }
 
+/// Runs the resident `rollway host` until a signal ends it. It takes no drive, so
+/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read.
+fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) -> Outcome {
+    if drive.is_some() {
+        return Err(Refused::InvalidInput(
+            "`rollway host` keeps each drive of this computer, so it takes no --drive".to_owned(),
+        ));
+    }
+    let vars = Vars::of_process();
+    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from);
+    let state = open::state_folder(state.as_deref(), vars.home.as_deref()).ok_or_else(|| {
+        Refused::Words(
+            "Rollway's state folder is unknown: neither XDG_STATE_HOME nor HOME names a folder"
+                .to_owned(),
+        )
+    })?;
+    let program = std::env::current_exe()
+        .map_err(|error| Refused::Words(format!("the program does not read: {error}")))?;
+    let host = resident::Host {
+        state,
+        configuration: host_folder()?,
+        stores: Arc::new(move |drive, halt| {
+            let store = DriveStore::of_resident(drive.clone(), build.of_store(), halt);
+            match &ledger {
+                Some(ledger) => store.by_ledger(ledger.clone()),
+                None => store,
+            }
+        }),
+        version: version::installed(&program).map(|version| version.to_string()),
+        program,
+    };
+    host.runs().map_err(Refused::Words)?;
+    Ok(Answer {
+        pages: Vec::new(),
+        json: serde_json::json!({"done": true}),
+        record: None,
+    })
+}
+
 /// The variable `name` of this process, or none where it is not set.
 fn variable(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
@@ -1020,6 +1066,9 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         )),
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
+        )),
+        Command::Host => Err(Refused::Words(
+            "the resident keeps each drive, and takes none".to_owned(),
         )),
     }
 }
@@ -1429,6 +1478,43 @@ mod tests {
             help.contains("--follow") && !help.contains("for-host"),
             "{help}"
         );
+    }
+
+    /// The help of the resident says what it does and what starts it, and no argument
+    /// but the two of each command goes with it.
+    #[test]
+    fn host_is_a_command_that_the_computers_service_starts() {
+        assert!(parses(&["host"]));
+        assert!(parses(&["--json", "host"]));
+        assert!(!parses(&["host", "local"]));
+        let mut command = Cli::command();
+        let whole = command.render_help().to_string();
+        assert!(whole.contains("\n  host "), "{whole}");
+        let host = command.find_subcommand_mut("host").unwrap();
+        let help = flat(&host.render_long_help().to_string());
+        for part in [
+            "go on with the approved work of each drive of this computer",
+            "The computer's service starts it",
+        ] {
+            assert!(help.contains(part), "{part}: {help}");
+        }
+    }
+
+    /// A named drive is refused as input, before a folder is made or a lock taken.
+    #[test]
+    fn host_takes_no_drive() {
+        let build = Build {
+            tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            built_by: "rustc 0.0.0 for a-test",
+        };
+        let terminal = terminal();
+        let drive = Some("local");
+        let (named, outcome) = run(build, None, None, &terminal, drive, false, Command::Host);
+        assert!(named.is_none());
+        let Err(Refused::InvalidInput(words)) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(words.contains("--drive"), "{words}");
     }
 
     /// A plan whose bolt's goal is far longer than a line, printed with

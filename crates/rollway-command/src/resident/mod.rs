@@ -10,14 +10,26 @@ pub mod log;
 pub mod note;
 
 use std::collections::BTreeMap;
+use std::fs::DirBuilder;
+use std::os::unix::fs::DirBuilderExt as _;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
+use time::OffsetDateTime;
+use tokio::signal::unix::{signal, Signal, SignalKind};
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use weir_attach::{read_host_drives, HostDrives};
+use weir_resident::children::Children;
+use weir_resident::run::{Run, Why};
 use weir_resident::store::DriveId;
+use weir_resident::tasks::{self, Tasks};
 
-use drive::{Hosting, EVERY};
+use crate::store::drive_store::Clock;
+use drive::{Hosting, Stores, EVERY};
+use log::Log;
 
 /// The resident's name in its log and its refusals.
 const NAME: &str = "rollway host";
@@ -27,6 +39,124 @@ const FILES: &str = "the host.toml files";
 
 /// The IDs of the drives that those files list, in the log.
 const IDS: &str = "the drives of the host.toml files";
+
+/// The most threads of the resident's blocking pool, and the most children at one
+/// time: each drive's run holds one of each.
+const BLOCKING: usize = 512;
+
+/// How long a stop may take: weir ends a child within 7 seconds, and timber's socket
+/// answers or fails within 5. With weir's end of the runtime it is under the 20 seconds
+/// that launchd gives a service
+/// (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+const STOP_WITHIN: Duration = Duration::from_secs(10);
+
+/// The resident as this computer starts it.
+pub struct Host {
+    /// Rollway's state folder.
+    pub state: PathBuf,
+    /// Flume's configuration folder, which holds the `host.toml` files.
+    pub configuration: PathBuf,
+    pub stores: Stores,
+    /// This program, which runs each drive too.
+    pub program: PathBuf,
+    /// The version that Rollway's installer wrote, or none.
+    pub version: Option<String>,
+}
+
+impl Host {
+    /// Runs the resident until a signal, on a runtime of its own whose watchdog ends a
+    /// process that stands still, or says why it can't run.
+    pub fn runs(self) -> Result<(), String> {
+        let runtime = tasks::runtime(BLOCKING);
+        let runtime = runtime.map_err(|error| format!("no runtime for {NAME}: {error}"))?;
+        runtime.block_on(self.until_a_signal())
+    }
+
+    async fn until_a_signal(self) -> Result<(), String> {
+        let state = self.state.clone();
+        let mut folder = DirBuilder::new();
+        let made = folder.recursive(true).mode(0o700).create(&state);
+        made.map_err(|error| format!("{}: {error}", state.display()))?;
+        let mut signals = Signals::new()?;
+        let _lock = lock::take(&state).await?;
+        let version = self.version.as_deref().unwrap_or_default();
+        let log = Box::new(std::io::stderr());
+        let run = Run::start(&state, NAME, version, tasks::Clock::system(), log)
+            .map_err(|error| error.to_string())?;
+        let tasks = Tasks::new();
+        let (why, failed) = match self.hosting(&tasks).await {
+            Err(why) => (Why::Error(why.clone()), Some(why)),
+            Ok(hosting) => {
+                let id = std::process::id();
+                hosting.log.line(&format!("starts as process {id}"));
+                let quit = tasks.token().child_token();
+                let mut keeps = tasks.spawn(|_| hosting.keep_each(quit));
+                tokio::select! {
+                    number = signals.next() => (Why::Signal(number), None),
+                    ended = &mut keeps => {
+                        let why = match ended {
+                            Ok(()) => "the task of the drives ended".to_owned(),
+                            Err(error) => format!("the task of the drives failed: {error}"),
+                        };
+                        (Why::Error(why.clone()), Some(why))
+                    }
+                }
+            }
+        };
+        let stop = run.stop(why, &tasks, STOP_WITHIN).await;
+        if let Err(error) = stop.line {
+            eprintln!("{NAME}: {error}");
+        }
+        if let Err(running) = stop.tasks {
+            eprintln!("{NAME}: {running}");
+        }
+        failed.map_or(Ok(()), Err)
+    }
+
+    /// Takes the resident's children, and with them ends each run that a killed
+    /// resident left, whose lock is then free.
+    async fn hosting(self, tasks: &Tasks) -> Result<Hosting, String> {
+        let children = Children::own(&self.state, tasks, BLOCKING).await;
+        let children = children.map_err(|error| error.to_string())?;
+        let clock: Clock = Arc::new(OffsetDateTime::now_utc);
+        Ok(Hosting {
+            configuration: self.configuration,
+            stores: self.stores,
+            runs: Arc::new(children),
+            program: self.program,
+            tasks: tasks.clone(),
+            log: Arc::new(Log::new(Box::new(std::io::stderr()), clock.clone())),
+            clock,
+        })
+    }
+}
+
+/// The signals that end the resident.
+struct Signals([(SignalKind, Signal); 3]);
+
+impl Signals {
+    fn new() -> Result<Signals, String> {
+        let of = |kind: SignalKind| match signal(kind) {
+            Ok(signal) => Ok((kind, signal)),
+            Err(error) => Err(format!("a signal cannot be waited for: {error}")),
+        };
+        Ok(Signals([
+            of(SignalKind::terminate())?,
+            of(SignalKind::interrupt())?,
+            of(SignalKind::hangup())?,
+        ]))
+    }
+
+    /// The number of the next signal.
+    async fn next(&mut self) -> i32 {
+        let [(term, terms), (int, ints), (hup, hups)] = &mut self.0;
+        tokio::select! {
+            _ = terms.recv() => term.as_raw_value(),
+            _ = ints.recv() => int.as_raw_value(),
+            _ = hups.recv() => hup.as_raw_value(),
+        }
+    }
+}
 
 /// A drive that is kept: what ends it, and its task.
 struct Keeping {
@@ -106,10 +236,6 @@ impl Hosting {
 
 #[cfg(test)]
 mod tests {
-    use std::path::PathBuf;
-    use std::sync::Arc;
-    use std::time::Duration;
-
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
