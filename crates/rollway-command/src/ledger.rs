@@ -1810,6 +1810,12 @@ pub(crate) mod tests {
         of_computer(data, &local(), &timber, &words())
     }
 
+    /// What names the computer's own ledger that timber answers with `answer`.
+    pub(crate) fn named_of_own(data: &Path, answer: Answer) -> String {
+        let ledger = read_own(data, answer).unwrap_or_else(|why| panic!("{why}"));
+        ledger.named()
+    }
+
     /// The size of each head of the store of the drive `local` in the
     /// computer's own ledger that timber answers with `answer`.
     pub(crate) fn sizes_of_own_heads(answer: Answer) -> Vec<u64> {

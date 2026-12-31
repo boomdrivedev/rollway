@@ -557,9 +557,24 @@ pub struct DriveStore {
 /// An opening of a store, on the heap.
 type Opened<'a> = Pin<Box<dyn Future<Output = Result<Holding, String>> + Send + 'a>>;
 
+/// Why a store did not open.
+pub(crate) enum Unopened {
+    /// Another process holds it, in words.
+    Held(String),
+    Failed(String),
+}
+
+impl Unopened {
+    fn why(self) -> String {
+        match self {
+            Unopened::Held(why) | Unopened::Failed(why) => why,
+        }
+    }
+}
+
 /// An open store, with the tasks that its opening runs on and their stop.
-struct Holding {
-    store: OpenStore,
+pub(crate) struct Holding {
+    store: Arc<OpenStore>,
     ledger: Arc<dyn Ledger>,
     tasks: TaskTracker,
     stop: CancellationToken,
@@ -568,13 +583,37 @@ struct Holding {
 impl Holding {
     /// The read of the open store of `of`.
     fn reading<'a>(&'a self, of: &'a DriveStore) -> Reading<'a> {
-        Reading::of(&self.store, &of.drive, of.named(), &self.ledger)
+        Reading::of(&*self.store, &of.drive, of.named(), &self.ledger)
+    }
+
+    pub(crate) fn store(&self) -> &Arc<OpenStore> {
+        &self.store
+    }
+
+    /// What names the ledger that the tables count by.
+    pub(crate) fn ledger(&self) -> String {
+        self.ledger.named()
+    }
+
+    /// Whether the tables count by the ledger `read`, whose heads are held to
+    /// the tree of the store of `of` as it stands now.
+    pub(crate) fn counts_by(
+        &self,
+        of: &DriveStore,
+        read: &Arc<dyn Ledger>,
+    ) -> Result<bool, String> {
+        let sizes = read.turns_on();
+        let held = match sizes.is_empty() {
+            true => None,
+            false => read.held_to(&self.reading(of).roots(&sizes)?),
+        };
+        Ok(held.as_ref().unwrap_or(read).named() == self.ledger())
     }
 
     /// Shuts the store and ends its tasks. A lock still held at the end is
     /// released with the folder's own lock all the same, and the act's
     /// answer stands.
-    async fn shut(self) {
+    pub(crate) async fn shut(self) {
         let _ = self.store.shut().await;
         self.stop.cancel();
         self.tasks.close();
@@ -1313,6 +1352,28 @@ impl DriveStore {
         }
     }
 
+    /// The same store, whose members' acts count by timber's `answer`, which
+    /// another process got, where they count by the computer's own ledger.
+    pub(crate) fn by_answer(self, answer: crate::timber::Answer) -> DriveStore {
+        DriveStore {
+            ledger: Source::handed(self.accounts.clone(), answer),
+            ..self
+        }
+    }
+
+    /// The drive's ledger as this computer holds it, which waits neither for the
+    /// cloud nor for another holder of an account's copy.
+    pub(crate) async fn ledger_at_hand(&self) -> Arc<dyn Ledger> {
+        match &self.folders {
+            Ok(folders) => {
+                let (source, build) = (&self.ledger, &self.build);
+                let read = source.read(folders, &self.drive, build, Duration::ZERO, Wait::None);
+                Box::pin(read).await
+            }
+            Err(why) => Arc::new(Unread(why.clone())),
+        }
+    }
+
     /// The drive's ledger as it reads now, or one that says why it does not.
     pub async fn ledger(&self) -> Arc<dyn Ledger> {
         match &self.folders {
@@ -1572,9 +1633,22 @@ impl DriveStore {
     /// Whether the store is on this host already, or the cloud holds it, so
     /// that a read of it makes no store of a drive that has none.
     pub fn is_there(&self) -> bool {
+        self.is_made() || self.syncing().is_some()
+    }
+
+    /// Whether the store's folder is on this host.
+    pub(crate) fn is_made(&self) -> bool {
         let folders = self.folders.as_ref();
-        let is_made = folders.is_ok_and(|folders| self.folder_of(folders).exists());
-        is_made || self.syncing().is_some()
+        folders.is_ok_and(|folders| self.folder_of(folders).exists())
+    }
+
+    /// The same as [`DriveStore::syncing`], or why an account's `host.toml` does
+    /// not read, which can name the drive too.
+    pub(crate) fn attachment(&self) -> Result<Option<PathBuf>, String> {
+        self.accounts
+            .as_ref()
+            .map_or(Ok(()), Accounts::each_reads)?;
+        Ok(self.syncing())
     }
 
     /// The file of the store's log, which each event changes and no read does, or none
@@ -1615,10 +1689,34 @@ impl DriveStore {
 
     async fn opened_by_its_ledger(&self) -> Result<Holding, String> {
         let read = self.ledger().await;
+        let opened = self.opened_with(read, None).await;
+        opened.map_err(Unopened::why)
+    }
+
+    /// Opens the store for the resident, which holds it until `stop`, its members'
+    /// acts counted by the ledger `read`. It waits neither for the cloud nor for
+    /// another holder of the store
+    /// (a-call-that-can-wait-never-holds-a-queue).
+    pub(crate) async fn led_with(
+        &self,
+        read: Arc<dyn Ledger>,
+        stop: &CancellationToken,
+    ) -> Result<Holding, Unopened> {
+        Box::pin(self.opened_with(read, Some(stop))).await
+    }
+
+    /// Opens the store by the ledger `read`, held to the store's own tree, as
+    /// [`DriveStore::opened`] says, or for the resident that `leads` it until that
+    /// stop.
+    async fn opened_with(
+        &self,
+        read: Arc<dyn Ledger>,
+        leads: Option<&CancellationToken>,
+    ) -> Result<Holding, Unopened> {
         let sizes = read.turns_on();
         let mut ledger = read.clone();
         for _ in 0..OPENINGS {
-            let holding = self.opened_by(ledger.clone()).await?;
+            let holding = self.opened_by(ledger.clone(), leads).await?;
             if sizes.is_empty() {
                 return Ok(holding);
             }
@@ -1629,15 +1727,15 @@ impl DriveStore {
                 Ok(held) => ledger = held,
                 Err(why) => {
                     holding.shut().await;
-                    return Err(why);
+                    return Err(Unopened::Failed(why));
                 }
             }
             holding.shut().await;
         }
-        Err(format!(
+        Err(Unopened::Failed(format!(
             "{} changed under each of {OPENINGS} checks of its ledger's heads",
             self.id()
-        ))
+        )))
     }
 
     /// Opens the store as [`DriveStore::opened`] does, for an act that a
@@ -1656,14 +1754,20 @@ impl DriveStore {
     /// waits for its copy to catch up with the cloud; why where it does not
     /// open, where it holds an event that Rollway does not read, or where it
     /// needs its source and did not catch up. Its members' acts count by
-    /// `ledger`.
-    async fn opened_by(&self, ledger: Arc<dyn Ledger>) -> Result<Holding, String> {
-        let folders = self.folders.clone()?;
+    /// `ledger`. A resident that `leads` the store tries once and waits for
+    /// neither.
+    async fn opened_by(
+        &self,
+        ledger: Arc<dyn Ledger>,
+        leads: Option<&CancellationToken>,
+    ) -> Result<Holding, Unopened> {
+        let folders = self.folders.clone().map_err(Unopened::Failed)?;
         let attached = self
             .accounts
             .as_ref()
             .and_then(|accounts| accounts.attached(&self.drive));
-        let (tasks, stop) = (TaskTracker::new(), CancellationToken::new());
+        let stop = leads.map_or_else(CancellationToken::new, CancellationToken::child_token);
+        let tasks = TaskTracker::new();
         let started = Instant::now();
         let opened = loop {
             let tried = open::open(
@@ -1678,29 +1782,31 @@ impl DriveStore {
             .await;
             match tried {
                 Err(OpenError::Held(_) | OpenError::LiveStoreHeld { .. })
-                    if started.elapsed() < self.held_for =>
+                    if leads.is_none() && started.elapsed() < self.held_for =>
                 {
                     tokio::time::sleep(LOOKS_EVERY).await;
                 }
                 Err(OpenError::Held(_) | OpenError::LiveStoreHeld { .. }) => {
-                    break Err(format!(
+                    break Err(Unopened::Held(format!(
                         "another process holds {}, after {} seconds",
                         self.id(),
                         self.held_for.as_secs()
-                    ));
+                    )));
                 }
                 Err(error) => {
                     let folder = self.folder_of(&folders);
-                    break Err(open::told(error.to_string(), &folder));
+                    break Err(Unopened::Failed(open::told(error.to_string(), &folder)));
                 }
                 Ok(store) => break Ok(store),
             }
         };
         match opened {
             Ok(store) => {
-                self.catch_up(&store, ledger.is_unanswered()).await;
+                if leads.is_none() {
+                    self.catch_up(&store, ledger.is_unanswered()).await;
+                }
                 let holding = Holding {
-                    store,
+                    store: Arc::new(store),
                     ledger,
                     tasks,
                     stop,
@@ -1715,7 +1821,7 @@ impl DriveStore {
                     Ok(()) => Ok(holding),
                     Err(why) => {
                         holding.shut().await;
-                        Err(why)
+                        Err(Unopened::Failed(why))
                     }
                 }
             }
