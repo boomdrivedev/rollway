@@ -5,7 +5,9 @@
 //! and from its field `shown`, which no window prints.
 //!
 //! It is `rollway run --follow` beside a run, and what `rollway approve`
-//! goes on with in a terminal, and `rollway start` after its yes.
+//! goes on with in a terminal, and `rollway start` after its yes. The resident starts
+//! that run, by the event of the yes: a command starts none
+//! (rollway-has-a-resident-rollway-host).
 
 use std::time::Duration;
 
@@ -18,9 +20,7 @@ use weir_terminal::Page;
 use super::follow::{not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW};
 use super::record::Now;
 use super::run::AT_WORK;
-use super::{
-    is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, STARTS_BY_ITSELF,
-};
+use super::{is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, RESIDENT};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
 use crate::pages;
 use crate::store::drive_store::Reading;
@@ -38,6 +38,9 @@ const PROVES_EVERY: Duration = Duration::from_millis(100);
 /// its yes. A pass that is under way can have read it, and started its work,
 /// before the run says so.
 pub(super) const UNREAD: &str = "No run has said yet that it read it.";
+
+/// Why nothing starts where no resident answers, which alone starts a run.
+const NO_RESIDENT: &str = "no rollway host runs";
 
 /// The note of the last line of a window.
 const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
@@ -125,72 +128,171 @@ pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
     }
 }
 
-/// An approval that is written, or another answer, and the run that it
-/// started.
+/// What follows a written yes on a drive that no cloud leads.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Follows {
+    /// Nothing is due, so no run comes and none is waited for.
+    NothingDue,
+    /// Something is due and a resident answers, which starts the run that reads the
+    /// newest yes, or this one: none where the store did not read after the write.
+    Run(Option<Yes>),
+    /// Something is due and no resident answers.
+    NoResident,
+}
+
+impl Follows {
+    /// What follows the event that the command of `host` just wrote. A store that does
+    /// not read counts as one with something due, since the yes stands.
+    /// None on a drive with the cloud, whose broker takes up the work.
+    pub(super) async fn of(host: &Host) -> Option<Follows> {
+        if host.store.syncing().is_some() {
+            return None;
+        }
+        let new_work = host.new_work();
+        let read = |reading: &Reading<'_>| {
+            let left = reading.for_a_run(new_work)?;
+            Ok((left.due.is_any(), reading.yes()?))
+        };
+        let yes = match host.store.reading(read).await {
+            Ok((false, _)) => return Some(Follows::NothingDue),
+            Ok((true, yes)) => Some(yes),
+            Err(_) => None,
+        };
+        Some(if (host.wakes)().await {
+            Follows::Run(yes)
+        } else {
+            Follows::NoResident
+        })
+    }
+
+    /// Why nothing started, or none where something can have.
+    pub(super) fn starts_nothing(&self) -> Option<String> {
+        let is_none = *self == Follows::NoResident;
+        is_none.then(|| format!("Nothing started: {NO_RESIDENT}."))
+    }
+}
+
+/// The command that an answer ends with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ends {
+    /// The one that shows the work.
+    See,
+    /// The one that starts it.
+    Start,
+}
+
+impl Ends {
+    fn command(self, host: &Host) -> String {
+        match self {
+            Ends::See => next_command(host, FOLLOW),
+            Ends::Start => RESIDENT.to_owned(),
+        }
+    }
+
+    fn page(self, host: &Host) -> Page {
+        let does = match self {
+            Ends::See => "See it: ",
+            Ends::Start => "Start it: ",
+        };
+        pages::one(pages::command(does, &self.command(host)))
+    }
+}
+
+/// An approval that is written, or another answer, and the run that takes it
+/// up.
 #[derive(Debug)]
 pub struct Written {
     pub answer: Answer,
-    /// The yes that a run was started for, or none.
+    /// The yes that a run is to read, or none where no run is waited for.
     pub run: Option<Yes>,
-    /// The command that shows the work, where the plan has a run on this
-    /// host.
-    pub see: Option<String>,
-    /// The pages in the place of the answer's, where the run that was started
-    /// has not read the yes yet.
-    pub unread: Vec<Page>,
+    /// The command that shows the work or starts it, where the plan has a run on
+    /// this host.
+    ends: Option<Ends>,
+    /// The pages in the place of the answer's, where no run has said yet that it
+    /// read the yes.
+    unread: Vec<Page>,
 }
 
 impl Written {
-    /// The written answer `answer`, for which no run is started.
+    /// The written answer `answer`, which no run takes up on this host.
     pub(super) fn alone(answer: Answer) -> Written {
         Written {
             answer,
             run: None,
-            see: None,
+            ends: None,
             unread: Vec::new(),
         }
     }
 
-    /// The signed yes of `answer`, which is written, with the drive's run
-    /// started for it in the background; or, where the run does not start,
-    /// with why. The drive has no cloud.
+    /// The signed yes of `answer`, or a retry or a drop, which is written, with what
+    /// [`Follows`] it: where nothing starts, it says why.
     pub(super) async fn begun(host: &Host, mut answer: Answer) -> Written {
-        let see = next_command(host, FOLLOW);
-        answer.json["next"] = json!([see]);
-        let run = match begun(host).await {
-            Ok(yes) => Some(yes),
-            Err(why) => {
-                answer.then(pages::plain(&format!("Nothing started: {why}.")));
-                starts_nothing(&mut answer.json, &why);
-                None
-            }
+        let Some(follows) = Follows::of(host).await else {
+            return Written::alone(answer);
         };
         let mut unread = answer.pages.clone();
         unread.push(pages::plain(UNREAD));
-        Written {
-            unread,
-            answer,
-            run,
-            see: Some(see),
+        if let Some(why) = follows.starts_nothing() {
+            answer.then(pages::plain(&why));
         }
+        Written::followed(host, answer, unread, follows)
+    }
+
+    /// `answer`, whose pages say already what `follows` it, and its pages where no run
+    /// read it, `unread`. Its JSON gets the command that it ends with, and that nothing
+    /// started where that is so.
+    pub(super) fn followed(
+        host: &Host,
+        answer: Answer,
+        unread: Vec<Page>,
+        follows: Follows,
+    ) -> Written {
+        let mut written = Written {
+            unread,
+            ..Written::alone(answer)
+        };
+        let ends = match follows {
+            Follows::NothingDue => Ends::See,
+            Follows::Run(Some(yes)) => {
+                written.run = Some(yes);
+                Ends::See
+            }
+            Follows::Run(None) => {
+                written.is_unread();
+                Ends::See
+            }
+            Follows::NoResident => {
+                starts_nothing(&mut written.answer.json);
+                Ends::Start
+            }
+        };
+        written.ends_with(host, ends);
+        written
+    }
+
+    fn ends_with(&mut self, host: &Host, ends: Ends) {
+        self.answer.json["next"] = json!([ends.command(host)]);
+        self.ends = Some(ends);
+    }
+
+    /// Says that no run has said yet that it read the yes, which one can have.
+    fn is_unread(&mut self) {
+        self.run = None;
+        self.answer.pages = std::mem::take(&mut self.unread);
+        let why = "no run has said yet that it read the approval";
+        starts_unknown(&mut self.answer.json, why);
     }
 
     /// The answer of a command that returns.
     pub fn returned(self, host: &Host) -> Answer {
         let mut answer = self.answer;
-        if let Some(see) = self.see {
-            let is_begun = self.run.is_some() || answer.json["not_begun"].is_null();
-            let is_kept = is_kept(host);
-            if !is_begun && is_kept {
-                answer.then(pages::plain(STARTS_BY_ITSELF));
-            }
-            let does = if is_begun || is_kept { "See" } else { "Start" };
-            answer.then(pages::one(pages::command(&format!("{does} it: "), &see)));
+        if let Some(ends) = self.ends {
+            answer.then(ends.page(host));
         }
         answer
     }
 
-    /// Goes on with the lines of the run that it started, in `window`, the
+    /// Goes on with the lines of the run that takes it up, in `window`, the
     /// terminal of a person, and gives the run's last words, whatever they
     /// are: the approval did what it was asked. With no window it returns
     /// once the run has read the yes, or says that it has not yet. With no
@@ -229,15 +331,15 @@ impl Written {
             }
             tokio::time::sleep(PROVES_EVERY).await;
         }
-        self.answer.pages = std::mem::take(&mut self.unread);
-        let why = "no run has said yet that it read the approval";
-        starts_unknown(&mut self.answer.json, why);
+        self.is_unread();
         // A run at work can still be seen, and reads the yes at a later look.
-        self.run = self.run.filter(|_| folder.is_held());
+        if !folder.is_held() && !is_kept(host) {
+            self.ends_with(host, Ends::Start);
+        }
         Ok(self)
     }
 
-    /// Goes on with the lines of the run that it started, on `screen`, and
+    /// Goes on with the lines of the run that takes it up, on `screen`, and
     /// ends as the run ends. With no run it returns.
     pub(super) async fn watched(self, host: &Host, screen: &mut Screen) -> Outcome {
         let Some(yes) = self.run else {
@@ -248,9 +350,9 @@ impl Written {
     }
 }
 
-/// Says in `json`, an approval's, that it started nothing, and `why`.
-pub(super) fn starts_nothing(json: &mut Value, why: &str) {
-    json["not_begun"] = json!(why);
+/// Says in `json`, an approval's, that it started nothing, and why.
+fn starts_nothing(json: &mut Value) {
+    json["not_begun"] = json!(NO_RESIDENT);
     json["from_before"] = json!([]);
     if json.get("starts").is_some() {
         json["starts"] = json!(0);
@@ -266,19 +368,6 @@ fn starts_unknown(json: &mut Value, why: &str) {
     if json.get("starts").is_some() {
         json["starts"] = Value::Null;
     }
-}
-
-/// Starts the drive's run in the background for the newest yes, which this
-/// command wrote, and gives the yes, or why nothing started.
-pub(super) async fn begun(host: &Host) -> Result<Yes, String> {
-    let read = |reading: &Reading<'_>| {
-        Ok(Yes {
-            number: reading.newest_yes()?,
-            store: reading.first()?,
-        })
-    };
-    let yes = host.store.reading(read).await?;
-    (host.begin)(yes.number).map(|()| yes)
 }
 
 /// What a window knows of the run.
@@ -865,14 +954,61 @@ mod tests {
         });
     }
 
-    /// An approval as its command wrote it, with its run started.
+    /// The newest yes of the store of `host`.
+    async fn yes(host: &Host) -> Yes {
+        host.store.reading(|reading| reading.yes()).await.unwrap()
+    }
+
+    /// An approval as its command wrote it, while a resident answers.
     async fn written(host: &Host) -> Written {
         Written {
             answer: Answer::new(pages::plain("Yes."), json!({"starts": 1})),
-            run: Some(begun(host).await.unwrap()),
-            see: Some(FOLLOW.into()),
+            run: Some(yes(host).await),
+            ends: Some(Ends::See),
             unread: vec![pages::plain("Yes, unread.")],
         }
+    }
+
+    /// What an answer says and gives, by whether something is due and whether a resident
+    /// answers. The resident is looked for only where something is due, and never on a
+    /// drive with the cloud.
+    #[test]
+    fn an_answer_and_its_resident() {
+        for (name, is_due, answers) in [
+            ("something-due-and-a-resident", true, true),
+            ("something-due-and-no-resident", true, false),
+            ("nothing-due-and-a-resident", false, true),
+            ("nothing-due-and-no-resident", false, false),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _) = host(&kit);
+                let looks = support::wakes(&mut host, answers);
+                if is_due {
+                    approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                }
+                let starts = usize::from(is_due);
+                let before = vec![json!({"name": "tidy"}); starts];
+                let json = json!({"starts": starts, "from_before": before});
+                let answer = Answer::new(pages::plain("Approved."), json);
+                let written = Written::begun(&host, answer).await;
+                assert_eq!(looks.get(), starts, "{name}");
+                assert_eq!(written.run.is_some(), is_due && answers, "{name}");
+                let answer = written.returned(&host);
+                let json = serde_json::to_string_pretty(&answer.json).unwrap();
+                let text = support::plain(&answer.pages);
+                insta::assert_snapshot!(name, format!("{text}\n{json}"));
+            });
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let looks = support::wakes(&mut host, true);
+            let _cloud = support::with_the_cloud(&kit, &mut host).await;
+            let answer = Answer::new(pages::plain("Approved."), json!({}));
+            let answer = Written::begun(&host, answer).await.returned(&host);
+            assert_eq!(answer.text(), "Approved.");
+            assert_eq!((answer.json, looks.get()), (json!({}), 0));
+        });
     }
 
     /// With `--json` or no terminal the command returns while the run is at
@@ -883,7 +1019,7 @@ mod tests {
             let (host, _) = host(&kit);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let mut run = Run::of(&host, 1).await;
-            run.reads_yes(begun(&host).await.unwrap());
+            run.reads_yes(yes(&host).await);
             let (mut window, told) = screen(pending());
             for has_window in [false, true] {
                 let mut written = written(&host).await;
@@ -907,11 +1043,11 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             let (host, _) = host(&kit);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let unread = |does: &str| format!("Yes, unread.\n{does} it: rollway run --follow\n");
+            let unread = |end: &str| format!("Yes, unread.\n{end}\n");
             let start = Instant::now();
             let answer = written(&host).await.goes_on(&host, None).await.unwrap();
             assert!(start.elapsed() >= BEGINS_WITHIN);
-            assert_eq!(answer.text(), flat(&unread("Start")));
+            assert_eq!(answer.text(), flat(&unread("Start it: rollway host")));
             // It can have started its work, so the count is not known, and never 0.
             assert_eq!(answer.json.get("starts"), Some(&Value::Null));
             assert_eq!(
@@ -922,7 +1058,7 @@ mod tests {
             // A read of another store is none of this yes, whatever its number.
             let mut run = Run::of(&host, 9).await;
             let answer = written(&host).await.goes_on(&host, None).await.unwrap();
-            assert_eq!(answer.text(), flat(&unread("See")));
+            assert_eq!(answer.text(), flat(&unread("See it: rollway run --follow")));
 
             let start = Instant::now();
             let written = written(&host).await;
@@ -1125,29 +1261,20 @@ mod tests {
         });
     }
 
-    /// The answer whose run did not start, and one that no run has read, say what
-    /// starts the work: the person's command, or the resident.
+    /// The answer that no run has read ends with the command that starts the resident
+    /// where it ended meanwhile, and else with the one that shows its run.
     #[test]
-    fn an_answer_with_no_run_while_the_resident_runs() {
+    fn an_answer_that_no_run_has_read_while_the_resident_runs() {
         kit::run(Setup::default(), |kit| async move {
             let (host, _) = host(&kit);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let start = "Start it: rollway run --follow\n";
-            let itself = "Rollway starts it by itself within a minute.\n\
-                          See it: rollway run --follow\n";
+            let start = "Start it: rollway host\n";
+            let itself = "See it: rollway run --follow\n";
             for (is_kept, end) in [(false, start), (true, itself)] {
                 let _resident = match is_kept {
                     true => Some(support::resident(&host).await),
                     false => None,
                 };
-                let mut json = json!({});
-                starts_nothing(&mut json, "no program");
-                let answer = Answer::new(pages::plain("Nothing started: no program."), json);
-                let mut fails = Written::alone(answer);
-                fails.see = Some(FOLLOW.to_owned());
-                let text = fails.returned(&host).text();
-                assert_eq!(text, flat(&format!("Nothing started: no program.\n{end}")));
-
                 let unread = written(&host).await.goes_on(&host, None).await.unwrap();
                 assert_eq!(unread.text(), flat(&format!("Yes, unread.\n{end}")));
             }

@@ -12,7 +12,9 @@
 //! exits 3, so that the run reaches its larger model. Each other exit of a
 //! planning run's command takes the run to its next stage.
 
+use std::future::Future;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
 use rollway_rules::{Bolt, Change, NewWork, Refusal, Rule, Standing};
@@ -69,6 +71,9 @@ pub mod watch;
 
 pub(crate) use idle::when;
 
+/// Whether a resident answers, once it is awaited.
+pub type Wakes = Pin<Box<dyn Future<Output = bool>>>;
+
 /// What a command reads from the host beside its arguments.
 pub struct Host {
     /// The drive's store.
@@ -95,10 +100,9 @@ pub struct Host {
     /// What says whether new work may start in a drive with no cloud, which
     /// [`Host::new_work`] alone asks.
     pub new_work: AskNewWork,
-    /// Starts the drive's run in the background for the yes of this number,
-    /// or says why it does not start. The run outlives the command, so it is
-    /// apart from `run`.
-    pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
+    /// Says, once awaited, whether a resident answers that starts the drive's run,
+    /// after it started one where the command may: [`DriveStore::wakes`].
+    pub wakes: Box<dyn Fn() -> Wakes>,
     /// The priority that each launch of the command's run gives flume, or
     /// none where the person named none.
     pub priority: Option<i64>,
@@ -548,6 +552,10 @@ const PROPOSALS: &str = "rollway proposals --all";
 /// The command that runs what is left of the plan, and shows it.
 const FOLLOW: &str = "rollway run --follow";
 
+/// The command that starts what waits for a run: the resident, which goes on with each
+/// drive of the computer and so takes no `--drive`.
+const RESIDENT: &str = "rollway host";
+
 /// The command that makes one pass over the plan.
 const RUN: &str = "rollway run";
 
@@ -629,9 +637,6 @@ fn pretty(value: &Value) -> String {
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
     command_on(host.store.named(), command)
 }
-
-/// That the resident takes up approved work that nothing runs.
-const STARTS_BY_ITSELF: &str = "Rollway starts it by itself within a minute.";
 
 /// Whether the computer's resident `rollway host` runs, and so goes on with the drive
 /// of `host` where no cloud leads it: each drive that a command takes is one that a

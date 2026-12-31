@@ -826,7 +826,6 @@ fn host(
     taken: Taken,
     json: bool,
 ) -> Result<Host, Refused> {
-    let drive = taken.drive.clone();
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
     let look = terminal.borrow().look();
@@ -835,7 +834,6 @@ fn host(
     } else {
         plain_look()
     };
-    let program = std::env::current_exe();
     let store = DriveStore::of_host(taken, of.build.of_store());
     let told: Option<Tells> = (!json).then(|| Arc::new(tell_wait) as Tells);
     let store = of.reaching(store, part, told.clone());
@@ -848,7 +846,7 @@ fn host(
         None => store,
     };
     let store = giving(store);
-    let folder = store.run();
+    let wakes = store.clone();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     let timber = OnHost::beside(store.state());
     Ok(Host {
@@ -865,10 +863,9 @@ fn host(
         run: Box::new(programs),
         offset,
         new_work: new_work::of_computer(host_folder()?),
-        begin: Box::new(move |yes| {
-            let unknown = |error| format!("this program's own file is unknown: {error}");
-            let program = program.as_ref().map_err(unknown)?;
-            background::begin(program, &drive, folder.as_ref()?, yes)
+        wakes: Box::new(move || {
+            let store = wakes.clone();
+            Box::pin(async move { store.wakes().await })
         }),
         priority: None,
         warn: Box::new(move |page| {

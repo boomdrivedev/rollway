@@ -50,8 +50,8 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, is_kept, moment, next_command, signing, time_of_day, waits_for_cloud,
-    Answer, Host, Refused, RUN, STATUS,
+    bolt_named, bolts, goes_on, is_kept, moment, next_command, signing, time_of_day,
+    waits_for_cloud, Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -245,7 +245,7 @@ pub async fn retry(
     };
     let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
     let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
-    Ok(goes_on(host, answer).await)
+    Ok(Written::begun(host, answer).await)
 }
 
 /// Why the unit `id`, which is now tried again, waits for planning, for Boom or for the
@@ -510,7 +510,7 @@ pub async fn drop(
             args["give_up"] = json!(command);
         }
     }
-    Ok(goes_on(host, Answer::new(page, args)).await)
+    Ok(Written::begun(host, Answer::new(page, args)).await)
 }
 
 /// Writes `event`, the drop of `bolt` that `key` signed, once the ask for the
@@ -560,11 +560,7 @@ async fn bolt_removed(
 async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refused> {
     let words = match bolts::take_ask_back(host, bolt).await {
         Ok(Some(taken @ TakenBack::TooLate)) => {
-            format!(
-                "{}; {}",
-                taken.words(),
-                super::goes_on(host, "go on with: ")
-            )
+            format!("{}; {}", taken.words(), goes_on(host, "go on with: "))
         }
         Ok(Some(taken @ TakenBack::Unsure)) => unsure(host, bolt, &taken.words()),
         Ok(taken) => return Ok(taken),
@@ -586,9 +582,9 @@ fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
     let otherwise =
         "or keep the bolt, and have its merge asked for again where the ask was taken back: ";
     let keeps = if is_kept(host) {
-        format!("or keep the bolt: {}", super::goes_on(host, otherwise))
+        format!("or keep the bolt: {}", goes_on(host, otherwise))
     } else {
-        super::goes_on(host, otherwise)
+        goes_on(host, otherwise)
     };
     format!("{words}; go on with: {again}; {keeps}")
 }
@@ -622,15 +618,6 @@ fn judged(standing: &Standing, name: &str, args: &Value) -> Result<Standing, Ref
     let mut after = standing.clone();
     judge(&mut after, &act)?;
     Ok(after)
-}
-
-/// The written answer `answer`, whose work goes on in the drive's run where
-/// the drive has no cloud.
-async fn goes_on(host: &Host, answer: Answer) -> Written {
-    if host.store.syncing().is_some() {
-        return Written::alone(answer);
-    }
-    Written::begun(host, answer).await
 }
 
 /// The person who asks for a retry: the member whom the drive's ledger holds

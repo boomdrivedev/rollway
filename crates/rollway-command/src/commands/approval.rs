@@ -173,10 +173,6 @@ pub async fn approve(
         None => yes,
     };
     let answer = Answer::new(pages::plain(&yes), args);
-    // On a drive with the cloud the broker asks for the merge.
-    if host.store.syncing().is_some() {
-        return Ok(Written::alone(answer));
-    }
     Ok(Written::begun(host, answer).await)
 }
 
@@ -188,9 +184,7 @@ fn is_commit(text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
     use std::path::PathBuf;
-    use std::rc::Rc;
 
     use rollway_rules::{Approval, Rule};
     use serde_json::{json, Value};
@@ -351,24 +345,16 @@ mod tests {
         });
     }
 
-    /// An approval starts one run, for its own yes, after its event; one
-    /// that does not start is said, and the approval stands; and beside the
-    /// cloud none is started.
+    /// An approval looks for the resident once, after its event, and holds its own yes
+    /// where one answers; where none does it says that nothing started, and stands; and
+    /// beside the cloud none is looked for.
     #[test]
-    fn an_approval_starts_the_run() {
-        for (fails, has_cloud) in [(false, false), (true, false), (false, true)] {
+    fn an_approval_and_its_resident() {
+        for (answers, has_cloud) in [(true, false), (false, false), (true, true)] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, _, path, _) = host_with_key(&kit);
                 the_bolt(&host, Some("manual")).await;
-                let begun: Rc<RefCell<Vec<i64>>> = Rc::default();
-                let kept = Rc::clone(&begun);
-                host.begin = Box::new(move |yes| {
-                    kept.borrow_mut().push(yes);
-                    if fails {
-                        return Err("no program".to_owned());
-                    }
-                    Ok(())
-                });
+                let looks = support::wakes(&mut host, answers);
                 let _cloud = if has_cloud {
                     Some(support::with_the_cloud(&kit, &mut host).await)
                 } else {
@@ -378,16 +364,15 @@ mod tests {
                 let written = written.await.unwrap();
                 assert_eq!(
                     written.run.as_ref().map(|yes| yes.number),
-                    (!fails && !has_cloud).then_some(4)
+                    (answers && !has_cloud).then_some(4)
                 );
-                assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
-                let text = written.returned(&host).text();
-                assert_eq!(
-                    text.contains("Nothing started: no program."),
-                    fails,
-                    "{text}"
-                );
-                assert_eq!(text.contains("rollway run --follow"), !has_cloud, "{text}");
+                assert_eq!(looks.get(), usize::from(!has_cloud));
+                let answer = written.returned(&host);
+                let text = answer.text();
+                let none = "Nothing started: no rollway host runs. Start it: rollway host";
+                assert_eq!(text.ends_with(none), !answers, "{text}");
+                let sees = text.ends_with("See it: rollway run --follow");
+                assert_eq!(sees, answers && !has_cloud, "{text}");
             });
         }
     }

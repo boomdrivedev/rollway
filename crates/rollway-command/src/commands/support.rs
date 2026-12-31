@@ -130,12 +130,24 @@ pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
         run: Box::new(empty_flume()),
         offset: None,
         new_work: Arc::new(|_| NewWork::Starts),
-        begin: Box::new(|_| Ok(())),
+        wakes: Box::new(|| Box::pin(std::future::ready(true))),
         priority: None,
         warn: Box::new(|_| ()),
         look: plain_look(),
         tells: plain_look(),
     }
+}
+
+/// Has `host` find that a resident `answers`, or that none does, and gives how often it
+/// looked.
+pub(crate) fn wakes(host: &mut Host, answers: bool) -> Rc<Cell<usize>> {
+    let looked = Rc::new(Cell::new(0));
+    let looks = Rc::clone(&looked);
+    host.wakes = Box::new(move || {
+        looks.set(looks.get() + 1);
+        Box::pin(std::future::ready(answers))
+    });
+    looked
 }
 
 /// Has `host` take whether new work may start from the value that this gives, which

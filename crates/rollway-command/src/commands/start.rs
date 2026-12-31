@@ -330,7 +330,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
 
-    use super::super::follow::follow_for;
+    use super::super::follow::follow_for_host;
     use super::super::follow::world::{screen, works, Step, World};
     use super::*;
     use crate::commands::printed;
@@ -384,42 +384,31 @@ mod tests {
         }
     }
 
-    /// The yes that `host` starts its run for, once it does.
-    fn begins(host: &mut Host) -> Rc<Cell<Option<i64>>> {
-        let begun = Rc::new(Cell::new(None));
-        let kept = Rc::clone(&begun);
-        host.begin = Box::new(move |yes| {
-            kept.set(Some(yes));
-            Ok(())
-        });
-        begun
-    }
-
-    /// The run in the background of the yes `yes`, over the store of `kit`
-    /// and the flume `world`, until `stop` ends.
-    async fn runs(kit: &Kit, world: &World, yes: i64, stop: impl Future<Output = ()> + 'static) {
+    /// The run that the resident starts, over the store of `kit` and the flume `world`,
+    /// until `stop` ends.
+    async fn runs(kit: &Kit, world: &World, stop: impl Future<Output = ()> + 'static) {
         let mut host = support::host(kit, "");
         host.run = Box::new(world.clone());
         let (mut quiet, _) = screen(stop);
         // Its window says how it ended.
-        let _ = follow_for(&mut host, None, yes, &mut quiet).await;
+        let _ = follow_for_host(&mut host, None, &mut quiet).await;
     }
 
     /// Starts `starting` as a person, who stops the watching at its first
-    /// look, and gives the outcome. The run that it started makes its first
-    /// pass over the flume `world`.
+    /// look, and gives the outcome. The resident's run makes its first pass over
+    /// the flume `world` once the command looked for the resident.
     async fn started(kit: &Kit, world: &World, host: &mut Host, starting: &Starting) -> Outcome {
-        let begun = begins(host);
+        let looks = support::wakes(host, true);
         let (mut screen, _) = screen(async {});
         let outcome = start(host, &Session::Person, starting, &mut screen).await;
-        if let Some(yes) = begun.get() {
-            runs(kit, world, yes, async {}).await;
+        if looks.get() > 0 {
+            runs(kit, world, async {}).await;
         }
         outcome
     }
 
     /// Starts `starting` as a person who follows it to its end, beside the
-    /// run that it started, and gives each answer that was said, with the
+    /// resident's run, and gives each answer that was said, with the
     /// outcome.
     async fn followed(
         kit: &Kit,
@@ -427,12 +416,12 @@ mod tests {
         host: &mut Host,
         starting: &Starting,
     ) -> (Vec<Answer>, Outcome) {
-        let begun = begins(host);
+        let looks = support::wakes(host, true);
         let (mut screen, told) = screen(pending());
         let run = async {
             loop {
-                if let Some(yes) = begun.get() {
-                    runs(kit, world, yes, pending()).await;
+                if looks.get() > 0 {
+                    runs(kit, world, pending()).await;
                     return pending::<()>().await;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -933,7 +922,7 @@ mod tests {
     fn a_start_names_the_earlier_unit_that_it_starts() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, keys) = host(&kit);
-            host.begin = Box::new(|_| Err("no program".to_owned()));
+            support::wakes(&mut host, false);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "sweep-up")]).await;
             let starting = starting(&kit, "chore", WORDS);
             let (mut screen, _) = screen(pending());
@@ -948,22 +937,22 @@ mod tests {
         });
     }
 
-    /// A run that does not start: the yes stands, and the command says why
-    /// nothing started and gives the command that starts it.
+    /// No resident answers: the yes stands, and the command says that nothing started
+    /// and gives the command that starts it.
     #[test]
     fn a_run_that_does_not_start() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, _) = host(&kit);
-            host.begin = Box::new(|_| Err("no program".to_owned()));
+            support::wakes(&mut host, false);
             let starting = starting(&kit, "chore", WORDS);
             let (mut screen, told) = screen(pending());
             let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
             let answer = answer.unwrap();
-            let end = "Nothing started: no program.\nStart it: rollway run --follow\n";
+            let end = "Nothing started: no rollway host runs.\nStart it: rollway host\n";
             assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
             assert!(answer.text().ends_with(&flat(end)), "{}", answer.text());
-            assert_eq!(answer.json["not_begun"], "no program");
-            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
+            assert_eq!(answer.json["not_begun"], "no rollway host runs");
+            assert_eq!(answer.json["next"], json!(["rollway host"]));
             assert_eq!(told.lock().unwrap().len(), 0);
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
             let units = units(&host).await;
