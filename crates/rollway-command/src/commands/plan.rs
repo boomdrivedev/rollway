@@ -1375,7 +1375,7 @@ mod tests {
                 world.goes("chore--tidy", &[CUT_OFF]);
                 let folder = host.store.run().unwrap();
                 let lock = folder.take().await.unwrap().unwrap();
-                let lock = Some(lock).filter(|_| is_held);
+                let lock = is_held.then_some(lock);
                 let mut lines = Lines::of(&folder);
                 lines.opens(&Works::default());
                 if let Some(line) = line {
