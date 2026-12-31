@@ -107,7 +107,7 @@ PATH=${PATH#*:}
 exec git "$@"
 "#;
 
-/// The runs of a scratch folder whose plan is that of `approved_plan`.
+/// The runs of a scratch folder whose plan is that of `approved_plan`, or another.
 pub struct Runs {
     pub home: tempfile::TempDir,
 }
@@ -122,8 +122,14 @@ impl Drop for Runs {
 
 impl Runs {
     pub fn new() -> Runs {
-        let runs = Runs { home: scratch() };
+        let runs = Runs::of_no_plan();
         approved_plan(runs.home.path());
+        runs
+    }
+
+    /// The same, before anything is planned.
+    pub fn of_no_plan() -> Runs {
+        let runs = Runs { home: scratch() };
         std::fs::create_dir_all(runs.bin("")).unwrap();
         stand_in(&runs.bin(""), "flume", FLUME);
         stand_in(&runs.bin(""), "git", GIT);
@@ -139,7 +145,7 @@ impl Runs {
     }
 
     /// The file `name` beside the stand-in `flume`.
-    fn bin(&self, name: &str) -> PathBuf {
+    pub fn bin(&self, name: &str) -> PathBuf {
         self.home.path().join("bin").join(name)
     }
 

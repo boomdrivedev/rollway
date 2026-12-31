@@ -4,18 +4,21 @@
 //! [`crate::background`].
 
 use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::fs::symlink;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 use rollway_command::flume;
+use rollway_command::sign::fingerprint;
 use rollway_command::store::led;
 use rustix::process::{getsid, kill_process, kill_process_group, test_kill_process, Pid, Signal};
 use serde_json::{json, Value};
 
 use crate::background::{until, Runs};
-use crate::binary::{draft, printed, program, rollway, scratch, stand_in};
+use crate::binary::{draft, example, printed, program, rollway, scratch, stand_in, waiting_plan};
+use crate::members::key;
 
 /// How long the resident has to end.
 const ENDS_WITHIN: Duration = Duration::from_secs(12);
@@ -465,4 +468,56 @@ fn a_newer_command_takes_over() {
     assert_eq!(of.answers(), (NEW.to_owned(), new));
     of.is_at_work();
     of.ends_the_plan();
+}
+
+/// The program that gives the passphrase of the tests' key.
+const GIVES: &str = "#!/bin/sh\ncase \"$1\" in *passphrase*) echo only-for-this-test ;; esac\n";
+
+/// None runs, and each command that only reads starts none. A member's yes, signed by a
+/// stand-in for a security key, starts one, and its unit has one launch.
+#[test]
+fn a_first_yes_starts_the_resident() {
+    let of = Versions::of(Runs::of_no_plan());
+    let home = of.runs.home.path();
+    let proposal = waiting_plan(home);
+    symlink(example("touches"), of.runs.bin("ssh-keygen")).unwrap();
+    stand_in(&of.runs.bin(""), "gives", GIVES);
+    let file = key().write(home, "id_ed25519_sk", "a test's key");
+    names_the_key(&of.runs, &file);
+
+    for read in [&["proposals"][..], &["show"], &["plan"], &["status"]] {
+        of.says(NEW, read, "");
+        assert_eq!(of.resident(), None, "{read:?}: {}", of.logged());
+    }
+    assert!(!of.state().join("host.log").exists(), "a read started one");
+
+    let (answer, said) = of.says(NEW, &["--json", "approve", &proposal], "");
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(answer["state"], "approved", "{answer}");
+    assert!(!said.contains("rollway host"), "{said}");
+    let (version, resident) = of.answers();
+    assert_eq!((version.as_str(), Some(resident)), (NEW, of.resident()));
+    assert_eq!(getsid(Some(resident)).unwrap(), resident);
+    of.runs.first_works();
+    of.ends_the_plan();
+}
+
+/// Has a stand-in `timber` name the tests' key in `file`.
+fn names_the_key(runs: &Runs, file: &Path) {
+    let public = key().public_key();
+    let answer = json!({"answer": "ok", "version": 1, "value": {
+        "name": "the member's key",
+        "file": file,
+        "touch": false,
+        "key": public.to_openssh().unwrap(),
+        "fingerprint": fingerprint(&public),
+        "askpass": runs.bin("gives"),
+    }});
+    std::fs::write(runs.bin("signing"), answer.to_string()).unwrap();
+    // No here-document, which needs a temporary file of the shell's own.
+    let script = format!(
+        "#!/bin/sh\n[ \"$1 $2\" = 'keys signing' ] || exit 1\nexec /bin/cat '{}'\n",
+        runs.bin("signing").display()
+    );
+    stand_in(&runs.bin(""), "timber", &script);
 }
