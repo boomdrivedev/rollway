@@ -21,22 +21,33 @@ use super::led::{Ask, Handed, Head, Line, Made, PROTOCOL};
 use crate::events::Event;
 
 /// How long the resident has for each line, beside what the ask itself lets it wait.
-pub(super) const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
+pub(crate) const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 
 /// A connection on which the resident said its hello.
-pub(super) struct Connection {
+pub(crate) struct Connection {
     lines: BufReader<UnixStream>,
-    pub(super) hello: Hello,
+    pub(crate) hello: Hello,
     #[cfg(test)]
     _still: clock::Still,
 }
 
 /// Why no line came.
-pub(super) enum Broken {
+pub(crate) enum Broken {
     /// The connection ended.
     Ended,
     /// No line came in time, in words.
     Silent(String),
+}
+
+/// What came of the ask to give way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GaveWay {
+    /// The resident ends. A service keeps it where it is `managed`.
+    Ends { managed: bool },
+    /// It runs on.
+    Refused,
+    /// It knows no such ask.
+    KnowsNone,
 }
 
 /// What came of an ask.
@@ -50,7 +61,7 @@ pub(super) enum Answered<T> {
 impl Connection {
     /// Connects to the resident on `socket`: none where nothing listens there, or
     /// where it ends before its hello, or why it does not answer.
-    pub(super) async fn to(socket: &Path) -> Result<Option<Connection>, String> {
+    pub(crate) async fn to(socket: &Path) -> Result<Option<Connection>, String> {
         #[cfg(test)]
         let still = clock::Still::while_it_is_open();
         let Ok(Ok(stream)) =
@@ -108,6 +119,38 @@ impl Connection {
             Line::Refused(refusal) if refusal.code == Code::Unserved => Ok(Answered::Unserved),
             Line::Refused(refusal) => Ok(Answered::Refused(refusal)),
             line => Ok(Answered::Given(line)),
+        }
+    }
+
+    /// Asks the resident once to give way to a command of `version`, or where it is
+    /// `managed` to the start of a service.
+    pub(crate) async fn gives_way(
+        &mut self,
+        version: &str,
+        managed: bool,
+    ) -> Result<GaveWay, Broken> {
+        let ask = Ask::GiveWay {
+            version: version.to_owned(),
+            managed,
+        };
+        match self.asks(&ask, Duration::ZERO).await? {
+            Answered::Given(Line::GivesWay { managed }) => Ok(GaveWay::Ends { managed }),
+            Answered::Given(_) => Err(Broken::Ended),
+            Answered::Refused(refusal) if refusal.code == Code::Unread => Ok(GaveWay::KnowsNone),
+            Answered::Refused(_) | Answered::Unserved => Ok(GaveWay::Refused),
+        }
+    }
+
+    /// Returns once the connection ended: the resident lets each go at its end.
+    pub(crate) async fn ends(&mut self) {
+        #[cfg(test)]
+        self._still.goes_on();
+        while let Ok(read) = self.lines.fill_buf().await {
+            let read = read.len();
+            if read == 0 {
+                return;
+            }
+            self.lines.consume(read);
         }
     }
 

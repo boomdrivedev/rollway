@@ -14,6 +14,8 @@ pub mod lock;
 pub mod log;
 pub mod news;
 pub mod note;
+#[cfg(test)]
+pub(crate) mod stand_in;
 
 use std::collections::BTreeMap;
 use std::fs::DirBuilder;
@@ -119,8 +121,8 @@ impl Host {
             true => Keeper::Service,
             false => Keeper::Nobody,
         };
-        let _lock = lock::take(&state, keeper).await?;
         let version = self.version.as_deref().unwrap_or_default();
+        let _lock = lock::take(&state, version, keeper).await?;
         let run = Run::start(&state, NAME, version, tasks::Clock::system(), log())
             .map_err(|error| error.to_string())?;
         let own = Own::of(run, self.managed);
