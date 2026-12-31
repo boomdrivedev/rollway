@@ -3734,6 +3734,98 @@ mod tests {
         });
     }
 
+    /// The session of the stage that a restart cuts off, and the moment.
+    const CUT: &str = "main.apply#1/1";
+    const CUT_AT: i64 = 1_798_648_953;
+
+    /// The key of the question of that stage, lost at `since`, as flume makes it.
+    fn key(since: i64) -> String {
+        format!("wait/lost/main.apply#1/1/{since}")
+    }
+
+    /// That stage works in its start number `starts`, on a branch at `head`.
+    fn applies(starts: u32, head: &str) -> Step {
+        Step::Is(at(&[(CUT, "begun", starts, None)], "claude", head))
+    }
+
+    /// A restart of the computer cut that stage off at `since`.
+    fn restarted(since: i64) -> Step {
+        let by = Some("computer_stopped");
+        Step::CutOff {
+            stage: CUT,
+            since,
+            by,
+        }
+    }
+
+    /// `line` as often as `said` holds it.
+    fn count_of(said: &str, line: &str) -> usize {
+        said.lines().filter(|each| each.starts_with(line)).count()
+    }
+
+    /// A stage that a restart cut off before its first commit, and one that a
+    /// sign-out cut off after it: flume is asked once for the retry of each, by
+    /// the key of its question, and the person for nothing.
+    #[test]
+    fn a_stage_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let units = [no_bolt(&id(0xc1), "first"), no_bolt(&id(0xc2), "second")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let before = support::logged(&kit).await.len();
+            world.0.lock().unwrap().branch = vec![(C, "feat: the dough")];
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--first", &steps);
+            let signed_out = Step::CutOff {
+                stage: CUT,
+                since: CUT_AT + 1,
+                by: Some("user_signed_out"),
+            };
+            let steps = [applies(1, C), signed_out, applies(2, C), Step::Lands(B)];
+            world.goes("chore--second", &steps);
+
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follow(&mut host, None, &mut screen).await;
+            let asked = world.answered();
+            let of = |place: &str, since: i64| (place.to_owned(), key(since));
+            assert_eq!(
+                asked,
+                [of("chore--first", CUT_AT), of("chore--second", CUT_AT + 1)],
+                "the retries that were asked for"
+            );
+            assert_eq!(
+                records(&told.lock().unwrap()),
+                "started   first  from main\n\
+                 started   second  from main\n\
+                 apply     first  a Claude writes, with your words\n\
+                 apply     second  a Claude writes, with your words\n\
+                 apply     second  wrote: feat: the dough\n\
+                 goes on   first  the computer was restarted while its agent worked\n\
+                 goes on   second  you signed out while its agent worked\n\
+                 apply     first  a Claude goes on\n\
+                 apply     second  a Claude goes on\n\
+                 landed    first  on main, aaaaaaa\n\
+                 landed    second  on main, bbbbbbb\n"
+            );
+            done(outcome);
+            let logged = support::logged(&kit).await.split_off(before);
+            assert_eq!(
+                logged,
+                [
+                    "v1.UnitStarted",
+                    "v1.UnitStarted",
+                    "v1.UnitMerged",
+                    "v1.UnitMerged"
+                ]
+            );
+        });
+    }
+
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
     /// at each of its looks: every step is done once.
     #[test]
