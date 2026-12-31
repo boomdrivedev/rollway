@@ -224,7 +224,13 @@ enum Command {
     /// computer that no cloud leads: once a minute it starts the run of each
     /// drive that has something due and no run. The computer's service starts
     /// it at your sign-in, and a signal ends it
-    Host,
+    Host {
+        /// For a service that starts `rollway host` again each time it ends: this one
+        /// then takes the place of one that a command started, does not end for having
+        /// nothing to do, and no command starts another beside it
+        #[arg(long)]
+        managed: bool,
+    },
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
     #[command(name = background::GIVE_HEAD, hide = true)]
@@ -474,7 +480,7 @@ fn run(
 ) -> (Option<DriveId>, Outcome) {
     let command = match command {
         Command::Planning(step) => return (None, planning(build, step)),
-        Command::Host => return (None, resident(build, ledger, drive)),
+        Command::Host { managed } => return (None, resident(build, ledger, drive, managed)),
         command => command,
     };
     match taken(drive) {
@@ -849,8 +855,14 @@ fn planning(build: Build, step: Step) -> Outcome {
 }
 
 /// Runs the resident `rollway host` until a signal ends it. It takes no drive, so
-/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read.
-fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) -> Outcome {
+/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read. A service
+/// keeps one that is `managed`.
+fn resident(
+    build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
+    drive: Option<&str>,
+    managed: bool,
+) -> Outcome {
     if drive.is_some() {
         return Err(Refused::InvalidInput(
             "`rollway host` keeps each drive of this computer, so it takes no --drive".to_owned(),
@@ -879,7 +891,7 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
             }
         }),
         version: version::installed(&program).map(|version| version.to_string()),
-        managed: false,
+        managed,
         build,
         program,
         flume: Arc::new(|| {
@@ -1090,7 +1102,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),
-        Command::Host => Err(Refused::Words(
+        Command::Host { .. } => Err(Refused::Words(
             "the resident keeps each drive, and takes none".to_owned(),
         )),
     }
@@ -1129,6 +1141,46 @@ mod tests {
     /// it.
     fn started(unit: &str, seq: i64) -> Value {
         json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
+    }
+
+    /// `--managed` goes with `host` and with no other command.
+    #[test]
+    fn host_alone_is_managed() {
+        let parses = |arguments: &[&str]| {
+            let arguments = std::iter::once(&"rollway").chain(arguments);
+            Cli::try_parse_from(arguments).ok().map(|cli| cli.command)
+        };
+        let managed = |arguments: &[&str]| match parses(arguments) {
+            Some(Command::Host { managed }) => Some(managed),
+            _ => None,
+        };
+        assert_eq!(managed(&["host", "--managed"]), Some(true));
+        assert_eq!(managed(&["host"]), Some(false));
+        assert!(parses(&["--managed", "host"]).is_none());
+        for command in ["plan", "status", "proposals", "show", "approve", "run"] {
+            assert!(parses(&[command]).is_some(), "{command}");
+            assert!(parses(&[command, "--managed"]).is_none(), "{command}");
+        }
+    }
+
+    /// What `rollway host --help` says of the service names no product.
+    #[test]
+    fn host_names_no_product_in_its_help() {
+        let mut cli = Cli::command();
+        let host = cli.find_subcommand_mut("host").unwrap();
+        let help = host.render_long_help().to_string();
+        assert!(help.contains("--managed"), "{help}");
+        for product in [
+            "launchd",
+            "launchctl",
+            "systemd",
+            "nix",
+            "brew",
+            "macos",
+            "linux",
+        ] {
+            assert!(!help.to_lowercase().contains(product), "{product}: {help}");
+        }
     }
 
     /// `rollway show <unit>`, or `rollway plan` where none is given, on the
@@ -1532,7 +1584,15 @@ mod tests {
         };
         let terminal = terminal();
         let drive = Some("local");
-        let (named, outcome) = run(build, None, None, &terminal, drive, false, Command::Host);
+        let (named, outcome) = run(
+            build,
+            None,
+            None,
+            &terminal,
+            drive,
+            false,
+            Command::Host { managed: false },
+        );
         assert!(named.is_none());
         let Err(Refused::InvalidInput(words)) = outcome else {
             panic!("{outcome:?}");

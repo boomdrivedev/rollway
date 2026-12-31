@@ -24,6 +24,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rollway_rules::reach::Keeper;
 use time::OffsetDateTime;
 use tokio::signal::unix::{signal, Signal, SignalKind};
 use tokio::sync::watch;
@@ -114,7 +115,11 @@ impl Host {
         let mut folder = DirBuilder::new();
         let made = folder.recursive(true).mode(0o700).create(&state);
         made.map_err(|error| format!("{}: {error}", state.display()))?;
-        let _lock = lock::take(&state).await?;
+        let keeper = match self.managed {
+            true => Keeper::Service,
+            false => Keeper::Nobody,
+        };
+        let _lock = lock::take(&state, keeper).await?;
         let version = self.version.as_deref().unwrap_or_default();
         let run = Run::start(&state, NAME, version, tasks::Clock::system(), log())
             .map_err(|error| error.to_string())?;

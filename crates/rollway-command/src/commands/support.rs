@@ -589,7 +589,9 @@ pub(crate) async fn taken_back(host: &Host, more: &[Value]) -> String {
 pub(crate) async fn resident(host: &Host) -> crate::resident::lock::Lock {
     let state = host.store.state().unwrap();
     std::fs::create_dir_all(state).unwrap();
-    crate::resident::lock::take(state).await.unwrap()
+    crate::resident::lock::take(state, rollway_rules::reach::Keeper::Nobody)
+        .await
+        .unwrap()
 }
 
 /// Makes the proposal `proposal` with `bolts` and `units`, and approves it
