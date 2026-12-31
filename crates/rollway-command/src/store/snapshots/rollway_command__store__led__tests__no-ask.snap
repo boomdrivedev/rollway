@@ -5,7 +5,7 @@ expression: answer
 {
   "refused": {
     "code": "unread",
-    "why": "the field `ask` of the line is none of `read`, `settle`, `news`, `lend`",
+    "why": "the field `ask` of the line is none of `read`, `settle`, `news`, `lend`, `give_way`",
     "store": "rollway_local"
   }
 }

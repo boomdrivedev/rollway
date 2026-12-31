@@ -52,8 +52,13 @@ impl Asks for Asked {
                 Ok(ask) => ask,
                 Err(misread) => return answer.lines.write(&Line::from(misread)).await,
             };
-            let Some(lead) = self.0.of(ask.store()) else {
-                return answer.unserved(ask.store()).await;
+            let Some(store) = ask.store() else {
+                let why = format!("{NAME} ends for no ask");
+                let refused = Line::refused(Code::Unserved, why, None);
+                return answer.lines.write(&refused).await;
+            };
+            let Some(lead) = self.0.of(store) else {
+                return answer.unserved(store).await;
             };
             match &ask {
                 Ask::Read {
@@ -64,6 +69,8 @@ impl Asks for Asked {
                 Ask::Settle { store, within } => answer.settle(&lead, store, *within).await,
                 Ask::News { store } => answer.news(&lead, store).await,
                 Ask::Lend { store } => answer.lend(&lead, store).await,
+                // It names no store.
+                Ask::GiveWay { .. } => Ok(()),
             }
         })
     }

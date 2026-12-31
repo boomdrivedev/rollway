@@ -21,8 +21,8 @@ use crate::timber;
 const SOCKET: &str = "host.sock";
 
 /// The version of [`Ask`] and [`Line`]: a change of a line that either end reads
-/// takes the next. [`Ask::Lend`] and its answer never change, since a command of
-/// another version asks it.
+/// takes the next. [`Ask::Lend`] and [`Ask::GiveWay`] never change, nor do their
+/// answers, since a command of another version asks them.
 pub const PROTOCOL: u32 = 1;
 
 /// The path of the resident's socket in Rollway's state folder `state`.
@@ -30,7 +30,7 @@ pub fn socket(state: &Path) -> PathBuf {
     state.join(SOCKET)
 }
 
-/// What a command asks of a store beside weir's three calls. Each names the
+/// What a command asks beside weir's three calls. Each but [`Ask::GiveWay`] names a
 /// store by its id.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Ask {
@@ -53,6 +53,11 @@ pub enum Ask {
     /// that the caller opens it. The resident takes it back at the end of the
     /// connection.
     Lend { store: String },
+    /// `{"ask":"give_way","version":<version>,"managed":<bool>}`: the resident is to
+    /// end for the asker, whose version its installer wrote, or is empty: a command, or
+    /// where it is `managed` the start of a service. [`Line::GivesWay`], and then the
+    /// end of the connection.
+    GiveWay { version: String, managed: bool },
 }
 
 /// The drive's ledger as a command read it just now, by which the store's acts
@@ -112,6 +117,11 @@ impl<'a> Fields<'a> {
         let text = self.field(name)?.as_str();
         text.map(str::to_owned)
             .ok_or_else(|| self.wrong(name, "not a text"))
+    }
+
+    fn flag(&self, name: &str) -> Result<bool, String> {
+        let flag = self.field(name)?.as_bool();
+        flag.ok_or_else(|| self.wrong(name, "neither true nor false"))
     }
 
     fn within(&self) -> Result<Duration, String> {
@@ -186,13 +196,14 @@ impl Handed {
 }
 
 impl Ask {
-    /// The id of the store that the ask names.
-    pub fn store(&self) -> &str {
+    /// The id of the store that the ask names, or none for one of the resident itself.
+    pub fn store(&self) -> Option<&str> {
         match self {
             Ask::Read { store, .. }
             | Ask::Settle { store, .. }
             | Ask::News { store }
-            | Ask::Lend { store } => store,
+            | Ask::Lend { store } => Some(store),
+            Ask::GiveWay { .. } => None,
         }
     }
 
@@ -213,8 +224,9 @@ impl Ask {
             Some("settle") => ("the ask `settle`", &["ask", "store", WITHIN]),
             Some("news") => ("the ask `news`", &["ask", "store"]),
             Some("lend") => ("the ask `lend`", &["ask", "store"]),
+            Some("give_way") => ("the ask `give_way`", &["ask", "version", "managed"]),
             _ => {
-                let asks = ["read", "settle", "news", "lend"];
+                let asks = ["read", "settle", "news", "lend", "give_way"];
                 return Err(format!(
                     "the field `ask` of the line is none of {}",
                     each_of(&asks)
@@ -222,6 +234,12 @@ impl Ask {
             }
         };
         let fields = Fields::of(line, what, named)?;
+        if line["ask"] == "give_way" {
+            return Ok(Ask::GiveWay {
+                version: fields.text("version")?,
+                managed: fields.flag("managed")?,
+            });
+        }
         let store = fields.text("store")?;
         Ok(match line["ask"].as_str() {
             Some("read") => Ask::Read {
@@ -253,6 +271,9 @@ impl Ask {
             }
             Ask::News { store } => json!({"ask": "news", "store": store}),
             Ask::Lend { store } => json!({"ask": "lend", "store": store}),
+            Ask::GiveWay { version, managed } => {
+                json!({"ask": "give_way", "version": version, "managed": managed})
+            }
         }
     }
 }
@@ -279,6 +300,11 @@ pub enum Line {
     },
     News {},
     Lent {},
+    /// The resident ends now.
+    GivesWay {
+        /// Whether a service keeps the resident, and so starts the next one.
+        managed: bool,
+    },
     Refused(Refusal),
 }
 
@@ -376,6 +402,18 @@ mod tests {
                 json!({"ask": "lend", "store": ID, secret: 1}),
             ),
             (
+                "a-give-way-with-no-version",
+                json!({"ask": "give_way", "managed": false}),
+            ),
+            (
+                "a-give-way-whose-version-is-no-text",
+                json!({"ask": "give_way", "version": [secret], "managed": false}),
+            ),
+            (
+                "a-give-way-whose-managed-is-no-boolean",
+                json!({"ask": "give_way", "version": "0.9.0", "managed": secret}),
+            ),
+            (
                 "a-settle-with-no-time",
                 json!({"ask": "settle", "store": ID}),
             ),
@@ -447,12 +485,21 @@ mod tests {
             },
             Ask::News { store: store() },
             Ask::Lend { store: store() },
+            Ask::GiveWay {
+                version: "0.9.0".to_owned(),
+                managed: false,
+            },
+            Ask::GiveWay {
+                version: String::new(),
+                managed: true,
+            },
         ] {
             let line = ask.line().to_string();
             assert!(!line.contains('\n'), "{line}");
             let line: Value = serde_json::from_str(&line).unwrap();
             assert_eq!(Ask::read(&line).as_ref(), Ok(&ask));
-            assert_eq!(ask.store(), ID);
+            let is_of_a_store = !matches!(ask, Ask::GiveWay { .. });
+            assert_eq!(ask.store(), is_of_a_store.then_some(ID));
         }
     }
 
@@ -486,6 +533,7 @@ mod tests {
             Line::Settled { waiting: 3 },
             Line::News {},
             Line::Lent {},
+            Line::GivesWay { managed: true },
             Line::refused(Code::Unserved, "it is lent".to_owned(), Some(ID)),
         ];
         for line in of_table.into_iter().chain(others) {
@@ -497,6 +545,19 @@ mod tests {
         }
         assert_eq!(json!(Line::Lent {}), json!({"lent": {}}));
         assert_eq!(json!(Line::News {}), json!({"news": {}}));
+        // Each later version keeps these two as they are.
+        assert_eq!(
+            json!(Line::GivesWay { managed: true }),
+            json!({"gives_way": {"managed": true}})
+        );
+        let asks = Ask::GiveWay {
+            version: "0.9.0".to_owned(),
+            managed: false,
+        };
+        assert_eq!(
+            asks.line(),
+            json!({"ask": "give_way", "version": "0.9.0", "managed": false})
+        );
     }
 
     #[test]
