@@ -34,7 +34,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 ## 5. What starts work that waits
 
 - [x] 5.1 Where approved work waits and no resident runs, `Idle` and the plan's glance give `rollway host`, with no `--drive` also where the command named one, and `run.next` holds it. Done when the tests of `commands/idle.rs` pass, with a case of a named drive: `sluice exec main -- moon run command:test-files -- --lib commands::idle`
-- [ ] 5.2 The plan and its snapshots say it. Done when `sluice exec main -- moon run command:test-files -- --lib commands::plan` passes, and no snapshot under `commands/plan/glance/snapshots` holds `rollway run --follow` for work that nothing runs.
+- [x] 5.2 The plan and its snapshots say it. Done when `sluice exec main -- moon run command:test-files -- --lib commands::plan` passes, and no snapshot under `commands/plan/glance/snapshots` holds `rollway run --follow` for work that nothing runs.
 - [ ] 5.3 The list of the proposals and the words of a bolt that waits say it, by `goes_on` of `commands/mod.rs`. Done when `sluice exec main -- moon run command:test-files -- --lib -- commands::proposals commands::bolts commands::tests` passes.
 
 ## 6. The program

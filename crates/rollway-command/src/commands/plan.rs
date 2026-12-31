@@ -672,7 +672,7 @@ mod tests {
             assert_eq!(
                 answer.text(),
                 "Your plan 4 to come waits for you 1 waits on you \
-                 Nothing runs on this drive, and 3 units wait for it rollway run --follow \
+                 Nothing runs on this drive, and 3 units wait for it rollway host \
                  rollway next first next next third next next tidy up next \
                  next second after first One unit: rollway show <name>"
             );
@@ -1067,7 +1067,7 @@ mod tests {
         assert_eq!(warned.take(), "");
         let text = answer.text();
         let first = text.split_once(" on you ").map_or("", |(_, first)| first);
-        let said = first.split_once(" rollway run --follow");
+        let said = first.split_once(" rollway host");
         let said = said.filter(|_| first.starts_with("Nothing runs"));
         let said = said.map_or("", |(said, _)| said).to_owned();
         (said, answer.json["run"].clone())
@@ -1082,11 +1082,7 @@ mod tests {
     /// their turn, how many have started, and how many bolts are to merge.
     fn idle(left: [usize; 3]) -> Value {
         let is_left = left.iter().sum::<usize>() > 0;
-        let next: &[&str] = if is_left {
-            &["rollway run --follow"]
-        } else {
-            &[]
-        };
+        let next: &[&str] = if is_left { &["rollway host"] } else { &[] };
         json!({
             "at_work": false, "since_at": null, "with_turn": left[0], "started": left[1],
             "merges": left[2], "next": next, "resident": null,
@@ -1153,12 +1149,8 @@ mod tests {
                 let answer = plan(&mut host, false).await.unwrap();
                 let text = answer.text();
                 assert_eq!(text.contains(nothing), !is_kept, "{text}");
-                assert_eq!(text.contains("rollway run --follow"), !is_kept, "{text}");
-                let next: &[&str] = if is_kept {
-                    &[]
-                } else {
-                    &["rollway run --follow"]
-                };
+                assert_eq!(text.contains("rollway host"), !is_kept, "{text}");
+                let next: &[&str] = if is_kept { &[] } else { &["rollway host"] };
                 assert_eq!(answer.json["run"]["next"], json!(next));
             }
         });
@@ -1988,7 +1980,7 @@ mod tests {
             assert!(text.contains(&line), "{text}");
             // Beside the question, that nothing runs is the one thing that waits.
             let waits = "waits for you 2 wait on you \
-                         Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                         Nothing runs on this drive, and 2 units wait for it rollway host \
                          An agent asks a question rollway show sweep rollway";
             assert!(text.contains(waits), "{text}");
             assert!(!text.contains("rollway show tidy"), "{text}");
