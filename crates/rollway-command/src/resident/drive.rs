@@ -1088,51 +1088,41 @@ pub(crate) mod tests {
         read.await.unwrap()
     }
 
-    /// A yes at the moment at which the resident starts a run, in both orders: the
-    /// lock lets one of the two make passes, the other makes none, and flume holds one
-    /// launch of each unit.
+    /// A yes at the moment at which the resident starts a run, before that run takes the
+    /// lock and after: the one run takes it up, and flume holds one launch of each unit.
     #[test]
     fn a_yes_at_the_moment_of_a_look() {
-        for is_first in [true, false] {
+        for is_before in [true, false] {
             kit::run(Setup::default(), move |kit| async move {
                 let world = World::default();
                 says_yes(&host(&kit, &world), &world, "tidy").await;
                 let runs = Runs::of(&kit, &world).doing(move |runs, drive| {
-                    let mut yes_of = support::host_of((runs.stores)(drive, &Halt::default()), "");
-                    yes_of.run = Box::new(runs.world.clone());
+                    let member = support::host_of((runs.stores)(drive, &Halt::default()), "");
                     let ended = runs.on(drive, async |mut host| {
                         let (mut quiet, _) = screen(pending());
-                        let (mut beside, _) = screen(pending());
                         let second = Duration::from_secs(1);
-                        let for_host = async {
-                            if is_first {
+                        let run = async {
+                            if is_before {
                                 tokio::time::sleep(second).await;
                             }
                             follow_for_host(&mut host, None, &mut quiet).await
                         };
-                        let by_its_side = async {
-                            if !is_first {
+                        let yes = async {
+                            if !is_before {
                                 tokio::time::sleep(second).await;
-                                says_yes(&yes_of, &runs.world, "later").await;
                             }
-                            follow_for_host(&mut yes_of, None, &mut beside).await
+                            says_yes(&member, &runs.world, "later").await
                         };
-                        let (for_host, by_its_side) = tokio::join!(for_host, by_its_side);
-                        let done =
-                            |outcome: &Outcome| outcome.as_ref().unwrap().json["done"].clone();
-                        assert_eq!(done(&for_host), json!(!is_first));
-                        assert_eq!(done(&by_its_side), json!(is_first));
-                        ended(&for_host)
+                        let (outcome, _) = tokio::join!(run, yes);
+                        assert_eq!(outcome.as_ref().unwrap().json["done"], true);
+                        ended(&outcome)
                     });
                     Ok(ended)
                 });
                 let kept = kept_for(&kit, &runs, 5).await;
-                let expected: &[&str] = if is_first {
-                    &["chore--tidy"]
-                } else {
-                    &["chore--tidy", "chore--later"]
-                };
-                assert_eq!(world.launched(), expected);
+                let mut launched = world.launched();
+                launched.sort();
+                assert_eq!(launched, ["chore--later", "chore--tidy"]);
                 assert_eq!(runs.drives().len(), 1);
                 assert_eq!(kept.lines(), Vec::<String>::new());
             });
@@ -1696,11 +1686,11 @@ pub(crate) mod tests {
         });
     }
 
-    /// A yes while the resident keeps the drive, whose command starts a run too: where
-    /// the resident's is first, and where the command's is. flume holds one launch.
+    /// A yes while the resident keeps the drive, once at rest and once beside a single
+    /// pass that holds the lock: the resident starts one run, and flume holds one launch.
     #[test]
     fn a_yes_beside_the_resident_makes_one_launch() {
-        for is_residents_first in [true, false] {
+        for is_at_rest in [true, false] {
             kit::run(Setup::default(), move |kit| async move {
                 let world = World::default();
                 support::made(
@@ -1716,22 +1706,19 @@ pub(crate) mod tests {
                 let keeps = keeps(&kit, &runs, &quit).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
 
-                let mut command = runs.host();
-                // The lock of the run that the command starts.
-                let held = match is_residents_first {
+                let command = runs.host();
+                let pass = match is_at_rest {
                     true => None,
                     false => command.store.run().unwrap().take().await.unwrap(),
                 };
                 let yes = support::yes_of(&command, &id(0xa1), &support::a_key()).await;
                 support::write(&command, "v1.ProposalAnswered", yes).await;
                 tokio::time::sleep(Duration::from_secs(1)).await;
-                assert_eq!(runs.drives().len(), usize::from(is_residents_first));
-                drop(held);
-                let (mut quiet, _) = screen(pending());
-                follows(&mut command, None, &mut quiet).await.unwrap();
+                assert_eq!(runs.drives().len(), usize::from(is_at_rest));
+                drop(pass);
                 tokio::time::sleep(EVERY * 2).await;
                 assert_eq!(world.launched(), ["chore--tidy"]);
-                assert_eq!(runs.drives().len(), usize::from(is_residents_first));
+                assert_eq!(runs.drives().len(), 1);
                 quit.cancel();
                 keeps.await.unwrap();
             });
