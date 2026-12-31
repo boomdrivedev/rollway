@@ -471,13 +471,22 @@ While a run is at work, it only watches, and `rollway run` makes no pass and
 answers `at_work: true`. With no run at work, `rollway run --follow` makes
 the passes itself: Ctrl-C ends them, and they can take hours.
 
-`rollway proposals` and `rollway approve` say first where approved work is
-left and nothing runs it, and since when, with `rollway run --follow` as
-what to do, and `rollway plan` says it first of what waits for the member. The JSON of the plan and the proposals gives
+With no resident, `rollway proposals` and `rollway approve` say first where
+approved work is left and nothing runs it, and since when, with `rollway run --follow` as
+what to do, and `rollway plan` says it first of what waits for the member. The JSON of the plan, the status and the proposals gives
 `run`: whether a run is `at_work`, since when none is (`since_at`), how
 many units are `with_turn` and `started`, how many bolts are to merge
-(`merges`), and `next`. Run that command in the background then, or tell
-the member.
+(`merges`), `next`, and `resident`. Where `resident` is null and `next` names
+the command, run it in the background, or tell the member.
+
+`rollway host` is the computer's resident, which the computer's service starts:
+it starts the run of each drive with no cloud that has work due, within a minute.
+Where it runs, `resident` is an object, `next` is empty and no command says that
+nothing runs. Start no run then, and no `rollway host` yourself: the work goes on
+by itself, and `rollway run --follow` is for a member who wants to see it. Where the drive's run ends
+soon each time, `resident` says since when (`since_at`), why (`why`) and when the
+next try is (`next_at`), which is null where a `host.toml` that `why` names has to
+read first. Mend that cause where it is yours to mend, or tell the member.
 
 The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the

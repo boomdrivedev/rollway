@@ -44,6 +44,7 @@ takes the first drive that one of these gives:
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back, also where flume is too old for the launch or no lock records the kind. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with what changes of each unit: in a terminal with color under the unit's title, with the time of day, else each change begins with one word of what happened and wraps at the width; `--json` gives one on each line. Where a run is at work already, it shows that run's lines and makes no pass |
+| `rollway host` | The computer's resident, which the computer's service starts and nobody else has to: once a minute it looks at each drive of the computer with no cloud, and starts the run of each that has something due and no run. It takes no `--drive`, and a signal ends it with the runs that it started |
 | `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@9`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote, proposes it, and writes an amendment for each unit that has started and that a changed rule left behind. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -170,13 +171,38 @@ A drive has one run at a time. A run at work takes up a later approval at its
 next look, within about 10 seconds. While it works, `rollway run --follow`
 only watches it, and `rollway run` says that a run is at work and makes no
 pass. A run that was ended, by a restart of the computer for example, loses
-nothing: `rollway plan`, `rollway proposals`, `rollway approve` and
-`rollway run --follow` each say so first, the plan first of what waits for
-you, with a line such as
+nothing. The run's lock and its lines are in `runs/rollway_<drive>/` in
+Rollway's state folder.
+
+**The resident.** `rollway host` goes on with the plan after a restart: it
+starts the run of each drive that has something due, and that run goes on from
+where the last one was. Its lines begin with one such as
+`Nothing ran on this drive since 3:51 PM. Rollway went on with 2 units by itself.`
+The resident serves no socket yet, and hears of news at its look of each
+minute. A yes starts its own run at once, as it does with no resident.
+
+While the resident runs, no command says that nothing runs. One whose work did
+not start, or whose run was ended, says that Rollway starts it or goes on with it
+by itself, and gives `rollway run --follow` after `See it:`. Where the drive's
+run ends soon each time, the resident waits longer before each try, up to 10
+minutes, and `rollway plan` says below its counts since when, why, and when the next try is.
+Where a `host.toml` does not read, the resident starts nothing, and the plan says
+which file and why. The JSON of the plan, the status and the proposals gives this
+as `resident` in `run`: null where no resident runs.
+
+With no resident, `rollway plan`, `rollway proposals`, `rollway approve` and
+`rollway run --follow` each say first that a run was ended, the plan first of
+what waits for you, with a line such as
 `Nothing runs on this drive since 3:51 PM, and 2 units wait for it`
-and the command `rollway run --follow`, and that command goes on from there. That run is the command's own, so
-Ctrl-C ends it. The run's lock and its lines are in `runs/rollway_<drive>/`
-in Rollway's state folder.
+and the command `rollway run --follow`, and that command goes on from there. That
+run is the command's own, so Ctrl-C ends it.
+
+The computer's service gives the resident these:
+
+- The command `rollway host`, started at sign-in, and again whenever it ends.
+- The `PATH` of Flume's service, on which a run finds `flume`, `boom`, `sluice`,
+  `timber` and `git`.
+- 20 seconds to stop. It ends within 12.
 
 **An amendment.** Where a claim changes while a unit's agent works, planning
 writes an amendment for that attempt: the claim's new version, the version that

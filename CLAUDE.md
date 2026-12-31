@@ -3,8 +3,9 @@
 Rollway is the Boomdrive family's planning tool. It turns the claims
 that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive. It runs on each host as a
-command line, and in the cloud as its store's copy and the page's rules,
-and never in a repository's CI. The workspace holds four crates:
+command line and as a resident, `rollway host`, which goes on with the
+plan of each drive that has no cloud, and in the cloud as its store's
+copy and the page's rules, and never in a repository's CI. The workspace holds four crates:
 `rollway`, the program alone, which names the tree it was built from
 (`crates/rollway`); `rollway-command`, the library that holds the command
 line and its tests (`crates/rollway-command`); `rollway-rules`, the one
