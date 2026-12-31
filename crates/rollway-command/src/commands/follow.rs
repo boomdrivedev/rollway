@@ -1325,7 +1325,7 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
 
 /// The record that the stage `question` of `unit`, which a stop cut off, goes
 /// on by itself.
-fn goes_on(unit: &Followed, question: &CutOffStage) -> Change {
+fn taken_up(unit: &Followed, question: &CutOffStage) -> Change {
     let words = match question.by {
         CutOff::ComputerStopped => "the computer was restarted while its agent worked",
         CutOff::UserSignedOut => "you signed out while its agent worked",
@@ -2359,7 +2359,7 @@ async fn read(
     looked.said.extend(changed(host, unit, told, &shown));
     if let Some(places::Again { question, .. }) = again {
         if told.goes_on.as_ref() != Some(&question) {
-            looked.said.push(goes_on(unit, &question));
+            looked.said.push(taken_up(unit, &question));
             told.goes_on = Some(question);
         }
     }
@@ -5638,6 +5638,90 @@ mod tests {
             assert_eq!(is_said, []);
             assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
         });
+    }
+
+    /// The unit `tidy`, whose stage a restart cut off while a run followed it, at
+    /// 8:51 AM. Its place then takes the steps `then`.
+    async fn paused_by_a_restart(host: &mut Host, world: &World, then: &[Step]) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[applies(1, "base")]);
+        let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+        follow(host, None, &mut screen).await.unwrap();
+        support::last_ran(host, "2026-12-11T08:51:00Z");
+        let steps = [&[restarted(CUT_AT)], then].concat();
+        world.goes("chore--tidy", &steps);
+    }
+
+    /// The run that the resident starts after the restart that cut a stage off:
+    /// it says the pause first and then that the unit goes on, and flume is asked
+    /// for one retry and no second launch.
+    #[test]
+    fn a_unit_cut_off_for_the_host_goes_on_after_the_pause() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let then = [applies(2, "base"), Step::Lands(A)];
+            paused_by_a_restart(&mut host, &world, &then).await;
+            let before = lines(&host, |_| true).len();
+            let (mut quiet, _) = screen(pending());
+            done(follow_for_host(&mut host, None, &mut quiet).await);
+
+            let asked = world.answered();
+            assert_eq!(asked, [("chore--tidy".to_owned(), key(CUT_AT))]);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let file = lines(&host, |_| true).split_off(before);
+            let said = file.iter().filter_map(|line| match line {
+                Line::Record(change, _) => Some(change.change),
+                _ => None,
+            });
+            let said: Vec<What> = said.collect();
+            assert_eq!(said.first(), Some(&What::WentOn), "{said:?}");
+            assert_eq!(said.last(), Some(&What::Landed), "{said:?}");
+            for once in [What::WentOn, What::GoesOn] {
+                assert_eq!(said.iter().filter(|each| **each == once).count(), 1);
+            }
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// A run that ends while the question of a cut-off stage stands, since flume
+    /// falls silent or the resident stops it: flume can still take the retry with
+    /// no new event of Rollway's store.
+    #[test]
+    fn a_question_cut_off_for_the_host_is_not_settled() {
+        const BUSY: &str = "the host opens no terminal now";
+        for is_silent in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused_by_a_restart(&mut host, &world, &[]).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; 1000];
+                    if is_silent {
+                        let calls =
+                            |act: &str| state.calls.iter().filter(|call| call[0] == act).count();
+                        let (launches, statuses) = (calls("launches"), calls("status"));
+                        state.stops = vec![
+                            ("launches", launches + 20..usize::MAX),
+                            ("status", statuses + 20..usize::MAX),
+                        ];
+                    }
+                }
+                let stop = async move {
+                    if is_silent {
+                        pending::<()>().await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                };
+                let (mut quiet, _) = screen(stop);
+                let outcome = follow_for_host(&mut host, None, &mut quiet).await;
+                assert_eq!(outcome.is_err(), is_silent, "{outcome:?}");
+                assert!(!world.answered().is_empty());
+                assert!(world.0.lock().unwrap().taken.is_empty());
+                let ends = lines(&host, |line| matches!(line, Line::Last(_)));
+                assert!(!ends.is_empty());
+                assert!(!is_settled(&host).await, "{is_silent}");
+            });
+        }
     }
 
     /// A unit whose work was there already has merged, and says so in one
