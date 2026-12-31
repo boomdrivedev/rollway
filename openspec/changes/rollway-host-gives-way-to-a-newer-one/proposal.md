@@ -9,6 +9,7 @@ After an update of Rollway, the resident `rollway host` of the older version goe
 - A command of a newer version has an older `rollway host` end, one time, and goes on with the next one. A command of an older version uses the newer resident as it is.
 - The older one ends as at a stop. The next one takes the plan up where it stood, and Flume holds one launch of each unit.
 - Where no service starts the resident, the first command that changes something starts it, such as your first yes. A read starts none, except in place of an older one that it had end.
+- A read that no resident answers says so: that none runs and the next command that changes something starts one, or, beside a service, that the service starts it and none answers now.
 - `rollway host --managed` is what the computer's service runs. Such a resident takes the place of one that a command started, unless that one is newer. No command starts one beside a service: it waits for the service's next one where it had the last one end, and else says that none answers.
 - A resident that a command started runs under launchd or systemd, outside the window or the agent that woke it, and ends once nothing is due and nobody asked for 10 minutes.
 - `rollway host` without `--managed` no longer runs for ever with nothing to do. A service that runs it so has to add the flag.
@@ -29,7 +30,7 @@ A yes starts its own run as today. No event, no schema and no rule of the plan c
 ## Rules that the work keeps
 
 - `rollway-has-a-resident-rollway-host@809eca224870`: the change builds the rest of its point 1.
-- `the-service-manager-starts-each-resident@976f5b94d4e5`: who starts the resident, who gives way to whom, and who waits, as its decision and its consequences say.
+- `the-service-manager-starts-each-resident@976f5b94d4e5`: who starts the resident, who gives way to whom, who waits, and what a read says where none answers, as its decision and its consequences say. One departure: with `--json` a read says no line, and `run.resident` is null where the answer has it. Decision 8 of the design says why.
 - `an-older-client-never-ends-a-newer-resident@6fc174497d27`: Weir's `reach` decides for the command and Weir's `Run::answer` for the resident, so Rollway compares no versions itself. Each command asks one time.
 - `a-resident-that-the-service-manager-runs-belongs-to-the-host@8988bb02fd47`: the service manager starts the resident that a command wakes, with no variable of that command. Where it refuses, the command starts none.
 - `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`: a hand-over goes through the resident's one stop, within 12 seconds, and no new wait stands under it.

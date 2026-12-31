@@ -27,7 +27,7 @@ A command that finds a resident of an older version SHALL ask it to give way bef
 
 ### Requirement: A process that Rollway starts by itself has no resident end
 
-A run that the resident or a yes started, and the process that gives a head to Timber, SHALL use a resident as it is, and SHALL start none. Else the resident's own run would have its owner end, and end with it before the next one is there.
+A run that the resident or a yes started, and the process that gives a head to Timber, SHALL use a resident as it is, SHALL start none, and SHALL say nothing of it. Else the resident's own run would have its owner end, and end with it before the next one is there.
 
 #### Scenario: The program was replaced under the resident
 
@@ -74,7 +74,7 @@ Where no resident answers and no service keeps one, a command that can change so
 #### Scenario: A read on a bare install
 
 - **WHEN** none runs, and each of the four commands that only read is run
-- **THEN** none is started, and each answers as it does with no resident
+- **THEN** none is started, and each has its answer from the store that it opened by itself
 
 #### Scenario: Two commands at once
 
@@ -88,7 +88,7 @@ Where no resident answers and no service keeps one, a command that can change so
 
 ### Requirement: A command starts no resident where a service keeps it
 
-Where the last resident of the computer was one that a service kept, a command that did not have it end SHALL start none and wait for none. One that can change something SHALL say that the service starts the resident and that none answers now, give `rollway host` as the command that starts one by hand, and go on by itself. After a resident without `--managed` ran, commands SHALL start one again.
+Where the last resident of the computer was one that a service kept, a command that did not have it end SHALL start none and wait for none. It SHALL say, a read too, that the service starts the resident and that none answers now, give `rollway host` as the command that starts one by hand, and go on by itself. After a resident without `--managed` ran, commands SHALL start one again.
 
 #### Scenario: The service is stopped
 
@@ -100,14 +100,43 @@ Where the last resident of the computer was one that a service kept, a command t
 - **WHEN** a person then runs `rollway host` by hand, it ends, and a command changes something
 - **THEN** that command starts a resident
 
+#### Scenario: A read while the service is stopped
+
+- **WHEN** the service's resident got SIGTERM and none follows, and `rollway plan` is run
+- **THEN** no resident is started, the plan is shown, and the command says at once that the service starts the resident and that none answers now
+
+### Requirement: A read that no resident answers says that none runs
+
+Where no resident answers a command that only reads, and it had none end, it SHALL say so before its answer, with no wait, and go on by itself. Where no service keeps the resident and a command of its version may start one, its words SHALL be that no `rollway host` runs and that the next command that changes something starts one.
+
+#### Scenario: Each read on a bare install
+
+- **WHEN** no service starts the resident, none runs, and `rollway proposals`, `show`, `plan` and `status` are run
+- **THEN** each says once on standard error `No rollway host runs. The next command that changes something starts one.`, starts none, and gives its answer
+
+#### Scenario: A read after the resident was idle
+
+- **WHEN** a resident that a command started has ended for being idle, no approved work waits, and `rollway status` is run twice
+- **THEN** each says that no `rollway host` runs, until a command that changes something has started one
+
+#### Scenario: A program that reads the plan
+
+- **WHEN** `rollway --json plan` is run on a drive with no cloud while no resident runs
+- **THEN** its standard error is empty, and `run.resident` is null in its answer
+
 ### Requirement: An older command starts no resident
 
-A command that is older than the newest version that has run as the resident, or that gives no version where one has run, SHALL start none. Where it would have started one, it SHALL say why, with the newer version and the file whose removal lets it, and go on by itself.
+A command that is older than the newest version that has run as the resident, or that gives no version where one has run, SHALL start none. Where none answers and no service keeps one, it SHALL say, a read too, that none runs and why it starts none, with the newer version and the file whose removal lets it, and go on by itself.
 
 #### Scenario: An older command with none running
 
 - **WHEN** 0.9.0 has run as the resident, none runs, and a member approves a proposal with 0.8.0
 - **THEN** none is started, the command names 0.9.0, and the yes is written
+
+#### Scenario: An older read with none running
+
+- **WHEN** 0.9.0 has run as the resident, none runs, and `rollway plan` of 0.8.0 is run
+- **THEN** it says that none runs and that 0.8.0 starts none, as it is older than 0.9.0, and the plan is shown
 
 ### Requirement: The service manager starts the resident that a command wakes
 

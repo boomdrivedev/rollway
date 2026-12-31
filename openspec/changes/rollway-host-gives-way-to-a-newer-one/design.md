@@ -25,10 +25,13 @@ flowchart TD
   ask -->|"a service keeps it"| wait["wait for the service's next, 30 s"]
   ask -->|"no service"| start
   ans -->|no| kind{"what is the command?"}
-  kind -->|"it only reads, or Rollway started it"| alone["open the store by itself"]
-  kind -->|"it can change something"| last{"who kept the last one?"}
+  kind -->|"Rollway started it"| alone["open the store by itself"]
+  kind -->|"any other"| last{"who kept the last one?"}
   last -->|"a service"| says["say that none answers"] --> alone
-  last -->|"nobody"| start["start one, wait 5 s"]
+  last -->|"nobody"| may{"may this version start one?"}
+  may -->|"no"| old["say that none runs, and why it starts none"] --> alone
+  may -->|"yes, and it only reads"| none["say that none runs"] --> alone
+  may -->|"yes, and it can change something"| start["start one, wait 5 s"]
   wait -->|"it answers"| use
   wait -->|"none"| alone
   start -->|"it answers"| use
@@ -78,7 +81,9 @@ This is how a service "can say" so (`the-service-manager-starts-each-resident@97
 `crates/rules/src/reach.rs` has `next(&Facts) -> Step`, pure and with no clock:
 
 - `Facts`: whether a resident answers, and is one that Weir's `reach` would have give way; whether that pair of versions was asked in the last hour; the command's part, `Reads`, `Changes` or `Own` (a process that Rollway started by itself); who kept the last resident; whether Weir lets this version start one; whether this command had one end, and who kept that; whether it started one; and whether the time of its wait is over.
-- `Step`: `Use`, `AskToGiveWay`, `Wait`, `Start`, or `Alone` with a reason: nothing to say, no service's resident answers, the service started none, too old, or it did not come up.
+- `Step`: `Use`, `AskToGiveWay`, `Wait`, `Start`, or `Alone` with a reason: nothing to say, none runs, no service's resident answers, the service started none, too old, or it did not come up.
+
+With no resident and none that the command had end, `next` looks in this order: `Own` goes alone with nothing to say; a last resident of a service gives that none of the service answers; a version that may not start gives too old; `Reads` gives that none runs; `Changes` starts one. So nothing to say is the reason of `Own` alone, which has no person to tell, and each read says that none runs (`the-service-manager-starts-each-resident@976f5b94d4e5`).
 
 `store/reach.rs` gathers the facts and takes the steps. It holds the state folder, the socket, the version, the part, the starter of decision 6 and the words' `Tells`, and takes the place of `DriveStore`'s field `socket`. `opened_by_its_ledger` goes through it before the first turn of its loop. The outcome is kept in a cell that each clone of the store shares, so a command asks, starts and says each thing once, and its later openings only connect. The resident's own stores and the tests that open a store by itself have none, as they have no socket today.
 
@@ -130,14 +135,19 @@ They go to standard error through `DriveStore`'s `Tells`, which is none with `--
 | older service | `The computer's service still starts rollway 0.8.0, which is older than 0.9.0. Update the service.` |
 | service started none | `The computer's service started no new rollway host in 30 seconds. Look at the service.` |
 | none beside a service | `The computer's service starts rollway host, and none answers now. Start it by hand: rollway host` |
-| too old | `This rollway starts no rollway host: ` and Weir's words, which name the version and the file |
+| a read, and none runs | `No rollway host runs. The next command that changes something starts one.` |
+| too old | `No rollway host runs, and this rollway starts none: ` and Weir's words, which name the version and the file |
 | refused | `No rollway host runs, and launchd did not start one: <why>. Start it: rollway host` |
 | did not come up | `rollway host was started and did not answer in 5 seconds. Its log: <path>` |
 | knows no such ask | `An older rollway host runs as process 123, and it cannot be asked to end. End it to have this version run your plan.` |
 
+A read says its line before it opens the store, so before its answer, and with no wait. Where approved work waits too, `rollway proposals` then says on standard error, and `rollway plan` in its answer, that nothing runs on this drive, as today. The two lines say two things: that one is of a drive's work and gives `rollway run --follow`, and this one is of the computer's resident. Not taken: to put the read's line into the answer or to leave it out beside the other, since each command would then need words of its own for it.
+
+With `--json` no line is said, a read's among them, since standard error stays empty for a program. The plan, the status and the proposals of a drive with no cloud give the same as `run.resident`, which is null. `rollway --json show` and a drive with a cloud give no such field. This departs from the decision's "the client says that no resident runs" for a program alone: `show` answers for one thing of the plan, and a program that wants to know asks `rollway --json status` of a drive with no cloud.
+
 ### 9. The rules that the code keeps
 
-- `rollway-has-a-resident-rollway-host@809eca224870`, `the-service-manager-starts-each-resident@976f5b94d4e5`: decisions 1 to 7.
+- `rollway-has-a-resident-rollway-host@809eca224870`, `the-service-manager-starts-each-resident@976f5b94d4e5`: decisions 1 to 8. Decision 8 names the one departure from the second, a read with `--json`.
 - `an-older-client-never-ends-a-newer-resident@6fc174497d27`, `a-tool-reads-its-version-from-the-package-that-installed-it@aaa7de0c898b`: decisions 2, 4 and 5. The hour of decision 5 departs from the first in one case: a service that goes on starting the older version keeps it serving beside newer commands. To end it at each command would end the plan's runs each time and bring the same version back.
 - `a-resident-that-the-service-manager-runs-belongs-to-the-host@8988bb02fd47`: decision 6.
 - `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`, `a-resident-writes-why-it-ends@9ad81850ea26`: decisions 1, 2 and 7. The stop takes no new wait.
@@ -160,6 +170,7 @@ They go to standard error through `DriveStore`'s `Tells`, which is none with `--
 - [A service that runs `rollway host` without `--managed` counts as none: commands start one of their own beside it, and its own then exits 1 until that one ends] → `README.md` gives the service's command.
 - [A command that has a resident end waits up to 30 seconds, where launchd holds a job that ended soon back for 10] → it says so after 2 seconds, and goes on by itself at the end.
 - [A caller that follows a store by Weir's `subscribe` alone is not seen as an ask, so an idle resident ends beside it] → its connection ends, and it opens the store as with no resident. Only a resident of a bare install ends so.
+- [On a bare install, each read after the resident was idle says that none runs, though nothing is wrong] → the line says what starts the next one, and asks nothing of the person.
 - [A person's window that made the resident by hand closes, or it is idle] → the next command that changes something starts one.
 
 ## Migration Plan
