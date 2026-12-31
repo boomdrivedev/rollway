@@ -23,7 +23,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 
 ## 4. The resident
 
-- [ ] 4.1 A look asks the question in the call that looks at the store, starts a run only for what has started, and forgets what it knew where the answer changes (decision 5; `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`). Done when these pass, on Weir's kit with a made-up child, each with a name that begins with `joining`, by `sluice exec main -- moon run command:test-files -- --lib resident::drive::tests::joining`:
+- [x] 4.1 A look asks the question in the call that looks at the store, starts a run only for what has started, and forgets what it knew where the answer changes (decision 5; `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`). Done when these pass, on Weir's kit with a made-up child, each with a name that begins with `joining`, by `sluice exec main -- moon run command:test-files -- --lib resident::drive::tests::joining`:
   - ten looks at a joining drive with one queued unit: no process, and the store opened once at most;
   - the join is given up with nothing written to the store: one run within a minute. Once where no run stood during the join, and once where a run ended during it and its file is settled;
   - a run dies during the join with a unit at work: a run is started, and flume holds one launch of the unit and none of the queued one;
