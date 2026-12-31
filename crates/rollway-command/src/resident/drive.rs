@@ -645,7 +645,7 @@ pub(crate) mod tests {
         /// Each drive's store as a command has it, which goes through the last resident
         /// that [`hosting`] made.
         pub(crate) stores: Stores,
-        socket: Arc<Mutex<Option<tempfile::TempDir>>>,
+        pub(crate) socket: Arc<Mutex<Option<tempfile::TempDir>>>,
         does: Does,
         /// What says whether new work may start, to the resident and to each run.
         new_work: AskNewWork,

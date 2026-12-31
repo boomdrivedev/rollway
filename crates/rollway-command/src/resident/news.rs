@@ -1,6 +1,7 @@
 //! What flume tells the resident: one subscription to flume's own resident, on its
 //! socket, and at each change that it tells the launches and ends that flume's store
-//! of each drive with no cloud gained. A drive with a new one is looked at
+//! of each drive with no cloud gained. A drive with a new one is looked at, and the runs
+//! that wait on each such drive hear of every change
 //! (news-from-outside-wakes-a-tool-and-decides-nothing). What it reads moves no
 //! position that counts: that one moves with a run's event alone
 //! (a-reader-keeps-its-own-position).
@@ -175,7 +176,7 @@ impl News<'_> {
         if let Err(failed) = documents.answers(KEEPS).await {
             return failed;
         }
-        let mut is_whole = match self.round(&socket).await {
+        let mut is_whole = match self.round(&socket, true).await {
             Ok(is_whole) => is_whole,
             Err(failed) => return failed,
         };
@@ -193,7 +194,7 @@ impl News<'_> {
             tokio::select! {
                 biased;
                 () = due => {
-                    is_whole = match self.round(&socket).await {
+                    is_whole = match self.round(&socket, gathers_until.is_some()).await {
                         Ok(is_whole) => is_whole,
                         Err(failed) => return failed,
                     };
@@ -211,8 +212,9 @@ impl News<'_> {
     }
 
     /// Asks for the new launches and ends of each drive with no cloud, and has each
-    /// drive looked at that has one. Gives whether each drive was answered for.
-    async fn round(&mut self, socket: &Path) -> Result<bool, Failed> {
+    /// drive looked at that has one. Where a document brought the round, the runs of
+    /// the others hear of it too. Gives whether each drive was answered for.
+    async fn round(&mut self, socket: &Path, by_document: bool) -> Result<bool, Failed> {
         let mut is_whole = true;
         for lead in self.hosting.leads.each() {
             let drive = lead.drive.as_str();
@@ -246,6 +248,8 @@ impl News<'_> {
             self.read_to.insert(drive.to_owned(), last.unwrap_or(after));
             if !records.is_empty() {
                 lead.hears_of(records);
+            } else if by_document {
+                lead.tells_runs();
             }
         }
         self.hosting.log.fails(WHAT, &[]);
@@ -273,6 +277,8 @@ pub(crate) mod tests {
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
 
+    use super::super::asks::tests::Talk;
+    use super::super::asks::Heard;
     use super::super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
     use super::super::lead::Lead;
     use super::*;
@@ -280,6 +286,7 @@ pub(crate) mod tests {
     use crate::commands::support::{self, id, no_bolt};
     use crate::drive::local;
     use crate::flume::host_socket;
+    use crate::store::led;
 
     /// How a made-up flume takes each ask.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -423,6 +430,8 @@ pub(crate) mod tests {
         local: Arc<Lead>,
         d1: Arc<Lead>,
         kept: Kept,
+        /// The resident's own socket.
+        socket: PathBuf,
         quit: CancellationToken,
         hears: tokio::task::JoinHandle<()>,
     }
@@ -455,15 +464,39 @@ pub(crate) mod tests {
         let (local, d1) = (hosting.lead(&local()), hosting.lead(&d1()));
         local.keeps().await;
         d1.keeps().await;
+        let socket = led::socket(runs.socket.lock().unwrap().as_ref().unwrap().path());
         let quit = CancellationToken::new();
         let hears = kit.tasks().spawn(|_| hosting.hears_flume(quit.clone()));
         Two {
             local,
             d1,
             kept,
+            socket,
             quit,
             hears,
         }
+    }
+
+    /// A run that waits on the drive of the store `id`, which heard its first line.
+    async fn waits(socket: &Path, id: &str) -> Talk {
+        let mut run = Talk::to(socket).await;
+        let first = run.ask(json!({"ask": "news", "store": id})).await;
+        assert_eq!(first, json!({"news": {}}));
+        run
+    }
+
+    /// How many lines of news `run` hears in the next `within` seconds.
+    async fn lines_of(run: &mut Talk, within: u64) -> usize {
+        let (until, mut lines) = (Instant::now() + Duration::from_secs(within), 0);
+        // Each line has less than the bound of `hear`.
+        let step = Duration::from_secs(5);
+        while Instant::now() < until {
+            if let Ok(line) = timeout(step, run.hear()).await {
+                assert_eq!(line, json!({"news": {}}));
+                lines += 1;
+            }
+        }
+        lines
     }
 
     impl Two {
@@ -560,6 +593,45 @@ pub(crate) mod tests {
             seconds(300).await;
             assert_eq!(flume.asked(), []);
             assert_eq!(two.kept.lines(), Vec::<String>::new());
+            two.ends().await;
+        });
+    }
+
+    /// A document that tells no new launch or end gives one line to each run that waits,
+    /// also where flume refuses the ask for them, and no look of the resident. One that
+    /// tells a new one gives both. The asks of each minute, which no document brings,
+    /// give no line.
+    #[test]
+    fn a_document_with_nothing_new_tells_the_runs_alone() {
+        kit::run(Setup::default(), |kit| async move {
+            let flume = Flume::of(&kit);
+            let two = two(&kit, &flume).await;
+            seconds(5).await;
+            let mut on_local = waits(&two.socket, "rollway_local").await;
+            let mut on_d1 = waits(&two.socket, "rollway_d1").await;
+            let mut looks = Heard::default();
+            looks.marks(&two.d1).await;
+            let is_looked_at = async |looks: &mut Heard| {
+                let more = looks.more(&two.quit);
+                timeout(Duration::from_secs(1), more).await.is_ok()
+            };
+
+            for mood in [Mood::Answers, Mood::Refuses] {
+                flume.is(mood);
+                flume.tells();
+                assert_eq!(lines_of(&mut on_local, 10).await, 1, "{mood:?}");
+                assert_eq!(lines_of(&mut on_d1, 10).await, 1, "{mood:?}");
+                assert!(!is_looked_at(&mut looks).await, "{mood:?}");
+            }
+            assert_eq!(lines_of(&mut on_d1, 300).await, 0);
+            flume.is(Mood::Answers);
+            assert_eq!(lines_of(&mut on_d1, 120).await, 0);
+            assert!(!is_looked_at(&mut looks).await);
+
+            flume.ends("d1", 7, Some("lch-another"));
+            flume.tells();
+            assert_eq!(lines_of(&mut on_d1, 10).await, 1);
+            assert!(is_looked_at(&mut looks).await);
             two.ends().await;
         });
     }

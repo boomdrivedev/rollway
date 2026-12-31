@@ -87,6 +87,8 @@ pub struct Lead {
     /// Moves at each opening of the store, at its end, and at each word of news that
     /// came from elsewhere.
     news: watch::Sender<()>,
+    /// Moves at each change that flume tells and that brought no new launch or end.
+    changes: watch::Sender<()>,
 }
 
 /// What the holder of the turn has of the store.
@@ -159,6 +161,7 @@ impl Lead {
             given: Mutex::default(),
             heard: Mutex::default(),
             news: watch::Sender::default(),
+            changes: watch::Sender::default(),
         }
     }
 
@@ -171,6 +174,17 @@ impl Lead {
     /// Tells each caller that hears of news on the drive that there is some.
     pub fn tells(&self) {
         self.news.send_replace(());
+    }
+
+    /// What moves at each [`Lead::tells_runs`], which [`Lead::news`] does not.
+    pub fn changes(&self) -> watch::Receiver<()> {
+        self.changes.subscribe()
+    }
+
+    /// Tells the runs that wait on the drive of a change in flume that brought no new
+    /// launch or end, so the resident makes no look for it.
+    pub fn tells_runs(&self) {
+        self.changes.send_replace(());
     }
 
     /// Keeps `records`, which flume's store gained, for the next look, and tells of them.

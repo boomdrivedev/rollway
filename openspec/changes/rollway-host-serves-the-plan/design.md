@@ -128,6 +128,7 @@ Asked apart from the store, it can change between the two reads. The next look, 
 2. At each document, and once after each connection, it asks for each drive with no cloud `{"ask":"launches","drive":id,"after":n}`, on a connection of its own as Flume closes each. It gathers the documents of one second into one round.
 3. `n` begins at the position of Rollway's store, `Reading::position`, and is then the greatest number that was read, in memory alone. The position that counts moves only with a run's event, in the same transaction (`a-reader-keeps-its-own-position@a8917cf2f18c`). A resident that starts again asks from there and loses nothing.
 4. Where a drive has a new record, its task looks. It is given each record's number and `launch_id`, and takes nothing else from them.
+5. Where a document brought the round and a drive has no new record, or Flume refuses the ask for it, `Lead::tells_runs` gives its waiting runs a `news` line all the same, on a channel that the drive's task does not follow. A stage that comes to wait on an answer is such a change: it has no launch and no end.
 
 A line has 60 seconds, as Flume's own clients give it, but the subscription, which can be silent for as long as nothing happens. Where a connection fails, the task says it once in the log and tries again each minute. Each wait ends with the stop's token. No drive's task waits for this one.
 

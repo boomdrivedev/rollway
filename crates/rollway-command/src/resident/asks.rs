@@ -143,11 +143,13 @@ impl Answer<'_> {
     }
 
     /// Says one line once it hears of news, and then one at each piece of it: an event
-    /// of the store, or what the lead tells. An opening of the store between ends
-    /// nothing.
+    /// of the store, what the lead tells, or a change in flume that it tells the runs
+    /// alone. An opening of the store between ends nothing.
     async fn news(&mut self, lead: &Lead, id: &str) -> io::Result<()> {
         let mut heard = Heard::default();
+        let mut changes = lead.changes();
         loop {
+            changes.mark_unchanged();
             heard.marks(lead).await;
             if lead.is_over().await {
                 return self.unserved(id).await;
@@ -157,6 +159,7 @@ impl Answer<'_> {
                 biased;
                 () = self.stop.cancelled() => return Ok(()),
                 () = heard.more(self.stop) => {}
+                Ok(()) = changes.changed() => {}
             }
         }
     }

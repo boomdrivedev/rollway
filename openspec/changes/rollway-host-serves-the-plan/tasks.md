@@ -59,3 +59,7 @@ The bolt holds `nothing-new-starts-while-a-drive-joins-a-cloud` at 5d3fd5ff, and
 - [x] 7.10 The program holds with the bolt's work in it. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end resident::` passes.
 - [x] 7.11 The library keeps to its lints after the merge. Done when `sluice exec main -- moon run command:lint` passes.
 - [x] 7.12 The rules keep to theirs. Done when `sluice exec main -- moon run rules:lint` passes.
+
+## 8. A waiting run hears of each change that Flume tells
+
+- [x] 8.1 Each round of `resident/news.rs` that a document brings gives a `news` line to the runs that wait on each drive with no cloud, and the resident looks at a new launch or end alone (decision 6, **Flume's store**). Done when a new test, `a_document_with_nothing_new_tells_the_runs_alone`, passes beside those that stand there and those of the asks: a document with no new record, and one whose ask Flume refuses, give one line and no look; one with a new record gives one line and a look; and the asks of a minute that no document brings give no line: `sluice exec main -- moon run command:test-files -- --lib -- resident::news resident::asks`, and the library keeps to its lints and its format: `sluice exec main -- moon run command:lint command:format`
