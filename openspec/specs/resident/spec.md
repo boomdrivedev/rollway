@@ -46,7 +46,7 @@ The resident SHALL keep each drive that the computer's `host.toml` files list, b
 
 ### Requirement: The resident starts the run of a drive that has something due
 
-At its start, at news and once each minute, where something is due on a drive and nothing holds the drive's lock, the resident SHALL start `rollway run --follow` for it as its child. The run SHALL take the lock, write its lines to the drive's file, and name the drive as the recipient of each place. A run that finds the lock held SHALL end at once with exit 0 and make no pass.
+At its start, at news and once each minute, where something is due on a drive and nothing holds the drive's lock, the resident SHALL start the drive's run as its child. The run SHALL take the lock, write its lines to the drive's file, and name the drive as the recipient of each place. A run that finds the lock held SHALL end at once with exit 0 and make no pass.
 
 #### Scenario: A run that was killed
 
@@ -55,13 +55,13 @@ At its start, at news and once each minute, where something is due on a drive an
 
 #### Scenario: A yes while the resident looks
 
-- **WHEN** a yes is written and starts its run at the moment at which the resident starts one
-- **THEN** one of the two makes passes, the other ends with none, and Flume holds one launch of the yes's unit
+- **WHEN** a yes is written at the moment at which the resident looks at the drive
+- **THEN** one run makes passes, and Flume holds one launch of the yes's unit
 
 #### Scenario: A run at work
 
-- **WHEN** a run that a yes started is at work at a look
-- **THEN** the resident starts none
+- **WHEN** a run that an earlier version of Rollway started for a yes is at work at a look
+- **THEN** the resident starts none until that run has ended
 
 ### Requirement: What is due is what a run would take further
 
@@ -159,7 +159,7 @@ Where nothing entered a drive's store since the last look, and whether new work 
 
 ### Requirement: The resident ends within its bound and takes its children with it
 
-At SIGTERM, SIGINT or SIGHUP the resident SHALL write one line that says why it ends, end each run that it started, and end within 12 seconds, whatever another tool does. No other tool's answer SHALL be waited for past that. A run that a yes started SHALL go on. A start after it SHALL go on with each plan and need no new yes.
+At SIGTERM, SIGINT or SIGHUP the resident SHALL write one line that says why it ends, end each run that it started, and end within 12 seconds, whatever another tool does. No other tool's answer SHALL be waited for past that. A start after it SHALL go on with each plan and need no new yes.
 
 #### Scenario: A sign-out
 
@@ -296,8 +296,8 @@ While the resident serves its drive's store, a run that waits for its next look 
 
 #### Scenario: The resident goes while a run waits
 
-- **WHEN** a run that a person started waits for its next look, and the resident ends
-- **THEN** the run goes on and looks within 10 seconds
+- **WHEN** a run waits for its next look, and the resident is killed
+- **THEN** the run goes on and looks within 10 seconds, until the next resident ends it and starts its own
 
 ### Requirement: The resident asks another tool only by its socket
 
@@ -341,14 +341,14 @@ At its reading of the `host.toml` files each minute, the resident SHALL open a d
 - **WHEN** a drive goes from the files, and a minute passes
 - **THEN** another process can open its store
 
-### Requirement: A yes still starts its own run
+### Requirement: A yes starts no process of its own
 
-A yes SHALL start its own run beside the resident's look. Whichever run takes the drive's lock SHALL make the passes, and the other SHALL make none.
+A yes SHALL start no run and no other process that runs work. The resident's look at the event SHALL start the one run of the drive, where none is at work.
 
 #### Scenario: A yes beside the resident
 
 - **WHEN** a member approves a unit while the resident runs and no run is at work
-- **THEN** one run makes passes, and Flume holds one launch of the unit
+- **THEN** the resident's run is the only one that is started, and Flume holds one launch of the unit
 
 ### Requirement: The resident ends for a newer version
 
@@ -366,7 +366,7 @@ Where a client of a version newer than the resident's, and not older than the ne
 
 ### Requirement: A hand-over ends the resident as a stop does
 
-A resident that gives way SHALL end as at SIGTERM: with its line, within 12 seconds, and with each run that it started, whatever another tool does. The next resident SHALL go on with each plan with no new yes. A run that a yes started SHALL go on through the hand-over. Flume SHALL hold one launch of each unit and of each bolt.
+A resident that gives way SHALL end as at SIGTERM: with its line, within 12 seconds, and with each run that it started, whatever another tool does. The next resident SHALL go on with each plan with no new yes, also with a yes that is written during the hand-over. Flume SHALL hold one launch of each unit and of each bolt.
 
 #### Scenario: A hand-over while an agent works
 
@@ -375,8 +375,8 @@ A resident that gives way SHALL end as at SIGTERM: with its line, within 12 seco
 
 #### Scenario: A hand-over beside a yes's run
 
-- **WHEN** the run of a yes is at work while one resident gives way to the next
-- **THEN** that run goes on, and the new resident starts none beside it
+- **WHEN** a yes is written after one resident has let its stores go and before the next one holds them
+- **THEN** the next resident's first look starts a run, which starts the yes's unit, launched once
 
 #### Scenario: A hand-over while Flume says nothing
 
@@ -425,3 +425,31 @@ A resident without `--managed` SHALL end, with its line, once for 10 minutes nob
 
 - **WHEN** a client asks at the moment at which the resident finds itself idle
 - **THEN** the client is answered and the resident runs on, or its connection ends with nothing taken
+
+### Requirement: The resident looks again at once where a yes outlived a run
+
+Where a run of the resident's ended, and the store then holds a newer yes than at that run's start with something due, the resident SHALL look again at once and start a run, with no wait for the next minute or the next event. No wait of runs that ended soon SHALL stand before it.
+
+#### Scenario: A yes that the run did not read
+
+- **WHEN** a run reads the store for the last time, a yes with a unit is written, and the run then ends well after 10 seconds
+- **THEN** the resident starts the next run at once, and Flume holds one launch of the yes's unit
+
+#### Scenario: A run that left the same yes
+
+- **WHEN** a run ends soon with work due and no newer yes
+- **THEN** the next start waits as after any run that ended soon
+
+### Requirement: The resident waits for a lock that another holds
+
+Where something other than a run of its own holds a drive's lock at a look, the resident SHALL look again within 5 seconds of the moment at which the lock is free. Meanwhile it SHALL test the lock alone and read no store for that wait. The wait SHALL hold back no other drive and no stop.
+
+#### Scenario: A pass that takes a minute
+
+- **WHEN** `rollway run` holds the lock for a minute, and a yes is written in its first second
+- **THEN** the resident starts one run within 5 seconds of the pass's end
+
+#### Scenario: A stop during the wait
+
+- **WHEN** something holds the lock of a drive, and the resident gets SIGTERM
+- **THEN** it ends within 12 seconds

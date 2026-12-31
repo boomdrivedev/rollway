@@ -39,12 +39,12 @@ Before the key is asked to sign, the command SHALL print the proposal's sheet, w
 
 #### Scenario: A yes that starts work
 
-- **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
+- **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing, while the resident runs
 - **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
 
 ### Requirement: The member reads which earlier units start with the yes
 
-Where a yes approves the proposal, starts the drive's run, and that run also starts units that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `This also starts <n> units that you approved before:`, or `1 unit`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
+Where a yes approves the proposal while no run is at work, and the run that takes it up also starts units that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `This also starts <n> units that you approved before:`, or `1 unit`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
 
 #### Scenario: Two units from before
 
@@ -76,17 +76,17 @@ After the signature, the command SHALL give the time of day of the answer, in th
 
 ### Requirement: An answer that approves names the command that follows the work
 
-Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next, after `See it:`, or after `Start it:` where the run did not start and no resident runs. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work, or, while the resident runs, say that Rollway starts it within a minute.
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` after `See it:`. Where something is due and no resident answers, it SHALL say that nothing started and give `rollway host` after `Start it:`. A drop of the last part that waited approves a proposal whose other parts have a yes, and its text SHALL say the same.
 
 #### Scenario: A drop of the last part
 
-- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, and another then drops the other part
-- **THEN** no run is started, and the second answer says that the proposal is approved and ends with `Start it and watch: rollway run --follow`
+- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, another then drops the other part, and no resident runs or can be started
+- **THEN** the second answer says that the proposal is approved and that nothing started, and ends with `Start it: rollway host`
 
 #### Scenario: A drop of the last part while the resident runs
 
 - **WHEN** the same is done while `rollway host` runs
-- **THEN** the second answer says `Rollway starts it by itself within a minute.` and ends with `See it: rollway run --follow`
+- **THEN** the resident starts the run, and the second answer says that the proposal is approved and ends with `See it: rollway run --follow`
 
 ### Requirement: A yes that drops a bolt gives the command that gives its place up
 

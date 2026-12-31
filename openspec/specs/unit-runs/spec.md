@@ -354,7 +354,7 @@ A pass SHALL read the plan again right before it writes the start of a unit or a
 
 ### Requirement: A launch names a recipient where flume finds none
 
-A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. A run that a yes started in the background is given the drive's name as its `--recipient`.
+A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. The resident's run names the drive as the recipient.
 
 #### Scenario: A plain terminal
 
@@ -377,16 +377,16 @@ Each launch that `rollway run --priority <number>` asks for, of a unit and of a 
 
 ### Requirement: A priority that is not given is said
 
-Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a follow, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
+Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a run, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
 
 #### Scenario: A flume that refuses the number
 
-- **WHEN** a follow with `--priority 5` launches three places, and flume refuses the number each time
-- **THEN** each place is launched without it, and the follow says so once, in one line with flume's words
+- **WHEN** a run with the priority 5 launches three places, and flume refuses the number each time
+- **THEN** each place is launched without it, and the run says so once, in one line with flume's words
 
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
-`rollway run --follow` SHALL make a pass, then look at flume's store and Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, else exit 1 naming each unit and bolt left, those that came back first, with why and the commands that answer it, and saying that only a person can take the plan further, or that a join holds it.
+A follow is the run that `rollway host` starts for a drive. It SHALL make a pass, then look at flume's store and Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not. It SHALL exit 0 where nothing is left, else exit 1 naming each unit and bolt left, those that came back first, with why and the commands that answer it, and that only a person or a join holds the plan.
 
 #### Scenario: A unit that waits for another
 
@@ -725,12 +725,12 @@ The rules SHALL judge a bolt's signed drop at the head of the store once more be
 
 ### Requirement: A refused drop says what became of the ask
 
-Where a bolt's drop is refused after the ask for its merge was taken back, the refusal SHALL say what holds: that the ask is gone, with `rollway run --follow`, which asks again once the merge is due; that the merge was asked for again since; or that the bolt has landed. A refused drop SHALL ask for no merge itself. Where it is not known whether the ask was taken back, the refusal SHALL say so, with the command that drops the bolt and the one that keeps it.
+Where a bolt's drop is refused after the ask for its merge was taken back, the refusal SHALL say what holds: that the ask is gone, and that the resident asks again once the merge is due, or where none runs `rollway host`; that the merge was asked for again since; or that the bolt has landed. A refused drop SHALL ask for no merge itself. Where it is not known whether the ask was taken back, the refusal SHALL say so, with the command that drops the bolt and the one that keeps it.
 
 #### Scenario: A plan that changes while the ask is taken back
 
-- **WHEN** a unit joins a bolt after its drop had the ask for its merge canceled, and before the drop is written
-- **THEN** nothing is dropped, and the refusal says that the ask was taken back and names `rollway run --follow`, which asks for the merge by the next number once the unit has landed
+- **WHEN** a unit joins a bolt after its drop had the ask for its merge canceled, and before the drop is written, once while the resident runs and once with none
+- **THEN** nothing is dropped, and the refusal says that the ask was taken back, first with `rollway run --follow` to see the work and then with `rollway host` to start it, and a run asks for the merge by the next number once the unit has landed
 
 #### Scenario: A merge that lands as the plan changes
 
@@ -940,7 +940,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
+Where a window shows a follow's text in a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C stops watching, the work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 
@@ -1976,7 +1976,7 @@ Each ask for such a retry SHALL end at five minutes, and SHALL hold back no look
 
 ### Requirement: Nothing new starts while a drive joins a cloud
 
-While a drive joins a cloud, a pass SHALL write no start of a unit or of a bolt and ask flume for no launch but one whose start the plan holds. It SHALL ask whether new work may start at its beginning and again right before each start. Where that is not known, it SHALL start nothing new either, and SHALL say why. `rollway run`, `rollway run --follow` and the resident's run SHALL each keep this.
+While a drive joins a cloud, a pass SHALL write no start of a unit or of a bolt and ask flume for no launch but one whose start the plan holds. It SHALL ask whether new work may start at its beginning and again right before each start. Where that is not known, it SHALL start nothing new either, and SHALL say why. `rollway run` and the resident's run SHALL each keep this.
 
 #### Scenario: A pass over new work
 
