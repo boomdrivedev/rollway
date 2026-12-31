@@ -693,8 +693,8 @@ pub(crate) mod tests {
     use super::*;
     use crate::background::Line;
     use crate::commands::back::{retry, Named};
-    use crate::commands::follow::world::{screen, works, Step, World};
-    use crate::commands::follow::{follow, follow_for, follow_for_host};
+    use crate::commands::follow::follow_for_host;
+    use crate::commands::follow::world::{follows, screen, works, Step, World};
     use crate::commands::start::Session;
     use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::commands::{refusal_line, Host, Outcome};
@@ -996,7 +996,7 @@ pub(crate) mod tests {
     /// alone says what is left.
     async fn followed(host: &mut Host) -> Outcome {
         let (mut screen, _) = screen(pending());
-        let outcome = follow(host, None, &mut screen).await;
+        let outcome = follows(host, None, &mut screen).await;
         let lines = host.store.run().unwrap().path().join("lines.jsonl");
         std::fs::remove_file(lines).unwrap();
         outcome
@@ -1056,7 +1056,7 @@ pub(crate) mod tests {
                 }
             };
             tokio::select! {
-                outcome = follow(&mut killed, None, &mut quiet) => panic!("{outcome:?}"),
+                outcome = follows(&mut killed, None, &mut quiet) => panic!("{outcome:?}"),
                 () = has_landed => {}
             }
             let folder = killed.store.run().unwrap();
@@ -1110,21 +1110,18 @@ pub(crate) mod tests {
                             }
                             follow_for_host(&mut host, None, &mut quiet).await
                         };
-                        let for_yes = async {
-                            let yes = if is_first {
-                                let read = yes_of.store.reading(|reading| reading.newest_yes());
-                                read.await.unwrap()
-                            } else {
+                        let by_its_side = async {
+                            if !is_first {
                                 tokio::time::sleep(second).await;
-                                says_yes(&yes_of, &runs.world, "later").await
-                            };
-                            follow_for(&mut yes_of, None, yes, &mut beside).await
+                                says_yes(&yes_of, &runs.world, "later").await;
+                            }
+                            follow_for_host(&mut yes_of, None, &mut beside).await
                         };
-                        let (for_host, for_yes) = tokio::join!(for_host, for_yes);
+                        let (for_host, by_its_side) = tokio::join!(for_host, by_its_side);
                         let done =
                             |outcome: &Outcome| outcome.as_ref().unwrap().json["done"].clone();
                         assert_eq!(done(&for_host), json!(!is_first));
-                        assert_eq!(done(&for_yes), json!(is_first));
+                        assert_eq!(done(&by_its_side), json!(is_first));
                         ended(&for_host)
                     });
                     Ok(ended)
@@ -1469,7 +1466,7 @@ pub(crate) mod tests {
         says_yes(&killed, world, "tidy").await;
         let (mut quiet, _) = screen(pending());
         tokio::select! {
-            outcome = follow(&mut killed, None, &mut quiet) => panic!("{outcome:?}"),
+            outcome = follows(&mut killed, None, &mut quiet) => panic!("{outcome:?}"),
             () = tokio::time::sleep(Duration::from_secs(1)) => {}
         }
         assert_eq!(world.launched(), ["chore--tidy"]);
@@ -1731,7 +1728,7 @@ pub(crate) mod tests {
                 assert_eq!(runs.drives().len(), usize::from(is_residents_first));
                 drop(held);
                 let (mut quiet, _) = screen(pending());
-                follow(&mut command, None, &mut quiet).await.unwrap();
+                follows(&mut command, None, &mut quiet).await.unwrap();
                 tokio::time::sleep(EVERY * 2).await;
                 assert_eq!(world.launched(), ["chore--tidy"]);
                 assert_eq!(runs.drives().len(), usize::from(is_residents_first));
@@ -1794,7 +1791,7 @@ pub(crate) mod tests {
             let mut before = host(&kit, &world);
             let launch = support::taken_back(&before, &[]).await;
             let (mut quiet, _) = screen(pending());
-            follow(&mut before, None, &mut quiet).await.unwrap();
+            follows(&mut before, None, &mut quiet).await.unwrap();
             assert!(before.store.run().unwrap().settled().is_some());
 
             let runs = Runs::of(&kit, &world);
@@ -1842,7 +1839,7 @@ pub(crate) mod tests {
             let launch = support::taken_back(&before, &[later]).await;
             before.new_work = Arc::new(|_| support::joining());
             let (mut quiet, _) = screen(pending());
-            let _ = follow(&mut before, None, &mut quiet).await;
+            let _ = follows(&mut before, None, &mut quiet).await;
             let folder = before.store.run().unwrap();
             let settled = folder.settled().unwrap();
             assert_eq!((settled.held, settled.flume), (true, 0));

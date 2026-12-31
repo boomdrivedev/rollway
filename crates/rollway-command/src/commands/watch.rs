@@ -25,12 +25,12 @@ use super::follow::{
 use super::idle;
 use super::idle::Idle;
 use super::record::Now;
-use super::run::{has_no_cloud, AT_WORK};
+use super::run::has_no_cloud;
 use super::{
     is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, PLAN, RESIDENT,
     WAITING,
 };
-use crate::background::{Folder, Line, Lock, Reader, Yes};
+use crate::background::{Folder, Line, Reader, Yes};
 use crate::new_work;
 use crate::pages;
 use crate::store::drive_store::{Left, Reading};
@@ -63,45 +63,6 @@ pub enum Since {
     Yes(Yes),
     /// Where a run first read the last yes that the file names.
     LastYes,
-}
-
-/// How a `rollway run --follow` beside another ended.
-pub(super) enum Beside {
-    /// What held the lock was no run that writes lines, and it is over.
-    Free(Lock),
-    /// It watched the run, with this answer.
-    Watched(Answer),
-}
-
-/// Watches the run that holds the lock of `folder`. A single pass can hold
-/// it too, or a run that has not begun or is just over: the lock is then
-/// this one's to take once it is free.
-pub(super) async fn beside(
-    host: &Host,
-    folder: &Folder,
-    screen: &mut Screen,
-) -> Result<Beside, Refused> {
-    let begun = Instant::now();
-    loop {
-        if folder.is_amid_a_run() {
-            if let Some(priority) = host.priority {
-                let priority = format!("priority {priority}");
-                say(screen, &host.clock, &[not_given(&priority, AT_WORK)]);
-            }
-            return watch(host, Since::LastYes, screen)
-                .await
-                .map(Beside::Watched);
-        }
-        if screen
-            .stopped_within(LOOKS_EVERY, &|| Some(waiting(begun.elapsed())))
-            .await
-        {
-            return Ok(Beside::Watched(stopped(host)));
-        }
-        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return Ok(Beside::Free(lock));
-        }
-    }
 }
 
 /// Shows a person the work of the host's drive, as [`shows::next`] decides: the lines of
@@ -705,12 +666,12 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::background::{Lines, Read, Settled};
+    use crate::background::{Lines, Lock, Read, Settled};
+    use crate::commands::follow::follow_for_host;
     use crate::commands::follow::slow_words;
     use crate::commands::follow::world::{
-        begins_anew, screen, support_now, terminal, ticks, works, Step, World,
+        begins_anew, follows, screen, support_now, terminal, ticks, works, Step, World,
     };
-    use crate::commands::follow::{follow, follow_for_host};
     use crate::commands::record::{Doing, Now};
     use crate::commands::support::{self, approved, flat, id, made_bolt, no_bolt, records, unit};
     use crate::commands::{moment, printed};
@@ -801,16 +762,22 @@ mod tests {
 
     /// Follows the plan with one window for each host of `beside`, and gives
     /// what the run and each window say, with their outcomes.
-    async fn beside_a_run(host: &mut Host, beside: [&mut Host; 2]) -> [(Vec<Answer>, Outcome); 3] {
-        async fn follows(host: &mut Host, after: u64) -> (Vec<Answer>, Outcome) {
+    async fn beside_a_run(host: &mut Host, beside: [&Host; 2]) -> [(Vec<Answer>, Outcome); 3] {
+        async fn watches(host: &Host, after: u64) -> (Vec<Answer>, Outcome) {
             seconds(after).await;
             let (mut screen, told) = screen(pending());
-            let outcome = follow(host, None, &mut screen).await;
+            let outcome = super::follow(host, None, &mut screen).await;
             let told = told.lock().unwrap().clone();
             (told, outcome)
         }
+        let run = async {
+            let (mut screen, told) = screen(pending());
+            let outcome = follows(host, None, &mut screen).await;
+            let told = told.lock().unwrap().clone();
+            (told, outcome)
+        };
         let [one, two] = beside;
-        let (run, one, two) = tokio::join!(follows(host, 0), follows(one, 1), follows(two, 3));
+        let (run, one, two) = tokio::join!(run, watches(one, 1), watches(two, 3));
         [run, one, two]
     }
 
@@ -821,11 +788,11 @@ mod tests {
     fn a_second_follow_only_watches() {
         kit::run(Setup::default(), |kit| async move {
             let (mut runs, world) = host(&kit);
-            let ((mut one, ones), (mut two, twos)) = (host(&kit), host(&kit));
+            let ((one, ones), (two, twos)) = (host(&kit), host(&kit));
             approved(&runs, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             let steps = [works(1), Step::Slow, works(1), works(1), Step::Lands(A)];
             world.goes("chore--tidy", &steps);
-            let [run, one, two] = beside_a_run(&mut runs, [&mut one, &mut two]).await;
+            let [run, one, two] = beside_a_run(&mut runs, [&one, &two]).await;
             assert_eq!(run.0.len(), 4, "{run:?}");
             assert_eq!(one, run);
             assert_eq!(two, run);
@@ -843,7 +810,7 @@ mod tests {
     fn a_window_of_a_run_that_leaves_work() {
         kit::run(Setup::default(), |kit| async move {
             let (mut runs, world) = host(&kit);
-            let ((mut one, _), (mut two, _)) = (host(&kit), host(&kit));
+            let ((one, _), (two, _)) = (host(&kit), host(&kit));
             let bolt = id(0xb1);
             let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
             approved(&runs, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
@@ -854,7 +821,7 @@ mod tests {
                 "change--first",
                 &[works(1), works(1), works(1), Step::Lands(A)],
             );
-            let [run, one, two] = beside_a_run(&mut runs, [&mut one, &mut two]).await;
+            let [run, one, two] = beside_a_run(&mut runs, [&one, &two]).await;
             assert_eq!(one, run);
             assert_eq!(two, run);
             let printed = printed(&one.1, false);
@@ -934,7 +901,7 @@ mod tests {
     #[test]
     fn a_window_beside_kept_lines() {
         kit::run(Setup::default(), |kit| async move {
-            let ((runs, _), (mut beside, _)) = (host(&kit), host(&kit));
+            let ((runs, _), (beside, _)) = (host(&kit), host(&kit));
             let mut first = Run::of(&runs, 9).await;
             first.says("first", What::Started);
             first.fails();
@@ -955,7 +922,7 @@ mod tests {
                 run.says("second", What::Landed);
                 run.ends();
             };
-            let (outcome, ()) = tokio::join!(follow(&mut beside, None, &mut screen), runs);
+            let (outcome, ()) = tokio::join!(super::follow(&beside, None, &mut screen), runs);
             assert_eq!(outcome.unwrap().text(), flat(DONE));
             assert_eq!(
                 text(&told),
@@ -1353,10 +1320,9 @@ mod tests {
                 world.goes("chore--tidy", &[works(1), end]);
                 approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 let written = written(&host).await;
-                let yes = written.run.as_ref().unwrap().number;
                 let run = async {
                     let (mut quiet, _) = screen(pending());
-                    crate::commands::follow::follow_for(&mut runs, None, yes, &mut quiet).await
+                    follow_for_host(&mut runs, None, &mut quiet).await
                 };
                 let (mut window, told) = screen(pending());
                 let (gone, run) = tokio::join!(written.goes_on(&host, Some(&mut window)), run);
@@ -1392,15 +1358,14 @@ mod tests {
             }
             world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
             let (mut quiet, _) = screen(pending());
-            follow(&mut runs, None, &mut quiet).await.unwrap();
+            follows(&mut runs, None, &mut quiet).await.unwrap();
             begins_anew(&kit);
             approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
             let written = written(&host).await;
-            let yes = written.run.as_ref().unwrap().number;
             let run = async {
                 seconds(3).await;
                 let (mut quiet, _) = screen(pending());
-                crate::commands::follow::follow_for(&mut runs, None, yes, &mut quiet).await
+                follow_for_host(&mut runs, None, &mut quiet).await
             };
             let (mut window, told) = screen(pending());
             let (gone, run) = tokio::join!(written.goes_on(&host, Some(&mut window)), run);
@@ -1752,11 +1717,11 @@ mod tests {
     #[test]
     fn the_last_line_of_a_window_after_ctrl_c() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, _) = host(&kit);
+            let (host, _) = host(&kit);
             let (gives, _) = self::host(&kit);
             let _run = Run::of(&gives, 9).await;
             let (mut screen, _) = terminal(seconds(3));
-            let printed = printed(&follow(&mut host, None, &mut screen).await, false);
+            let printed = printed(&super::follow(&host, None, &mut screen).await, false);
             assert_eq!(printed.exit, 0);
             assert_eq!(
                 flat(&printed.stdout()),

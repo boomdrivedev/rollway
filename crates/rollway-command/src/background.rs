@@ -1,5 +1,5 @@
-//! The one run of a drive: its lock, the file of its lines, and its start
-//! in the background, in a session of its own.
+//! The one run of a drive: its lock, the file of its lines, and the command
+//! by which the resident `rollway host` starts it.
 //!
 //! Both files lie in `runs/rollway_<drive>/` of Rollway's state folder, and
 //! not under `stores/`, where weir takes a folder for a store. Whoever makes
@@ -9,9 +9,10 @@
 //! the windows that watch it ([`crate::commands::watch`]). No run needs what
 //! it holds, so a line that is not written stops nothing.
 //!
-//! A run outlives the command that starts it, as a resident does that a
-//! command starts (the-service-manager-starts-each-resident), so it is
-//! started apart from the child call, which ends each child with its owner.
+//! The run is the resident's child, and no command starts one
+//! (rollway-has-a-resident-rollway-host). A command starts the resident, and
+//! what gives timber a head, apart from the child call, which ends each child
+//! with its owner, since both outlive it.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -159,12 +160,6 @@ impl Folder {
             Line::Last(value) => Settled::deserialize(&value["shown"]["settled"]).ok(),
             _ => None,
         }
-    }
-
-    /// Whether the run that holds the lock has read the yes `yes`. Where
-    /// nothing holds it, no run has, whatever the file says.
-    pub fn is_reading(&self, yes: &Yes) -> bool {
-        self.is_held() && self.is_amid_a_run() && self.last_read().is_some_and(|read| read.has(yes))
     }
 
     /// Whether the file ends in the middle of a run.
@@ -598,36 +593,13 @@ fn is_of_the_window(name: &OsString) -> bool {
     kinds.any(|kind| name.starts_with(kind)) || name == "TMUX" || name == "TMUX_PANE"
 }
 
-/// The program `program` as the run for the yes of the number `yes` on
-/// `drive`: with this process's variables, whose names are `variables`, but
-/// the owner of its children, which the run outlives, and those of the
-/// window that starts it, and with no input and no output. Its places
-/// belong to the drive: their questions go to the recipient of the drive's
-/// name, which no window has to hold.
-fn run_for(
-    program: &Path,
-    drive: &DriveId,
-    folder: &Folder,
-    yes: i64,
-    variables: impl Iterator<Item = OsString>,
-) -> Command {
-    let mut run = apart(program, drive, folder.path(), variables);
-    run.args([
-        "run",
-        "--follow",
-        "--recipient",
-        drive.as_str(),
-        "--for-yes",
-    ])
-    .arg(yes.to_string());
-    run
-}
-
 /// The program `program` as the run of `drive` that the resident `rollway host`
-/// starts as its child, in the run's folder `folder`. It leaves out the same
-/// variables of this process, `variables`, as [`run_for`] does, and its places
-/// belong to the drive too. The child call that starts it sets what its output
-/// goes to, and names the resident as its owner.
+/// starts as its child, in the run's folder `folder`: with this process's variables,
+/// whose names are `variables`, but the owner of its children and those of a window,
+/// which the resident can have from the command that started it. Its places belong to
+/// the drive: their questions go to the recipient of the drive's name, which no window
+/// has to hold. The child call that starts it sets what its output goes to, and names
+/// the resident as its owner.
 pub fn run_for_host(
     program: &Path,
     drive: &DriveId,
@@ -645,8 +617,8 @@ pub fn run_for_host(
     run
 }
 
-/// The program `program` on `drive`, to run in `folder` apart from the command
-/// that starts it, as [`run_for`] says; the caller gives its command.
+/// The program `program` on `drive`, to run in `folder` with no variable of a
+/// window, as [`outside`] says; the caller gives its command.
 fn apart(
     program: &Path,
     drive: &DriveId,
@@ -694,17 +666,6 @@ pub fn give_head(program: &Path, drive: &DriveId, folder: &Path) -> io::Result<(
     Ok(())
 }
 
-/// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
-/// on `drive`, whose run's folder is `folder`, and does not wait for it.
-pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Result<(), String> {
-    let variables = std::env::vars_os().map(|(name, _)| name);
-    let mut run = run_for(program, drive, folder, yes, variables);
-    let begun = std::fs::create_dir_all(folder.path()).and_then(|()| run.spawn());
-    begun
-        .map(drop)
-        .map_err(|error| format!("{} does not run: {error}", program.display()))
-}
-
 /// The program `program` as the resident of the state folder `state` that a command
 /// starts by itself, with this process's variables, whose names are `variables`, but
 /// those of the window.
@@ -726,7 +687,7 @@ pub fn begin_host(program: &Path, state: &Path, log: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Takes this process, which [`begin`] or [`begin_host`] started, into a session
+/// Takes this process, which [`begin_host`] or [`give_head`] started, into a session
 /// of its own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
 /// One that leads its process group already, as in a shell or from
 /// [`give_head`], stays in its session, whose terminal signals its group for
@@ -830,44 +791,6 @@ mod tests {
             assert_eq!(ours.path(), kit.state().join("runs/rollway_local"));
             assert!(!kit.state().join("stores").exists());
         });
-    }
-
-    /// The run for a yes: its arguments, with the drive as the recipient of
-    /// its places' ends, its folder, and the variables that it does not take
-    /// from its starter, each that names the window among them.
-    #[test]
-    fn the_program_for_yes() {
-        let folder = Folder::of(Path::new("/state/rollway"), &local());
-        let window = [
-            "FLUME_PLACE",
-            "FLUME_RECIPIENT",
-            "HERDR_PANE_ID",
-            "TMUX",
-            "ZELLIJ",
-        ];
-        let names = window.iter().chain(&["HOME", "PATH", "TMUX_TMPDIR"]);
-        let names = names.map(OsString::from);
-        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9, names);
-        assert_eq!(run.get_program(), "/bin/rollway");
-        let arguments: Vec<_> = run.get_args().collect();
-        let expected = [
-            "--drive",
-            "local",
-            "run",
-            "--follow",
-            "--recipient",
-            "local",
-            "--for-yes",
-            "9",
-        ];
-        assert_eq!(arguments, expected);
-        let runs = Path::new("/state/rollway/runs/rollway_local");
-        assert_eq!(run.get_current_dir(), Some(runs));
-        let variables: Vec<_> = run.get_envs().collect();
-        let removed = window.iter().chain(&["WEIR_RESIDENT_OWNER"]);
-        let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
-        removed.sort_unstable();
-        assert_eq!(variables, removed);
     }
 
     /// The run that the resident starts: its arguments, its folder, and that it

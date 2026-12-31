@@ -1,6 +1,5 @@
-//! What a person follows from the terminal: `rollway run --follow`, which
-//! makes passes until nothing of the plan is left to run, and the records
-//! that it and the wait of `rollway ask` say. Of an agent they say what it
+//! The run of a drive, which makes passes until nothing of the plan is left
+//! to run, and the records that it and the wait of `rollway ask` say. Of an agent they say what it
 //! was given at its start, each commit, how many tasks are done, and its
 //! end with its commits and its time. A fact that neither flume nor the
 //! clone gives is left out
@@ -27,13 +26,13 @@
 //! once that the work goes on. Only where flume keeps refusing that, or the
 //! question stands for 30 minutes, does the place wait for the person, with why.
 //!
-//! One follow of a drive makes passes at a time, under the drive's lock
-//! ([`crate::background`]), whoever started it: a person, the service
-//! manager, or a yes, which starts it in the background. It writes what it
-//! says to the drive's file, and a second `rollway run --follow` prints
-//! that ([`super::watch`]) and asks flume nothing.
+//! One run of a drive makes passes at a time, under the drive's lock
+//! ([`crate::background`]). The resident `rollway host` alone starts it, as
+//! its child, by the events of the store. It writes what it says to the
+//! drive's file, and a person's `rollway run --follow` prints that
+//! ([`super::watch`]) and asks flume nothing.
 //!
-//! In a terminal the last line of a [`Screen`], the look's live line, counts
+//! In a terminal the last line of a window's [`Screen`], the look's live line, counts
 //! how many agents work, how long the first of them has, and how many places
 //! wait, for the person, for an agent or for the end of a hold
 //! (each-wait-names-whom-or-what-it-waits-on). A place on hold asks nothing:
@@ -71,12 +70,13 @@ use super::places::{self, Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
 use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
-use super::watch::{self, Beside};
+#[cfg(test)]
+use super::watch;
 use super::{
     goes_on, is_kept, last_value, moment, next_command, refused_of, time_of_day, Answer, Host,
     Outcome, Refused, FOLLOW, WAITING,
 };
-use crate::background::{Lines, Lock, Read, Settled, Yes};
+use crate::background::{Lines, Lock, Read, Settled};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
 use crate::new_work;
@@ -108,12 +108,6 @@ pub(super) const SILENT: Duration = Duration::from_secs(30 * 60);
 
 /// How often the last line of a terminal is drawn, so that its mark turns.
 const TICK: Duration = Duration::from_millis(100);
-
-/// The note of the last line of a run.
-const STOPS: &str = "Ctrl-C: nothing new starts, begun work goes on";
-
-/// How often a run in the background looks whether it can begin.
-const BEGINS: Duration = Duration::from_secs(1);
 
 /// The last line of a terminal while a command waits: its words before how
 /// long that goes on, those right behind it, and a note.
@@ -219,13 +213,10 @@ impl Screen {
     /// The same, before the next look at the plan's work, which news brings on: it then
     /// comes [`SOON`] after the last at the earliest. News decides nothing but when the
     /// look is made (news-from-outside-wakes-a-tool-and-decides-nothing).
-    async fn stopped_before_a_look(
-        &mut self,
-        time: Duration,
-        line: &dyn Fn() -> Option<Live>,
-    ) -> bool {
+    /// Nobody sees the screen of a run that makes looks, so it has no last line.
+    async fn stopped_before_a_look(&mut self, time: Duration) -> bool {
         let now = Instant::now();
-        let stopped = self.stopped_by(now + time, now + time.min(SOON), line);
+        let stopped = self.stopped_by(now + time, now + time.min(SOON), &|| None);
         let stopped = stopped.await;
         // What comes during the look brings the next one on.
         if let Some(news) = &mut self.news {
@@ -306,11 +297,6 @@ impl Silence {
     /// flume answered a read, and may still be slow with another.
     fn is_answered(&mut self) {
         self.answered = Instant::now();
-    }
-
-    /// How long ago it was said that flume is slow.
-    fn slow_for(&self) -> Duration {
-        self.said.map_or(Duration::ZERO, |said| said.elapsed())
     }
 
     /// Says on `screen` in `words`, once until flume is slow no more, that it
@@ -1401,63 +1387,6 @@ fn as_left(mut place: Place, why: &str) -> Place {
     place
 }
 
-/// Follows the plan of the host's drive to its end, as the drive's one run,
-/// or watches the run that is at work.
-pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
-    has_no_cloud(host)?;
-    let folder = host.store.run().map_err(Refused::Words)?;
-    // Before the lock is taken, which is then in use.
-    let idle = Idle::read(host).await?;
-    let lock = match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => {
-            if let Some(idle) = idle {
-                idle.tell_that_it_goes_on(host);
-            }
-            lock
-        }
-        None => match watch::beside(host, &folder, screen).await? {
-            Beside::Free(lock) => lock,
-            Beside::Watched(answer) => return Ok(answer),
-        },
-    };
-    run_under(lock, Lines::of(&folder), host, recipient, screen).await
-}
-
-/// Follows the plan for the yes of the number `yes`, in the background: once
-/// nothing else makes passes, or not at all where the run at work has read
-/// the yes.
-pub async fn follow_for(
-    host: &mut Host,
-    recipient: Option<&str>,
-    yes: i64,
-    screen: &mut Screen,
-) -> Outcome {
-    has_no_cloud(host)?;
-    let folder = host.store.run().map_err(Refused::Words)?;
-    let mut own: Option<Yes> = None;
-    loop {
-        // The lock before the file: with nothing at work a run begins,
-        // whatever an earlier one wrote. One with nothing to do just ends.
-        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return run_under(lock, Lines::of(&folder), host, recipient, screen).await;
-        }
-        if own.is_none() {
-            // A store that does not read now is read at the next look.
-            let store = host.store.reading(|reading| reading.first()).await.ok();
-            own = store.map(|store| Yes { number: yes, store });
-        }
-        if own.as_ref().is_some_and(|yes| folder.is_reading(yes)) {
-            return Ok(Answer::new(
-                pages::plain("another run has read the approval, and does its work"),
-                json!({"done": false, "next": [next_command(host, FOLLOW)]}),
-            ));
-        }
-        if screen.stopped_within(BEGINS, &|| None).await {
-            return Ok(stopped(host));
-        }
-    }
-}
-
 /// Follows the plan as the child of `rollway host`: under the drive's lock, or not
 /// at all where another run holds it, whose work this would do.
 pub async fn follow_for_host(
@@ -1637,7 +1566,6 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
     let mut fixes: Vec<LiveFix> = Vec::new();
     let mut silence = Silence::new();
-    let begun = Instant::now();
     let mut has_passed = false;
     let mut has_opened = false;
     let mut has_hurried = false;
@@ -1812,19 +1740,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 lines.now(&now);
             }
             wait = next_look(wait, !looked.said.is_empty());
-            let line = || {
-                let line = if looked.is_slow {
-                    let slow = format!("{SLOW_WORK}, slow for");
-                    Some(Live::new(slow, silence.slow_for(), ""))
-                } else {
-                    now.line((host.clock)(), begun.elapsed())
-                };
-                line.map(|line| Live {
-                    note: Some(STOPS),
-                    ..line
-                })
-            };
-            if screen.stopped_before_a_look(wait, &line).await {
+            if screen.stopped_before_a_look(wait).await {
                 return Ok(stopped(host));
             }
             has_hurried = false;
@@ -3647,6 +3563,20 @@ pub(crate) mod world {
         }))
     }
 
+    /// Makes the passes of a run of `host` to the end of its plan, as the resident's run
+    /// does once it holds the lock, with no line kept back.
+    pub(crate) async fn follows(
+        host: &mut Host,
+        recipient: Option<&str>,
+        screen: &mut Screen,
+    ) -> Outcome {
+        has_no_cloud(host)?;
+        let folder = host.store.run().unwrap();
+        let lock = folder.take().await.unwrap();
+        let lock = lock.expect("nothing else makes passes");
+        run_under(lock, Lines::of(&folder), host, recipient, screen).await
+    }
+
     /// A screen that keeps what it is told, and that a person stops once
     /// `stop` ends.
     pub(crate) fn screen(
@@ -3728,8 +3658,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        answers_after, at, begins_anew, between, queued, retries_after, screen, support_now,
-        terminal, ticks, under_test, withdrawn, words_of, works, Step, World, FIX,
+        answers_after, at, begins_anew, between, follows, queued, retries_after, screen,
+        support_now, terminal, ticks, under_test, withdrawn, words_of, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -3778,7 +3708,7 @@ mod tests {
         let (mut screen, told) = screen(pending());
         // One that never ends fails at once, on the kit's own clock.
         let day = Duration::from_secs(86_400);
-        let follow = follow(host, None, &mut screen);
+        let follow = follows(host, None, &mut screen);
         let outcome = tokio::time::timeout(day, follow).await.unwrap();
         let told = told.lock().unwrap();
         (records(&told), outcome)
@@ -3946,8 +3876,7 @@ mod tests {
         });
     }
 
-    /// Stopped after its launch and started again, which says since when
-    /// nothing ran: one launch.
+    /// Stopped after its launch and started again: one launch.
     #[test]
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
@@ -3955,20 +3884,13 @@ mod tests {
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, _) = screen(async {});
-            let answer = follow(&mut host, None, &mut screen).await.unwrap();
+            let answer = follows(&mut host, None, &mut screen).await.unwrap();
             assert!(
                 answer.text().contains(&flat("rollway run --follow")),
                 "{}",
                 answer.text()
             );
-            support::last_ran(&host, "2026-12-11T08:51:00Z");
-            let warned = support::warned(&mut host);
             let (said, outcome) = followed(&mut host).await;
-            assert_eq!(
-                warned.take(),
-                "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
-                 This goes on with it.\n"
-            );
             assert!(
                 said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
@@ -4065,7 +3987,7 @@ mod tests {
             world.goes("chore--second", &steps);
 
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-            let outcome = follow(&mut host, None, &mut screen).await;
+            let outcome = follows(&mut host, None, &mut screen).await;
             let asked = world.answered();
             let of = |place: &str, since: i64| (place.to_owned(), key(since));
             assert_eq!(
@@ -4120,14 +4042,14 @@ mod tests {
                 if is_stopped {
                     retries_after(Duration::from_secs(240));
                     let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
-                    follow(&mut host, None, &mut screen).await.unwrap();
+                    follows(&mut host, None, &mut screen).await.unwrap();
                     retries_after(Duration::ZERO);
                 } else {
                     let mut state = world.0.lock().unwrap();
                     (state.unheard, state.still_asks) = (1, 8);
                 }
                 let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-                let outcome = follow(&mut host, None, &mut screen).await;
+                let outcome = follows(&mut host, None, &mut screen).await;
                 let asked = world.answered();
                 let taken = world.0.lock().unwrap().taken.clone();
                 assert_eq!(taken, [key(CUT_AT)], "the retries that were asked for");
@@ -4161,7 +4083,7 @@ mod tests {
             ];
             world.goes("chore--tidy", &steps);
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-            let outcome = follow(&mut host, None, &mut screen).await;
+            let outcome = follows(&mut host, None, &mut screen).await;
             let asked = world.answered().into_iter().map(|(_, key)| key);
             let asked: Vec<String> = asked.collect();
             assert_eq!(
@@ -4233,7 +4155,7 @@ mod tests {
                 approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
                 world.goes("chore--tidy", &[before, stops]);
                 let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(120)));
-                follow(&mut host, None, &mut screen).await.unwrap();
+                follows(&mut host, None, &mut screen).await.unwrap();
                 let said = records(&told.lock().unwrap());
                 assert_eq!(
                     said,
@@ -4296,7 +4218,7 @@ mod tests {
                     ("bolt--the-bolt", 1)
                 };
                 let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-                let outcome = follow(&mut host, None, &mut screen).await;
+                let outcome = follows(&mut host, None, &mut screen).await;
                 let said = records(&told.lock().unwrap());
                 assert_eq!(
                     world.answered(),
@@ -4358,7 +4280,7 @@ mod tests {
                     }
                 }
                 let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(45 * 60)));
-                let outcome = follow(&mut host, None, &mut screen).await;
+                let outcome = follows(&mut host, None, &mut screen).await;
                 let goes_on = "started   tidy  from main\n\
                      apply     tidy  a Claude writes, with your words\n\
                      goes on   tidy  the computer was restarted while its agent worked\n";
@@ -4418,7 +4340,7 @@ mod tests {
                 let said = (Instant::now(), record(answer));
                 kept.lock().unwrap().push(said);
             });
-            let outcome = follow(&mut host, None, &mut screen).await;
+            let outcome = follows(&mut host, None, &mut screen).await;
             retries_after(Duration::ZERO);
             done(outcome);
             drop(screen);
@@ -4446,7 +4368,7 @@ mod tests {
     /// at each of its looks: every step is done once.
     #[test]
     fn a_bolt_by_passes_that_each_stop() {
-        for follows in [false, true] {
+        for is_a_follow in [false, true] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
                 two_units(&host).await;
@@ -4455,9 +4377,9 @@ mod tests {
                 let tested = queued("1", json!("under_test"));
                 world.goes("bolt--the-bolt", &[tested.clone(), tested, Step::Lands(C)]);
                 for _ in 0..12 {
-                    if follows {
+                    if is_a_follow {
                         let (mut screen, _) = screen(async {});
-                        follow(&mut host, None, &mut screen).await.unwrap();
+                        follows(&mut host, None, &mut screen).await.unwrap();
                     } else {
                         super::super::run::run(&mut host, None).await.unwrap();
                         // Each place goes on between two passes.
@@ -4470,7 +4392,7 @@ mod tests {
                     world.launched(),
                     ["bolt--the-bolt", "change--first", "change--second"]
                 );
-                assert_eq!(world.calls("retry").len(), 1, "follows: {follows}");
+                assert_eq!(world.calls("retry").len(), 1, "is_a_follow: {is_a_follow}");
                 let logged = support::logged(&kit).await;
                 let closes = logged.iter().filter(|name| *name == "v1.BoltClosed");
                 assert_eq!(closes.count(), 1, "{logged:?}");
@@ -5896,7 +5818,7 @@ mod tests {
         approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
         world.goes("chore--tidy", &[applies(1, "base")]);
         let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
-        follow(host, None, &mut screen).await.unwrap();
+        follows(host, None, &mut screen).await.unwrap();
         support::last_ran(host, "2026-12-11T08:51:00Z");
         let steps = [&[restarted(CUT_AT)], then].concat();
         world.goes("chore--tidy", &steps);
@@ -6680,46 +6602,6 @@ mod tests {
         );
     }
 
-    /// The live line counts on, goes before each record, and is gone at the
-    /// end; a screen with none gets the records alone.
-    #[test]
-    fn the_last_line_of_a_follow() {
-        for is_terminal in [true, false] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                ticks(&mut host);
-                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-                world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
-                let records = [
-                    "started   tidy  from main\n",
-                    "code      tidy  a Claude writes, with your words\n",
-                    "landed    tidy  on main, aaaaaaa\n",
-                ];
-                if !is_terminal {
-                    let (said, _) = followed(&mut host).await;
-                    assert_eq!(said, records.concat());
-                    return;
-                }
-                let (mut screen, shown) = terminal(pending());
-                done(follow(&mut host, None, &mut screen).await);
-                drop(screen);
-                let shown = shown.lock().unwrap().clone();
-                let lines: Vec<&str> = shown.iter().flatten().map(String::as_str).collect();
-                let counts = [0, 1].map(|time| format!("1 at work for {time}s | {STOPS}"));
-                let counts = [&*counts[0], &*counts[1]];
-                assert!(
-                    lines.starts_with(&[&records[..2], &counts].concat()),
-                    "{lines:?}"
-                );
-                let last = shown
-                    .iter()
-                    .rposition(|each| each.as_deref() == Some(records[2]));
-                assert_eq!(shown[last.unwrap() - 1], None);
-                assert_eq!(shown.last(), Some(&None));
-            });
-        }
-    }
-
     /// Each record in both looks. The plain one begins with
     /// its word, which a search finds, and the unit's title; the one in color
     /// stands under the title, with a mark of its state and no stage.
@@ -7005,9 +6887,10 @@ mod tests {
         }))
     }
 
-    /// Follows the units `first` and `second` in a terminal, whose places
-    /// stand so for some looks and then land. Gives the records as JSON, and
-    /// what the terminal gave.
+    /// Follows the units `first` and `second`, whose places stand so for some
+    /// looks and then land. Gives the records as JSON, and what a terminal gets:
+    /// the records, then each last line that a window draws of the run's file, at
+    /// its first moment.
     async fn two_that_wait(kit: &Kit, first: Step, second: Step) -> (Vec<Value>, Vec<String>) {
         let (mut host, world) = host(kit);
         ticks(&mut host);
@@ -7020,7 +6903,7 @@ mod tests {
             );
         }
         let (mut screen, shown) = terminal(pending());
-        done(follow(&mut host, None, &mut screen).await);
+        done(follows(&mut host, None, &mut screen).await);
         drop(screen);
         let records = lines(&host, |line| matches!(line, Line::Record(..)));
         let records = records.into_iter().map(|line| match line {
@@ -7029,7 +6912,13 @@ mod tests {
         });
         let waits = records.filter(|value| value["change"] == "waits" || value["change"] == "held");
         let waits = waits.collect();
-        let shown = shown.lock().unwrap().iter().flatten().cloned().collect();
+        let mut shown: Vec<String> = shown.lock().unwrap().iter().flatten().cloned().collect();
+        for line in lines(&host, |line| matches!(line, Line::Now(_))) {
+            if let Line::Now(now) = line {
+                let at = now.idle_since.unwrap_or_else(|| (host.clock)());
+                shown.extend(now.line(at, Duration::ZERO).as_ref().map(words_of));
+            }
+        }
         (waits, shown)
     }
 
@@ -7065,8 +6954,8 @@ mod tests {
             assert_eq!(waits[0]["words"], "Not before Monday.");
             assert_eq!(waits[0]["hold"]["by"], "example/planner");
             assert!(waits[0].get("shown").is_none(), "{}", waits[0]);
-            let live = format!("nothing at work for 0s, 1 asks you, 1 held | {STOPS}");
-            assert!(shown.contains(&live), "{shown:?}");
+            let live = "nothing at work for 0s, 1 asks you, 1 held";
+            assert!(shown.iter().any(|each| each == live), "{shown:?}");
         });
     }
 
@@ -7091,8 +6980,8 @@ mod tests {
                 let command = value["command"].as_str().unwrap();
                 assert!(command.starts_with("flume retry chore--"), "{command}");
             }
-            let live = format!("nothing at work for 0s, 1 asks you, 1 asks an agent | {STOPS}");
-            assert!(shown.contains(&live), "{shown:?}");
+            let live = "nothing at work for 0s, 1 asks you, 1 asks an agent";
+            assert!(shown.iter().any(|each| each == live), "{shown:?}");
         });
     }
 
@@ -7161,7 +7050,7 @@ mod tests {
                 let page = support::plain(std::slice::from_ref(page));
                 kept.borrow_mut().push(flat(&page));
             }));
-            done(follow(&mut host, None, &mut screen).await);
+            done(follows(&mut host, None, &mut screen).await);
             let expected = "Rollway works on 2 units 1 at work, 1 to come";
             assert_eq!(*heads.borrow(), [expected]);
             let opens = lines(&host, |line| matches!(line, Line::Opens(_)));
@@ -7353,23 +7242,6 @@ mod tests {
         });
     }
 
-    /// In a terminal the last line says it.
-    #[test]
-    fn a_slow_flume_in_a_terminal() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            world.goes("chore--tidy", &[Step::Slow, Step::Lands(A)]);
-            let (mut screen, shown) = terminal(pending());
-            done(follow(&mut host, None, &mut screen).await);
-            let shown = shown.lock().unwrap().clone();
-            let line = format!("{SLOW_WORK}, slow for ");
-            let mut lines = shown.iter().flatten();
-            assert!(lines.any(|each| each.starts_with(&line)), "{shown:?}");
-            assert!(!shown.contains(&Some(GOES_ON.to_owned())), "{shown:?}");
-        });
-    }
-
     /// A place whose status never comes in time hides no other unit, which
     /// is said and lands.
     #[test]
@@ -7381,7 +7253,7 @@ mod tests {
             world.goes("chore--slow", &[Step::Slow]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             let told = told.lock().unwrap();
             let said: String = records(&told);
             for line in [
@@ -7553,7 +7425,7 @@ mod tests {
                 stand_in.0.lock().unwrap().is_boom_away = false;
                 tokio::time::sleep(Duration::from_secs(100)).await;
             });
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             assert_eq!(world.launched(), ["chore--tidy", "chore--ruled"]);
             let said = records(&told.lock().unwrap());
             assert_eq!(
@@ -7621,7 +7493,7 @@ mod tests {
             assert!(!said.contains("not recorded"), "{said}");
             let words = left(outcome);
             assert_eq!(words.matches("not recorded").count(), 1, "{words}");
-            for part in ["What runs goes on", "rollway run --follow"] {
+            for part in ["What runs goes on", "Go on with it: rollway host"] {
                 assert!(words.contains(part), "{part}: {words}");
             }
             let took = start.elapsed();
@@ -7806,7 +7678,7 @@ mod tests {
                 if is_terminal {
                     screen.last = Some(Box::new(|_| {}));
                 }
-                let answer = follow(&mut host, None, &mut screen).await.unwrap();
+                let answer = follows(&mut host, None, &mut screen).await.unwrap();
                 let told = told.lock().unwrap();
                 let printed: Vec<Value> = told.iter().map(|each| each.json.clone()).collect();
                 let is_slow = |value: &&Value| value["change"] == "slow";
@@ -8004,51 +7876,16 @@ mod tests {
         });
     }
 
-    /// The run for a yes, in the background, and its outcome.
-    async fn followed_for(host: &mut Host, yes: i64) -> Outcome {
+    /// The run that the resident starts as its child, and its outcome.
+    async fn followed_for_host(host: &mut Host) -> Outcome {
         let (mut screen, _) = screen(pending());
         let day = Duration::from_secs(86_400);
-        let follow = follow_for(host, None, yes, &mut screen);
+        let follow = follow_for_host(host, None, &mut screen);
         tokio::time::timeout(day, follow).await.unwrap()
     }
 
-    async fn newest(host: &Host) -> i64 {
-        let newest = host.store.reading(|reading| reading.newest_yes());
-        newest.await.unwrap()
-    }
-
-    /// A yes after the last pass of a run, which has written its last value
-    /// and still holds the lock; and one beside a single pass, which writes
-    /// no line: the run of the yes begins once the lock is free.
-    #[test]
-    fn no_yes_is_lost_beside_what_ends() {
-        for is_run in [true, false] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                let folder = host.store.run().unwrap();
-                let held = folder.take().await.unwrap().unwrap();
-                if is_run {
-                    let mut lines = Lines::of(&folder);
-                    lines.read(&Read::default());
-                    lines.write(&json!({"done": true}));
-                }
-                later(&host).await;
-                world.goes("chore--later", &[works(1), Step::Lands(B)]);
-                let yes = newest(&host).await;
-                let ends = async {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    assert!(world.launched().is_empty());
-                    drop(held);
-                };
-                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
-                done(outcome);
-                assert_eq!(world.launched(), ["chore--later"]);
-            });
-        }
-    }
-
-    /// A yes that the run at work reads: its own run ends with no call of
-    /// flume.
+    /// A yes that the run at work reads: it starts the yes's unit, and another run
+    /// beside it launches nothing.
     #[test]
     fn no_yes_is_lost_that_a_run_reads() {
         kit::run(Setup::default(), |kit| async move {
@@ -8062,19 +7899,18 @@ mod tests {
             let yes = async {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 later(&second).await;
-                let yes = newest(&second).await;
-                let answer = followed_for(&mut second, yes).await.unwrap();
+                let answer = followed_for_host(&mut second).await.unwrap();
                 assert_eq!(answer.json["done"], false);
                 assert!(second.store.run().unwrap().is_held());
             };
             let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
             done(outcome);
             assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
-            assert!(others.0.lock().unwrap().calls.is_empty());
+            assert_eq!(others.launched(), Vec::<String>::new());
         });
     }
 
-    /// Two yeses with no run at work, and a run for each: one of them does
+    /// Two yeses with no run at work, and two runs at once: one of them does
     /// the work of both.
     #[test]
     fn no_yes_is_lost_of_two_at_once() {
@@ -8083,15 +7919,13 @@ mod tests {
             let (mut second, _) = host(&kit);
             second.run = Box::new(world.clone());
             approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let one = newest(&first).await;
             later(&first).await;
-            let two = newest(&first).await;
-            assert!(one < two);
-            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
-            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let steps = [works(1), works(1), works(1)];
+            world.goes("chore--tidy", &[&steps[..], &[Step::Lands(A)]].concat());
+            world.goes("chore--later", &[&steps[..], &[Step::Lands(B)]].concat());
             let (one, two) = tokio::join!(
-                followed_for(&mut first, one),
-                followed_for(&mut second, two)
+                followed_for_host(&mut first),
+                followed_for_host(&mut second)
             );
             let whole = [one, two].map(|outcome| outcome.unwrap().json["done"] == true);
             assert_eq!(whole.iter().filter(|whole| **whole).count(), 1);
@@ -8102,40 +7936,29 @@ mod tests {
     }
 
     /// A yes of a store begun anew, whose number is less than the last that
-    /// the old store's run read: its run begins where the lock is free, and
-    /// once it is free where a single pass holds it.
+    /// the old store's run read: the run makes its pass, whatever the file says.
     #[test]
     fn no_yes_is_lost_of_a_store_begun_anew() {
-        for is_held in [false, true] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                two_units(&host).await;
-                approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
-                let folder = host.store.run().unwrap();
-                let old = newest(&host).await;
-                let held = folder.take().await.unwrap();
-                Lines::of(&folder).read(&StoreRead::read(&host).await.unwrap());
-                assert_eq!(folder.last_read().unwrap().yes, old);
-                begins_anew(&kit);
-                later(&host).await;
-                world.goes("chore--later", &[works(1), Step::Lands(B)]);
-                let yes = newest(&host).await;
-                assert!(yes < old);
-                let held = held.filter(|_| is_held);
-                let ends = async {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    assert_eq!(world.launched().is_empty(), held.is_some());
-                    drop(held);
-                };
-                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
-                done(outcome);
-                assert_eq!(world.launched(), ["chore--later"]);
-            });
-        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
+            let folder = host.store.run().unwrap();
+            let old = StoreRead::read(&host).await.unwrap();
+            let held = folder.take().await.unwrap();
+            Lines::of(&folder).read(&old);
+            drop(held);
+            begins_anew(&kit);
+            later(&host).await;
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            assert!(StoreRead::read(&host).await.unwrap().yes < old.yes);
+            done(followed_for_host(&mut host).await);
+            assert_eq!(world.launched(), ["chore--later"]);
+        });
     }
 
     /// A store begun anew, and a yes of it, while a run works for the old one:
-    /// that run starts the yes's unit, and the run for the yes ends.
+    /// that run starts the yes's unit, and another beside it launches nothing.
     #[test]
     fn no_yes_is_lost_of_a_store_begun_anew_under_a_run() {
         kit::run(Setup::default(), |kit| async move {
@@ -8150,14 +7973,13 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5500)).await;
                 begins_anew(&kit);
                 later(&second).await;
-                let yes = newest(&second).await;
-                let answer = followed_for(&mut second, yes).await.unwrap();
+                let answer = followed_for_host(&mut second).await.unwrap();
                 assert_eq!(answer.json["done"], false);
             };
             let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
             done(outcome);
             assert_eq!(world.launched().last().unwrap(), "chore--later");
-            assert!(others.0.lock().unwrap().calls.is_empty());
+            assert_eq!(others.launched(), Vec::<String>::new());
         });
     }
 
@@ -8319,7 +8141,7 @@ mod hears_news {
 
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::world::{screen, works, Step, World};
+    use super::world::{follows, screen, works, Step, World};
     use super::*;
     use crate::commands::support::{self, approved, id, no_bolt};
     use crate::drive::local;
@@ -8372,7 +8194,7 @@ mod hears_news {
             } = self;
             let (mut quiet, _) = screen(std::future::pending());
             let looks = || world.calls("status").len();
-            let follows = follow(&mut host, None, &mut quiet);
+            let follows = follows(&mut host, None, &mut quiet);
             let (outcome, ()) = tokio::join!(follows, test(&looks, &lead));
             outcome.unwrap();
             lead.ends().await;

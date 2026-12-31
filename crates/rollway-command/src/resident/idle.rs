@@ -103,8 +103,7 @@ mod tests {
     use super::super::ending::{Ending, Own};
     use super::super::tests::lists;
     use super::*;
-    use crate::commands::follow::follow;
-    use crate::commands::follow::world::{screen, works, Step, World};
+    use crate::commands::follow::world::{follows, screen, works, Step, World};
     use crate::commands::support::{self, approved, id, no_bolt};
     use crate::commands::Host;
     use crate::store::led;
@@ -191,7 +190,7 @@ mod tests {
             let world = World::default();
             has_work(&kit, &world, &[works(1), Step::Drops]).await;
             let (mut quiet, _) = screen(pending());
-            let left = follow(&mut host(&kit, &world), None, &mut quiet).await;
+            let left = follows(&mut host(&kit, &world), None, &mut quiet).await;
             left.unwrap_err();
             lists(&kit, &["local"]);
             let runs = Runs::of(&kit, &world);
@@ -272,7 +271,7 @@ mod tests {
             let world = World::default();
             has_work(&kit, &world, &[works(1), Step::Drops]).await;
             let (mut quiet, _) = screen(pending());
-            let left = follow(&mut host(&kit, &world), None, &mut quiet).await;
+            let left = follows(&mut host(&kit, &world), None, &mut quiet).await;
             left.unwrap_err();
             lists(&kit, &["local"]);
             let runs = Runs::of(&kit, &world);

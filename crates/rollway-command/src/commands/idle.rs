@@ -12,7 +12,7 @@ use rollway_rules::{for_a_run, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
-use weir_terminal::{Weight, Words};
+use weir_terminal::Weight;
 
 use super::amendments;
 use super::follow::{Change, What};
@@ -147,14 +147,6 @@ impl Idle {
         }
     }
 
-    /// The same, of a command that now runs the work itself.
-    pub(super) fn tell_that_it_goes_on(&self, host: &Host) {
-        if let Some(words) = self.words(host) {
-            let words = format!("{words}. This goes on with it.");
-            (host.warn)(&pages::one(Words::new(Weight::Bold, words)));
-        }
-    }
-
     pub(super) fn json(&self, host: &Host) -> Value {
         let next = self
             .waits_for_a_person()
@@ -241,17 +233,12 @@ mod tests {
             host.warn = Box::new(move |page| kept.borrow_mut().push(page.clone()));
             let idle = Idle::read(&host).await.unwrap().unwrap();
             idle.tell(&host);
-            idle.tell_that_it_goes_on(&host);
             let told = told.take();
             let words = "Nothing runs on this drive, and 2 units wait for it.";
             let start = "rollway run --follow";
             assert_eq!(
-                support::tagged(&told[..1], 96),
+                support::tagged(&told, 96),
                 format!(" <bold>{words} Start it: </><cyan>{start}</>\n")
-            );
-            assert_eq!(
-                support::tagged(&told[1..], 96),
-                format!(" <bold>{words} This goes on with it.</>\n")
             );
             let plain = support::plain(&told);
             assert!(plain.starts_with(" Nothing runs"), "{plain}");
@@ -276,9 +263,6 @@ mod tests {
                 let words = "Nothing runs on this drive, and 1 unit waits for it.";
                 let start = format!("{words} Start it: rollway run --follow\n");
                 assert_eq!(warned.take(), if is_kept { "" } else { &start });
-                idle.tell_that_it_goes_on(&host);
-                let goes_on = format!("{words} This goes on with it.\n");
-                assert_eq!(warned.take(), if is_kept { "" } else { &goes_on });
                 let json = idle.json(&host);
                 let next: &[&str] = if is_kept {
                     &[]

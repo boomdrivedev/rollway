@@ -643,9 +643,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
-    use crate::commands::follow::follow;
     use crate::commands::follow::world::{
-        queued, screen, under_test, withdrawn, works, Step, World,
+        follows, queued, screen, under_test, withdrawn, works, Step, World,
     };
     use crate::commands::run;
     use crate::commands::run::scripts::{launch_of_bolt, starts, starts_bolt};
@@ -691,7 +690,7 @@ mod tests {
     /// What a follow says, as text, and its last words.
     async fn followed(host: &mut Host) -> (String, Result<String, String>) {
         let (mut screen, told) = screen(pending());
-        let outcome: Outcome = follow(host, None, &mut screen).await;
+        let outcome: Outcome = follows(host, None, &mut screen).await;
         let told = told.lock().unwrap();
         let said = support::records(&told);
         let outcome = match outcome {
