@@ -2074,8 +2074,9 @@ pub(super) mod tests {
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Setup};
 
+    use super::scripts::{launch_of_unit, starts};
     use super::*;
-    use crate::commands::follow::world::{works, World};
+    use crate::commands::follow::world::{under_test, works, Step, World};
     use crate::commands::support::{
         self, approved, id, joining, logged, made_bolt, new_work, no_bolt, not_known, CLAIM,
         ROLLWAY,
@@ -2318,6 +2319,56 @@ pub(super) mod tests {
                 (state(1), state(2)),
                 (UnitState::Started, UnitState::Queued)
             );
+        });
+    }
+
+    /// A start that the plan holds is work under way, so flume is asked for its launch
+    /// by its id.
+    #[test]
+    fn joining_leaves_a_start_that_flume_never_had() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = on_a_world(&kit, joining());
+            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "later")];
+            approved(&host, id(0xa1), &[], &units).await;
+            starts(&host, 1, "main").await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let launch = &world.calls("launch")[0];
+            let id = launch.iter().position(|each| each == "--id").unwrap();
+            assert_eq!(launch[id + 1], launch_of_unit(1, 1));
+            assert_eq!(not_started(&answer), [("later", FOR_THE_JOIN)]);
+        });
+    }
+
+    /// A unit that joins a bolt whose merge is asked for takes the ask back at any other
+    /// time. During a join the merge goes on, and the bolt lands without the unit.
+    #[test]
+    fn joining_takes_no_merge_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            new_work(&mut host, joining());
+            let asked = world.calls("merge");
+            assert_eq!(asked.len(), 1);
+            let second = support::unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+            approved(&host, id(0xa2), &[], &[second]).await;
+            let before = logged(&kit).await;
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(not_started(&answer), [("second", FOR_THE_JOIN)]);
+            assert_eq!(world.calls("merge"), asked);
+            assert_eq!(world.calls("withdraw").len(), 0);
+            assert_eq!(logged(&kit).await, before);
+
+            world.goes(
+                "bolt--the-bolt",
+                &[Step::Lands("cccccccccccccccccccccccccccccccccccccccc")],
+            );
+            let _ = crate::flume::status(&world, "/clones/rollway".as_ref(), "bolt--the-bolt");
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(not_started(&answer), [("second", LANDED)]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
+            assert_eq!(bolt.state, BoltState::Closed);
         });
     }
 }
