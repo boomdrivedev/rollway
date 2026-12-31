@@ -3869,6 +3869,42 @@ mod tests {
         }
     }
 
+    /// A second restart asks a question of its own, however soon it comes, and
+    /// that gets a retry of its own.
+    #[test]
+    fn two_restarts_within_ten_minutes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                restarted(CUT_AT + 600),
+                applies(3, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--tidy", &steps);
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follow(&mut host, None, &mut screen).await;
+            let asked = world.answered().into_iter().map(|(_, key)| key);
+            let asked: Vec<String> = asked.collect();
+            assert_eq!(
+                asked,
+                [key(CUT_AT), key(CUT_AT + 600)],
+                "the retries that were asked for"
+            );
+            let said = records(&told.lock().unwrap());
+            assert_eq!(count_of(&said, "goes on   tidy"), 2, "{said}");
+            assert_eq!(count_of(&said, "waits"), 0, "{said}");
+            assert!(
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                "{said}"
+            );
+            done(outcome);
+        });
+    }
+
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
     /// at each of its looks: every step is done once.
     #[test]
