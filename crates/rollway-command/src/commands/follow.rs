@@ -3512,6 +3512,7 @@ pub(super) mod world {
 #[cfg(test)]
 mod tests {
     use std::future::pending;
+    use std::sync::{Arc, Mutex};
 
     use rollway_rules::act::WorkType;
     use rollway_rules::launch_id;
@@ -4170,6 +4171,66 @@ mod tests {
                 assert!(apart >= Some(Duration::from_secs(30)), "{apart:?}");
             });
         }
+    }
+
+    /// A retry that flume answers after four minutes holds back no other unit,
+    /// whose landing is said long before, and no second ask is made meanwhile.
+    /// The live line counts the unit among nothing that asks.
+    #[test]
+    fn a_slow_retry_beside_another_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            ticks(&mut host);
+            let units = [no_bolt(&id(0xc1), "slow"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--slow", &steps);
+            world.goes(
+                "chore--tidy",
+                &[
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    Step::Lands(B),
+                ],
+            );
+            world.0.lock().unwrap().still_asks = 20;
+            let late = Duration::from_secs(240);
+            retries_after(late);
+            let (mut screen, shown) = terminal(pending());
+            let said: Arc<Mutex<Vec<(Instant, String)>>> = Arc::default();
+            let kept = Arc::clone(&said);
+            screen.say = Box::new(move |answer| {
+                let said = (Instant::now(), record(answer));
+                kept.lock().unwrap().push(said);
+            });
+            let outcome = follow(&mut host, None, &mut screen).await;
+            retries_after(Duration::ZERO);
+            done(outcome);
+            drop(screen);
+            let said = said.lock().unwrap();
+            let when = |line: &str| {
+                let mut lines = said.iter().filter(|(_, text)| text.starts_with(line));
+                let at = lines.next().unwrap_or_else(|| panic!("{line}: {said:?}")).0;
+                assert!(lines.next().is_none(), "{line}: {said:?}");
+                at
+            };
+            let retried = world.0.lock().unwrap().retried.clone();
+            assert_eq!(retried.len(), 1, "{retried:?}");
+            assert!(when("landed    tidy") > retried[0]);
+            assert!(when("landed    tidy") < retried[0] + late, "{said:?}");
+            assert!(when("goes on   slow") < retried[0] + late, "{said:?}");
+            when("landed    slow");
+            let shown = shown.lock().unwrap();
+            assert!(!shown.is_empty());
+            let mut lines = shown.iter().flatten();
+            assert!(lines.all(|line| !line.contains("asks you")), "{shown:?}");
+        });
     }
 
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
