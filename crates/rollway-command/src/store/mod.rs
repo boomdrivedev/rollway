@@ -8,8 +8,8 @@
 //! each event in the store's order, `open` the store's opening for a
 //! drive, `drive_store` the store as a command holds it for one read or one
 //! write, `held` what a read takes of a store, `led` the lines between
-//! `rollway host`, which holds the store, and a command, and `acts` the signed
-//! acts of its log, each checked.
+//! `rollway host`, which holds the store, and a command, `through` a command's
+//! end of them, and `acts` the signed acts of its log, each checked.
 
 pub mod acts;
 pub mod cloud;
@@ -19,6 +19,7 @@ pub mod led;
 pub mod materialize;
 pub mod open;
 pub mod tables;
+mod through;
 
 pub use drive_store::DriveStore;
 

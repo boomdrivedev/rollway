@@ -50,6 +50,7 @@ use crate::commands::now;
 use crate::sign::PublicKey;
 use crate::store::cloud::{self, Wait};
 use crate::store::drive_store::{keep_read, last_read};
+use crate::store::led::Handed;
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
 use crate::timber::{has_no_own_key, Answer, Ask, HandedOver, HeldHead, Question};
@@ -143,6 +144,11 @@ pub trait Ledger: Send + Sync {
     /// the store's own tree, whose root at each size that it holds `roots`
     /// gives; none where the read stays as it is.
     fn held_to(&self, _roots: &BTreeMap<u64, TreeHash>) -> Option<Arc<dyn Ledger>> {
+        None
+    }
+
+    /// Why nothing of the ledger reads, or none where it does.
+    fn why(&self) -> Option<&str> {
         None
     }
 
@@ -377,6 +383,10 @@ impl Ledger for Unread {
             self.0
         ))
     }
+
+    fn why(&self) -> Option<&str> {
+        Some(&self.0)
+    }
 }
 
 /// This computer's own ledger, where it does not read, with why. A plain SSH
@@ -401,6 +411,10 @@ impl Ledger for UnreadOwn {
 
     fn unread(&self) -> Option<String> {
         self.0.unread()
+    }
+
+    fn why(&self) -> Option<&str> {
+        self.0.why()
     }
 
     fn is_own(&self) -> bool {
@@ -599,6 +613,33 @@ impl Ledger for AsRead {
 /// A ledger as it was last read, and when.
 type LastRead = Arc<Mutex<Option<(Instant, Arc<dyn Ledger>)>>>;
 
+/// timber, with the last answer to the ask for the ledger, which a command hands to
+/// the resident.
+pub struct Heard {
+    timber: Arc<dyn Ask>,
+    said: Mutex<Option<Answer>>,
+}
+
+impl Heard {
+    fn said(&self) -> Option<Answer> {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Ask for Heard {
+    fn ask(&self, question: Question) -> Answer {
+        let answer = self.timber.ask(question);
+        if question == Question::Ledger {
+            let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+            *said = Some(answer.clone());
+        }
+        answer
+    }
+}
+
 /// Where a drive's ledger is read from.
 #[derive(Clone)]
 pub enum Source {
@@ -610,7 +651,7 @@ pub enum Source {
     Host {
         accounts: Option<Accounts>,
         /// timber, which alone opens the computer's own.
-        timber: Arc<dyn Ask>,
+        timber: Arc<Heard>,
         /// The last read, with when it was.
         read: LastRead,
     },
@@ -622,8 +663,44 @@ impl Source {
     pub fn host(accounts: Option<Accounts>, timber: Arc<dyn Ask>) -> Source {
         Source::Host {
             accounts,
-            timber,
+            timber: Arc::new(Heard {
+                timber,
+                said: Mutex::default(),
+            }),
             read: Arc::default(),
+        }
+    }
+
+    /// The same source, whose computer's own ledger is by `answer`, as
+    /// [`Source::handed`] says.
+    pub fn by_answer(&self, answer: Answer) -> Source {
+        match self {
+            Source::Given(_) => self.clone(),
+            Source::Host { accounts, .. } => {
+                Source::host(accounts.clone(), Arc::new(HandedOver(answer)))
+            }
+        }
+    }
+
+    /// What a command hands to the resident for `read`, which it read from this
+    /// source: timber's answer where it is the computer's own ledger, else what names
+    /// it, or why there was none to read.
+    pub fn hands(&self, read: &dyn Ledger) -> Handed {
+        let said = match self {
+            Source::Host { timber, .. } if read.is_own() => timber.said(),
+            _ => None,
+        };
+        match (said, read.why()) {
+            (Some(answer), _) => Handed::Own(answer),
+            (None, Some(why)) => Handed::Unread(why.to_owned()),
+            (None, None) => Handed::Account(read.named()),
+        }
+    }
+
+    /// Has the next read read the ledger anew, however short ago the last one was.
+    pub fn forgets(&self) {
+        if let Source::Host { read, .. } = self {
+            *read.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 

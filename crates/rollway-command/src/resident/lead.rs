@@ -20,7 +20,7 @@ use weir_resident::tasks::Tasks;
 
 use super::drive::Stores;
 use super::log::Log;
-use crate::ledger::{Ledger, UnreadOwn};
+use crate::ledger::Ledger;
 use crate::store::drive_store::{Holding, Reading, Unopened};
 use crate::store::held::{Dump, Held};
 use crate::store::led::Handed;
@@ -333,8 +333,11 @@ impl Lead {
             (Some(handed), Some((last, ledger))) if *handed == last => return Ok(ledger),
             (Some(handed), _) => handed.clone(),
         };
-        let ledger: Arc<dyn Ledger> = match &handed {
-            Handed::Unread(why) => Arc::new(UnreadOwn::new(why.clone())),
+        let ledger = match &handed {
+            Handed::Unread(why) => {
+                let why = why.clone();
+                self.of_stores(move |store| store.unread(why)).await?
+            }
             _ => self.read(Some(handed.clone())).await?,
         };
         *self.given() = Some((handed, ledger.clone()));
@@ -397,6 +400,7 @@ pub(crate) mod tests {
     use crate::ledger::own::{plain, Log as Entries};
     use crate::store::drive_store::Clock;
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
+    use crate::timber::script::Script;
     use crate::timber::Answer;
 
     fn d1() -> DriveId {
@@ -417,6 +421,7 @@ pub(crate) mod tests {
             let folders = (Some(data.clone()), Some(state.clone()));
             let accounts = Some(accounts(&folder));
             DriveStore::new(folders.0, folders.1, drive.clone(), accounts, build())
+                .by_timber(Arc::new(Script::default()))
         })
     }
 
