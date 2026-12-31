@@ -394,8 +394,8 @@ ledger. `rollway show` and `rollway status` say where an act that you
 signed is not for good yet, and why where timber did not take the last
 head, and with `--json` `not_for_good` holds `why`. Where the reason is
 that this computer has no key of its own yet, they say so in one line,
-with `timber init --key <file>` below it, and `why` alone holds timber's
-words. A terminal says once, in front of a command, that timber did not
+with `timber init --key <file>` below it, and timber's own words stand in
+`why` and in the log of `rollway host`. A terminal says once, in front of a command, that timber did not
 take the head of what you signed; `rollway status` says it in its own
 first lines instead. A store that was begun anew or put back from an
 earlier backup is another one to the ledger, and no new act in it counts

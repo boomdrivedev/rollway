@@ -108,7 +108,7 @@ impl Folder {
     }
 
     /// Keeps `last`, or that the last head was taken where it is none.
-    fn keep(&self, last: Option<&Last>) -> io::Result<()> {
+    pub(crate) fn keep(&self, last: Option<&Last>) -> io::Result<()> {
         let Some(last) = last else {
             return [self.not_taken(), self.told()].iter().try_for_each(|file| {
                 match std::fs::remove_file(file) {
