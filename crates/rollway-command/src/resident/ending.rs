@@ -65,11 +65,16 @@ impl Ending {
         why
     }
 
+    /// Why the resident ends, or none while it runs on.
+    pub fn why(&self) -> Option<Why> {
+        self.now().why.clone()
+    }
+
     /// Returns why the resident ends, once it does.
     pub async fn comes(&self) -> Why {
         loop {
             self.is_set.cancelled().await;
-            if let Some(why) = self.now().why.clone() {
+            if let Some(why) = self.why() {
                 return why;
             }
         }

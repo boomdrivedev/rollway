@@ -30,6 +30,11 @@ const LENT_FOR: Duration = Duration::from_secs(2 * 60);
 /// connection while an ask is answered, so the write alone shows that its caller went.
 const SAYS_AGAIN: Duration = Duration::from_secs(1);
 
+/// How often it repeats a piece of news, which changes nothing for its caller, for the
+/// same reason: a caller that went would else count as one that asks still, and hold a
+/// resident that is idle.
+const REPEATS: Duration = Duration::from_secs(60);
+
 /// How often it reads whether an event waits for the cloud still. It reads its own
 /// memory alone.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
@@ -189,7 +194,8 @@ impl Answer<'_> {
 
     /// Says one line once it hears of news, and then one at each piece of it: an event
     /// of the store, what the lead tells, or a change in flume that it tells the runs
-    /// alone. An opening of the store between ends nothing.
+    /// alone. An opening of the store between ends nothing. It repeats the line after
+    /// [`REPEATS`], which ends the answer to a caller that went.
     async fn news(&mut self, lead: &Lead, id: &str) -> io::Result<()> {
         let mut heard = Heard::default();
         let mut changes = lead.changes();
@@ -205,6 +211,7 @@ impl Answer<'_> {
                 () = self.stop.cancelled() => return Ok(()),
                 () = heard.more(self.stop) => {}
                 Ok(()) = changes.changed() => {}
+                () = tokio::time::sleep(REPEATS) => {}
             }
         }
     }

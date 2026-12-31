@@ -47,7 +47,8 @@ pub enum Ask {
     /// the cloud, once none does or `within` passed.
     Settle { store: String, within: Duration },
     /// `{"ask":"news","store":<id>}`: [`Line::News`] at each event of the store
-    /// and each change that Flume tells, until the caller goes.
+    /// and each change that Flume tells, and again after a minute with none, until the
+    /// caller goes.
     News { store: String },
     /// `{"ask":"lend","store":<id>}`: [`Line::Lent`] once the store is shut, so
     /// that the caller opens it. The resident takes it back at the end of the

@@ -20,6 +20,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use rollway_rules::pace::{next_start, Ended as EndedRun, SOON};
+use rollway_rules::rest::{Drive as Stands, Work};
 use rollway_rules::{for_a_run, is_of_the_plan, NewWork, Standing};
 use time::OffsetDateTime;
 use tokio::sync::watch;
@@ -32,6 +33,8 @@ use weir_resident::store::DriveId;
 use weir_resident::tasks::Tasks;
 
 use super::asks::Heard;
+use super::ending::Own;
+use super::idle::Standings;
 use super::lead::{Lead, Leads};
 use super::log::Log;
 use super::news::Socket;
@@ -66,6 +69,10 @@ pub struct Hosting {
     /// Serves each store that the resident holds.
     pub serving: Serving,
     pub leads: Leads,
+    /// The resident itself, as it ends.
+    pub own: Own,
+    /// How each drive stands, by which the resident is idle.
+    pub standings: Standings,
     /// What starts each run, as a child of the resident.
     pub runs: Arc<dyn Run>,
     /// The program of each run: this one.
@@ -114,6 +121,8 @@ struct Found {
 #[derive(Default)]
 struct Known {
     found: Option<Found>,
+    /// How the drive stands by the last look, or none where that did not read it.
+    stands: Option<Stands>,
     /// What came to the store up to the last look.
     heard: Heard,
     /// The number of the last launch or end of the plan's that flume told of, or 0.
@@ -161,6 +170,20 @@ impl Known {
     /// Until when no run is started, or none where one can start now.
     fn waits_until(&self) -> Option<Instant> {
         self.starts_from.filter(|from| *from > Instant::now())
+    }
+
+    /// How the drive stands, while the computer's files do not read where `is_unread`.
+    fn standing(&self, is_unread: bool) -> Stands {
+        let stands = self.stands.unwrap_or(Stands {
+            is_unread: true,
+            ..Stands::default()
+        });
+        Stands {
+            start_waits: self.waits_until().is_some(),
+            joins: self.may_start == Some(false),
+            is_unread: stands.is_unread || is_unread,
+            ..stands
+        }
     }
 
     /// Counts a run that stood for `stood` until `ended` and left something due, with
@@ -223,6 +246,9 @@ impl Hosting {
         quit: CancellationToken,
     ) {
         let lead = self.lead(&drive);
+        // Before its first look nobody knows it.
+        let unknown = Known::default().standing(false);
+        self.standings.stands(&drive, unknown);
         let leads = async {
             loop {
                 tokio::select! {
@@ -240,6 +266,7 @@ impl Hosting {
         };
         let looks = self.looks_each(&drive, &lead, unread.clone(), quit.clone());
         tokio::join!(leads, looks);
+        self.standings.forgets(&drive);
     }
 
     /// The lead of `drive`, made where there is none.
@@ -282,6 +309,8 @@ impl Hosting {
                 let since = *unread_since.get_or_insert_with(|| (self.clock)());
                 Some(Note::of(since, &files, None))
             };
+            let stands = known.standing(!files.is_empty());
+            self.standings.stands(drive, stands);
             self.note(drive, &mut known, note).await;
             let next = known.waits_until().map_or(next, |from| from.min(next));
             tokio::select! {
@@ -289,7 +318,9 @@ impl Hosting {
                 () = quit.cancelled() => return,
                 () = changed(&mut unread) => {}
                 // Without a look nothing is taken as heard.
-                () = known.heard.more(&quit), if files.is_empty() => {}
+                () = known.heard.more(&quit), if files.is_empty() => {
+                    self.own.ending.happens();
+                }
                 () = sleep_until(next) => {}
             }
         }
@@ -349,6 +380,7 @@ impl Hosting {
     /// What is due on `drive`, or none where its store does not read, which the log
     /// then says.
     async fn look(&self, drive: &DriveId, known: &mut Known) -> Option<Look> {
+        known.stands = None;
         // An event that enters while it reads brings one look more.
         known.heard.marks(&self.lead(drive)).await;
         let (stores, of) = (self.stores.clone(), drive.clone());
@@ -361,7 +393,13 @@ impl Hosting {
                 // Also where the store is not read now.
                 known.hears(&new_work);
                 match read {
-                    Ok(Aside::Found(look)) => Ok(look),
+                    Ok(Aside::Found(look)) => {
+                        known.stands = Some(Stands {
+                            runs: look == Look::Held,
+                            ..Stands::default()
+                        });
+                        Ok(look)
+                    }
                     // The lead said why it holds no store.
                     Ok(Aside::Store(settled)) => self.read(drive, known, settled, new_work).await?,
                     Err(why) => Err(why),
@@ -411,11 +449,17 @@ impl Hosting {
             .is_some_and(|settled| known.flume > settled.flume);
         let is_settled =
             settled.is_some_and(|settled| settled.count == found.count && settled.held == held);
-        let look = if has_news || (found.has_work && !is_settled) {
-            Look::Due(found.yes.clone())
+        let (look, work) = if has_news || (found.has_work && !is_settled) {
+            (Look::Due(found.yes.clone()), Work::Due)
+        } else if found.has_work {
+            (Look::Rests, Work::Settled)
         } else {
-            Look::Rests
+            (Look::Rests, Work::Nothing)
         };
+        known.stands = Some(Stands {
+            work,
+            ..Stands::default()
+        });
         known.found = Some(found);
         Some(Ok(look))
     }
@@ -424,7 +468,13 @@ impl Hosting {
     /// ended.
     async fn run(&self, drive: &DriveId, known: &mut Known) {
         let (begun, begun_at) = (Instant::now(), (self.clock)());
+        let at_work = Stands {
+            runs: true,
+            ..Stands::default()
+        };
+        self.standings.stands(drive, at_work);
         let ended = self.child(drive).await;
+        self.own.ending.happens();
         let (end, end_at) = (Instant::now(), (self.clock)());
         if self.tasks.token().is_cancelled() {
             return;
@@ -808,7 +858,7 @@ pub(crate) mod tests {
     pub(crate) async fn hosting(kit: &Kit, runs: &Runs, kept: &Kept) -> Hosting {
         let clock = kit.clock();
         let clock: Clock = Arc::new(move || clock.now());
-        let leads = Leads::default();
+        let (leads, own) = (Leads::default(), Own::none());
         let about = weir_resident::serve::About {
             version: String::new(),
             revision: BUILT.0.to_owned(),
@@ -818,7 +868,7 @@ pub(crate) mod tests {
         let serving = Serving::new(about, kit.tasks());
         let serving = serving.asks(crate::resident::asks::Asked {
             leads: leads.clone(),
-            own: crate::resident::ending::Own::none(),
+            own: own.clone(),
         });
         // A short path, which a socket needs.
         let folder = tempfile::tempdir().unwrap();
@@ -831,6 +881,8 @@ pub(crate) mod tests {
             stores: stores(kit),
             serving,
             leads,
+            own,
+            standings: Standings::default(),
             new_work: runs.new_work.clone(),
             runs: Arc::new(runs.clone()),
             program: PathBuf::from("rollway"),

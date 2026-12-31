@@ -9,6 +9,7 @@
 pub mod asks;
 pub mod drive;
 pub mod ending;
+pub mod idle;
 pub mod lead;
 pub mod lock;
 pub mod log;
@@ -46,6 +47,7 @@ use crate::version::Build;
 use asks::Asked;
 use drive::{Hosting, Stores, EVERY};
 use ending::Own;
+use idle::Standings;
 use lead::Leads;
 use log::Log;
 use news::Socket;
@@ -185,7 +187,7 @@ impl Host {
         };
         let asked = Asked {
             leads: leads.clone(),
-            own,
+            own: own.clone(),
         };
         let serving = Serving::new(about, tasks).asks(asked);
         let listens = serving.listen(&led::socket(&self.state)).await;
@@ -193,6 +195,8 @@ impl Host {
         Ok(Hosting {
             serving,
             leads,
+            own,
+            standings: Standings::default(),
             configuration: self.configuration,
             flume: self.flume,
             version,
@@ -241,10 +245,12 @@ struct Keeping {
 }
 
 impl Hosting {
-    /// Keeps each drive, and hears flume's news of them beside that, until `quit`.
+    /// Keeps each drive until `quit`, and beside that hears flume's news of them and
+    /// looks whether the resident is idle.
     async fn serves(self, quit: CancellationToken) {
         let hears = self.clone().hears_flume(quit.clone());
-        tokio::join!(self.keep_each(quit), hears);
+        let rests = self.clone().ends_once_idle(quit.clone());
+        tokio::join!(self.keep_each(quit), hears, rests);
     }
 
     /// Keeps each drive that the computer's `host.toml` files list until `quit`, and
@@ -261,6 +267,7 @@ impl Hosting {
                 return;
             }
             self.log.fails(FILES, &failures);
+            self.standings.files_are_unread(!failures.is_empty());
             if failures.is_empty() {
                 let gone = kept.iter().filter(|(id, _)| !listed.contains_key(*id));
                 gone.for_each(|(_, keeping)| keeping.quit.cancel());
@@ -317,7 +324,7 @@ impl Hosting {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::future::pending;
 
     use rollway_rules::NewWork;
@@ -340,7 +347,7 @@ mod tests {
     }
 
     /// The computer's own `host.toml`, which lists each drive of `drives`.
-    fn lists(kit: &Kit, drives: &[&str]) {
+    pub(crate) fn lists(kit: &Kit, drives: &[&str]) {
         let tables = drives
             .iter()
             .map(|id| format!("[[drives]]\nid = \"{id}\"\n"));
