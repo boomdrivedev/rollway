@@ -679,6 +679,7 @@ fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen 
         head,
         last,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }
@@ -708,6 +709,7 @@ fn unseen() -> Screen {
         head: None,
         last: None,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }

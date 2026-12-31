@@ -67,7 +67,7 @@ use super::held::{Copied, Held};
 use super::led::{self, Source as Stands};
 use super::open::{self, Accounts, Build, Folders};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
-use super::through::{Answered, Broken, Connection};
+use super::through::{Answered, Broken, Connection, News};
 use super::{fields, query, spoken, SPOKEN, STORE};
 use crate::background::Folder;
 use crate::commands::{command_on, moment, now};
@@ -1350,6 +1350,13 @@ impl DriveStore {
         });
         let socket = store.state().map(led::socket);
         DriveStore { socket, ..store }.naming(named)
+    }
+
+    /// The news of the store, which `rollway host` tells while it holds it, or none
+    /// where this knows of no resident's socket.
+    pub fn news(&self) -> Option<News> {
+        let socket = self.socket.clone()?;
+        Some(News::of(socket, self.id()))
     }
 
     /// The same store, read and written through the resident on `socket`, where one

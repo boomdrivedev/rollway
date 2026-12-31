@@ -5,12 +5,14 @@
 //! Each wait for a line has a bound. A connection that ends says nothing of the
 //! store, so the command then opens it by itself.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixStream;
+use tokio::sync::watch;
+use tokio::task::JoinHandle;
 use weir_bounded::span;
 use weir_resident::serve::wire::{self, CallerHello, Code, Hello, NewEvent, Refusal};
 
@@ -221,6 +223,78 @@ impl Connection {
     }
 }
 
+/// How long after the end of a connection for news the next one is tried.
+const HEARS_AGAIN: Duration = Duration::from_secs(10);
+
+/// The news of a store that the resident holds, heard by a task of its own for as long
+/// as this stands. Without a resident there is none, and it is tried again each
+/// [`HEARS_AGAIN`].
+pub struct News {
+    told: watch::Receiver<()>,
+    task: JoinHandle<()>,
+}
+
+impl News {
+    /// Hears the news of the store `id` on `socket`, on the current runtime.
+    pub(super) fn of(socket: PathBuf, id: String) -> News {
+        let (tells, told) = watch::channel(());
+        let task = tokio::spawn(async move {
+            loop {
+                // It says how things stand no more once it ended, which changes nothing
+                // of the looks that a run makes by itself.
+                let _ = hears(&socket, &id, &tells).await;
+                tokio::time::sleep(HEARS_AGAIN).await;
+            }
+        });
+        News { told, task }
+    }
+
+    /// Returns once there is news that [`News::is_heard`] did not take.
+    pub async fn comes(&mut self) {
+        if self.told.changed().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    }
+
+    /// Takes all that came as heard: what comes from here on is news.
+    pub fn is_heard(&mut self) {
+        self.told.mark_unchanged();
+    }
+}
+
+impl Drop for News {
+    fn drop(&mut self) {
+        self.task.abort();
+    }
+}
+
+/// Tells `tells` of each piece of news of the store `id`, until the connection ends.
+async fn hears(socket: &Path, id: &str, tells: &watch::Sender<()>) -> Result<(), Broken> {
+    let connection = Connection::to(socket).await.map_err(Broken::Silent)?;
+    let mut by = connection.ok_or(Broken::Ended)?;
+    if by.hello.protocol != PROTOCOL {
+        return Err(Broken::Ended);
+    }
+    let ask = Ask::News {
+        store: id.to_owned(),
+    };
+    let mut line = by.asks(&ask, Duration::ZERO).await?;
+    #[cfg(test)]
+    by._still.goes_on();
+    while let Answered::Given(Line::News {}) = line {
+        tells.send_replace(());
+        // It is silent for as long as nothing happens.
+        let mut next = Vec::new();
+        let read = by.lines.read_until(b'\n', &mut next).await;
+        if read.is_err() || next.last() != Some(&b'\n') {
+            return Err(Broken::Ended);
+        }
+        let next = serde_json::from_slice(&next).map_err(|_| Broken::Ended)?;
+        line = Answered::Given(next);
+    }
+    Err(Broken::Ended)
+}
+
 /// Why the resident `pid` gave no line within `within`.
 fn silent(pid: Option<u32>, within: Duration) -> Broken {
     let process = pid.map_or_else(String::new, |pid| format!(" (process {pid})"));
@@ -261,35 +335,57 @@ async fn heard(
 }
 
 /// The paused clock of a test, which jumps to the next timer wherever its runtime waits
-/// for a socket, and so past each bound of a connection whose other end is on another
-/// runtime.
+/// for a socket, and so past each bound of a connection. Where a test asks for it, the
+/// clock goes as fast as the real one instead while a connection is open.
 #[cfg(test)]
 pub(crate) mod clock {
     use std::cell::Cell;
-    use std::sync::mpsc;
+    use std::time::Duration;
+
+    use tokio::task::JoinHandle;
+
+    /// How far the clock goes at once.
+    const STEP: Duration = Duration::from_millis(2);
 
     thread_local! {
         static STANDS: Cell<bool> = const { Cell::new(false) };
     }
 
-    /// Has the clock of each runtime of this thread stand still, or not, while a
-    /// connection to a resident is open.
+    /// Has the paused clock of each runtime of this thread go no faster than the real
+    /// one, or not, while a connection to a resident is open.
     pub(crate) fn stands_while_connected(stands: bool) {
         STANDS.set(stands);
     }
 
-    /// A connection that is open. A blocking task that waits keeps the clock where it is.
-    pub(super) struct Still(
-        #[expect(dead_code, reason = "its drop ends the task")] Option<mpsc::Sender<()>>,
-    );
+    /// A connection that is open. A blocking task that runs keeps the clock from jumping.
+    pub(super) struct Still(Option<JoinHandle<()>>);
 
     impl Still {
         pub(super) fn while_it_is_open() -> Still {
             Still(STANDS.get().then(|| {
-                let (open, ends) = mpsc::channel();
-                tokio::task::spawn_blocking(move || ends.recv());
-                open
+                tokio::spawn(async {
+                    loop {
+                        let step = tokio::task::spawn_blocking(|| std::thread::sleep(STEP));
+                        if step.await.is_err() {
+                            return;
+                        }
+                        tokio::time::advance(STEP).await;
+                    }
+                })
             }))
+        }
+
+        /// Lets the clock go on, as the connection is one that waits for long.
+        pub(super) fn goes_on(&mut self) {
+            if let Some(steps) = self.0.take() {
+                steps.abort();
+            }
+        }
+    }
+
+    impl Drop for Still {
+        fn drop(&mut self) {
+            self.goes_on();
         }
     }
 }
@@ -297,7 +393,6 @@ pub(crate) mod clock {
 #[cfg(test)]
 mod tests {
     use std::collections::VecDeque;
-    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::{Arc, Mutex};
 
