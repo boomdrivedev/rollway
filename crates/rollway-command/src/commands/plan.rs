@@ -96,6 +96,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         over: &over,
         is_slow: unanswered.is_any(),
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
+        held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
         is_cloud: host.store.syncing().is_some(),
         on_drive: &|command| next_command(host, command),
     });
@@ -490,6 +491,7 @@ mod tests {
     use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::show::show;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::resident::note::Note;
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -964,7 +966,7 @@ mod tests {
         };
         json!({
             "at_work": false, "since_at": null, "with_turn": left[0], "started": left[1],
-            "merges": left[2], "next": next,
+            "merges": left[2], "next": next, "resident": null,
         })
     }
 
@@ -993,7 +995,7 @@ mod tests {
                 let held = host.store.run().unwrap().take().await.unwrap();
                 let run = json!({
                     "at_work": true, "since_at": null, "with_turn": count, "started": 0,
-                    "merges": 0, "next": [],
+                    "merges": 0, "next": [], "resident": null,
                 });
                 assert_eq!(first(&mut host).await, (String::new(), run));
                 drop(held);
@@ -1035,6 +1037,45 @@ mod tests {
                     &["rollway run --follow"]
                 };
                 assert_eq!(answer.json["run"]["next"], json!(next));
+            }
+        });
+    }
+
+    /// The plan says below its counts why the resident starts no run, in both looks,
+    /// with no command and not among what waits for the person.
+    #[test]
+    fn the_plan_of_a_drive_whose_run_ends_soon() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let at = |hour, minute| {
+                let day = time::Date::from_calendar_date(2026, time::Month::December, 11);
+                day.unwrap().with_hms(hour, minute, 0).unwrap().assume_utc()
+            };
+            let note = Note::of(at(8, 51), "git is not there", Some(at(9, 1)));
+            Note::keep(&host.store.run().unwrap(), Some(&note)).unwrap();
+            let _resident = support::resident(&host).await;
+            let words = "Rollway's run ends at once since 8:51 AM UTC: git is not there. \
+                         The next try is at 9:01 AM UTC.";
+            for is_done in [false, true] {
+                let answer = plan(&mut host, is_done).await.unwrap();
+                let plain = support::plain(&answer.pages);
+                let begins = support::flat(&format!("Your plan 1 to come {words}"));
+                assert!(support::flat(&plain).starts_with(&begins), "{plain}");
+                assert!(!plain.contains("waits on you"), "{plain}");
+                assert!(!plain.contains("rollway run"), "{plain}");
+                let color = support::tagged(&answer.pages, 96);
+                assert!(
+                    support::flat(&color).contains(&support::flat(words)),
+                    "{color}"
+                );
+                let resident = json!({
+                    "since_at": "2026-12-11T08:51:00Z",
+                    "why": "git is not there",
+                    "next_at": "2026-12-11T09:01:00Z",
+                });
+                assert_eq!(answer.json["run"]["resident"], resident);
+                assert_eq!(answer.json["run"]["next"], json!([]));
             }
         });
     }

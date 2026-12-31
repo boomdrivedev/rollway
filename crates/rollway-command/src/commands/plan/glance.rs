@@ -44,6 +44,8 @@ pub(super) struct Given<'a> {
     pub(super) is_slow: bool,
     /// That nothing runs the approved work, where that is so.
     pub(super) idle: Option<String>,
+    /// Why the resident starts no run now, as sentences, where that is so.
+    pub(super) held_back: Option<String>,
     /// Whether the drive's work runs through the cloud.
     pub(super) is_cloud: bool,
     /// A command of Rollway's on the drive that the plan is of.
@@ -58,6 +60,7 @@ pub(super) struct Glance {
     to_come: usize,
     came_back: usize,
     is_slow: bool,
+    held_back: Option<String>,
     /// What waits for the person: its words and the command that answers it.
     waits: Vec<(String, String)>,
     repositories: Vec<Repository>,
@@ -527,6 +530,7 @@ impl Glance {
             to_come: of(UnitState::Queued),
             came_back: of(UnitState::CameBack),
             is_slow: given.is_slow,
+            held_back: given.held_back.clone(),
             waits: idle
                 .chain(given.proposals())
                 .chain(waits.yeses)
@@ -561,13 +565,16 @@ impl Glance {
         }
     }
 
-    /// A page with the first line, and below it, where flume is slow, that it
-    /// is.
+    /// A page with the first line, and below it that flume is slow and why the
+    /// resident starts no run, each where it is so.
     fn begun(&self) -> Page {
         let mut page = Page::new();
         page.push(self.first());
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
+        if let Some(words) = &self.held_back {
+            page.push(Words::new(Weight::Plain, words));
         }
         page
     }

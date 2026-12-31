@@ -10,6 +10,7 @@
 
 use rollway_rules::{for_a_run, Standing};
 use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
 
@@ -17,6 +18,7 @@ use super::amendments;
 use super::follow::{Change, What};
 use super::{is_kept, moment, next_command, time_of_day, Host, Refused, FOLLOW};
 use crate::pages;
+use crate::resident::note::Note;
 
 /// Whether a run is at work on the drive, and the approved work that waits
 /// for one.
@@ -31,8 +33,9 @@ pub(super) struct Idle {
     started: usize,
     /// How many bolts have ended units and a merge that is let through.
     merges: usize,
-    /// Whether the resident runs, which goes on with what is left by itself.
-    is_kept: bool,
+    /// What the resident says of the drive, which goes on with what is left by itself:
+    /// none where no resident runs, and an empty note where the drive's runs go well.
+    resident: Option<Note>,
 }
 
 impl Idle {
@@ -45,6 +48,10 @@ impl Idle {
         let folder = host.store.run().ok();
         let at_work = folder.as_ref().is_some_and(|folder| folder.is_held());
         let last = folder.filter(|_| !at_work);
+        let resident = is_kept(host).then(|| {
+            let note = last.as_ref().and_then(Note::read);
+            note.unwrap_or_default()
+        });
         // These three turn on no place: any approval of a manual bolt counts.
         let left = for_a_run(standing, &[]);
         Some(Idle {
@@ -53,7 +60,7 @@ impl Idle {
             with_turn: left.with_turn,
             started: left.started,
             merges: left.merges,
-            is_kept: is_kept(host),
+            resident,
         })
     }
 
@@ -75,7 +82,7 @@ impl Idle {
 
     /// Whether a person is to start what is left.
     fn waits_for_a_person(&self) -> bool {
-        self.is_left() && !self.is_kept
+        self.is_left() && self.resident.is_none()
     }
 
     /// That nothing runs and what waits for a run, with no full stop, or none
@@ -160,6 +167,25 @@ impl Idle {
             "started": self.started,
             "merges": self.merges,
             "next": next,
+            "resident": self.resident,
+        })
+    }
+
+    /// Why the resident starts no run now, as sentences: since when and why each run
+    /// ends at once, with the next try, or which file is to read first. None where no
+    /// resident runs, a run is at work or the drive's runs go well.
+    pub(super) fn held_back(&self, host: &Host) -> Option<String> {
+        let note = self.resident.as_ref()?;
+        let why = note.why.as_deref()?.trim_end_matches('.');
+        let time = |at: &Option<String>| {
+            let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
+            Some(when(at, (host.clock)(), host.offset))
+        };
+        Some(match (time(&note.since_at), time(&note.next_at)) {
+            (Some(since), Some(next)) => format!(
+                "Rollway's run ends at once since {since}: {why}. The next try is at {next}."
+            ),
+            _ => format!("Rollway starts nothing until this file reads: {why}."),
         })
     }
 }
@@ -182,10 +208,11 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use time::format_description::well_known::Rfc3339;
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::proposals::proposals;
+    use crate::commands::status::status;
     use crate::commands::support::{self, id, no_bolt};
 
     /// The line begins with `Nothing` in each look: bold with its command
@@ -254,6 +281,70 @@ mod tests {
         });
     }
 
+    /// What the resident noted of the drive, as a sentence and as the JSON of the
+    /// status and the proposals; and nothing of it with no resident or beside a run.
+    #[test]
+    fn a_drive_whose_run_ends_soon() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let folder = host.store.run().unwrap();
+            let at = |text: &str| OffsetDateTime::parse(text, &Rfc3339).unwrap();
+            let since = at("2026-12-11T08:51:00Z");
+            let none = json!({"since_at": null, "why": null, "next_at": null});
+            let file = "/a/host.toml: it is not TOML";
+            let cases = [
+                (None, None, none.clone()),
+                (
+                    Some(Note::of(
+                        since,
+                        "git is not there",
+                        Some(at("2026-12-11T09:01:00Z")),
+                    )),
+                    Some(
+                        "Rollway's run ends at once since 8:51 AM UTC: git is not there. \
+                         The next try is at 9:01 AM UTC.",
+                    ),
+                    json!({
+                        "since_at": "2026-12-11T08:51:00Z",
+                        "why": "git is not there",
+                        "next_at": "2026-12-11T09:01:00Z",
+                    }),
+                ),
+                (
+                    Some(Note::of(since, file, None)),
+                    Some(
+                        "Rollway starts nothing until this file reads: \
+                         /a/host.toml: it is not TOML.",
+                    ),
+                    json!({"since_at": "2026-12-11T08:51:00Z", "why": file, "next_at": null}),
+                ),
+            ];
+            for (note, words, expected) in cases {
+                Note::keep(&folder, note.as_ref()).unwrap();
+                // What a resident left that has ended is nothing that holds now.
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host), None);
+                assert_eq!(idle.json(&host)["resident"], json!(null));
+
+                let resident = support::resident(&host).await;
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host).as_deref(), words);
+                assert_eq!(idle.json(&host)["resident"], expected);
+                let shown = status(&mut host).await.unwrap();
+                assert_eq!(shown.json["run"]["resident"], expected);
+                let listed = proposals(&mut host, false).await.unwrap();
+                assert_eq!(listed.json["run"]["resident"], expected);
+
+                let held = folder.take().await.unwrap();
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host), None);
+                assert_eq!(idle.json(&host)["resident"], none);
+                drop((held, resident));
+            }
+        });
+    }
+
     #[test]
     fn a_time_of_today_and_of_another_day() {
         let of = |text: &str| OffsetDateTime::parse(text, &Rfc3339).unwrap();
@@ -284,7 +375,7 @@ mod tests {
                 started,
                 merges,
                 // It is the resident's run that says so.
-                is_kept: true,
+                resident: Some(Note::default()),
             };
             for (idle, left) in [
                 (idle(1, 0, 0), "1 unit"),
