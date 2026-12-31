@@ -219,12 +219,17 @@ impl Runs {
         std::fs::write(self.bin(&format!("lands--{name}")), "").unwrap();
     }
 
-    /// Waits until the run ended, and gives its last value.
+    /// Waits until the run ended, and gives its last value as a window prints it: with
+    /// no `shown`, which holds what the run left settled for the resident.
     pub fn ended(&self) -> Value {
         until("the run ends", || {
             let last = Reader::of(&self.folder()).new_lines().pop();
             match last {
-                Some(Line::Last(value)) if !self.folder().is_held() => Some(value),
+                Some(Line::Last(mut value)) if !self.folder().is_held() => {
+                    let shown = value.as_object_mut()?.remove("shown");
+                    assert!(shown.is_some_and(|shown| shown["settled"].is_object()));
+                    Some(value)
+                }
                 _ => None,
             }
         })
