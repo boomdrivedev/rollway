@@ -1584,4 +1584,57 @@ pub(crate) mod tests {
             lead.ends().await;
         });
     }
+
+    /// A run settled during a join with a queued unit left. The end of a launch of the
+    /// plan's in flume's store has one run go on, which starts nothing new and settles
+    /// anew. The end of the join has one more, which starts the unit.
+    #[test]
+    fn a_settled_plan_during_a_join_and_what_flume_gains() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            world.goes("chore--later", &[Step::Lands(A)]);
+            let mut before = host(&kit, &world);
+            let later = no_bolt(&id(0xc2), "later");
+            let launch = support::taken_back(&before, &[later]).await;
+            before.new_work = Arc::new(|_| support::joining());
+            let (mut quiet, _) = screen(pending());
+            let _ = follow(&mut before, None, &mut quiet).await;
+            let folder = before.store.run().unwrap();
+            let settled = folder.settled().unwrap();
+            assert_eq!((settled.held, settled.flume), (true, 0));
+
+            let (runs, says) = Runs::of(&kit, &world).saying(support::joining());
+            let hosting = hosting(&kit, &runs, &Kept::default()).await;
+            let lead = hosting.lead(&local());
+            lead.keeps().await;
+            let mut known = Known::default();
+            let mut ten = async || {
+                for _ in 0..10 {
+                    hosting.looks(&local(), &mut known).await;
+                }
+                runs.drives().len()
+            };
+            assert_eq!(ten().await, 0);
+
+            // flume makes the place of the launch, and drops it.
+            world.makes("first", &launch, 1);
+            let _ = crate::flume::launches(&world, "local", 0).unwrap();
+            let last = {
+                let mut state = world.0.lock().unwrap();
+                state.end("change--first", "dropped", None);
+                i64::try_from(state.records.len()).unwrap()
+            };
+            lead.hears_of(vec![(last, Some(launch))]);
+            assert_eq!(ten().await, 1);
+            assert_eq!(world.launched(), ["change--first"]);
+            let settled = folder.settled().unwrap();
+            assert_eq!((settled.held, settled.flume), (true, last));
+            assert_eq!(ten().await, 1);
+
+            *says.lock().unwrap() = NewWork::Starts;
+            assert_eq!(ten().await, 2);
+            assert_eq!(world.launched(), ["change--first", "chore--later"]);
+            lead.ends().await;
+        });
+    }
 }
