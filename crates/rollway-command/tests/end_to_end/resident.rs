@@ -521,3 +521,55 @@ fn names_the_key(runs: &Runs, file: &Path) {
     );
     stand_in(&runs.bin(""), "timber", &script);
 }
+
+/// The start of a service has the resident of a command end and takes its place. A
+/// newer command has that one end, starts none, and is answered by the one that the
+/// service starts next, whose place the test takes.
+#[test]
+fn the_services_resident_takes_the_place_of_a_commands() {
+    let of = Versions::of(Runs::new());
+    let managed = |version: &str| {
+        let mut options = std::fs::OpenOptions::new();
+        let log = options.create(true).append(true);
+        let log = log.open(of.runs.home.path().join("service.log")).unwrap();
+        let mut service = of.command(version);
+        let service = service.args(["host", "--managed"]);
+        service.stdin(Stdio::null()).stderr(log).spawn().unwrap()
+    };
+    of.says(OLD, &["--json", "propose"], &draft("another-plan"));
+    let (version, of_a_command) = of.answers();
+    assert_eq!(version, OLD);
+
+    let mut first = managed(OLD);
+    until("the service's one has the lock", || {
+        (of.resident() == Some(Pid::from_child(&first))).then_some(())
+    });
+    assert_eq!(of.answers(), (OLD.to_owned(), Pid::from_child(&first)));
+    until("the command's one is gone", || {
+        (!lives(of_a_command)).then_some(())
+    });
+    assert!(
+        of.logged().contains(" rollway host: ends: "),
+        "{}",
+        of.logged()
+    );
+
+    let mut next = std::thread::scope(|scope| {
+        let reads = scope.spawn(|| of.says(NEW, &["--json", "plan"], ""));
+        let ended = until("the service's older one ends", || first.try_wait().unwrap());
+        assert!(ended.success(), "{ended}");
+        let next = managed(NEW);
+        let (plan, said) = reads.join().unwrap();
+        let plan: Value = serde_json::from_str(&plan).unwrap();
+        assert!(plan["run"]["resident"].is_object(), "{plan}");
+        assert_eq!(said, "", "it says nothing beside JSON");
+        next
+    });
+    assert_eq!(of.answers(), (NEW.to_owned(), Pid::from_child(&next)));
+    let starts = of.logged().matches(" rollway host: starts").count();
+    assert!(starts <= 1, "a command started another: {}", of.logged());
+    of.runs.first_works();
+    of.ends_the_plan();
+    kill_process(Pid::from_child(&next), Signal::TERM).unwrap();
+    assert!(next.wait().unwrap().success());
+}
