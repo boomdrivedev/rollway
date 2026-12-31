@@ -731,6 +731,7 @@ mod tests {
                             "claims": [support::CLAIM],
                             "waits": [],
                             "waits_for_planning": false,
+                            "waits_for_join": false,
                             "rules_unread": null,
                             "asks": [],
                             "hold": null,
@@ -740,7 +741,7 @@ mod tests {
                     }],
                     "merged": [],
                         "no_bolt": [],
-                }], "passed_over": [], "run": idle([1, 0, 0])})
+                }], "passed_over": [], "run": idle([1, 0, 0]), "new_work": starts()})
             );
         });
     }
@@ -1049,7 +1050,10 @@ mod tests {
             let mut host = support::host(&kit, "");
             let answer = plan(&mut host, false).await.unwrap();
             assert_eq!(answer.text(), "Your plan Nothing is left to do.");
-            let plan = json!({"repositories": [], "passed_over": [], "run": idle([0, 0, 0])});
+            let run = idle([0, 0, 0]);
+            let plan = json!({
+                "repositories": [], "passed_over": [], "run": run, "new_work": starts(),
+            });
             assert_eq!(answer.json, plan);
         });
     }
@@ -1067,6 +1071,11 @@ mod tests {
         let said = said.filter(|_| first.starts_with("Nothing runs"));
         let said = said.map_or("", |(said, _)| said).to_owned();
         (said, answer.json["run"].clone())
+    }
+
+    /// The `new_work` of a plan whose drive joins no cloud.
+    fn starts() -> Value {
+        json!({"starts": true, "joining_since_at": null, "why": null})
     }
 
     /// The `run` of a plan that nothing runs, of `left`: how many units have
