@@ -3905,6 +3905,84 @@ mod tests {
         });
     }
 
+    /// What no restart cut off gets no retry from Rollway, and neither does what
+    /// somebody holds: an agent that asks, one that was lost for no reason that
+    /// flume names or for one that Rollway does not know. A single pass asks for
+    /// no retry of any.
+    #[test]
+    fn what_no_restart_cut_off() {
+        let lost = |by: Option<&'static str>| Step::CutOff {
+            stage: CUT,
+            since: CUT_AT,
+            by,
+        };
+        let asks = json!({
+            "current": CUT,
+            "stages": [{"name": CUT, "state": "stopped", "starts": 1}],
+            "waiting_on": {
+                "act": "retry", "stage": CUT, "why": "answer", "words": "Which color?",
+                "since": CUT_AT,
+            },
+        });
+        let mut held = at(&[(CUT, "begun", 1, None)], "claude", "base");
+        held["holds"] = json!([{
+            "on": "waiting", "by": "example/planner", "words": "Not before Monday.",
+        }]);
+        let retry = "flume retry chore--tidy --stage main.apply#1/1";
+        let clone = "--repository /clones/rollway";
+        let is_lost = format!(
+            "waits     tidy  The computer restarted while the agent was at work.: {retry} {clone}\n"
+        );
+        let cases = [
+            (
+                applies(1, "base"),
+                Step::Is(asks),
+                format!(
+                    "waits     tidy  asks you: \"Which color?\": \
+                     {retry} --words \"<your answer>\" {clone}\n"
+                ),
+            ),
+            (applies(1, "base"), lost(None), is_lost.clone()),
+            (applies(1, "base"), lost(Some("power_lost")), is_lost),
+            (
+                Step::Is(held),
+                restarted(CUT_AT),
+                "held      tidy  by example/planner, until it is started again: Not before Monday. \
+                 before the hold: The computer restarted while the agent was at work.\n"
+                    .to_owned(),
+            ),
+        ];
+        for (before, stops, line) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                world.goes("chore--tidy", &[before, stops]);
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(120)));
+                follow(&mut host, None, &mut screen).await.unwrap();
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    said,
+                    format!(
+                        "started   tidy  from main\n\
+                         apply     tidy  a Claude writes, with your words\n{line}"
+                    )
+                );
+                assert_eq!(world.answered(), [], "{line}");
+            });
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[restarted(CUT_AT)]);
+            for _ in 0..3 {
+                run::run(&mut host, None).await.unwrap();
+                let place = flume::status(&world, "/clones/rollway".as_ref(), "chore--tidy");
+                assert!(place.unwrap().unwrap().waiting_on.is_some());
+            }
+            assert_eq!(world.answered(), []);
+        });
+    }
+
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
     /// at each of its looks: every step is done once.
     #[test]
