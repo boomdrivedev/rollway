@@ -372,6 +372,9 @@ pub enum What {
     Tasks,
     /// Its agent delivered its stage.
     Done,
+    /// A restart of the computer or a sign-out cut its stage off, and the run
+    /// has flume start that again by itself.
+    GoesOn,
     /// The merge of a bolt was asked for.
     MergeRequested,
     /// The ask for the merge of a bolt was taken back.
@@ -5913,6 +5916,16 @@ mod tests {
                 },
                 "code      Bake the rye  done, 1 commit in 3 min 40 s",
                 "  <green>✓</> done, 1 commit in 3 min 40 s",
+            ),
+            (
+                of(What::GoesOn).with_words("the computer was restarted while its agent worked"),
+                "goes on   Bake the rye  the computer was restarted while its agent worked",
+                "  <cyan>▶</> goes on: the computer was restarted while its agent worked",
+            ),
+            (
+                of(What::GoesOn).with_words("you signed out while its agent worked"),
+                "goes on   Bake the rye  you signed out while its agent worked",
+                "  <cyan>▶</> goes on: you signed out while its agent worked",
             ),
             (
                 of(What::MergeRequested),
