@@ -423,6 +423,18 @@ fn taken(document: &Value) -> Option<Taken> {
     })
 }
 
+/// Whether `why`, timber's words on a head that it did not take, say that this
+/// computer has no key of its own in the ledger. timber gives this refusal no
+/// code, so it is known by its words, and words that are not known say no.
+pub fn has_no_own_key(why: &str) -> bool {
+    [
+        "stands for no machine of the domain",
+        "has no key to sign it",
+    ]
+    .iter()
+    .any(|phrase| why.contains(phrase))
+}
+
 /// The key that signs for the person on this computer, as timber names it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SigningKey {

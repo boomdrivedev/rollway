@@ -52,7 +52,7 @@ use crate::store::cloud::{self, Wait};
 use crate::store::drive_store::{keep_read, last_read};
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
-use crate::timber::{Answer, Ask, HeldHead, Question};
+use crate::timber::{has_no_own_key, Answer, Ask, HeldHead, Question};
 
 /// The entry of the ledger that holds a store's head as a computer wrote it.
 const HEAD_WRITTEN: &str = "v1.HeadWritten";
@@ -233,6 +233,34 @@ impl AsLastRead {
     }
 }
 
+/// One thing that a member is told, with the command that helps where one does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub words: String,
+    /// The command to copy, which stands on a line of its own.
+    pub command: Option<&'static str>,
+}
+
+impl Line {
+    /// What a signed act that counts is told as where this computer has no key
+    /// of its own, with which timber would write the store's head.
+    pub fn no_own_key() -> Line {
+        Line {
+            words: "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet.".to_owned(),
+            command: Some("timber init --key <file>"),
+        }
+    }
+}
+
+impl From<String> for Line {
+    fn from(words: String) -> Line {
+        Line {
+            words,
+            command: None,
+        }
+    }
+}
+
 /// What a member is told of the drive's ledger, on a proposal's sheet and with
 /// an answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -268,12 +296,16 @@ pub struct NotForGood {
 
 impl NotForGood {
     /// What the member is told.
-    fn words(&self) -> String {
-        let why = self
-            .why
-            .as_deref()
-            .unwrap_or_default()
-            .trim_end_matches('.');
+    fn line(&self) -> Line {
+        let why = self.why.as_deref().unwrap_or_default();
+        if has_no_own_key(why) {
+            return Line::no_own_key();
+        }
+        Line::from(self.words(why.trim_end_matches('.')))
+    }
+
+    /// The same in words, with `why` as timber or Rollway gives it.
+    fn words(&self, why: &str) -> String {
         if !self.is_given_again {
             return format!(
                 "What you signed here counts only while your key stands, and is not for good yet: {why}."
@@ -300,13 +332,13 @@ impl Told {
         }
     }
 
-    /// Each thing that a member is told, in words.
-    pub fn lines(&self) -> Vec<String> {
+    /// Each thing that a member is told.
+    pub fn lines(&self) -> Vec<Line> {
         let old = self.as_last_read.as_ref().map(AsLastRead::words);
-        let not_for_good = self.not_for_good.as_ref();
-        let not_for_good = not_for_good.map(NotForGood::words);
+        let not_for_good = self.not_for_good.as_ref().map(NotForGood::line);
         let unread = self.unread.clone().into_iter();
-        unread.chain(old).chain(not_for_good).collect()
+        let words = unread.chain(old).map(Line::from);
+        words.chain(not_for_good).collect()
     }
 
     /// Puts what a member is told into the fields of `json`: nothing where
@@ -1722,7 +1754,10 @@ pub(crate) mod tests {
             };
             let ledger = read_in(&folders, attached()).await;
             let told = Told::of(&ledger.unwrap_or_else(|why| panic!("{why}"))).lines();
-            assert!(told[0].contains("has no key for the cloud"), "{told:?}");
+            assert!(
+                told[0].words.contains("has no key for the cloud"),
+                "{told:?}"
+            );
             let new = Folders {
                 data: folders.data.join("new"),
                 state: folders.state.join("new"),

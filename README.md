@@ -332,10 +332,15 @@ what you sign and by one head a day at most of the rest. So a change of
 events that nobody signed, since the last head, leaves no trace in the
 ledger. `rollway show` and `rollway status` say where an act that you
 signed is not for good yet, and why where timber did not take the last
-head, and with `--json` `not_for_good` holds `why`. A terminal says once
-why timber did not take the head of what you signed. A store that was begun anew or put back from an earlier
-backup is another one to the ledger, and no new act in it counts for
-good until the store that the ledger knows is back from a later backup.
+head, and with `--json` `not_for_good` holds `why`. Where the reason is
+that this computer has no key of its own yet, they say so in one line,
+with `timber init --key <file>` below it, and `why` alone holds timber's
+words. A terminal says once, in front of a command, that timber did not
+take the head of what you signed; `rollway status` says it in its own
+first lines instead. A store that was begun anew or put back from an
+earlier backup is another one to the ledger, and no new act in it counts
+for good until the store that the ledger knows is back from a later
+backup.
 
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
