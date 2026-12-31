@@ -421,6 +421,7 @@ flume. One call is one pass:
    plan, with the id of the launch, and then asks flume for that launch by
    the id. A unit's turn comes once each unit that it waits for has merged
    into its own bolt or has landed, while its bolt has a branch.
+   What was approved first starts first, over all repositories.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 6. It asks for the merge of each bolt whose units have ended, and reads

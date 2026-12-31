@@ -40,6 +40,7 @@ mod json;
 mod judge;
 pub mod milestones;
 mod missing;
+mod order;
 pub mod owners;
 mod parts;
 pub mod plan;
@@ -77,6 +78,7 @@ pub use milestones::{
     Milestone, MilestonePlace, MilestoneStanding, MilestoneState, Offered, Target,
 };
 pub use missing::{missing, with_missing, MISSING};
+pub use order::InOrder;
 pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
     Approval, Bolt, BoltState, ClosedBy, Elaboration, ElaborationState, Ended, HandedOn,

@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{turns, Bolt, Plan, Policy, ProposalState, Standing, Unit, UnitState};
+use rollway_rules::{turns, Bolt, Plan, Policy, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
@@ -403,25 +403,15 @@ impl Given<'_> {
         asked.collect()
     }
 
-    /// The repositories with a unit that was not dropped, in the order in
-    /// which the approved proposals name them, then by name.
+    /// The repositories with a unit that was not dropped, the one whose open
+    /// work was approved first before the others.
     fn repositories(&self) -> Vec<&str> {
         let units = self.plan().units.iter();
         let held: BTreeSet<&str> = units
             .filter(|unit| unit.state != UnitState::Dropped)
             .map(|unit| unit.repository.as_str())
             .collect();
-        let approved = self.standing.proposals.iter();
-        let approved = approved
-            .filter(|proposal| proposal.state == ProposalState::Approved)
-            .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
-        let mut ordered: Vec<&str> = Vec::new();
-        for repository in approved.chain(held.iter().copied()) {
-            if held.contains(repository) && !ordered.contains(&repository) {
-                ordered.push(repository);
-            }
-        }
-        ordered
+        self.standing.repositories_in_order(&held)
     }
 
     /// The done units of `repository`, in the order in which they merged,

@@ -31,7 +31,7 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: A unit's turn comes when it can start and its bolt has not come back
 
-A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands, its bolt, if it has one, has not come back, and it does not wait for planning. Rollway SHALL start no other unit. It SHALL start them in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
+A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands, its bolt, if it has one, has not come back, and it does not wait for planning. Rollway SHALL start no other unit. It SHALL start them in the one order of the drive's work, over all repositories, by the yes that put each in the plan.
 
 #### Scenario: Each unit whose turn has come
 
@@ -41,7 +41,12 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 #### Scenario: Two bolts and a chore
 
 - **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued unit with no bolt, none waiting
-- **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the unit with no bolt
+- **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the unit with no bolt, where one yes approved the three
+
+#### Scenario: Two repositories and one seat
+
+- **WHEN** a bolt of `acme/zephyr` was approved before a bolt of `acme/atlas`, each with a queued unit, and a pass runs
+- **THEN** flume is asked for the work of `acme/zephyr` first, so it takes the one seat
 
 ### Requirement: Nothing starts from an approval that does not count
 
@@ -479,7 +484,7 @@ While the merge of a bolt is asked for and one of its units is queued, the rules
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
 
-A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge only where flume says that nobody asked and names no live fix of the bolt. Where the bolt has no place, no unit of it SHALL start.
+A pass SHALL do what is due of each bolt. It SHALL start a bolt's place by a launch of the kind `rollway/bolt` under the bolt's name, before any of its units. It SHALL ask for the bolt's merge only where flume says that nobody asked and names no live fix of the bolt. Where the bolt has no place, no unit of it SHALL start. Of several bolts, the one that was approved first SHALL be asked for first, whatever its repository.
 
 #### Scenario: A bolt of two units
 

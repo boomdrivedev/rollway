@@ -5,10 +5,9 @@
 //! nothing, so the command line on a drive with no cloud and the cloud do
 //! what one function says.
 
-use std::collections::BTreeSet;
-
 use serde::{Deserialize, Serialize};
 
+use crate::order::InOrder;
 use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
 use crate::turns::turns;
 
@@ -63,8 +62,8 @@ impl Plan {
 }
 
 /// What is due of `standing` now, where `places` is what is known of its
-/// bolts: in the order of the repositories' names, each repository's bolts
-/// in the order of its line and then its units with no bolt.
+/// bolts, in the order of [`Standing::in_order`]: over all repositories, what
+/// was approved first is due first.
 ///
 /// A bolt's place is due while `places` gives none of it and any unit of it was
 /// not dropped, also where each has started or merged: whoever makes the place
@@ -80,45 +79,43 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let plan = &standing.plan;
     let turns = turns(standing);
     let start = |unit: &&Unit| Due::StartUnit(unit.id.clone());
-    let lines = plan.lines.keys().map(String::as_str);
-    let repositories: BTreeSet<&str> = lines
-        .chain(turns.iter().map(|unit| unit.repository.as_str()))
-        .collect();
     let mut due = Vec::new();
-    for repository in repositories {
-        for id in plan.lines.get(repository).into_iter().flatten() {
-            let Some(bolt) = plan.bolt(id).filter(|bolt| is_at_work(bolt)) else {
+    for next in standing.in_order() {
+        let bolt = match next {
+            InOrder::Bolt(bolt) => bolt,
+            InOrder::Unit(chore) => {
+                due.extend(turns.iter().filter(|unit| unit.id == chore.id).map(start));
                 continue;
-            };
-            let place = places.iter().find(|place| place.bolt == *id);
-            match place.map(|place| place.stage) {
-                None => {
-                    let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    if units.any(|unit| unit.state != UnitState::Dropped) {
-                        due.push(Due::StartBolt(id.clone()));
-                    }
-                }
-                Some(BoltStage::BranchCreated | BoltStage::MergeFailed) => {
-                    due.extend(turns.iter().filter(|unit| is_in(unit, id)).map(start));
-                    if place.is_some_and(|place| {
-                        is_ready(plan, bolt, place) && is_let_through(bolt, place)
-                    }) {
-                        due.push(Due::RequestMerge(id.clone()));
-                    }
-                }
-                Some(BoltStage::MergeRequested) => {
-                    let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    if units.any(|unit| unit.state == UnitState::Queued) {
-                        due.push(Due::CancelMerge(id.clone()));
-                    }
-                }
-                Some(BoltStage::Merged | BoltStage::Dropped) => {}
             }
+        };
+        if !is_at_work(bolt) {
+            continue;
         }
-        let with_no_bolt = turns
-            .iter()
-            .filter(|unit| unit.repository == repository && unit.bolt.is_none());
-        due.extend(with_no_bolt.map(start));
+        let id = &bolt.bolt;
+        let place = places.iter().find(|place| place.bolt == *id);
+        match place.map(|place| place.stage) {
+            None => {
+                let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
+                if units.any(|unit| unit.state != UnitState::Dropped) {
+                    due.push(Due::StartBolt(id.clone()));
+                }
+            }
+            Some(BoltStage::BranchCreated | BoltStage::MergeFailed) => {
+                due.extend(turns.iter().filter(|unit| is_in(unit, id)).map(start));
+                if place
+                    .is_some_and(|place| is_ready(plan, bolt, place) && is_let_through(bolt, place))
+                {
+                    due.push(Due::RequestMerge(id.clone()));
+                }
+            }
+            Some(BoltStage::MergeRequested) => {
+                let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
+                if units.any(|unit| unit.state == UnitState::Queued) {
+                    due.push(Due::CancelMerge(id.clone()));
+                }
+            }
+            Some(BoltStage::Merged | BoltStage::Dropped) => {}
+        }
     }
     due
 }

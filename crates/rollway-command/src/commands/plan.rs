@@ -25,9 +25,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::records::{Places, Started};
-use rollway_rules::{
-    Bolt, OwnerSource, Part, Plan, Policy, ProposalState, Standing, Unit, UnitState, Wait,
-};
+use rollway_rules::{Bolt, OwnerSource, Part, Plan, Policy, Standing, Unit, UnitState, Wait};
 use serde_json::{json, Value};
 use weir_resident::children::Run;
 
@@ -52,8 +50,8 @@ const MERGED: usize = 5;
 /// The plan of the host's store. For a person it is one page: how much is
 /// done, what waits for them, and each repository's units ([`glance`]), or
 /// the done units alone where `is_done`. Its JSON gives each repository with
-/// an open bolt, a unit with no bolt in work or a merged bolt, in the order in
-/// which the approved proposals name them, then by name; its open bolts in the
+/// an open bolt, a unit with no bolt in work or a merged bolt, the one whose open
+/// work was approved first before the others; its open bolts in the
 /// order of its line, each with its policy, its approved artifact and its
 /// units; its queued and started units with no bolt; and then each act on no
 /// proposal that the store passed over, in the store's order.
@@ -277,24 +275,13 @@ fn as_json(
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
     repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
-    let mut ordered: Vec<&str> = Vec::new();
-    let approved_first = standing
-        .proposals
-        .iter()
-        .filter(|proposal| proposal.state == ProposalState::Approved)
-        .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
-    for repository in approved_first.chain(repositories.iter().copied()) {
-        if repositories.contains(repository) && !ordered.contains(&repository) {
-            ordered.push(repository);
-        }
-    }
     let changes_of = |id: &str| stands.get(id).map_or(&[][..], |stands| &stands.said);
     let said_of = |id: &str| -> Vec<Value> {
         let said = changes_of(id).iter();
         said.map(|change| json!(change)).collect()
     };
     let mut listed = Vec::new();
-    for repository in ordered {
+    for repository in standing.repositories_in_order(&repositories) {
         let mut bolts = Vec::new();
         for bolt in line(plan, repository) {
             let units = units_of(plan, &bolt.bolt);
@@ -504,6 +491,40 @@ mod tests {
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
     /// An intent, by its version.
     const INTENT: &str = "rollways-work-has-one-owner@3c1d9e0a7b52";
+
+    /// Work of a repository that the alphabet gives last, approved before
+    /// earlier drafted work of another: read back from the store, the plan
+    /// gives its repository first, and the status its unit.
+    #[test]
+    fn the_repository_approved_first_stands_first() {
+        const FLUME: &str = "boomdrivedev/flume";
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (drafted_first, approved_first) = (id(0xa1), id(0xa2));
+            let mut theirs = no_bolt(&id(0xc1), "of-flume");
+            theirs["repository"] = json!(FLUME);
+            support::made(&host, &drafted_first, &[], &[theirs]).await;
+            let ours = no_bolt(&id(0xc2), "of-rollway");
+            support::approved(&host, approved_first, &[], &[ours]).await;
+            let yes = support::yes_of(&host, &drafted_first, &support::a_key()).await;
+            support::write(&host, "v1.ProposalAnswered", yes).await;
+
+            let (standing, _) = host.store.read().await.unwrap();
+            let units = standing.plan.units.iter();
+            let entered: Vec<u64> = units.map(|unit| unit.entered_event).collect();
+            assert_eq!(entered, [4, 3]);
+            let answer = plan(&mut host, false).await.unwrap();
+            let listed = answer.json["repositories"].as_array().unwrap().iter();
+            let listed: Vec<&Value> = listed.map(|each| &each["repository"]).collect();
+            assert_eq!(listed, [ROLLWAY, FLUME]);
+            let text = answer.text();
+            assert!(text.find("of rollway") < text.find("of flume"), "{text}");
+            let status = crate::commands::status::status(&mut host).await.unwrap();
+            let queued = status.json["queued"].as_array().unwrap().iter();
+            let queued: Vec<&Value> = queued.map(|each| &each["name"]).collect();
+            assert_eq!(queued, ["of-rollway", "of-flume"]);
+        });
+    }
 
     /// The arguments of `v1.BoltOwnerSet` of the bolt `bolt` named `name` of
     /// `ROLLWAY`: `owner`, from `from`, naming `intent`.

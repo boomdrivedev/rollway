@@ -219,6 +219,7 @@ impl OpenPlan {
                         waits: touched.waits,
                         state: UnitState::Queued,
                         waits_set: 0,
+                        entered_event: 0,
                     },
                     stands,
                 });

@@ -214,6 +214,7 @@ impl View {
                         came_back: false,
                         placed_by_member: false,
                         started: false,
+                        entered_event: 0,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -234,9 +235,10 @@ impl View {
                 Does::Change | Does::Move => {
                     if let Some(held) = left.unit_mut(&unit.id) {
                         let state = held.state;
-                        let waits_set = held.waits_set;
+                        let (waits_set, entered_event) = (held.waits_set, held.entered_event);
                         *held = unit_of(unit, state);
                         held.waits_set = waits_set;
+                        held.entered_event = entered_event;
                     }
                 }
                 Does::Drop => {
@@ -353,6 +355,7 @@ fn unit_of(unit: &ProposedUnit, state: UnitState) -> Unit {
         waits: unit.waits.clone(),
         state,
         waits_set: 0,
+        entered_event: 0,
     }
 }
 
@@ -1202,6 +1205,7 @@ mod tests {
             came_back: false,
             placed_by_member: false,
             started: false,
+            entered_event: 0,
         });
         standing
             .plan

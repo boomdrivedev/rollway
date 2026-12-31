@@ -68,12 +68,17 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan stands in the order in which it was made
 
-`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give first the repository whose open work was approved first, those of one yes in the order in which its proposal names them, and those with no open work last.
 
 #### Scenario: An approved draft in the plan
 
 - **WHEN** a draft that names `boomdrivedev/rollway` before `boomdrivedev/flume`, and the unit `zinc` before the unit `iron` of one bolt, is proposed and approved, and `rollway plan` is run
 - **THEN** the plan gives `boomdrivedev/rollway` first, and `zinc` before `iron`
+
+#### Scenario: The repository approved first
+
+- **WHEN** a unit of `boomdrivedev/rollway` was approved before one of `boomdrivedev/flume` that was drafted earlier, and `rollway plan` and `rollway status` are run
+- **THEN** the plan gives `boomdrivedev/rollway` first, and the status its queued unit first
 
 ### Requirement: The plan gives where a bolt's merge stands
 
@@ -700,7 +705,7 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives first what waits for a person
 
-`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for, in the order in which they start.
 
 #### Scenario: A unit that came back
 

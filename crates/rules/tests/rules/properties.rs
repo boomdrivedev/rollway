@@ -323,8 +323,8 @@ fn offer_is_taken(standing: &Standing, act: &Act, refusal: &Refusal) -> Result<(
 
 /// Why the units that `turns` gives for `standing` are not its turns, if
 /// they are not: one whose start the rules refuse or whose bolt is held or back,
-/// one given twice or out of the order of the repositories' names, their
-/// lines and then their units with no bolt, or one left out whose start the rules take
+/// one given twice, a repository's out of the order of its line and then of its
+/// units with no bolt, where no yes has a number, or one left out whose start the rules take
 /// outside such a bolt.
 fn turns_out_of_shape(standing: &Standing) -> Option<String> {
     let plan = &standing.plan;
@@ -356,10 +356,13 @@ fn turns_out_of_shape(standing: &Standing) -> Option<String> {
                 .expect("a started unit's bolt is in its line")
         });
         let of = plan.units.iter().position(|each| each.id == unit.id);
-        (unit.repository.clone(), at, of)
+        (at, of)
     };
-    if !given.iter().is_sorted_by_key(place) {
-        return Some(format!("the turns are out of order: {given:?}"));
+    for repository in plan.units.iter().map(|unit| &unit.repository) {
+        let of_it = given.iter().filter(|unit| unit.repository == *repository);
+        if !of_it.is_sorted_by_key(place) {
+            return Some(format!("the turns are out of order: {given:?}"));
+        }
     }
     None
 }

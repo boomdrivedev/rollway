@@ -838,6 +838,15 @@ The store's tables SHALL hold the greatest `seq` of the unit runs in the store t
 - **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
 - **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer
 
+### Requirement: The tables hold by which event work entered the plan
+
+The store's tables SHALL hold of each bolt and each unit the number, in the store's order, of the event that put it in the plan: the yes that ended its proposal, or the act that added the unit.
+
+#### Scenario: Two yeses read back
+
+- **WHEN** a proposal is made, a second one is made and approved, and then the first is approved
+- **THEN** the tables give the second one's unit a lower number than the first one's
+
 ### Requirement: The store takes each amendment and judges none
 
 The store SHALL take each `v1.WorkAttemptAmended` that has the published form, also one that it holds already and one of work that is over. The event SHALL change nothing of the plan, and the store SHALL NOT name it among the events that it passed over. A read SHALL give the amendments in the store's order, each whole, with its unit, its launch and its host.

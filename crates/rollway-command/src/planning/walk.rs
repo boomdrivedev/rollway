@@ -843,6 +843,7 @@ mod tests {
                     came_back: false,
                     placed_by_member: false,
                     started: false,
+                    entered_event: 0,
                 }],
                 units,
                 lines: [(ROLLWAY.to_owned(), vec![id(0xb1)])].into(),
@@ -865,6 +866,7 @@ mod tests {
             waits: Vec::new(),
             state,
             waits_set: 0,
+            entered_event: 0,
         }
     }
 

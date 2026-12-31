@@ -38,7 +38,9 @@ pub fn tables() -> Vec<Table> {
         // it takes its branch's, and who set it and when
         // (a-stores-gate-records-use-the-gates-words). Its last start names
         // its launch and its base, the branch that it is cut from; its close
-        // names its branch, the one that it merged into.
+        // names its branch, the one that it merged into. `entered_event` is
+        // the number of the event that put it in the plan, and so it is of a
+        // unit: by it the work of all repositories has one order.
         Table::new("bolts")
             .column(Column::text("bolt").primary_key())
             .column(Column::text("repository"))
@@ -47,6 +49,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("state"))
             .column(Column::boolean("came_back"))
             .column(Column::boolean("started"))
+            .column(Column::integer("entered_event"))
             .column(Column::text("launch").nullable())
             .column(Column::text("base").nullable())
             .column(Column::integer("line").nullable())
@@ -89,7 +92,8 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
             .column(Column::text("entered").nullable())
-            .column(Column::integer("waits_set")),
+            .column(Column::integer("waits_set"))
+            .column(Column::integer("entered_event")),
         Table::new("unit_claims")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
@@ -483,6 +487,7 @@ const SHAPES: [Shape; 17] = [
             "came_back",
             "placed_by_member",
             "started",
+            "entered_event",
         ],
     },
     Shape {
@@ -497,6 +502,7 @@ const SHAPES: [Shape; 17] = [
             "points",
             "state",
             "waits_set",
+            "entered_event",
         ],
     },
     Shape {
@@ -714,6 +720,7 @@ fn rows(standing: &Standing) -> [Rows; 17] {
                 boolean(bolt.came_back),
                 boolean(bolt.placed_by_member),
                 boolean(bolt.started),
+                SqlValue::Integer(number(bolt.entered_event)),
             ],
         );
     }
@@ -729,6 +736,7 @@ fn rows(standing: &Standing) -> [Rows; 17] {
                 SqlValue::Integer(i64::from(unit.points)),
                 word(&unit.state),
                 SqlValue::Integer(number(unit.waits_set)),
+                SqlValue::Integer(number(unit.entered_event)),
             ],
         );
         for (index, cited) in unit.claims.iter().enumerate() {
@@ -1091,7 +1099,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT bolt, repository, name, goal, state, line, policy, came_back, placed_by_member, started FROM bolts ORDER BY bolt",
+        "SELECT bolt, repository, name, goal, state, line, policy, came_back, placed_by_member, started, entered_event FROM bolts ORDER BY bolt",
     )? {
         let id = text_of(table, &row, "bolt")?;
         let policy = match optional_of(table, &row, "policy")? {
@@ -1108,6 +1116,7 @@ pub fn standing<E: Display>(
             came_back: boolean_of(table, &row, "came_back")?,
             placed_by_member: boolean_of(table, &row, "placed_by_member")?,
             started: boolean_of(table, &row, "started")?,
+            entered_event: event_of(table, &row, "entered_event")?,
             bolt: id,
         };
         if let Some(line) = row.get("line").and_then(Value::as_i64) {
@@ -1152,7 +1161,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT unit, repository, bolt, name, kind, words, points, state, waits_set FROM units ORDER BY unit",
+        "SELECT unit, repository, bolt, name, kind, words, points, state, waits_set, entered_event FROM units ORDER BY unit",
     )? {
         let id = text_of(table, &row, "unit")?;
         plan.units.push(Unit {
@@ -1166,6 +1175,7 @@ pub fn standing<E: Display>(
             waits: waits.remove(&id).unwrap_or_default(),
             state: word_of::<UnitState>(table, &row, "state")?,
             waits_set: event_of(table, &row, "waits_set")?,
+            entered_event: event_of(table, &row, "entered_event")?,
             id,
         });
     }

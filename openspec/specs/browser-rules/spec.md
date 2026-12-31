@@ -338,6 +338,15 @@ A part's intents SHALL be those that it names, else those of its units' claims. 
 - **WHEN** a proposal has a part for the intent of A and a part for the intent of B
 - **THEN** `owners` gives A and B each as the owner of their part, and no owner of the proposal
 
+### Requirement: The module keeps which event put work in the plan
+
+The standing that `judge_at` and `judge_event` leave SHALL hold the event's number as `entered_event` on each bolt and each unit that the act puts in the plan. By it `due` SHALL give the work of all repositories in the order of their yeses.
+
+#### Scenario: Two yeses folded
+
+- **WHEN** a JavaScript host folds the yes of a bolt of `acme/zephyr` as event 3 and that of a bolt of `acme/atlas` as event 4, and asks what is `due`
+- **THEN** the start of the bolt of `acme/zephyr` comes first
+
 ### Requirement: The module gives what is due of a plan
 
 The module's `due` SHALL take a standing and a list of what is known of its bolts' places, each `{ "bolt", "stage", "head_commit" }`, as JSON text, and SHALL give the JSON text of a list, in the order in which each is done: `{ "start_bolt": <id> }`, `{ "start_unit": <id> }`, `{ "request_merge": <id> }` or `{ "cancel_merge": <id> }`. A `stage` SHALL be `branch-created`, `merge-requested`, `merge-failed`, `merged` or `dropped`.

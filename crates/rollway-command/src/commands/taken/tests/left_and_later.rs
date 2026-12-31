@@ -67,6 +67,7 @@ fn unit(n: u8, name: &str, rule: &str, state: UnitState) -> Unit {
         waits: Vec::new(),
         state,
         waits_set: 0,
+        entered_event: 0,
     }
 }
 

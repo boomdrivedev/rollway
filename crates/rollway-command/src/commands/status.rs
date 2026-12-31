@@ -62,7 +62,12 @@ pub async fn status(host: &mut Host) -> Outcome {
         ("started", "runs", UnitState::Started),
         ("queued", "queued", UnitState::Queued),
     ] {
-        let units = plan.units.iter().filter(|unit| unit.state == state);
+        let units = match state {
+            // What is next comes in the order in which it starts.
+            UnitState::Queued => standing.units_in_order(),
+            _ => plan.units.iter().collect(),
+        };
+        let units = units.into_iter().filter(|unit| unit.state == state);
         let listed = units.map(|unit| {
             let waits = unit.waits.iter().filter(|wait| {
                 let waited = plan.unit(wait.unit());
