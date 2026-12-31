@@ -66,6 +66,10 @@ impl Leads {
     }
 }
 
+/// A launch or an end of flume's store: its number, and the id of the launch that it is
+/// of, or none where its caller gave none.
+pub type Record = (i64, Option<String>);
+
 /// The lead of one drive's store.
 pub struct Lead {
     pub drive: DriveId,
@@ -77,6 +81,9 @@ pub struct Lead {
     turn: tokio::sync::Mutex<Turn>,
     /// The ledger that a command gave last, and how it reads.
     given: Mutex<Option<(Handed, Arc<dyn Ledger>)>>,
+    /// Each launch or end of flume's store that no look has read, by its number and the
+    /// id of its launch.
+    heard: Mutex<Vec<Record>>,
     /// Moves at each opening of the store, at its end, and at each word of news that
     /// came from elsewhere.
     news: watch::Sender<()>,
@@ -150,6 +157,7 @@ impl Lead {
             log,
             turn: tokio::sync::Mutex::default(),
             given: Mutex::default(),
+            heard: Mutex::default(),
             news: watch::Sender::default(),
         }
     }
@@ -163,6 +171,19 @@ impl Lead {
     /// Tells each caller that hears of news on the drive that there is some.
     pub fn tells(&self) {
         self.news.send_replace(());
+    }
+
+    /// Keeps `records`, which flume's store gained, for the next look, and tells of them.
+    pub fn hears_of(&self, records: Vec<Record>) {
+        let mut heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+        heard.extend(records);
+        drop(heard);
+        self.tells();
+    }
+
+    /// What flume's store gained since the last call of this.
+    pub fn heard(&self) -> Vec<Record> {
+        std::mem::take(&mut *self.heard.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
     /// Opens the store where one is here and is not open, and opens it again where

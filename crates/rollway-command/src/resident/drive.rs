@@ -8,6 +8,7 @@
 //! no other tool. It reads the plan only where an event came since the last look, or
 //! where the tables count by another ledger.
 
+use std::collections::BTreeSet;
 use std::future::pending;
 use std::io;
 use std::os::unix::process::ExitStatusExt as _;
@@ -15,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use rollway_rules::for_a_run;
 use rollway_rules::pace::{next_start, Ended as EndedRun, SOON};
+use rollway_rules::{for_a_run, is_of_the_plan, Standing};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::{sleep_until, Instant};
@@ -96,6 +97,9 @@ struct Found {
     has_work: bool,
     count: u64,
     yes: Yes,
+    standing: Arc<Standing>,
+    /// Each launch that a start in the plan names.
+    launches: Arc<BTreeSet<String>>,
 }
 
 /// What the resident knows of one drive, in its memory alone: a new start of it tries
@@ -105,6 +109,8 @@ struct Known {
     found: Option<Found>,
     /// What came to the store up to the last look.
     heard: Heard,
+    /// The number of the last launch or end of the plan's that flume told of, or 0.
+    flume: i64,
     /// The runs that ended soon, one after the other.
     ends: Vec<EndedRun>,
     /// Before when no run is started, or none where the next look can start one.
@@ -351,19 +357,26 @@ impl Hosting {
         settled: Option<Settled>,
     ) -> Option<Result<Look, String>> {
         let last = known.found.take();
-        let read = self.lead(drive);
-        let found = match read.reads(move |reading| found_in(reading, last)).await? {
+        let lead = self.lead(drive);
+        let found = match lead.reads(move |reading| found_in(reading, last)).await? {
             Ok(found) => found,
             Err(why) => return Some(Err(why)),
         };
-        let now = Settled {
-            count: found.count,
-            store: found.yes.store.clone(),
-        };
-        let look = if !found.has_work || settled == Some(now) {
-            Look::Rests
-        } else {
+        let of_the_plan = lead.heard().into_iter().filter(|(_, launch)| {
+            is_of_the_plan(&found.standing, &found.launches, launch.as_deref())
+        });
+        let newest = of_the_plan.map(|(number, _)| number).max();
+        known.flume = known.flume.max(newest.unwrap_or_default());
+        let settled = settled.filter(|settled| settled.store == found.yes.store);
+        // What a run settled stands until flume's store holds more of the plan's.
+        let has_news = settled
+            .as_ref()
+            .is_some_and(|settled| known.flume > settled.flume);
+        let is_settled = settled.is_some_and(|settled| settled.count == found.count);
+        let look = if has_news || (found.has_work && !is_settled) {
             Look::Due(found.yes.clone())
+        } else {
+            Look::Rests
         };
         known.found = Some(found);
         Some(Ok(look))
@@ -489,7 +502,13 @@ fn found_in(reading: &Reading<'_>, last: Option<Found>) -> Result<Found, String>
         return Ok(found);
     }
     let standing = reading.standing()?;
-    let places = reading.runs()?.places(&standing);
+    let runs = reading.runs()?;
+    let places = runs.places(&standing);
+    let started = runs.started.values().chain(runs.bolts.values());
+    let started = started.chain(runs.earlier.iter().map(|(_, started)| started));
+    let launches = started
+        .filter_map(|started| started.launch.clone())
+        .collect();
     Ok(Found {
         at,
         has_work: for_a_run(&standing, &places).is_any(),
@@ -498,6 +517,8 @@ fn found_in(reading: &Reading<'_>, last: Option<Found>) -> Result<Found, String>
             number: reading.newest_yes()?,
             store: reading.first()?,
         },
+        standing: Arc::new(standing),
+        launches: Arc::new(launches),
     })
 }
 
@@ -1328,6 +1349,51 @@ pub(crate) mod tests {
             assert_eq!(kept.lines(), Vec::<String>::new());
             quit.cancel();
             keeps.await.unwrap();
+        });
+    }
+
+    /// A run settled over a launch that a member took back, and then flume's store holds
+    /// that launch and its end: one more run, and no second while nothing else comes.
+    /// Launches of other work bring none.
+    #[test]
+    fn a_settled_plan_and_what_flume_gains() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            let mut before = host(&kit, &world);
+            let launch = support::taken_back(&before, &[]).await;
+            let (mut quiet, _) = screen(pending());
+            follow(&mut before, None, &mut quiet).await.unwrap();
+            assert!(before.store.run().unwrap().settled().is_some());
+
+            let runs = Runs::of(&kit, &world);
+            let hosting = hosting(&kit, &runs, &Kept::default()).await;
+            let lead = hosting.lead(&local());
+            lead.keeps().await;
+            let mut known = Known::default();
+            hosting.looks(&local(), &mut known).await;
+            for number in 1..=10 {
+                let other = (number % 2 == 0).then(|| format!("lch-{number}"));
+                lead.hears_of(vec![(number, other)]);
+                hosting.looks(&local(), &mut known).await;
+            }
+            assert_eq!(runs.drives(), Vec::<String>::new());
+
+            // flume makes the place of the launch, and drops it.
+            world.makes("first", &launch, 1);
+            let _ = crate::flume::launches(&world, "local", 0).unwrap();
+            let last = {
+                let mut state = world.0.lock().unwrap();
+                state.end("change--first", "dropped", None);
+                i64::try_from(state.records.len()).unwrap()
+            };
+            lead.hears_of(vec![(last, Some(launch))]);
+            for _ in 0..10 {
+                hosting.looks(&local(), &mut known).await;
+            }
+            assert_eq!(runs.drives(), ["local"]);
+            let settled = before.store.run().unwrap().settled().unwrap();
+            assert_eq!(settled.flume, last);
+            lead.ends().await;
         });
     }
 }

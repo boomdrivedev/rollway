@@ -212,11 +212,16 @@ impl Read {
 }
 
 /// The state of Rollway's store in which nothing of the plan goes on before a new
-/// event: how many events its log holds, and the store, by the first of them.
+/// event: how many events its log holds, and the store, by the first of them. A
+/// later launch or end of the plan's in flume's store ends it too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     pub count: u64,
     pub store: String,
+    /// The number of the last event of flume's store that the run had read, or 0 in a
+    /// line of an earlier Rollway, which kept none.
+    #[serde(default)]
+    pub flume: i64,
 }
 
 /// What an agent does, as a line holds it.
@@ -1161,6 +1166,19 @@ mod tests {
         });
     }
 
+    /// What an earlier Rollway settled names no number of flume's.
+    #[test]
+    fn a_settled_value_of_an_earlier_rollway() {
+        let settled: Settled = serde_json::from_value(json!({"count": 3, "store": "a"})).unwrap();
+        assert_eq!((settled.count, settled.flume), (3, 0));
+        let written = serde_json::to_value(Settled {
+            flume: 9,
+            ..settled
+        })
+        .unwrap();
+        assert_eq!(written, json!({"count": 3, "store": "a", "flume": 9}));
+    }
+
     /// The same end leaves the file alone, and so does a run that died with its
     /// lines kept. One that settled further on in the store has another end.
     #[test]
@@ -1173,6 +1191,7 @@ mod tests {
                 lines.settles(Settled {
                     count: 14,
                     store: "first".into(),
+                    flume: 0,
                 });
                 lines.ends(done());
             });

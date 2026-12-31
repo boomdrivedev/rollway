@@ -1494,12 +1494,14 @@ impl StoreRead {
     }
 
     /// Has the run's file say beside its last value that nothing of the plan goes on
-    /// before the store holds another event than those that the run knows.
-    fn settles(&self, screen: &mut Screen) {
+    /// before the store holds another event than those that the run knows, or flume's
+    /// store another launch or end of the plan past `flume`, the last that it read.
+    fn settles(&self, screen: &mut Screen, flume: i64) {
         if let Some(lines) = &mut screen.lines {
             lines.settles(Settled {
                 count: self.count,
                 store: self.store.clone(),
+                flume,
             });
         }
     }
@@ -1701,7 +1703,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 if looked_again.len() == count {
                     let outcome = over(host, &made, &bolts);
                     if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
-                        store.settles(screen);
+                        store.settles(screen, cursor);
                     }
                     return outcome;
                 }
@@ -3606,8 +3608,6 @@ mod tests {
     use std::future::pending;
     use std::sync::{Arc, Mutex};
 
-    use rollway_rules::act::WorkType;
-    use rollway_rules::launch_id;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
@@ -5181,27 +5181,6 @@ mod tests {
         });
     }
 
-    /// The plan of `first`, and of each of `more`, once a member dropped `first`,
-    /// whose launch flume never confirmed. Gives that launch.
-    async fn taken_back(host: &Host, more: &[Value]) -> String {
-        let (bolt, first) = (id(0xb1), id(0xc1));
-        let mut units = vec![unit(&first, Some(&bolt), "first", &[])];
-        units.extend_from_slice(more);
-        approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-        run::scripts::starts(host, 1, "bolt/the-bolt").await;
-        let launch = launch_id("local", WorkType::Unit, &first, 1);
-        let work = json!({"type": "unit", "id": first});
-        let end = json!({
-            "work": work, "launch": launch, "outcome": "canceled",
-            "words": "Flume never confirmed the launch: it did not run",
-            "branch": null, "revision": null, "head": null, "seq": null, "at": support::NOW,
-        });
-        support::write(host, "v1.WorkAttemptFinished", end).await;
-        let removal = support::removal(host, work, json!(launch)).await;
-        host.store.write(&removal).await.unwrap();
-        launch
-    }
-
     const DROPPED: &str = "dropped   first  Flume made a place for its launch, which you took back, so the place is dropped\n";
 
     /// flume holds no place of a launch that a member took back, and then one at
@@ -5210,7 +5189,7 @@ mod tests {
     fn a_place_that_shows_at_the_second_look() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 2);
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, DROPPED);
@@ -5228,7 +5207,7 @@ mod tests {
         for why in ["the store is held", NOT_UP] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
-                taken_back(&host, &[]).await;
+                support::taken_back(&host, &[]).await;
                 world.0.lock().unwrap().unanswered = vec![("launches", 1..2, why)];
                 let (said, outcome) = followed(&mut host).await;
                 assert_eq!(said, format!("not read  flume's store  {why}\n"));
@@ -5245,7 +5224,7 @@ mod tests {
     fn a_place_that_flume_does_not_drop() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 1);
             let why = "the merge queue holds its branch";
             world.0.lock().unwrap().keeps = Some(why);
@@ -5265,7 +5244,7 @@ mod tests {
     fn a_landing_after_the_drop_is_said_once() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
+            let launch = support::taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
             world.makes("first", &launch, 1);
             let _ = crate::flume::launches(&world, "local", 0).unwrap();
             {
@@ -5451,6 +5430,11 @@ mod tests {
             assert!(!is_settled(&host).await);
             done(followed(&mut host).await.1);
             assert!(is_settled(&host).await);
+            // It read each record of flume's.
+            let settled = host.store.run().unwrap().settled().unwrap();
+            let records = world.0.lock().unwrap().records.len();
+            assert_eq!(settled.flume, i64::try_from(records).unwrap());
+            assert!(records > 0);
         });
     }
 

@@ -23,6 +23,7 @@ use tokio_util::sync::CancellationToken;
 use weir_bounded::span;
 
 use super::drive::{of_drive, Hosting, EVERY};
+use super::lead::Record;
 
 /// How long flume's resident has for each line, as flume's own clients give it.
 const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
@@ -233,18 +234,18 @@ impl News<'_> {
                 Ok(mut asked) => asked.answers(usize::MAX).await,
                 Err(failed) => Err(failed),
             };
-            let (last, refused) = match answer {
-                Ok(answer) => (last_of(&answer), Vec::new()),
-                Err(Failed::Refused(why)) => (None, vec![why]),
+            let (records, refused) = match answer {
+                Ok(answer) => (records_of(&answer, after), Vec::new()),
+                Err(Failed::Refused(why)) => (Vec::new(), vec![why]),
                 Err(failed) => return Err(failed),
             };
             is_whole &= refused.is_empty();
             let what = format!("{}: its launches from flume host", of_drive(&lead.drive));
             self.hosting.log.fails(&what, &refused);
-            let last = last.filter(|last| *last > after);
+            let last = records.iter().map(|(number, _)| *number).max();
             self.read_to.insert(drive.to_owned(), last.unwrap_or(after));
-            if last.is_some() {
-                lead.tells();
+            if !records.is_empty() {
+                lead.hears_of(records);
             }
         }
         self.hosting.log.fails(WHAT, &[]);
@@ -252,13 +253,15 @@ impl News<'_> {
     }
 }
 
-/// The greatest number of the records of `answer`, or none where it holds none.
-fn last_of(answer: &Value) -> Option<i64> {
-    let records = answer["launches"].as_array()?;
-    let numbers = records
-        .iter()
-        .filter_map(|record| record["number"].as_i64());
-    numbers.max()
+/// The number of each record of `answer` past `after`, with the id of its launch.
+/// Nothing else of a record is read.
+fn records_of(answer: &Value, after: i64) -> Vec<Record> {
+    let records = answer["launches"].as_array().into_iter().flatten();
+    let records = records.filter_map(|record| {
+        let launch = record["args"]["launch_id"].as_str();
+        Some((record["number"].as_i64()?, launch.map(str::to_owned)))
+    });
+    records.filter(|(number, _)| *number > after).collect()
 }
 
 #[cfg(test)]
