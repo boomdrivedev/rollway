@@ -4,9 +4,12 @@
 //! one holds no other. News brings a look and decides nothing
 //! (news-from-outside-wakes-a-tool-and-decides-nothing).
 //!
-//! A look reads Rollway's store alone, which the drive's [`Lead`] holds open, and asks
-//! no other tool. It reads the plan only where an event came since the last look, or
-//! where the tables count by another ledger.
+//! A look asks whether new work may start in the drive, since a drive that joins a
+//! cloud finishes its work under way alone. It then reads Rollway's store, which the
+//! drive's [`Lead`] holds open. It reads the plan only where an event came since the last
+//! look, where the tables count by another ledger, or where that answer changed, which no
+//! event tells. It asks no other tool
+//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 
 use std::collections::BTreeSet;
 use std::future::pending;
@@ -100,6 +103,7 @@ struct Found {
     has_work: bool,
     count: u64,
     yes: Yes,
+    /// The plan, with what was said of new work at the read, by which `has_work` holds.
     standing: Arc<Standing>,
     /// Each launch that a start in the plan names.
     launches: Arc<BTreeSet<String>>,
@@ -191,8 +195,14 @@ impl Known {
     }
 }
 
-/// What a look read beside the drive's store.
-enum Beside {
+/// What a look read beside the drive's store, and what was said of new work then.
+struct Beside {
+    new_work: NewWork,
+    read: Result<Aside, String>,
+}
+
+/// What lies beside the drive's store.
+enum Aside {
     /// What it found with no word of the store.
     Found(Look),
     /// The store decides. Its last run settled at this state of it.
@@ -342,15 +352,22 @@ impl Hosting {
         // An event that enters while it reads brings one look more.
         known.heard.marks(&self.lead(drive)).await;
         let (stores, of) = (self.stores.clone(), drive.clone());
+        let new_work = self.new_work.clone();
         let beside = self
             .tasks
-            .core_caught(move |halt| look_beside(&stores(&of, halt)));
-        let beside = beside.await.map_err(|panicked| panicked.to_string());
-        let looked = match beside.flatten() {
-            Ok(Beside::Found(look)) => Ok(look),
-            // The lead said why it holds no store.
-            Ok(Beside::Store(settled)) => self.read(drive, known, settled).await?,
-            Err(why) => Err(why),
+            .core_caught(move |halt| look_beside(&stores(&of, halt), &new_work));
+        let looked = match beside.await {
+            Ok(Beside { new_work, read }) => {
+                // Also where the store is not read now.
+                known.hears(&new_work);
+                match read {
+                    Ok(Aside::Found(look)) => Ok(look),
+                    // The lead said why it holds no store.
+                    Ok(Aside::Store(settled)) => self.read(drive, known, settled, new_work).await?,
+                    Err(why) => Err(why),
+                }
+            }
+            Err(panicked) => Err(panicked.to_string()),
         };
         // What a stop cut off is no failure of the drive.
         if self.tasks.token().is_cancelled() {
@@ -364,16 +381,21 @@ impl Hosting {
 
     /// What the store of `drive` says is due, whose last run settled at `settled`, or
     /// none where the resident does not hold the store now. It reads the plan only where
-    /// the store changed since the last time.
+    /// the store or `new_work`, whether new work may start, changed since the last time.
     async fn read(
         &self,
         drive: &DriveId,
         known: &mut Known,
         settled: Option<Settled>,
+        new_work: NewWork,
     ) -> Option<Result<Look, String>> {
         let last = known.found.take();
+        let held = new_work != NewWork::Starts;
         let lead = self.lead(drive);
-        let found = match lead.reads(move |reading| found_in(reading, last)).await? {
+        let found = match lead
+            .reads(move |reading| found_in(reading, last, new_work))
+            .await?
+        {
             Ok(found) => found,
             Err(why) => return Some(Err(why)),
         };
@@ -387,7 +409,8 @@ impl Hosting {
         let has_news = settled
             .as_ref()
             .is_some_and(|settled| known.flume > settled.flume);
-        let is_settled = settled.is_some_and(|settled| settled.count == found.count);
+        let is_settled =
+            settled.is_some_and(|settled| settled.count == found.count && settled.held == held);
         let look = if has_news || (found.has_work && !is_settled) {
             Look::Due(found.yes.clone())
         } else {
@@ -491,32 +514,51 @@ fn how_it_ended(ended: &Ended) -> Option<String> {
     })
 }
 
-/// Looks at what lies beside the store of the drive of `store`.
-fn look_beside(store: &DriveStore) -> Result<Beside, String> {
+/// Looks at what lies beside the store of the drive of `store`, and asks `new_work`
+/// whether new work may start there.
+fn look_beside(store: &DriveStore, new_work: &AskNewWork) -> Beside {
+    Beside {
+        // The broker of a drive with the cloud starts its work.
+        new_work: match store.syncing() {
+            Some(_) => NewWork::Starts,
+            None => new_work(store.drive()),
+        },
+        read: aside(store),
+    }
+}
+
+/// What lies beside the store of the drive of `store`.
+fn aside(store: &DriveStore) -> Result<Aside, String> {
     if store.syncing().is_some() {
-        return Ok(Beside::Found(Look::Rests));
+        return Ok(Aside::Found(Look::Rests));
     }
     let folder = store.run()?;
     if folder.is_held() {
-        return Ok(Beside::Found(Look::Held));
+        return Ok(Aside::Found(Look::Held));
     }
     if !store.is_there() {
-        return Ok(Beside::Found(Look::Rests));
+        return Ok(Aside::Found(Look::Rests));
     }
-    Ok(Beside::Store(folder.settled()))
+    Ok(Aside::Store(folder.settled()))
 }
 
-/// Reads what a run would take further, or gives `last`, what the last look found,
-/// where the store stands as it did then.
-fn found_in(reading: &Reading<'_>, last: Option<Found>) -> Result<Found, String> {
+/// Reads what a run would take further by `new_work`, or gives `last`, what the last look
+/// found, where the store and that answer stand as they did then.
+fn found_in(
+    reading: &Reading<'_>,
+    last: Option<Found>,
+    new_work: NewWork,
+) -> Result<Found, String> {
     let at = Stood {
         last: reading.last()?,
         ledger: reading.ledger().named(),
     };
-    if let Some(found) = last.filter(|found| found.at == at) {
+    if let Some(found) = last.filter(|found| found.at == at && found.standing.new_work == new_work)
+    {
         return Ok(found);
     }
-    let standing = reading.standing()?;
+    let mut standing = reading.standing()?;
+    standing.new_work = new_work;
     let runs = reading.runs()?;
     let places = runs.places(&standing);
     let started = runs.started.values().chain(runs.bolts.values());
