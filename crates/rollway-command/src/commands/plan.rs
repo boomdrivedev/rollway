@@ -487,6 +487,7 @@ mod tests {
     use crate::commands::follow::{Change, Hold, What};
     use crate::commands::printed;
     use crate::commands::record::Asks;
+    use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::show::show;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
 
@@ -1060,6 +1061,31 @@ mod tests {
                 assert_eq!(first(&mut host).await, merge());
             });
         }
+    }
+
+    /// A bolt that came back once its unit had merged waits for a member's answer
+    /// and for no run.
+    #[test]
+    fn nothing_runs_a_bolt_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(World::default());
+            let (bolt, only) = (id(0xb1), id(0xc1));
+            let units = [unit(&only, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            starts_bolt(&host, 1, 1).await;
+            support::merges(&host, &only).await;
+            let merge = (nothing("1 bolt waits"), idle([0, 0, 1]));
+            assert_eq!(first(&mut host).await, merge);
+            let ended = json!({
+                "work": {"type": "bolt", "id": bolt}, "launch": launch_of_bolt(1, 1),
+                "outcome": "dropped", "words": null, "branch": null, "revision": null,
+                "head": null, "seq": 22, "at": AT,
+            });
+            support::write(&host, "v1.WorkAttemptFinished", ended).await;
+            let none = (String::new(), idle([0, 0, 0]));
+            assert_eq!(first(&mut host).await, none);
+        });
     }
 
     /// A unit whose approval does not count: a run would not start it, so the

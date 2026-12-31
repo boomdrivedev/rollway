@@ -8,7 +8,7 @@
 //! A run that dies says nothing, so the moment is the last at which its
 //! lock was seen in use.
 
-use rollway_rules::{turns, Bolt, Policy, Standing, UnitState};
+use rollway_rules::{for_a_run, Standing};
 use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
@@ -42,21 +42,14 @@ impl Idle {
         let folder = host.store.run().ok();
         let at_work = folder.as_ref().is_some_and(|folder| folder.is_held());
         let last = folder.filter(|_| !at_work);
-        let plan = &standing.plan;
-        let is_merged_next = |bolt: &&Bolt| {
-            let is_let_through = bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty();
-            bolt.is_open() && plan.has_ended_units(&bolt.bolt) && is_let_through
-        };
-        let with_turn = turns(standing).into_iter();
-        let started = plan.units.iter();
+        // These three turn on no place: any approval of a manual bolt counts.
+        let left = for_a_run(standing, &[]);
         Some(Idle {
             at_work,
             since: last.and_then(|folder| folder.last_held()),
-            with_turn: with_turn.count(),
-            started: started
-                .filter(|unit| unit.state == UnitState::Started)
-                .count(),
-            merges: plan.bolts.iter().filter(is_merged_next).count(),
+            with_turn: left.with_turn,
+            started: left.started,
+            merges: left.merges,
         })
     }
 

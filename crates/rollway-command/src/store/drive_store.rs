@@ -43,7 +43,9 @@ use base64::Engine as _;
 use livestore_schema::Event as _;
 use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
-use rollway_rules::{judge, Act, Bolt, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{
+    judge, Act, Bolt, BoltPlace, BoltStage, Refusal, Standing, UnitState, Unreadable,
+};
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -195,6 +197,34 @@ fn started(
 }
 
 impl Runs {
+    /// The place of each open bolt of `standing` as the store alone knows it: one
+    /// stands where the store holds that the launch of the bolt's start made its
+    /// branch, and its merge is asked for where the newest ask is not taken back.
+    /// The store holds no head of a branch, so the head is taken to be the commit
+    /// of the bolt's newest approval, which only a run can judge.
+    pub fn places(&self, standing: &Standing) -> Vec<BoltPlace> {
+        let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
+        let made = open.filter(|bolt| {
+            let launch = self.bolts.get(&bolt.bolt);
+            let launch = launch.and_then(|started| started.launch.as_ref());
+            launch.is_some_and(|launch| self.branches.contains(launch))
+        });
+        let places = made.map(|bolt| {
+            let ask = self.merge_asks.get(&bolt.bolt);
+            let newest = bolt.approvals.last();
+            BoltPlace {
+                bolt: bolt.bolt.clone(),
+                stage: if ask.is_some_and(|ask| !ask.is_canceled) {
+                    BoltStage::MergeRequested
+                } else {
+                    BoltStage::BranchCreated
+                },
+                head_commit: newest.map(|approval| approval.artifact.clone()),
+            }
+        });
+        places.collect()
+    }
+
     /// What the store holds of the units and the bolts that `standing` holds
     /// started, and of no other; why where it holds nothing of one of them.
     fn of(mut self, standing: &Standing) -> Result<Runs, String> {
@@ -1899,6 +1929,92 @@ mod tests {
             let id = "hst-21fe31dfa154a261626bf854046fd227".to_owned();
             assert_eq!(store(accounts).host_id(), Ok(Some(id)));
         });
+    }
+
+    /// What the store alone knows of a bolt's place at each stage of the bolt.
+    #[test]
+    fn the_places_of_the_bolts_by_the_store_alone() {
+        let ask = |is_canceled| MergeAsk {
+            number: 1,
+            head: Some("c1".to_owned()),
+            is_canceled,
+        };
+        let approved = json!({"policy": "manual", "approvals": [
+            {"artifact": "c1", "approver": "someone"},
+            {"artifact": "c2", "approver": "someone"},
+        ]});
+        let (made, asked) = (BoltStage::BranchCreated, BoltStage::MergeRequested);
+        let cases = [
+            ("not started", json!({}), false, false, None, None),
+            ("asked of flume", json!({}), true, false, None, None),
+            ("made", json!({}), true, true, None, Some((made, None))),
+            (
+                "approved",
+                approved,
+                true,
+                true,
+                None,
+                Some((made, Some("c2"))),
+            ),
+            (
+                "its merge asked for",
+                json!({}),
+                true,
+                true,
+                Some(ask(false)),
+                Some((asked, None)),
+            ),
+            (
+                "its ask taken back",
+                json!({}),
+                true,
+                true,
+                Some(ask(true)),
+                Some((made, None)),
+            ),
+            // The store holds no start of it then, and the branch still.
+            (
+                "back",
+                json!({"came_back": true}),
+                false,
+                true,
+                Some(ask(false)),
+                None,
+            ),
+            (
+                "closed",
+                json!({"state": "closed"}),
+                true,
+                true,
+                Some(ask(false)),
+                None,
+            ),
+        ];
+        for (what, more, is_started, is_made, ask, expected) in cases {
+            let mut bolt = json!({
+                "bolt": id(0xb1), "repository": ROLLWAY, "name": "one", "goal": "One.",
+                "state": "open",
+            });
+            let fields = bolt.as_object_mut().unwrap();
+            fields.extend(more.as_object().unwrap().clone());
+            let standing =
+                json!({"plan": {"bolts": [bolt], "units": [], "lines": {}}, "proposals": []});
+            let standing = serde_json::from_value(standing).unwrap();
+            let start = started(Some("lch-1".into()), None, Some("main".into())).unwrap();
+            let runs = Runs {
+                bolts: is_started.then(|| (id(0xb1), start)).into_iter().collect(),
+                branches: is_made.then(|| "lch-1".to_owned()).into_iter().collect(),
+                merge_asks: ask.map(|ask| (id(0xb1), ask)).into_iter().collect(),
+                ..Runs::default()
+            };
+            let expected = expected.map(|(stage, head)| BoltPlace {
+                bolt: id(0xb1),
+                stage,
+                head_commit: head.map(str::to_owned),
+            });
+            let places = runs.places(&standing);
+            assert_eq!(places, Vec::from_iter(expected), "{what}");
+        }
     }
 
     fn given() -> Arc<dyn Ledger> {
