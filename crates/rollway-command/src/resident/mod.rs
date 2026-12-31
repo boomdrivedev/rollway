@@ -4,7 +4,9 @@
 //! On each drive with no cloud it starts the drive's run as its child where
 //! something is due and nothing runs it, as after a restart of the computer.
 
+pub mod drive;
 pub mod lock;
+pub mod log;
 
 /// The resident's name in its log and its refusals.
 const NAME: &str = "rollway host";

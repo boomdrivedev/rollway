@@ -171,10 +171,16 @@ impl OnHost {
     /// timber beside Rollway's state folder `state`: its socket lies in the
     /// folder that holds the state of each tool.
     pub fn beside(state: Option<&Path>) -> OnHost {
+        let run = Programs::new(state.map(Path::to_path_buf));
+        OnHost::by(state, Box::new(run))
+    }
+
+    /// The same, whose command `run` runs.
+    pub fn by(state: Option<&Path>, run: Box<dyn Run>) -> OnHost {
         let tools = state.and_then(Path::parent);
         OnHost {
             socket: tools.map(|tools| tools.join(SOCKET)),
-            run: Box::new(Programs::new(state.map(Path::to_path_buf))),
+            run,
         }
     }
 }

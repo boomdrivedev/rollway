@@ -53,6 +53,7 @@ use tokio::sync::OnceCell;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use weir_bounded::Halt;
 use weir_resident::check;
 use weir_resident::health::{CaughtUp, SyncHealth};
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
@@ -69,6 +70,7 @@ use crate::events::{v1, Event};
 use crate::heads;
 use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
 use crate::not_judged;
+use crate::programs::{HaltedBy, Programs};
 use crate::sign::PublicKey;
 use crate::timber::{HeldHead, OnHost, StoreHead};
 
@@ -463,6 +465,12 @@ pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
 /// Starts the process that gives timber the store's newest head
 /// ([`crate::heads`]), and waits for nothing of it.
 pub type Gives = Arc<dyn Fn() + Send + Sync>;
+
+/// The file of a store's log in the store's folder.
+const EVENT_LOG: &str = "eventlog.db";
+
+/// How long a look of the resident waits for another holder of the store.
+const HELD_FOR_A_LOOK: Duration = Duration::from_secs(5);
 
 /// Gives the moment, by which a write judges how old the ledger's last head is.
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
@@ -1206,6 +1214,24 @@ impl DriveStore {
         store.naming(named)
     }
 
+    /// The store of `drive` on this host, as [`DriveStore::of_host`] gives it, for
+    /// one call of the resident: each wait on timber's command ends at `halt`, and an
+    /// opening waits [`HELD_FOR_A_LOOK`] at most for another holder, since the next
+    /// look opens it again.
+    pub fn of_resident(drive: DriveId, build: Build, halt: &Halt) -> DriveStore {
+        let store = DriveStore::of_vars(drive, build, |name| {
+            std::env::var_os(name).map(PathBuf::from)
+        });
+        let state = store.state().map(Path::to_path_buf);
+        let run = HaltedBy {
+            run: Programs::new(state.clone()),
+            halt: halt.clone(),
+        };
+        let timber = Arc::new(OnHost::by(state.as_deref(), Box::new(run)));
+        let ledger = Source::of_accounts(store.accounts.clone(), timber);
+        DriveStore { ledger, ..store }.waiting(HELD_FOR_A_LOOK, PUSH_FOR)
+    }
+
     /// The store of `drive` on the host whose variables `var` gives, as
     /// [`DriveStore::of_host`] says.
     fn of_vars(drive: DriveId, build: Build, var: impl Fn(&str) -> Option<PathBuf>) -> DriveStore {
@@ -1522,6 +1548,13 @@ impl DriveStore {
         let folders = self.folders.as_ref();
         let is_made = folders.is_ok_and(|folders| self.folder_of(folders).exists());
         is_made || self.syncing().is_some()
+    }
+
+    /// The file of the store's log, which each event changes and no read does, or none
+    /// where Rollway's folders are unknown.
+    pub fn log_file(&self) -> Option<PathBuf> {
+        let folders = self.folders.as_ref().ok()?;
+        Some(self.folder_of(folders).join(EVENT_LOG))
     }
 
     /// The store's folder in the one of `folders` that holds it, else in the
