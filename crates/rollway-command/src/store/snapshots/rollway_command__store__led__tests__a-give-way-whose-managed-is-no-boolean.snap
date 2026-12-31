@@ -1,0 +1,10 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the field `managed` of the ask `give_way` is neither true nor false"
+  }
+}

@@ -8,13 +8,16 @@
 //! the person's key sign, and writes them in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
-//! approval does ([`super::watch`]): it starts the drive's run in the
-//! background, which launches the unit, and follows the run's lines; on a
-//! drive with the cloud the broker launches it.
+//! approval does ([`super::watch`]): the resident hears of the yes and starts
+//! the drive's run, which launches the unit, and the command shows the run's
+//! lines; on a drive with the cloud the broker launches it.
 //!
 //! flume alone knows the kinds, so the kind goes to it as it was typed. A
 //! kind that flume says lands nothing is refused before anybody signs
 //! ([`super::lands`]).
+//!
+//! While the drive joins a cloud, or where nobody can say whether it does, a person's
+//! start is refused before anything is read or signed, since nothing new starts then.
 //!
 //! In a session with a place, an agent's, the same words are only proposed as
 //! a draft of them is, so they join the proposal that waits for the repository
@@ -39,6 +42,7 @@ use super::{
     Outcome, Refused, PLAN,
 };
 use crate::events::v1;
+use crate::new_work;
 use crate::pages;
 use crate::sheet::{ledger_page, BY_ITSELF};
 use crate::sign;
@@ -110,6 +114,11 @@ pub async fn start(
             "the words are empty: say what the unit does".to_owned(),
         ));
     }
+    if *session == Session::Person {
+        if let Some(why) = new_work::refusal(&host.new_work()) {
+            return Err(Refused::Words(why));
+        }
+    }
     let (head, columns, of_ledger) = host
         .store
         .reading_to_sign(|reading| {
@@ -173,6 +182,10 @@ pub async fn start(
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
     // Read for the plan after the yes, which holds the unit that it starts.
     let known = amendments::known(host, &yes.after).await?;
+    // The join can have begun since the start was asked for.
+    if let Some(why) = new_work::refusal(&known.standing.new_work) {
+        return Err(Refused::Words(why));
+    }
     let (before, after) = (known.given_to(standing), &known.standing);
     let starts = Starts::of(host, (&before, after), Some(&proposal));
     let ledger_page = ledger_page(&of_ledger);
@@ -312,12 +325,12 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use rollway_rules::{Rule, Unit, UnitState};
+    use rollway_rules::{NewWork, Rule, Unit, UnitState};
     use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
 
-    use super::super::follow::follow_for;
+    use super::super::follow::follow_for_host;
     use super::super::follow::world::{screen, works, Step, World};
     use super::*;
     use crate::commands::printed;
@@ -371,42 +384,31 @@ mod tests {
         }
     }
 
-    /// The yes that `host` starts its run for, once it does.
-    fn begins(host: &mut Host) -> Rc<Cell<Option<i64>>> {
-        let begun = Rc::new(Cell::new(None));
-        let kept = Rc::clone(&begun);
-        host.begin = Box::new(move |yes| {
-            kept.set(Some(yes));
-            Ok(())
-        });
-        begun
-    }
-
-    /// The run in the background of the yes `yes`, over the store of `kit`
-    /// and the flume `world`, until `stop` ends.
-    async fn runs(kit: &Kit, world: &World, yes: i64, stop: impl Future<Output = ()> + 'static) {
+    /// The run that the resident starts, over the store of `kit` and the flume `world`,
+    /// until `stop` ends.
+    async fn runs(kit: &Kit, world: &World, stop: impl Future<Output = ()> + 'static) {
         let mut host = support::host(kit, "");
         host.run = Box::new(world.clone());
         let (mut quiet, _) = screen(stop);
         // Its window says how it ended.
-        let _ = follow_for(&mut host, None, yes, &mut quiet).await;
+        let _ = follow_for_host(&mut host, None, &mut quiet).await;
     }
 
     /// Starts `starting` as a person, who stops the watching at its first
-    /// look, and gives the outcome. The run that it started makes its first
-    /// pass over the flume `world`.
+    /// look, and gives the outcome. The resident's run makes its first pass over
+    /// the flume `world` once the command looked for the resident.
     async fn started(kit: &Kit, world: &World, host: &mut Host, starting: &Starting) -> Outcome {
-        let begun = begins(host);
+        let looks = support::wakes(host, true);
         let (mut screen, _) = screen(async {});
         let outcome = start(host, &Session::Person, starting, &mut screen).await;
-        if let Some(yes) = begun.get() {
-            runs(kit, world, yes, async {}).await;
+        if looks.get() > 0 {
+            runs(kit, world, async {}).await;
         }
         outcome
     }
 
     /// Starts `starting` as a person who follows it to its end, beside the
-    /// run that it started, and gives each answer that was said, with the
+    /// resident's run, and gives each answer that was said, with the
     /// outcome.
     async fn followed(
         kit: &Kit,
@@ -414,12 +416,12 @@ mod tests {
         host: &mut Host,
         starting: &Starting,
     ) -> (Vec<Answer>, Outcome) {
-        let begun = begins(host);
+        let looks = support::wakes(host, true);
         let (mut screen, told) = screen(pending());
         let run = async {
             loop {
-                if let Some(yes) = begun.get() {
-                    runs(kit, world, yes, pending()).await;
+                if looks.get() > 0 {
+                    runs(kit, world, pending()).await;
                     return pending::<()>().await;
                 }
                 tokio::time::sleep(Duration::from_secs(1)).await;
@@ -448,6 +450,82 @@ mod tests {
         let launch = world.calls("launch").pop().unwrap();
         let at = launch.iter().position(|each| each == option)?;
         Some(launch[at + 1].clone())
+    }
+
+    /// A person's start on a drive that joins a cloud is refused before the store is read,
+    /// which makes none, and before a key is asked, which the host of a test fails at.
+    #[test]
+    fn joining_refuses_a_persons_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (new_work, words) in [
+                (
+                    support::joining(),
+                    "This drive is joining a cloud. New work starts there.",
+                ),
+                (
+                    support::not_known(),
+                    "It is not known whether this drive is joining a cloud, so nothing new \
+                     starts: host.toml does not read.",
+                ),
+            ] {
+                support::new_work(&mut host, new_work);
+                let (mut screen, told) = screen(pending());
+                let starting = starting(&kit, "flume/chore", WORDS);
+                let outcome = start(&mut host, &Session::Person, &starting, &mut screen).await;
+                let text = printed(&outcome, false);
+                assert_eq!(text.exit, 1);
+                assert_eq!(flat(&text.stderr), format!("rollway: refused: {words}"));
+                let as_json = printed(&outcome, true);
+                assert_eq!(as_json.exit, 1);
+                let json: Value = serde_json::from_str(&as_json.stdout()).unwrap();
+                let error = json!({"kind": "failed", "message": words, "next": []});
+                assert_eq!(json, json!({ "error": error }));
+                assert!(told.lock().unwrap().is_empty());
+                assert!(!host.store.is_there());
+            }
+        });
+    }
+
+    /// A join that begins once the start is asked for refuses it too, before the key signs.
+    #[test]
+    fn joining_that_begins_during_a_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, keys) = host(&kit);
+            let asked = Mutex::new(false);
+            host.new_work =
+                Arc::new(
+                    move |_| match std::mem::replace(&mut *asked.lock().unwrap(), true) {
+                        false => NewWork::Starts,
+                        true => support::joining(),
+                    },
+                );
+            let (mut screen, _) = screen(pending());
+            let starting = starting(&kit, "flume/chore", WORDS);
+            let outcome = start(&mut host, &Session::Person, &starting, &mut screen).await;
+            let Err(Refused::Words(why)) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert!(why.starts_with("This drive is joining a cloud."), "{why}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// A proposal starts nothing, so an agent's start is taken during a join.
+    #[test]
+    fn joining_lets_a_session_with_a_place_propose() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            support::new_work(&mut host, support::joining());
+            let session = Session::Place(Some(PLACE.to_owned()));
+            let (mut screen, _) = screen(pending());
+            let starting = starting(&kit, "flume/chore", WORDS);
+            let outcome = start(&mut host, &session, &starting, &mut screen).await;
+            assert!(outcome.unwrap().text().contains("It needs approval"));
+            assert_eq!(support::logged(&kit).await, PROPOSED);
+            assert!(world.calls("launch").is_empty());
+        });
     }
 
     #[test]
@@ -844,7 +922,7 @@ mod tests {
     fn a_start_names_the_earlier_unit_that_it_starts() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, keys) = host(&kit);
-            host.begin = Box::new(|_| Err("no program".to_owned()));
+            support::wakes(&mut host, false);
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "sweep-up")]).await;
             let starting = starting(&kit, "chore", WORDS);
             let (mut screen, _) = screen(pending());
@@ -859,27 +937,48 @@ mod tests {
         });
     }
 
-    /// A run that does not start: the yes stands, and the command says why
-    /// nothing started and gives the command that starts it.
+    /// No resident answers, or one does whose run does not begin: the yes stands, and the
+    /// command exits 0, says so and gives the command that starts the resident or that
+    /// shows its run.
     #[test]
     fn a_run_that_does_not_start() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world, _) = host(&kit);
-            host.begin = Box::new(|_| Err("no program".to_owned()));
-            let starting = starting(&kit, "chore", WORDS);
-            let (mut screen, told) = screen(pending());
-            let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
-            let answer = answer.unwrap();
-            let end = "Nothing started: no program.\nStart it: rollway run --follow\n";
-            assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
-            assert!(answer.text().ends_with(&flat(end)), "{}", answer.text());
-            assert_eq!(answer.json["not_begun"], "no program");
-            assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
-            assert_eq!(told.lock().unwrap().len(), 0);
-            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
-            let units = units(&host).await;
-            assert_eq!(units[0].state, UnitState::Queued);
-        });
+        for (answers, why, end, next) in [
+            (
+                false,
+                "no rollway host runs",
+                "Nothing started: no rollway host runs. Start it: rollway host",
+                "rollway host",
+            ),
+            (
+                true,
+                "no run has said yet that it read the approval",
+                "No run has said yet that it read it. See it: rollway run --follow",
+                "rollway run --follow",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world, _) = host(&kit);
+                support::wakes(&mut host, answers);
+                let _resident = match answers {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let starting = starting(&kit, "chore", WORDS);
+                let (mut screen, told) = screen(pending());
+                let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
+                assert_eq!(printed(&answer, false).exit, 0);
+                let answer = answer.unwrap();
+                assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
+                assert!(answer.text().ends_with(end), "{}", answer.text());
+                assert_eq!(answer.json["not_begun"], why);
+                assert_eq!(answer.json["next"], json!([next]));
+                // The window says the signed start before it waits for the run.
+                assert_eq!(told.lock().unwrap().len(), usize::from(answers));
+                assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+                let units = units(&host).await;
+                assert_eq!(units[0].state, UnitState::Queued);
+            });
+        }
     }
 
     /// A cloud that takes the start: the command says that the cloud starts it,

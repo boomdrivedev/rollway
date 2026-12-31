@@ -41,12 +41,14 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, flume_command, waits, Change, Followed, Hold, Told, What, SILENT};
+use super::follow::{
+    as_going_on, changes, flume_command, waits, Change, Followed, Hold, Told, What, SILENT,
+};
 use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
 use super::run::{words_of, Clones};
-use super::{command_on, moment, next_command, Host, FOLLOW, RUN, STATUS};
+use super::{command_on, goes_on, moment, next_command, Host, RUN, STATUS};
 use crate::background::Folder;
 use crate::commits;
 use crate::events::v1::UnitAmendment;
@@ -821,8 +823,9 @@ impl Bolts {
         );
         if self.looked.is_none() {
             return is_left.then(|| {
-                let follow = next_command(host, FOLLOW);
-                format!("{words}; the next pass looks again, and where it lasts, this says what to do: {follow}")
+                let otherwise =
+                    "the next pass looks again, and where it lasts, this says what to do: ";
+                format!("{words}; {}", goes_on(host, otherwise))
             });
         }
         let now = Instant::now();
@@ -1195,8 +1198,11 @@ pub(super) async fn after_refusal(host: &Host, bolt: &Bolt, taken: &TakenBack) -
             next_command(host, STATUS)
         ),
         Some(BoltState::Open) => format!(
-            "the ask for it was taken back, so the bolt stays in the plan and does not land by that ask; a run asks for it again once it is due, and where none is at work: {}",
-            next_command(host, FOLLOW)
+            "the ask for it was taken back, so the bolt stays in the plan and does not land by that ask; {}",
+            goes_on(
+                host,
+                "a run asks for it again once it is due, and where none is at work: "
+            )
         ),
         Some(BoltState::Dropped) | None => {
             "the ask for it was taken back, and the bolt is out of the plan already, so nothing asks for it again".to_owned()
@@ -1463,6 +1469,44 @@ impl Unanswered {
         Some(stands)
     }
 
+    /// Whether a follow is at work on the drive. A single pass holds the lock too,
+    /// and has no stage started again.
+    fn is_followed(&self) -> bool {
+        let folder = self.folder.as_ref();
+        folder.is_some_and(|folder| folder.is_held() && folder.is_amid_a_run())
+    }
+
+    /// Whether `place`, that of `unit`, goes on by itself: a stop cut its stage
+    /// off, and the follow at work has flume start that again. It does not once
+    /// that follow said that this very question waits for the person
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    fn goes_on(&mut self, unit: &Followed, place: &Place) -> bool {
+        let Some(question) = place.cut_off() else {
+            return false;
+        };
+        let (repository, name) = (&unit.repository, &unit.name);
+        self.is_followed() && !self.known().waits_since(repository, name, question.since)
+    }
+
+    /// `place`, that of `unit`, as a person reads it: one that goes on by
+    /// itself waits for nobody.
+    fn as_read(&mut self, unit: &Followed, place: Place) -> Place {
+        if self.goes_on(unit, &place) {
+            as_going_on(place)
+        } else {
+            place
+        }
+    }
+
+    /// Whether `unit`, of whose place flume gives the line `line` alone, goes
+    /// on by itself: the follow at work said so last, and the line, which does
+    /// not say what cut a stage off, names no hold and no question since.
+    fn still_goes_on(&mut self, unit: &Followed, line: &flume::Line) -> bool {
+        let is_another = line.is_held() || line.is_question();
+        let (repository, name) = (&unit.repository, &unit.name);
+        !is_another && self.is_followed() && self.known().goes_on(repository, name)
+    }
+
     /// Whether flume was slow with a read.
     pub(super) fn is_any(&self) -> bool {
         self.line || self.status
@@ -1530,7 +1574,8 @@ pub(super) fn drops_place(
 /// The place's one line says whether it can wait for a person. Its whole
 /// status, which gives the words, is asked only then. Where flume does not
 /// give them in time, and the line says that the place waits, the last words
-/// known of it stand, or else the line's own.
+/// known of it stand, or else the line's own. A place whose stage a stop cut
+/// off is at work while a follow has flume start that again.
 fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> Option<Stands> {
     let reads = Some(unit.flume("status", ""));
     if unanswered.line {
@@ -1553,10 +1598,11 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
     if !unanswered.status {
         match flume::status(run, folder, place) {
             Ok(Some(place)) => {
+                let place = unanswered.as_read(unit, place);
                 return Some(Stands {
                     said: waits(unit, &place).into_iter().collect(),
                     ..Stands::of(unit, &place)
-                })
+                });
             }
             Ok(None) => return Some(Stands::default()),
             Err(why) if flume::is_slow(&why) => unanswered.status = true,
@@ -1565,6 +1611,9 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
     }
     if !line.waits() {
         return None;
+    }
+    if unanswered.still_goes_on(unit, &line) {
+        return Some(Stands::default());
     }
     let last = unanswered.last(&unit.repository, &unit.name, reads.clone());
     let last = last.filter(|last| last.hold.is_some() == line.is_held());
@@ -1636,6 +1685,7 @@ pub(super) fn merge_stands(
             return Some(Stands::unsaid(change));
         }
     };
+    let place = unanswered.as_read(&unit, place);
     let mut stands = Stands::of(&unit, &place);
     stands.said = changes(&mut Told::default(), &unit, &place, &[], (host.clock)());
     for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {
@@ -1961,5 +2011,40 @@ mod tests {
         assert_eq!(cancel(Some(ask(1, false)), &[(1, "queued")]), Some(1));
         assert_eq!(cancel(Some(ask(1, true)), &[(1, "queued")]), None);
         assert_eq!(cancel(Some(ask(1, true)), &[(2, "queued")]), Some(2));
+    }
+
+    /// A bolt whose head nothing names yet, and one whose ask was taken back for a drop
+    /// that is refused, say what looks again: a resident that the person starts, or the one that runs.
+    #[test]
+    fn a_bolt_that_waits_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let made = [support::made_bolt(&support::id(0xb1), "the-bolt")];
+            support::approved(&host, support::id(0xa1), &made, &[]).await;
+            let bolt = host.store.read().await.unwrap().0.plan.bolts[0].clone();
+            let itself = "Rollway goes on with it by itself. See it: rollway run --follow";
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let passes = Bolts::default().may_pass(&host, &bolt, "4e1f0a2", true);
+                let expected = if is_kept {
+                    format!("so its merge is not asked for; {itself}")
+                } else {
+                    "so its merge is not asked for; the next pass looks again, and where it lasts, this says what to do: rollway host".to_owned()
+                };
+                let passes = passes.unwrap();
+                assert!(passes.ends_with(&expected), "{passes}");
+
+                let refused = after_refusal(&host, &bolt, &TakenBack::InTime).await;
+                let expected = if is_kept {
+                    format!("does not land by that ask; {itself}")
+                } else {
+                    "does not land by that ask; a run asks for it again once it is due, and where none is at work: rollway host".to_owned()
+                };
+                assert!(refused.ends_with(&expected), "{refused}");
+            }
+        });
     }
 }

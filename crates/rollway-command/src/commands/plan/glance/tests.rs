@@ -60,6 +60,8 @@ impl Made {
             over: &self.over,
             is_slow: self.is_slow,
             idle: self.idle.clone(),
+            held_back: None,
+            joins: None,
             is_cloud: false,
             on_drive,
         })
@@ -502,9 +504,10 @@ fn what_waits_has_one_command_each() {
     };
     let of = |words: &str, command: &str| (words.to_owned(), format!("{command} --drive d1"));
     let expected = [
-        of(
-            "Nothing runs on this drive, and 2 units wait for it",
-            "rollway run --follow",
+        // The resident goes on with each drive, so its command names none.
+        (
+            "Nothing runs on this drive, and 2 units wait for it".to_owned(),
+            "rollway host".to_owned(),
         ),
         of("Build this unit?", "rollway approve"),
         of(
@@ -877,7 +880,7 @@ async fn of_two(kit: &Kit, first: Value, second: Value) -> crate::commands::Answ
 /// What waits for the person where of [`of_two`] the second alone asks them:
 /// its question, and that nothing runs the work.
 const SECOND_ASKS: &str = "waits for you 2 wait on you \
-                           Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                           Nothing runs on this drive, and 2 units wait for it rollway host \
                            An agent asks a question rollway show second rollway";
 
 /// The status of a place whose agent asks `words` of `role`, or of nobody.

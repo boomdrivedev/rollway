@@ -33,9 +33,11 @@ signer = "forge"
 runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 setup = "proto"
 
-# While nobody uses Rollway, a merge checks format, lint, types and specs, and
-# the tests, tagged check-fast alone, run by hand. The two modules' tasks alone
-# run cases of a test, since each packs the module that passed them.
+# A merge into a bolt checks format, lint, types and specs, so a unit merges
+# fast. A merge into main checks those and runs the tests, tagged check-fast, so
+# a bolt reaches main only with its tests passed. In a merge into a bolt the two
+# modules' tasks alone run cases of a test, since each packs the module that
+# passed them.
 #
 # A bolt requires each output task that main requires, so a fault on one system
 # shows before main (a-bolts-merge-builds-the-same-files-as-a-merge-into-main).
@@ -71,6 +73,7 @@ remote = "origin"
 [branches.main]
 require = [
   "#check-static",
+  "#check-fast",
   "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
   # runs. Then they come back here, all together.
@@ -101,6 +104,7 @@ reviews = 0
 # A key names a check as a branch requires it, a tag or a task.
 [place]
 "#check-static" = ["hosts"]
+"#check-fast" = ["hosts"]
 "#check-openspec" = ["hosts"]
 "rollway:dist-x86_64-linux" = ["forge"]
 "rollway:dist-aarch64-linux" = ["forge"]

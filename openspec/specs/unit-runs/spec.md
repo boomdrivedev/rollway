@@ -31,7 +31,7 @@ How Rollway runs a drive's units through flume where the drive has no cloud: who
 
 ### Requirement: A unit's turn comes when it can start and its bolt has not come back
 
-A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands, its bolt, if it has one, has not come back, and it does not wait for planning. Rollway SHALL start no other unit. It SHALL start them in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
+A unit's turn SHALL have come where Rollway's rules take its start against the plan as it stands, its bolt, if it has one, has not come back, it does not wait for planning, and its drive is not joining a cloud. Rollway SHALL start no other unit. It SHALL start them in the order of the repositories' names, each repository's bolts in the order of its line and then its units with no bolt.
 
 #### Scenario: Each unit whose turn has come
 
@@ -42,6 +42,11 @@ A unit's turn SHALL have come where Rollway's rules take its start against the p
 
 - **WHEN** a pass runs on a repository with a queued unit in each of two open bolts and a queued unit with no bolt, none waiting
 - **THEN** flume is asked to run the unit of the line's first bolt, then the unit of its second, then the unit with no bolt
+
+#### Scenario: Any plan of a drive that joins a cloud
+
+- **WHEN** the property runs over the same standings, each of a drive that is joining a cloud
+- **THEN** no unit has its turn, and those that the join holds back are the ones that have their turn without it
 
 ### Requirement: Nothing starts from an approval that does not count
 
@@ -349,7 +354,7 @@ A pass SHALL read the plan again right before it writes the start of a unit or a
 
 ### Requirement: A launch names a recipient where flume finds none
 
-A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. A run that a yes started in the background is given the drive's name as its `--recipient`.
+A launch that Rollway asks for SHALL name the recipient that `--recipient` gives. Where none is given and flume refuses the launch because it finds nobody to answer it, Rollway SHALL ask again with the recipient `rollway`. The resident's run names the drive as the recipient.
 
 #### Scenario: A plain terminal
 
@@ -372,16 +377,16 @@ Each launch that `rollway run --priority <number>` asks for, of a unit and of a 
 
 ### Requirement: A priority that is not given is said
 
-Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a follow, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
+Where flume refuses the number of a launch, Rollway SHALL say so in one line with flume's words, once for a run, and SHALL ask for the launch without it. Where a run is at work already, the number changes nothing, and `rollway run` SHALL say so.
 
 #### Scenario: A flume that refuses the number
 
-- **WHEN** a follow with `--priority 5` launches three places, and flume refuses the number each time
-- **THEN** each place is launched without it, and the follow says so once, in one line with flume's words
+- **WHEN** a run with the priority 5 launches three places, and flume refuses the number each time
+- **THEN** each place is launched without it, and the run says so once, in one line with flume's words
 
 ### Requirement: A follow goes on until nothing of the plan is left to run
 
-`rollway run --follow` SHALL make a pass, then look at flume's store and at Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not write. It SHALL exit 0 where nothing is left, and else exit 1 saying that only a person can take the plan further, and naming each unit and bolt that is left, with why and the commands that answer it, those that came back first.
+A follow is the run that `rollway host` starts for a drive. It SHALL make a pass, then look at flume's store and Rollway's own again, and make the next pass where either holds something new, until no unit runs, nothing is due and no merge is asked for. It SHALL write no event that a pass does not. It SHALL exit 0 where nothing is left, else exit 1 naming each unit and bolt left, those that came back first, with why and the commands that answer it, and that only a person or a join holds the plan.
 
 #### Scenario: A unit that waits for another
 
@@ -402,6 +407,11 @@ Where flume refuses the number of a launch, Rollway SHALL say so in one line wit
 
 - **WHEN** a pass of a follow records a unit's start, and nothing else moves either store
 - **THEN** the follow makes no pass until flume's store or Rollway's holds something new
+
+#### Scenario: Only a join holds back what is left
+
+- **WHEN** a follow ends on a drive that is joining a cloud, and all that is left is queued units that wait for the join
+- **THEN** it exits 1 and names the join and the units, and does not say that only a person can take the plan further
 
 ### Requirement: A follow looks at the places of the plan alone
 
@@ -442,7 +452,7 @@ Where flume's status of a bolt whose merge was asked for names a live fix, a fol
 
 ### Requirement: One rule says what is due of a plan
 
-The rules SHALL say what is due of a plan from the plan and what is known of its bolts' places: a bolt's place to start, a unit to start, a bolt's merge to ask for, or that ask to take back. The place of an open bolt with a unit that was not dropped SHALL be due first, while the caller gives none for it, its units while its branch stands and no request for its merge does, and its merge once each unit has merged or was dropped, one has merged, and an approval names a manual bolt's head.
+The rules SHALL say what is due of a plan from the plan and its bolts' places as the caller knows them. The place of an open bolt with a unit that was not dropped SHALL be due first, while it has none, its units while its branch stands and no request for its merge does, and its merge once each unit has merged or was dropped, one has merged, and an approval names a manual bolt's head. While the drive joins a cloud, no unit SHALL be due, nor the place of a bolt of which nothing has started.
 
 #### Scenario: Each case in both builds
 
@@ -453,6 +463,11 @@ The rules SHALL say what is due of a plan from the plan and what is known of its
 
 - **WHEN** the caller gives no place of an open bolt whose one unit has merged and that no launch brought back
 - **THEN** the bolt's place is due
+
+#### Scenario: A plan of a drive that joins a cloud
+
+- **WHEN** what is due is asked of a drive that is joining a cloud, with one bolt that has no place and only queued units, one that has no place and a unit that merged, and a queued unit whose turn has come without the join
+- **THEN** the place of the second bolt is due, and neither that of the first nor the unit is
 
 ### Requirement: Nothing of a bolt that came back is due until its retry
 
@@ -465,7 +480,7 @@ Of a bolt that came back nothing SHALL be due. Once a member's retry answers it,
 
 ### Requirement: A new unit makes the ask for a merge due to be taken back
 
-While the merge of a bolt is asked for and one of its units is queued, the rules SHALL say that the ask is due to be taken back, and that no unit of the bolt is due.
+While the merge of a bolt is asked for and one of its units is queued, the rules SHALL say that the ask is due to be taken back, and that no unit of the bolt is due. While the drive joins a cloud, the ask SHALL stand, and the merge SHALL go on to its end.
 
 #### Scenario: A new unit while the merge is asked for
 
@@ -475,6 +490,11 @@ While the merge of a bolt is asked for and one of its units is queued, the rules
 #### Scenario: A new unit after the merge
 
 - **WHEN** a unit is queued in a bolt that is merged
+- **THEN** nothing of the bolt is due
+
+#### Scenario: A new unit while the drive joins a cloud
+
+- **WHEN** a unit is queued in a bolt whose merge is requested, and the drive is joining a cloud
 - **THEN** nothing of the bolt is due
 
 ### Requirement: A pass makes a bolt's branch and asks for its merge
@@ -705,12 +725,12 @@ The rules SHALL judge a bolt's signed drop at the head of the store once more be
 
 ### Requirement: A refused drop says what became of the ask
 
-Where a bolt's drop is refused after the ask for its merge was taken back, the refusal SHALL say what holds: that the ask is gone, with `rollway run --follow`, which asks again once the merge is due; that the merge was asked for again since; or that the bolt has landed. A refused drop SHALL ask for no merge itself. Where it is not known whether the ask was taken back, the refusal SHALL say so, with the command that drops the bolt and the one that keeps it.
+Where a bolt's drop is refused after the ask for its merge was taken back, the refusal SHALL say what holds: that the ask is gone, and that the resident asks again once the merge is due, or where none runs `rollway host`; that the merge was asked for again since; or that the bolt has landed. A refused drop SHALL ask for no merge itself. Where it is not known whether the ask was taken back, the refusal SHALL say so, with the command that drops the bolt and the one that keeps it.
 
 #### Scenario: A plan that changes while the ask is taken back
 
-- **WHEN** a unit joins a bolt after its drop had the ask for its merge canceled, and before the drop is written
-- **THEN** nothing is dropped, and the refusal says that the ask was taken back and names `rollway run --follow`, which asks for the merge by the next number once the unit has landed
+- **WHEN** a unit joins a bolt after its drop had the ask for its merge canceled, and before the drop is written, once while the resident runs and once with none
+- **THEN** nothing is dropped, and the refusal says that the ask was taken back, first with `rollway run --follow` to see the work and then with `rollway host` to start it, and a run asks for the merge by the next number once the unit has landed
 
 #### Scenario: A merge that lands as the plan changes
 
@@ -719,7 +739,7 @@ Where a bolt's drop is refused after the ask for its merge was taken back, the r
 
 ### Requirement: A pass takes the ask for a merge back for a new unit
 
-Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write `v1.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
+Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL, unless the drive joins a cloud, write `v1.BoltMergeCancelRequested` of the newest ask, once. It SHALL then have flume cancel the request by its number, or, where flume holds the ask by none, ask sluice to withdraw the bolt's submission. It SHALL start no unit of the bolt until flume's status shows the withdrawal. The merge SHALL be asked for again, by the next number, once each unit of the bolt has ended.
 
 #### Scenario: A unit added while the merge is under test
 
@@ -735,6 +755,11 @@ Where a bolt's merge is asked for and a unit of it is queued, a pass SHALL write
 
 - **WHEN** a proposal that adds a unit to a closed bolt is made or answered
 - **THEN** the rules refuse it under the rule that a bolt is not open, before a security key is asked for
+
+#### Scenario: A unit added while the drive joins a cloud
+
+- **WHEN** a yes adds a unit to a bolt whose merge is asked for, on a drive that is joining a cloud, and a pass runs
+- **THEN** the ask stands, nothing is written, and the pass names the unit with the join that it waits for
 
 ### Requirement: A follow says that an ask was taken back
 
@@ -915,7 +940,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a follow prints text to a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C: nothing new starts, begun work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
+Where a window shows a follow's text in a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C stops watching, the work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 
@@ -1760,12 +1785,17 @@ Rollway SHALL ask flume for the default branch of a bolt's repository before it 
 
 ### Requirement: A bolt from before its start was written goes on
 
-Where the plan holds no start of an open bolt with a unit that was not dropped, a pass SHALL write one, also where each of its units has started or merged. Where flume's store holds a launch by the id that the start names already, the pass SHALL ask flume for no launch, and the bolt SHALL go on in that launch's place.
+Where the plan holds no start of an open bolt with a unit that was not dropped, a pass SHALL write one, also where each of its units has started or merged. While the drive joins a cloud, it SHALL write one only where a unit has started or merged. Where flume's store holds a launch by the id that the start names already, the pass SHALL ask flume for no launch, and the bolt SHALL go on in that launch's place.
 
 #### Scenario: A bolt that an older Rollway launched
 
 - **WHEN** flume's store holds the live place of a bolt by the id of its first try, each unit of the bolt has merged, its merge is asked for, and the plan holds no start of it
 - **THEN** a pass writes the bolt's one start, asks flume for no launch and for no second merge, and the bolt closes once its place lands
+
+#### Scenario: A bolt with no start while the drive joins a cloud
+
+- **WHEN** a pass runs on a drive that is joining a cloud, over an open bolt that the plan holds no start of and whose one unit is queued
+- **THEN** the pass writes no start of the bolt and asks flume for no launch
 
 ### Requirement: An end that a bolt's plan cannot hold is named
 
@@ -1854,3 +1884,139 @@ Rollway SHALL end each ask that flume drop a place at five minutes, and SHALL co
 
 - **WHEN** flume gives no answer to the drop of a place
 - **THEN** the call ends at five minutes, with words that name `flume drop` and its limit
+
+### Requirement: A follow starts work again that a restart cut off
+
+Where the question that a place waits on has `cut_off_by`, a follow SHALL ask flume, as the place's caller, for the retry of that stage by the key of the question. It SHALL do so for the place of a unit, of a bolt whose merge was asked for, and of a live fix. It SHALL judge by `cut_off_by` alone, and SHALL write no event of it (`rollway-has-a-resident-rollway-host@809eca224870`).
+
+#### Scenario: A stage cut off before its first commit, and one after it
+
+- **WHEN** a restart cut off the stage of one unit before its first commit and that of another after it, and a follow runs
+- **THEN** flume gets one retry of each by the key of its question, both units land, and Rollway's store holds no event but those of their starts and landings
+
+#### Scenario: A bolt and a fix cut off
+
+- **WHEN** a restart cut off a stage in the place of a bolt whose merge was asked for, and in another run the stage of a bolt's live fix
+- **THEN** each gets one retry by the key of its question, and the bolt lands
+
+### Requirement: What no restart cut off waits as before
+
+A follow SHALL ask for no retry of a stage whose question has no `cut_off_by`, or one that it does not know, or that somebody holds. That question SHALL be said as before, with the command that answers it, or as a hold. No single pass and no wait of `rollway ask` SHALL ask for such a retry.
+
+#### Scenario: A question, and an agent lost for another reason
+
+- **WHEN** a follow looks at a unit whose agent asks a question and at one whose agent was lost, neither with `cut_off_by`
+- **THEN** flume gets no retry, and the follow says of each that it waits, with its `flume retry`
+
+#### Scenario: A single pass
+
+- **WHEN** `rollway run` makes its pass while a restart has cut off a unit's stage
+- **THEN** flume gets no retry
+
+#### Scenario: A planning run that was cut off
+
+- **WHEN** a restart cut off a stage of a planning run that `rollway ask` waits for
+- **THEN** flume gets no retry, and the wait ends as for any stage that failed
+
+### Requirement: One stop gives one retry
+
+Where an ask for such a retry gets no answer in time, or the follow ends before it reads one, the next look that still finds the question SHALL ask by the same key, at most once every 30 seconds. A question with another key SHALL get a retry of its own (`each-wait-of-a-place-on-its-caller-is-one-question@288cbc33acd4`).
+
+#### Scenario: A run that ends before its answer
+
+- **WHEN** flume takes a retry, the follow is stopped before it reads the answer, and a follow is started again
+- **THEN** flume holds one retry of the question, and the unit lands
+
+#### Scenario: An answer that never comes
+
+- **WHEN** flume takes a retry, gives no answer to it, and still shows the question at the next look
+- **THEN** the follow asks again by the same key, flume refuses that as answered, one agent was started, and the unit lands
+
+#### Scenario: Two restarts within ten minutes
+
+- **WHEN** a restart cuts off a unit's stage, the stage runs again, and a second restart cuts it off within ten minutes
+- **THEN** flume gets two retries, each by the key of its own question, and the unit lands
+
+### Requirement: A follow says that cut-off work goes on
+
+A follow SHALL say once for each such question, under the unit's title, `goes on: the computer was restarted while its agent worked`, or after a sign-out `goes on: you signed out while its agent worked`. It SHALL give no command, and its live line SHALL NOT count the place among what asks. With `--json` the record's `change` SHALL be `goes_on`.
+
+#### Scenario: A restart and a sign-out
+
+- **WHEN** a follow finds one unit cut off by `computer_stopped` and one by `user_signed_out`
+- **THEN** it says each unit's own line once and that neither waits, and then that the agent of each goes on
+
+### Requirement: A retry that flume keeps refusing is left to the person
+
+Where flume refused such a retry twice in a row, or the question still stands 30 minutes after the first ask, the follow SHALL say that the work waits for the person, once, with the question's words, why flume did not start it, and the `flume retry` that starts it. It SHALL still ask by the same key, and SHALL say the work that then goes on.
+
+#### Scenario: Two refusals
+
+- **WHEN** flume refuses the retry of a cut-off stage twice in words of its own, and takes the third
+- **THEN** the follow says that the work goes on, then once that it waits, with flume's words and the `flume retry`, and then that the agent goes on, until the unit lands
+
+#### Scenario: One refusal
+
+- **WHEN** flume refuses the first retry of a cut-off stage and takes the second
+- **THEN** the follow never says that the unit waits
+
+### Requirement: A retry holds back no other place
+
+Each ask for such a retry SHALL end at five minutes, and SHALL hold back no look at another place, no launch and no landing (`a-call-that-can-wait-never-holds-a-queue@86cf773b3995`).
+
+#### Scenario: A slow retry beside another unit
+
+- **WHEN** flume takes four minutes to answer the retry of one unit, and another unit lands meanwhile
+- **THEN** the follow says the landing before the retry is answered
+
+#### Scenario: The limit of the retry
+
+- **WHEN** flume gives no answer to the retry of a stage
+- **THEN** the call ends at five minutes, with words that name `flume retry` and its limit
+
+### Requirement: Nothing new starts while a drive joins a cloud
+
+While a drive joins a cloud, a pass SHALL write no start of a unit or of a bolt and ask flume for no launch but one whose start the plan holds. It SHALL ask whether new work may start at its beginning and again right before each start. Where that is not known, it SHALL start nothing new either, and SHALL say why. `rollway run` and the resident's run SHALL each keep this.
+
+#### Scenario: A pass over new work
+
+- **WHEN** `rollway run` makes a pass on a drive that is joining a cloud, with a queued unit in a bolt that never started and one in no bolt
+- **THEN** no start is written, flume is asked for no launch, and the pass names each unit with the join that it waits for
+
+#### Scenario: A join that begins during a pass
+
+- **WHEN** two units have their turn, and the drive begins to join a cloud once the first was launched
+- **THEN** the second is not started, and the pass says that it waits for the join
+
+#### Scenario: An answer that does not come
+
+- **WHEN** it is not known whether the drive is joining a cloud, and one unit is at work and another is queued
+- **THEN** the first goes on, the second is not started, and the pass says why
+
+### Requirement: What has started goes on to its landing while a drive joins a cloud
+
+While a drive joins a cloud, each started unit SHALL go on to its end, and flume SHALL be asked for a launch that the plan holds and flume does not. The place of a bolt that has started, or of which a unit has started or merged, SHALL be due where the bolt has none, and the merge of a bolt SHALL be due as at any other time.
+
+#### Scenario: A bolt whose last unit is at work
+
+- **WHEN** a follow runs on a drive that is joining a cloud, over a bolt whose one unit is at work, and the unit then lands
+- **THEN** the bolt's merge is asked for, the bolt lands, and the follow ends
+
+#### Scenario: A start that flume never had
+
+- **WHEN** the plan holds the start of a unit whose launch flume does not hold, and the drive is joining a cloud
+- **THEN** flume is asked for that launch by its id
+
+### Requirement: A follow ends where only a join holds the plan back
+
+A follow SHALL ask again each minute whether new work may start, while something still runs, and SHALL start what is due once it may. Where all that is left waits for the join, it SHALL end with exit 1, and say that the drive is joining a cloud, since when, and which units wait for it. It SHALL not say that only a person can take these further.
+
+#### Scenario: A join that is given up while a unit runs
+
+- **WHEN** one unit is at work, another waits for the join alone, and the join is given up
+- **THEN** the follow starts the second within a minute, with no new yes
+
+#### Scenario: Only the join is left
+
+- **WHEN** the last started unit of a drive that is joining a cloud lands, and a queued unit is left
+- **THEN** the follow ends with exit 1 and names the unit, the join and its time

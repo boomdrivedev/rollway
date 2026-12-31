@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+Waiting for the new version of rollway host.
+The computer's service started no new rollway host in 30 seconds. Look at the service.

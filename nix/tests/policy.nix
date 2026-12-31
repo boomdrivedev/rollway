@@ -12,7 +12,8 @@
 # its GitHub release, which holds the five
 # (`timber-signs-in-a-ci-job-by-its-workflow-identity`). sluice's gate,
 # .config/sluice.toml, builds each output that the policy names, on GitHub's
-# machines, in each merge into main and into a bolt. Three functions,
+# machines, in each merge into main and into a bolt, and runs the fast tests on
+# the hosts in each merge into main. Three functions,
 # `findings`, `signing` and `gating`, give a line for each break, each naming its
 # table or its key and, for a path, the file; the cases run them on the
 # tree's policy and on copies that each case breaks. timber reads the policy only
@@ -288,16 +289,19 @@ let
       ) (policy.acceptance.require or [ ])) "[acceptance] requires no verdict of ${task} signed by forge"
     ) tasks;
 
-  # A line for each break of the module-archives requirement "The merge gate
-  # builds the modules on GitHub's machine" in `gate`, sluice's, for the outputs
-  # that `policy`, timber's, names
-  # (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names`).
+  # A line for each break, in `gate`, sluice's, of the module-archives
+  # requirement "The merge gate builds the modules on GitHub's machine", for the
+  # outputs that `policy`, timber's, names
+  # (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names`), and of
+  # the versioning requirement "Main requires the fast tests", which asks
+  # nothing of a bolt.
   gating =
     gate: policy:
     let
       json = builtins.toJSON;
       built = lib.mapAttrsToList (_: output: output.task) (policy.build.outputs or { });
       setup = gate.pools.forge.setup or null;
+      fast = gate.place."#check-fast" or null;
     in
     lib.concatMap
       (
@@ -334,6 +338,10 @@ let
       in
       t.expect (place == [ "forge" ]) "[place] puts ${task} on ${json place}, not forge alone"
     ) built
+    ++ t.expect (lib.elem "#check-fast" (
+      gate.branches.main.require or [ ]
+    )) "[branches.main] requires no #check-fast"
+    ++ t.expect (fast == [ "hosts" ]) "[place] puts #check-fast on ${json fast}, not hosts alone"
     ++ t.expect (setup == "proto") "[pools.forge] setup is ${json setup}, not \"proto\"";
 
   # A copy of the tree's gate with `changed` laid over it.
@@ -566,6 +574,14 @@ in
         }
       ) policy)
       "where main gives rules:dist-wasm no system";
+
+  "A main that requires no fast tests" = named [ "[branches.main]" "#check-fast" ] (gating (copyGate {
+    branches.main.require = lib.remove "#check-fast" gate.branches.main.require;
+  }) policy) "where main requires no #check-fast";
+
+  "The fast tests on the pool" = named [ "[place]" "#check-fast" ] (gating (copyGate {
+    place."#check-fast" = [ "forge" ];
+  }) policy) "where [place] puts #check-fast on forge";
 
   "A pool that sets up devenv" = named [ "[pools.forge]" "setup" ] (gating (copyGate {
     pools.forge.setup = "devenv";

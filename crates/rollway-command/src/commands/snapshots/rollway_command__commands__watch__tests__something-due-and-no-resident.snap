@@ -1,0 +1,16 @@
+---
+source: crates/rollway-command/src/commands/watch.rs
+expression: "format!(\"{text}\\n{json}\")"
+---
+ Approved.
+ Nothing started: no rollway host runs.
+ Start it: rollway host
+
+{
+  "starts": 0,
+  "from_before": [],
+  "not_begun": "no rollway host runs",
+  "next": [
+    "rollway host"
+  ]
+}

@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the ask `lend` has a field that is none of `ask`, `store`",
+    "store": "rollway_local"
+  }
+}

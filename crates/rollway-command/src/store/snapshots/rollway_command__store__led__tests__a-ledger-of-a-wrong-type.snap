@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the ledger of the ask `read` is not an object",
+    "store": "rollway_local"
+  }
+}

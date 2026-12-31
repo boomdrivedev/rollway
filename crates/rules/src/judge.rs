@@ -45,7 +45,7 @@ pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), R
 pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
     let mut next = standing.clone();
     match judge(&mut next, act) {
-        Ok(()) => Verdict::Taken(next),
+        Ok(()) => Verdict::Taken(Box::new(next)),
         Err(refusal) => Verdict::Refused(refusal),
     }
 }

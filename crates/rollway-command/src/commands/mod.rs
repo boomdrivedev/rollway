@@ -12,10 +12,12 @@
 //! exits 3, so that the run reaches its larger model. Each other exit of a
 //! planning run's command takes the run to its next stage.
 
+use std::future::Future;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, PoisonError};
 
-use rollway_rules::{Bolt, Change, Refusal, Rule, Standing};
+use rollway_rules::{Bolt, Change, NewWork, Refusal, Rule, Standing};
 use serde::Deserialize as _;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -24,8 +26,10 @@ use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 use weir_terminal::{Look, Page};
 
+use crate::new_work::{AskNewWork, Now};
 use crate::not_judged;
 use crate::pages;
+use crate::resident;
 use crate::sign::Keys;
 use crate::store::drive_store::{Cause, WriteError};
 use crate::store::DriveStore;
@@ -37,6 +41,8 @@ pub mod approval;
 pub mod ask;
 pub mod back;
 mod bolts;
+#[cfg(test)]
+mod both_ways;
 pub mod follow;
 mod idle;
 mod known;
@@ -63,6 +69,11 @@ pub mod taken;
 pub mod unit;
 pub mod watch;
 
+pub(crate) use idle::when;
+
+/// Whether a resident answers, once it is awaited.
+pub type Wakes = Pin<Box<dyn Future<Output = bool>>>;
+
 /// What a command reads from the host beside its arguments.
 pub struct Host {
     /// The drive's store.
@@ -86,10 +97,12 @@ pub struct Host {
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
-    /// Starts the drive's run in the background for the yes of this number,
-    /// or says why it does not start. The run outlives the command, so it is
-    /// apart from `run`.
-    pub begin: Box<dyn Fn(i64) -> Result<(), String>>,
+    /// What says whether new work may start in a drive with no cloud, which
+    /// [`Host::new_work`] alone asks.
+    pub new_work: AskNewWork,
+    /// Says, once awaited, whether a resident answers that starts the drive's run,
+    /// after it started one where the command may: [`DriveStore::wakes`].
+    pub wakes: Box<dyn Fn() -> Wakes>,
     /// The priority that each launch of the command's run gives flume, or
     /// none where the person named none.
     pub priority: Option<i64>,
@@ -102,6 +115,30 @@ pub struct Host {
     /// The look of what a key's holder reads before their key signs, which
     /// goes to the standard error.
     pub tells: Look,
+}
+
+impl Host {
+    /// Whether new work may start in the drive of the store, asked now.
+    pub(crate) fn new_work(&self) -> NewWork {
+        self.asks_new_work()(self.store.drive())
+    }
+
+    /// What says it of the store's drive. The broker of a drive with the cloud starts
+    /// its work, so nothing is asked there.
+    pub(crate) fn asks_new_work(&self) -> AskNewWork {
+        match self.store.syncing() {
+            Some(_) => Arc::new(|_| NewWork::Starts),
+            None => self.new_work.clone(),
+        }
+    }
+
+    /// The moment that a person reads.
+    pub(crate) fn now(&self) -> Now {
+        Now {
+            at: (self.clock)(),
+            offset: self.offset,
+        }
+    }
 }
 
 /// The plain look of what goes to no terminal, or to one that may be a file:
@@ -449,6 +486,19 @@ pub(crate) fn last_value(outcome: &Outcome, named: Option<&DriveId>) -> Value {
     }
 }
 
+/// Why `outcome` is refused, on one line with its end, or nothing where it is not:
+/// what a run says to the resident that started it.
+pub(crate) fn refusal_line(outcome: &Outcome) -> String {
+    let value = last_value(outcome, None);
+    let words = value["error"]["message"].as_str().unwrap_or_default();
+    let words: Vec<&str> = words.split_whitespace().collect();
+    if words.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", words.join(" "))
+    }
+}
+
 /// The refusal of a run whose `error` object is `error`: the rules', or in
 /// words.
 fn refused_of(error: &Value) -> Refused {
@@ -501,6 +551,10 @@ const PROPOSALS: &str = "rollway proposals --all";
 
 /// The command that runs what is left of the plan, and shows it.
 const FOLLOW: &str = "rollway run --follow";
+
+/// The command that starts what waits for a run: the resident, which goes on with each
+/// drive of the computer and so takes no `--drive`.
+const RESIDENT: &str = "rollway host";
 
 /// The command that makes one pass over the plan.
 const RUN: &str = "rollway run";
@@ -582,6 +636,25 @@ fn pretty(value: &Value) -> String {
 /// it.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
     command_on(host.store.named(), command)
+}
+
+/// Whether the computer's resident `rollway host` runs, and so goes on with the drive
+/// of `host` where no cloud leads it: each drive that a command takes is one that a
+/// `host.toml` lists.
+fn is_kept(host: &Host) -> bool {
+    host.store.state().is_some_and(resident::lock::is_running)
+}
+
+/// How the approved work of the drive of `host` goes on: `otherwise` with the command
+/// that starts the resident, and while one runs that it goes on by itself, with the
+/// command that shows it.
+fn goes_on(host: &Host, otherwise: &str) -> String {
+    if is_kept(host) {
+        let follow = next_command(host, FOLLOW);
+        format!("Rollway goes on with it by itself. See it: {follow}")
+    } else {
+        format!("{otherwise}{RESIDENT}")
+    }
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,

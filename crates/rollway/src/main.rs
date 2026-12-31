@@ -6,8 +6,9 @@
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    rollway_command::main(rollway_command::Build {
+    let build = rollway_command::Build {
         tree: env!("ROLLWAY_TREE"),
         built_by: env!("ROLLWAY_BUILD"),
-    })
+    };
+    rollway_command::main(build, true)
 }

@@ -1,5 +1,5 @@
-//! The one run of a drive: its lock, the file of its lines, and its start
-//! in the background, in a session of its own.
+//! The one run of a drive: its lock, the file of its lines, and the command
+//! by which the resident `rollway host` starts it.
 //!
 //! Both files lie in `runs/rollway_<drive>/` of Rollway's state folder, and
 //! not under `stores/`, where weir takes a folder for a store. Whoever makes
@@ -9,9 +9,10 @@
 //! the windows that watch it ([`crate::commands::watch`]). No run needs what
 //! it holds, so a line that is not written stops nothing.
 //!
-//! A run outlives the command that starts it, as a resident does that a
-//! command starts (the-service-manager-starts-each-resident), so it is
-//! started apart from the child call, which ends each child with its owner.
+//! The run is the resident's child, and no command starts one
+//! (rollway-has-a-resident-rollway-host). A command starts the resident, and
+//! what gives timber a head, apart from the child call, which ends each child
+//! with its owner, since both outlive it.
 
 use std::ffi::OsString;
 use std::fs::{File, OpenOptions, TryLockError};
@@ -42,6 +43,9 @@ const TAKES_FOR: Duration = Duration::from_secs(1);
 
 /// How often it tries.
 const TRIES_EVERY: Duration = Duration::from_millis(100);
+
+/// How long a run that the resident starts keeps its lines before it writes them.
+const KEPT_FOR: Duration = Duration::from_secs(30);
 
 /// The folder of a drive's run, which is made at need.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -148,10 +152,14 @@ impl Folder {
             .next()
     }
 
-    /// Whether the run that holds the lock has read the yes `yes`. Where
-    /// nothing holds it, no run has, whatever the file says.
-    pub fn is_reading(&self, yes: &Yes) -> bool {
-        self.is_held() && self.is_amid_a_run() && self.last_read().is_some_and(|read| read.has(yes))
+    /// How far the last run in the file had read the store where it ended with
+    /// nothing left but what waits for the store alone, or none for any other end,
+    /// and where a run has begun since.
+    pub fn settled(&self) -> Option<Settled> {
+        match Reader::of(self).new_lines().pop()? {
+            Line::Last(value) => Settled::deserialize(&value["shown"]["settled"]).ok(),
+            _ => None,
+        }
     }
 
     /// Whether the file ends in the middle of a run.
@@ -196,6 +204,29 @@ impl Read {
             store: self.store.clone(),
         }
     }
+}
+
+/// Whether `flume` is the number of no event, which a run gives that read none.
+fn is_none_read(flume: &i64) -> bool {
+    *flume == 0
+}
+
+/// The state of Rollway's store in which nothing of the plan goes on before a new
+/// event: how many events its log holds, and the store, by the first of them; and
+/// whether new work was held back then. The end of a join writes no event, so such an end
+/// counts only while that is as it was. A later launch or end of the plan's in flume's
+/// store ends it too.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    pub count: u64,
+    pub store: String,
+    /// Left out of the text where nothing was held back, as an earlier version wrote it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
+    /// The number of the last event of flume's store that the run had read, or 0 in a
+    /// line of an earlier Rollway, which kept none. Left out of the text where it is 0.
+    #[serde(default, skip_serializing_if = "is_none_read")]
+    pub flume: i64,
 }
 
 /// What an agent does, as a line holds it.
@@ -380,6 +411,15 @@ pub struct Lines {
     is_torn: bool,
     /// What the places do, as it was written last.
     now: Option<Now>,
+    settled: Option<Settled>,
+    /// The lines that are not written yet, or none where each is written at once.
+    kept: Option<Kept>,
+}
+
+/// Lines that a run keeps until it has more to say than the last run said.
+struct Kept {
+    lines: Vec<Value>,
+    until: Instant,
 }
 
 impl Lines {
@@ -389,6 +429,41 @@ impl Lines {
             file: None,
             is_torn: false,
             now: None,
+            settled: None,
+            kept: None,
+        }
+    }
+
+    /// The lines of a run that the resident starts. They are kept, and written in
+    /// their order once an agent works, a yes is read that the file does not name,
+    /// [`KEPT_FOR`] is over, or the run ends in another way than the last one in the
+    /// file. So a run that ends at once as that one did leaves the file as it was.
+    pub fn kept(folder: &Folder) -> Lines {
+        let kept = Kept {
+            lines: Vec::new(),
+            until: Instant::now() + KEPT_FOR,
+        };
+        Lines {
+            kept: Some(kept),
+            ..Lines::of(folder)
+        }
+    }
+
+    /// Writes the lines that were kept, and keeps none from now on.
+    fn writes_kept(&mut self) {
+        let kept = self.kept.take();
+        for line in kept.into_iter().flat_map(|kept| kept.lines) {
+            self.put(&line);
+        }
+    }
+
+    fn writes_overdue(&mut self) {
+        if self
+            .kept
+            .as_ref()
+            .is_some_and(|kept| Instant::now() >= kept.until)
+        {
+            self.writes_kept();
         }
     }
 
@@ -406,17 +481,25 @@ impl Lines {
         if self.file.is_none() {
             let last = self.folder.last_read();
             if last.is_none_or(|last| last.store != read.store || last.yes < read.yes) {
-                if let Ok(file) = self.fresh(&value) {
-                    self.file = Some(file);
-                    return;
+                let mut kept = self.kept.iter().flat_map(|kept| &kept.lines);
+                let is_first = !kept.any(|line| line.get("read").is_some());
+                if is_first {
+                    if let Ok(file) = self.fresh(&value) {
+                        // What it kept before is of the time before this yes.
+                        self.kept = None;
+                        self.file = Some(file);
+                        return;
+                    }
                 }
+                self.writes_kept();
             }
         }
         self.write(&value);
     }
 
     /// Says that the run is at work still, by its lock.
-    pub fn is_at_work(&self) {
+    pub fn is_at_work(&mut self) {
+        self.writes_overdue();
         // It opens the file beside the holder's, whose lock that leaves.
         if let Ok(lock) = File::open(self.folder.lock()) {
             is_in_use(&lock);
@@ -428,12 +511,45 @@ impl Lines {
         if self.now.as_ref() == Some(now) {
             return;
         }
+        self.writes_kept();
         self.write(&json!(Does::from(now)));
         self.now = Some(now.clone());
     }
 
-    /// Writes `value`, a record or the run's last value.
+    /// Has the run's last value say, beside itself, that what is left waits for the
+    /// store alone.
+    pub fn settles(&mut self, settled: Settled) {
+        self.settled = Some(settled);
+    }
+
+    /// Writes the run's last value, `value`. Its field `shown` is no part of it, and
+    /// no window prints it.
+    pub fn ends(&mut self, mut value: Value) {
+        if let Some(settled) = &self.settled {
+            value["shown"] = json!({ "settled": settled });
+        }
+        self.writes_overdue();
+        if self.kept.is_some() {
+            if Reader::of(&self.folder).new_lines().pop() == Some(Line::Last(value.clone())) {
+                self.kept = None;
+                return;
+            }
+            self.writes_kept();
+        }
+        self.write(&value);
+    }
+
+    /// Writes `value`, a record or a last value.
     pub fn write(&mut self, value: &Value) {
+        self.writes_overdue();
+        match &mut self.kept {
+            Some(kept) => kept.lines.push(value.clone()),
+            None => self.put(value),
+        }
+    }
+
+    /// Writes `value` at the file's end.
+    fn put(&mut self, value: &Value) {
         if self.file.is_none() {
             self.file = self.opened().ok();
         }
@@ -477,17 +593,17 @@ fn is_of_the_window(name: &OsString) -> bool {
     kinds.any(|kind| name.starts_with(kind)) || name == "TMUX" || name == "TMUX_PANE"
 }
 
-/// The program `program` as the run for the yes of the number `yes` on
-/// `drive`: with this process's variables, whose names are `variables`, but
-/// the owner of its children, which the run outlives, and those of the
-/// window that starts it, and with no input and no output. Its places
-/// belong to the drive: their questions go to the recipient of the drive's
-/// name, which no window has to hold.
-fn run_for(
+/// The program `program` as the run of `drive` that the resident `rollway host`
+/// starts as its child, in the run's folder `folder`: with this process's variables,
+/// whose names are `variables`, but the owner of its children and those of a window,
+/// which the resident can have from the command that started it. Its places belong to
+/// the drive: their questions go to the recipient of the drive's name, which no window
+/// has to hold. The child call that starts it sets what its output goes to, and names
+/// the resident as its owner.
+pub fn run_for_host(
     program: &Path,
     drive: &DriveId,
     folder: &Folder,
-    yes: i64,
     variables: impl Iterator<Item = OsString>,
 ) -> Command {
     let mut run = apart(program, drive, folder.path(), variables);
@@ -496,26 +612,33 @@ fn run_for(
         "--follow",
         "--recipient",
         drive.as_str(),
-        "--for-yes",
-    ])
-    .arg(yes.to_string());
+        "--for-host",
+    ]);
     run
 }
 
-/// The program `program` on `drive`, to run in `folder` apart from the command
-/// that starts it, as [`run_for`] says; the caller gives its command.
+/// The program `program` on `drive`, to run in `folder` with no variable of a
+/// window, as [`outside`] says; the caller gives its command.
 fn apart(
     program: &Path,
     drive: &DriveId,
     folder: &Path,
     variables: impl Iterator<Item = OsString>,
 ) -> Command {
+    let mut command = outside(program, folder, variables);
+    command.args(["--drive", drive.as_str()]);
+    command
+}
+
+/// The program `program`, to run in `folder` with this process's variables, whose names
+/// are `variables`, but the owner of its children and those of the window, and with no
+/// input and no output.
+fn outside(program: &Path, folder: &Path, variables: impl Iterator<Item = OsString>) -> Command {
     let mut command = Command::new(program);
     for name in variables.filter(is_of_the_window) {
         command.env_remove(name);
     }
     command
-        .args(["--drive", drive.as_str()])
         .current_dir(folder)
         .env_remove(OWNER)
         .stdin(Stdio::null())
@@ -543,21 +666,32 @@ pub fn give_head(program: &Path, drive: &DriveId, folder: &Path) -> io::Result<(
     Ok(())
 }
 
-/// Starts `program`, a `rollway`, as the run for the yes of the number `yes`
-/// on `drive`, whose run's folder is `folder`, and does not wait for it.
-pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Result<(), String> {
-    let variables = std::env::vars_os().map(|(name, _)| name);
-    let mut run = run_for(program, drive, folder, yes, variables);
-    let begun = std::fs::create_dir_all(folder.path()).and_then(|()| run.spawn());
-    begun
-        .map(drop)
-        .map_err(|error| format!("{} does not run: {error}", program.display()))
+/// The program `program` as the resident of the state folder `state` that a command
+/// starts by itself, with this process's variables, whose names are `variables`, but
+/// those of the window.
+fn host_apart(program: &Path, state: &Path, variables: impl Iterator<Item = OsString>) -> Command {
+    let mut host = outside(program, state, variables);
+    host.args(["host", "--apart"]);
+    host
 }
 
-/// Takes this process, which [`begin`] started, into a session of its own, so
-/// that neither a hangup nor a Ctrl-C of the terminal reaches it. One that
-/// leads its process group already, as in a shell or from [`give_head`], stays
-/// in its session, whose terminal signals its group for neither.
+/// Starts `program`, a `rollway`, as the resident of the state folder `state`, whose
+/// lines go to the file `log`, and does not wait for it.
+pub fn begin_host(program: &Path, state: &Path, log: &Path) -> io::Result<()> {
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut host = host_apart(program, state, variables);
+    let log = OpenOptions::new().create(true).append(true).open(log)?;
+    let mut child = host.stderr(log).spawn()?;
+    // As in `give_head`: one that ended stays in the table until it is waited for.
+    std::thread::Builder::new().spawn(move || child.wait())?;
+    Ok(())
+}
+
+/// Takes this process, which [`begin_host`] or [`give_head`] started, into a session
+/// of its own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
+/// One that leads its process group already, as in a shell or from
+/// [`give_head`], stays in its session, whose terminal signals its group for
+/// neither.
 pub fn leaves_the_terminal() {
     let _ = rustix::process::setsid();
 }
@@ -567,7 +701,9 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::commands::follow::What;
+    use crate::commands::follow::world::{self, World};
+    use crate::commands::follow::{follow_for_host, What};
+    use crate::commands::support;
     use crate::drive::local;
 
     fn folder(kit: &Kit) -> Folder {
@@ -657,22 +793,25 @@ mod tests {
         });
     }
 
-    /// The run for a yes: its arguments, with the drive as the recipient of
-    /// its places' ends, its folder, and the variables that it does not take
-    /// from its starter, each that names the window among them.
+    /// The run that the resident starts: its arguments, with the drive as the recipient
+    /// of its places' ends, its folder, and that it takes neither the variables of a
+    /// window, which the resident can have, nor the owner.
     #[test]
-    fn the_program_for_yes() {
+    fn the_program_for_the_host() {
         let folder = Folder::of(Path::new("/state/rollway"), &local());
         let window = [
             "FLUME_PLACE",
             "FLUME_RECIPIENT",
             "HERDR_PANE_ID",
+            "REX_SESSION",
             "TMUX",
+            "TMUX_PANE",
             "ZELLIJ",
+            "ZELLIJ_PANE_ID",
         ];
         let names = window.iter().chain(&["HOME", "PATH", "TMUX_TMPDIR"]);
         let names = names.map(OsString::from);
-        let run = run_for(Path::new("/bin/rollway"), &local(), &folder, 9, names);
+        let run = run_for_host(Path::new("/bin/rollway"), &local(), &folder, names);
         assert_eq!(run.get_program(), "/bin/rollway");
         let arguments: Vec<_> = run.get_args().collect();
         let expected = [
@@ -682,8 +821,7 @@ mod tests {
             "--follow",
             "--recipient",
             "local",
-            "--for-yes",
-            "9",
+            "--for-host",
         ];
         assert_eq!(arguments, expected);
         let runs = Path::new("/state/rollway/runs/rollway_local");
@@ -693,6 +831,34 @@ mod tests {
         let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
         removed.sort_unstable();
         assert_eq!(variables, removed);
+    }
+
+    /// A run for the host tries a lock that is held for a second, and ends with no
+    /// pass and no line. Once it is free, it makes its passes under it.
+    #[test]
+    fn a_run_for_the_host_beside_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let folder = folder(&kit);
+            let held = folder.take().await.unwrap().unwrap();
+            let start = Instant::now();
+            let (mut screen, told) = world::screen(std::future::pending());
+            let ended = follow_for_host(&mut host, Some("local"), &mut screen).await;
+            let ended = ended.unwrap();
+            assert_eq!(ended.json, json!({"done": false}));
+            assert!(start.elapsed() >= TAKES_FOR);
+            assert!(world.calls("launches").is_empty(), "it made a pass");
+            assert!(!folder.lines().exists());
+
+            drop(held);
+            let ended = follow_for_host(&mut host, Some("local"), &mut screen).await;
+            assert_eq!(ended.unwrap().json, json!({"done": true}));
+            assert_eq!(world.calls("launches").len(), 1);
+            assert!(told.lock().unwrap().is_empty());
+            assert!(!folder.is_held());
+        });
     }
 
     /// The process that gives a head gets the command of the drive, and leads
@@ -915,6 +1081,153 @@ mod tests {
             Lines::of(&folder).read(&anew);
             assert_eq!(text(&folder).lines().count(), 1);
             assert_eq!(folder.last_read(), Some(anew));
+        });
+    }
+
+    /// A run for the host whose lines are kept, beside the file of one that ended:
+    /// `then` is what comes once it has read the store and said something. Gives the
+    /// lines that the file gained.
+    async fn gained(kit: &Kit, then: impl AsyncFnOnce(&mut Lines)) -> Vec<Line> {
+        let folder = folder(kit);
+        let _held = folder.take().await.unwrap();
+        let mut last = Lines::of(&folder);
+        last.read(&read(9));
+        last.ends(json!({"done": true}));
+        let mut reader = Reader::of(&folder);
+        reader.new_lines();
+        let mut lines = Lines::kept(&folder);
+        lines.read(&read(9));
+        lines.write(&landed("first").answer().json);
+        assert_eq!(reader.new_lines(), []);
+        then(&mut lines).await;
+        reader.new_lines()
+    }
+
+    /// What comes before the lines that a test adds.
+    fn said_before() -> [Line; 2] {
+        let record = landed("first");
+        let value = record.answer().json;
+        [Line::Read(read(9)), Line::Record(Box::new(record), value)]
+    }
+
+    /// Each moment that writes the lines writes them all, in their order, and the
+    /// lines after it at once.
+    #[test]
+    fn kept_lines_are_written_at_the_first_reason() {
+        kit::run(Setup::default(), |kit| async move {
+            let before = said_before();
+            let now = Now {
+                asks_you: 1,
+                ..Now::default()
+            };
+            let works = gained(&kit, async |lines| lines.now(&now)).await;
+            assert_eq!(works, [&before[..], &[Line::Now(now.clone())]].concat());
+
+            let yes = gained(&kit, async |lines| lines.read(&read(12))).await;
+            assert_eq!(yes, [&before[..], &[Line::Read(read(12))]].concat());
+
+            let failed = json!({"error": {"message": "why"}});
+            let ends = gained(&kit, async |lines| lines.ends(failed.clone())).await;
+            assert_eq!(ends, [&before[..], &[Line::Last(failed)]].concat());
+
+            let late = gained(&kit, async |lines| {
+                tokio::time::sleep(KEPT_FOR - Duration::from_secs(1)).await;
+                lines.is_at_work();
+                assert!(lines.kept.is_some());
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                lines.is_at_work();
+            });
+            assert_eq!(late.await, before);
+        });
+    }
+
+    /// What an earlier Rollway settled names no number of flume's and no work that was
+    /// held back. Each of the two stands in the text only where there is one.
+    #[test]
+    fn a_settled_value_of_an_earlier_rollway() {
+        let of = |held, flume| Settled {
+            count: 3,
+            store: "a".into(),
+            held,
+            flume,
+        };
+        for (settled, text) in [
+            (of(false, 0), json!({"count": 3, "store": "a"})),
+            (of(true, 0), json!({"count": 3, "store": "a", "held": true})),
+            (of(false, 9), json!({"count": 3, "store": "a", "flume": 9})),
+            (
+                of(true, 9),
+                json!({"count": 3, "store": "a", "held": true, "flume": 9}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&settled).unwrap(), text);
+            assert_eq!(serde_json::from_value::<Settled>(text).unwrap(), settled);
+        }
+    }
+
+    /// The same end leaves the file alone, and so does a run that died with its
+    /// lines kept. One that settled further on in the store has another end.
+    #[test]
+    fn kept_lines_of_the_same_end_are_not_written() {
+        kit::run(Setup::default(), |kit| async move {
+            let done = || json!({"done": true});
+            assert_eq!(gained(&kit, async |lines| lines.ends(done())).await, []);
+            assert_eq!(gained(&kit, async |_| ()).await, []);
+            let settled = gained(&kit, async |lines| {
+                lines.settles(Settled {
+                    count: 14,
+                    store: "first".into(),
+                    held: false,
+                    flume: 0,
+                });
+                lines.ends(done());
+            });
+            assert_eq!(settled.await.len(), 3);
+        });
+    }
+
+    /// A file of an earlier version says nothing of work that was held back, and one of
+    /// this version has the same text where there was none.
+    #[test]
+    fn a_settled_end_of_an_older_file() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            let of = |held: bool| Settled {
+                count: 14,
+                store: "first".into(),
+                held,
+                flume: 0,
+            };
+            let old = json!({
+                "done": true, "shown": {"settled": {"count": 14, "store": "first"}},
+            });
+            Lines::of(&folder).write(&old);
+            assert_eq!(folder.settled(), Some(of(false)));
+            let before = text(&folder);
+            for held in [false, true] {
+                let mut lines = Lines::of(&folder);
+                lines.settles(of(held));
+                lines.ends(json!({"done": true}));
+                assert_eq!(folder.settled(), Some(of(held)));
+            }
+            let text = text(&folder);
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(format!("{}\n", lines[1]), before);
+            assert!(lines[2].contains(r#""held":true"#), "{}", lines[2]);
+        });
+    }
+
+    /// A yes that no run has read begins a new file at once.
+    #[test]
+    fn kept_lines_begin_a_file_with_a_new_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            Lines::of(&folder).read(&read(9));
+            Lines::kept(&folder).read(&read(12));
+            assert_eq!(text(&folder).lines().count(), 1);
+            assert_eq!(folder.last_read(), Some(read(12)));
         });
     }
 }
