@@ -37,7 +37,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 
 - [x] 4.1 While the resident runs, no command says that nothing runs, and none gives `rollway run --follow` but after `See it:` or as the command that follows again (decision 6, with the list of the places). With no resident, each says what it says today, letter for letter. Done when a test with and one without a resident pass for each place of the list: `sluice exec main -- moon run command:test-files -- --lib while_the_resident_runs`. Give each such test `while_the_resident_runs` in its name.
 - [x] 4.2 `rollway plan` says after its counts since when and why runs end soon and when the next start is, or which file does not read, with no command and not among what waits. The `run` of the plan's, the status's and the proposals' JSON has `resident` as the spec says. Done when tests of the text in both looks and of the three forms of the JSON pass: `sluice exec main -- moon run command:test-files -- --lib ends_soon`. Give each such test `ends_soon` in its name.
-- [ ] 4.3 The library keeps to its lints and its other tests. Done when `sluice exec main -- moon run command:lint` passes, and then `sluice exec main -- moon run command:test`.
+- [x] 4.3 The library keeps to its lints and its other tests. Done when `sluice exec main -- moon run command:lint` passes, and then `sluice exec main -- moon run command:test`.
 
 ## 5. What a reader is told
 
