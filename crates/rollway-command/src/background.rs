@@ -211,6 +211,11 @@ impl Read {
     }
 }
 
+/// Whether `flume` is the number of no event, which a run gives that read none.
+fn is_none_read(flume: &i64) -> bool {
+    *flume == 0
+}
+
 /// The state of Rollway's store in which nothing of the plan goes on before a new
 /// event: how many events its log holds, and the store, by the first of them; and
 /// whether new work was held back then. The end of a join writes no event, so such an end
@@ -224,8 +229,8 @@ pub struct Settled {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
     /// The number of the last event of flume's store that the run had read, or 0 in a
-    /// line of an earlier Rollway, which kept none.
-    #[serde(default)]
+    /// line of an earlier Rollway, which kept none. Left out of the text where it is 0.
+    #[serde(default, skip_serializing_if = "is_none_read")]
     pub flume: i64,
 }
 
@@ -1171,17 +1176,28 @@ mod tests {
         });
     }
 
-    /// What an earlier Rollway settled names no number of flume's.
+    /// What an earlier Rollway settled names no number of flume's and no work that was
+    /// held back. Each of the two stands in the text only where there is one.
     #[test]
     fn a_settled_value_of_an_earlier_rollway() {
-        let settled: Settled = serde_json::from_value(json!({"count": 3, "store": "a"})).unwrap();
-        assert_eq!((settled.count, settled.flume), (3, 0));
-        let written = serde_json::to_value(Settled {
-            flume: 9,
-            ..settled
-        })
-        .unwrap();
-        assert_eq!(written, json!({"count": 3, "store": "a", "flume": 9}));
+        let of = |held, flume| Settled {
+            count: 3,
+            store: "a".into(),
+            held,
+            flume,
+        };
+        for (settled, text) in [
+            (of(false, 0), json!({"count": 3, "store": "a"})),
+            (of(true, 0), json!({"count": 3, "store": "a", "held": true})),
+            (of(false, 9), json!({"count": 3, "store": "a", "flume": 9})),
+            (
+                of(true, 9),
+                json!({"count": 3, "store": "a", "held": true, "flume": 9}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&settled).unwrap(), text);
+            assert_eq!(serde_json::from_value::<Settled>(text).unwrap(), settled);
+        }
     }
 
     /// The same end leaves the file alone, and so does a run that died with its
