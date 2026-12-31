@@ -48,6 +48,7 @@ use super::{last_digits, next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::boom;
 use crate::drive::LOCAL;
 use crate::flume;
+use crate::new_work::{self, AskNewWork};
 use crate::pages;
 use crate::planning::commit::{self, PLANNED};
 use crate::planning::kinds::Runs;
@@ -84,6 +85,8 @@ pub struct Asking<'a> {
     pub run: Box<dyn Run>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// What says whether new work may start in the drive.
+    pub new_work: AskNewWork,
     /// What gives the amendments of a repository's units.
     pub refused: Box<Refusals<'a>>,
 }
@@ -158,8 +161,12 @@ struct Place {
 
 /// Asks for the work that `asked` names: composes the brief, finds the
 /// repository's folder and launches a planning run in it. It gives its
-/// answer, and the run as a person follows it.
+/// answer, and the run as a person follows it. It is refused before any of that while
+/// the drive joins a cloud, since a planning run is new work.
 pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Refused> {
+    if let Some(why) = new_work::refusal(&(asking.new_work)(&asking.drive)) {
+        return Err(Refused::Words(why));
+    }
     let (due, elaborations) = claimed(asking, asked)?;
     let folder = match &asked.folder {
         Some(folder) => folder.clone(),
@@ -864,6 +871,7 @@ mod tests {
     use std::cell::Cell;
     use std::sync::{Arc, Mutex};
 
+    use rollway_rules::NewWork;
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
@@ -899,6 +907,7 @@ mod tests {
                 counter.set(counter.get() + 1);
                 Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
+            new_work: Arc::new(|_| NewWork::Starts),
             refused: Box::new(|_| Ok(Amendments::default())),
         }
     }
@@ -1008,6 +1017,31 @@ mod tests {
         let (claims, _) = claimed(asking, asked)?;
         let kinds = ["change", "chore"].map(str::to_owned);
         composed(asking, asked, (&claims, &kinds), &[])
+    }
+
+    /// An ask on a drive that joins a cloud, or of which nobody knows that, is refused in
+    /// the words of a start, before `boom` or `flume` is called.
+    #[test]
+    fn joining_refuses_an_ask_before_any_call() {
+        for (new_work, words) in [
+            (
+                support::joining(),
+                "This drive is joining a cloud. New work starts there.",
+            ),
+            (
+                support::not_known(),
+                "It is not known whether this drive is joining a cloud, so nothing new starts: \
+                 host.toml does not read.",
+            ),
+        ] {
+            let boom = boom();
+            let mut asking = asking(boom.clone());
+            asking.new_work = Arc::new(move |_| new_work.clone());
+            asking.refused = Box::new(|_| panic!("the store is not read"));
+            let told = refused(ask(&mut asking, &asked(&[GREETS])));
+            assert_eq!(told, format!("rollway: refused: {words}\n"));
+            assert_eq!(boom.calls().len(), 0);
+        }
     }
 
     mod brief {

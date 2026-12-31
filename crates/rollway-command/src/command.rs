@@ -33,6 +33,7 @@ use crate::commands::watch::Written;
 use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refused, Stdout, Vars};
 use crate::drive::{self, Taken, ROLLWAY_DRIVE};
 use crate::ledger::Ledger;
+use crate::new_work::{self, AskNewWork};
 use crate::programs::Programs;
 use crate::resident;
 use crate::sign::SshKeygen;
@@ -544,12 +545,13 @@ fn run_on(
             };
             let runtime = runtime()?;
             let drive = taken.drive.clone();
-            let mut host = host(build, ledger, offset, terminal, taken, json);
+            let mut host = host(build, ledger, offset, terminal, taken, json)?;
+            let new_work = host.asks_new_work();
             let refused = |repository: &str| {
                 let amended = amendments::asked_in(&host.store, &*host.run, repository);
                 runtime.block_on(amended)
             };
-            let (mut answer, planning) = ask(drive, &asked, refused)?;
+            let (mut answer, planning) = ask(drive, &asked, new_work, refused)?;
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
@@ -565,7 +567,7 @@ fn run_on(
         command => command,
     };
     let runtime = runtime()?;
-    let mut host = host(build, ledger, offset, terminal, taken, json);
+    let mut host = host(build, ledger, offset, terminal, taken, json)?;
     let outcome = runtime.block_on(dispatch(&mut host, terminal, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
@@ -743,7 +745,7 @@ fn host(
     terminal: &Terminal,
     taken: Taken,
     json: bool,
-) -> Host {
+) -> Result<Host, Refused> {
     let drive = taken.drive.clone();
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
@@ -768,7 +770,7 @@ fn host(
     let folder = store.run();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     let timber = OnHost::beside(store.state());
-    Host {
+    Ok(Host {
         store,
         stdin: Box::new(|| {
             let mut text = String::new();
@@ -781,6 +783,7 @@ fn host(
         timber: Box::new(timber),
         run: Box::new(programs),
         offset,
+        new_work: new_work::of_computer(host_folder()?),
         begin: Box::new(move |yes| {
             let unknown = |error| format!("this program's own file is unknown: {error}");
             let program = program.as_ref().map_err(unknown)?;
@@ -794,21 +797,24 @@ fn host(
         }),
         look,
         tells,
-    }
+    })
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
 /// the `flume` on `PATH`, each through the child call of [`Programs`], where
-/// `refused` gives the amendments of a repository's units.
+/// `refused` gives the amendments of a repository's units, and `new_work` says
+/// whether new work may start.
 fn ask(
     drive: DriveId,
     asked: &Asked,
+    new_work: AskNewWork,
     refused: impl Fn(&str) -> Result<commands::ask::Amendments, String>,
 ) -> Result<(Answer, Followed), Refused> {
     let mut asking = Asking {
         drive,
         run: Box::new(programs()),
         ids: Box::new(commands::new_id),
+        new_work,
         refused: Box::new(refused),
     };
     commands::ask::ask(&mut asking, asked)
@@ -860,9 +866,11 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
     })?;
     let program = std::env::current_exe()
         .map_err(|error| Refused::Words(format!("the program does not read: {error}")))?;
+    let configuration = host_folder()?;
     let host = resident::Host {
         state,
-        configuration: host_folder()?,
+        new_work: new_work::of_computer(configuration.clone()),
+        configuration,
         stores: Arc::new(move |drive, halt| {
             let store = DriveStore::of_resident(drive.clone(), build.of_store(), halt);
             match &ledger {

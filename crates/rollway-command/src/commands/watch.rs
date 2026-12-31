@@ -765,6 +765,7 @@ mod tests {
             let settled = Settled {
                 count: 12,
                 store: Read::default().store,
+                held: true,
                 flume: 7,
             };
             run.lines.settles(settled.clone());

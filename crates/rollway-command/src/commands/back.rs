@@ -240,7 +240,7 @@ pub async fn retry(
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
     let waits = match work_of {
-        WorkType::Unit => planning_awaited(host, &work_id).await?,
+        WorkType::Unit => awaited(host, &work_id).await?,
         WorkType::Bolt => None,
     };
     let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
@@ -248,9 +248,9 @@ pub async fn retry(
     Ok(goes_on(host, answer).await)
 }
 
-/// Why the unit `id`, which is now tried again, waits for planning or for Boom
-/// before it starts, or none where it does not.
-async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
+/// Why the unit `id`, which is now tried again, waits for planning, for Boom or for the
+/// drive's join to a cloud before it starts, or none where it does not.
+async fn awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
     let read = host.store.reading(|reading| reading.standing());
     let standing = read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
@@ -796,6 +796,31 @@ mod tests {
             }
             let again = retry(&mut host, &agent, Named::Unit("second"), None, None).await;
             assert!(matches!(again, Err(Refused::NotFound { .. })), "{again:?}");
+        });
+    }
+
+    /// A retry is written during a join, and its answer says what its unit waits for. No
+    /// pass starts the unit before the join is given up.
+    #[test]
+    fn a_unit_tried_again_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = three_units(&kit).await;
+            assert!(followed(&mut host).await.1.is_err());
+            support::new_work(&mut host, support::joining());
+            let agent = Session::Place(Some(PLACE.to_owned()));
+            let asked = retry(&mut host, &agent, Named::Unit("second"), None, None).await;
+            let answer = asked.unwrap().returned(&host);
+            let says = "second is tried again. Now it waits for this drive to join a cloud";
+            assert!(answer.text().starts_with(says), "{}", answer.text());
+            let retried = "v1.WorkRetryRequested";
+            assert!(logged(&kit).await.iter().any(|event| event == retried));
+
+            let launches = world.calls("launch");
+            assert!(followed(&mut host).await.1.is_err());
+            assert_eq!(world.calls("launch"), launches);
+            let shown = status(&mut host).await.unwrap().text();
+            let line = "queued second waits for this drive to join a cloud";
+            assert!(shown.contains(line), "{shown}");
         });
     }
 

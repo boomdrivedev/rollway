@@ -13,9 +13,9 @@
 //! planning run's command takes the run to its next stage.
 
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
-use rollway_rules::{Bolt, Change, Refusal, Rule, Standing};
+use rollway_rules::{Bolt, Change, NewWork, Refusal, Rule, Standing};
 use serde::Deserialize as _;
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -24,6 +24,7 @@ use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 use weir_terminal::{Look, Page};
 
+use crate::new_work::{AskNewWork, Now};
 use crate::not_judged;
 use crate::pages;
 use crate::resident;
@@ -66,6 +67,8 @@ pub mod taken;
 pub mod unit;
 pub mod watch;
 
+pub(crate) use idle::when;
+
 /// What a command reads from the host beside its arguments.
 pub struct Host {
     /// The drive's store.
@@ -89,6 +92,9 @@ pub struct Host {
     /// The one call through which a command runs a program of the host
     /// (each-process-a-tool-starts-goes-through-weir-residents-child-call).
     pub run: Box<dyn Run>,
+    /// What says whether new work may start in a drive with no cloud, which
+    /// [`Host::new_work`] alone asks.
+    pub new_work: AskNewWork,
     /// Starts the drive's run in the background for the yes of this number,
     /// or says why it does not start. The run outlives the command, so it is
     /// apart from `run`.
@@ -105,6 +111,30 @@ pub struct Host {
     /// The look of what a key's holder reads before their key signs, which
     /// goes to the standard error.
     pub tells: Look,
+}
+
+impl Host {
+    /// Whether new work may start in the drive of the store, asked now.
+    pub(crate) fn new_work(&self) -> NewWork {
+        self.asks_new_work()(self.store.drive())
+    }
+
+    /// What says it of the store's drive. The broker of a drive with the cloud starts
+    /// its work, so nothing is asked there.
+    pub(crate) fn asks_new_work(&self) -> AskNewWork {
+        match self.store.syncing() {
+            Some(_) => Arc::new(|_| NewWork::Starts),
+            None => self.new_work.clone(),
+        }
+    }
+
+    /// The moment that a person reads.
+    pub(crate) fn now(&self) -> Now {
+        Now {
+            at: (self.clock)(),
+            offset: self.offset,
+        }
+    }
 }
 
 /// The plain look of what goes to no terminal, or to one that may be a file:

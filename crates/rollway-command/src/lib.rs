@@ -25,6 +25,7 @@ pub mod flume;
 pub mod heads;
 pub mod intents;
 pub mod ledger;
+pub mod new_work;
 pub mod not_judged;
 mod pages;
 pub mod passed;

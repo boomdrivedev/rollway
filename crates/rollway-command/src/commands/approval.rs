@@ -168,6 +168,10 @@ pub async fn approve(
         bolt.name,
         &artifact[..7]
     );
+    let yes = match starts.not_yet() {
+        Some(not_yet) => format!("{yes} {not_yet}"),
+        None => yes,
+    };
     let answer = Answer::new(pages::plain(&yes), args);
     // On a drive with the cloud the broker asks for the merge.
     if host.store.syncing().is_some() {
@@ -323,6 +327,27 @@ mod tests {
                 }]
             );
             assert_eq!(keys.signatures(), 1);
+        });
+    }
+
+    /// The merge of a bolt is work under way, so its approval stands during a join, and
+    /// it says that the units approved before do not start with it.
+    #[test]
+    fn joining_starts_no_unit_with_an_approval() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path, _) = host_with_key(&kit);
+            the_bolt(&host, Some("manual")).await;
+            support::new_work(&mut host, support::joining());
+            let given = (Some(HEAD), None, Some(path.as_path()));
+            let answer = approve(&mut host, "the-bolt", given.0, given.1, given.2).await;
+            let answer = answer.unwrap();
+            let says = "Nothing new starts yet: this drive is joining a cloud since 8:15 AM UTC.";
+            let line = format!("The bolt the-bolt can land at 4e1f0a2. {says} See it:");
+            assert!(answer.text().contains(&line), "{}", answer.text());
+            assert_eq!(answer.json["from_before"], json!([]));
+            let told = flat(&keys.told());
+            assert!(told.starts_with(says), "{told}");
+            assert!(!told.contains("also starts"), "{told}");
         });
     }
 

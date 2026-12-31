@@ -682,6 +682,7 @@ pub(crate) mod tests {
                 state: state.path().to_path_buf(),
                 configuration: state.path().join("config"),
                 stores: Arc::new(|_, _| panic!("no store is asked for")),
+                new_work: Arc::new(|_| panic!("no look is made")),
                 program: PathBuf::from("rollway"),
                 version: None,
                 flume: Arc::new(|| panic!("flume is not asked for")),

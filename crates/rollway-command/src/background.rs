@@ -212,12 +212,17 @@ impl Read {
 }
 
 /// The state of Rollway's store in which nothing of the plan goes on before a new
-/// event: how many events its log holds, and the store, by the first of them. A
-/// later launch or end of the plan's in flume's store ends it too.
+/// event: how many events its log holds, and the store, by the first of them; and
+/// whether new work was held back then. The end of a join writes no event, so such an end
+/// counts only while that is as it was. A later launch or end of the plan's in flume's
+/// store ends it too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     pub count: u64,
     pub store: String,
+    /// Left out of the text where nothing was held back, as an earlier version wrote it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub held: bool,
     /// The number of the last event of flume's store that the run had read, or 0 in a
     /// line of an earlier Rollway, which kept none.
     #[serde(default)]
@@ -1191,11 +1196,44 @@ mod tests {
                 lines.settles(Settled {
                     count: 14,
                     store: "first".into(),
+                    held: false,
                     flume: 0,
                 });
                 lines.ends(done());
             });
             assert_eq!(settled.await.len(), 3);
+        });
+    }
+
+    /// A file of an earlier version says nothing of work that was held back, and one of
+    /// this version has the same text where there was none.
+    #[test]
+    fn a_settled_end_of_an_older_file() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            let of = |held: bool| Settled {
+                count: 14,
+                store: "first".into(),
+                held,
+                flume: 0,
+            };
+            let old = json!({
+                "done": true, "shown": {"settled": {"count": 14, "store": "first"}},
+            });
+            Lines::of(&folder).write(&old);
+            assert_eq!(folder.settled(), Some(of(false)));
+            let before = text(&folder);
+            for held in [false, true] {
+                let mut lines = Lines::of(&folder);
+                lines.settles(of(held));
+                lines.ends(json!({"done": true}));
+                assert_eq!(folder.settled(), Some(of(held)));
+            }
+            let text = text(&folder);
+            let lines: Vec<&str> = text.lines().collect();
+            assert_eq!(format!("{}\n", lines[1]), before);
+            assert!(lines[2].contains(r#""held":true"#), "{}", lines[2]);
         });
     }
 

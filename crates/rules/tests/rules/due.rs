@@ -11,9 +11,11 @@ use std::collections::BTreeSet;
 
 use rollway_rules::act::WorkType;
 use rollway_rules::{
-    for_a_run, is_of_the_plan, launch_id, BoltPlace, BoltStage, ForARun, Standing,
+    due, for_a_run, is_of_the_plan, launch_id, BoltPlace, BoltStage, Due, ForARun, NewWork,
+    Standing,
 };
 use serde_json::{json, Value};
+use time::OffsetDateTime;
 
 #[test]
 fn each_case_is_due_as_its_snapshot() {
@@ -256,5 +258,141 @@ fn a_record_is_of_the_plan_by_its_launch() {
     ] {
         let found = is_of_the_plan(&standing, &launches, record.as_deref());
         assert_eq!(found, is_of, "{what}");
+    }
+}
+
+/// What is due of each plan, with and without a join of its drive to a cloud, and
+/// what of it a run would take further: nothing new starts during the join, and what
+/// has started goes on to its landing.
+#[test]
+fn new_work_alone_waits_for_a_join() {
+    use BoltStage::{BranchCreated, MergeFailed, MergeRequested};
+    const LATER: &str = "a0000000000000000000000000000002";
+    let none = ForARun::default();
+    let bolt = || BOLT.to_owned();
+    let start_unit = |unit: &str| Due::StartUnit(unit.to_owned());
+    let with_a_later = |mut standing: Standing| {
+        let first = standing.plan.units[0].clone();
+        standing.plan.units.push(rollway_rules::Unit {
+            id: LATER.to_owned(),
+            name: "second".to_owned(),
+            state: rollway_rules::UnitState::Queued,
+            ..first
+        });
+        standing
+    };
+    let chore = || {
+        let mut standing = planned(json!({"state": "closed"}), "queued");
+        standing.plan.units[0].bolt = None;
+        standing
+    };
+    let started = || json!({"started": true});
+    let turn = |with_turn| ForARun { with_turn, ..none };
+    let places = |more: ForARun| ForARun { places: 1, ..more };
+    let work = ForARun { started: 1, ..none };
+    let merge = ForARun { merges: 1, ..none };
+    let asked = ForARun { asked: 1, ..none };
+    // What each plan is, its bolt's place, and what is due and counted without a join
+    // and during one.
+    let cases = [
+        (
+            "a queued unit whose turn has come",
+            planned(started(), "queued"),
+            at(BranchCreated, None),
+            (vec![start_unit(UNIT)], turn(1)),
+            (vec![], none),
+        ),
+        (
+            "a queued unit in no bolt",
+            chore(),
+            vec![],
+            (vec![start_unit(UNIT)], turn(1)),
+            (vec![], none),
+        ),
+        (
+            "a bolt with no place and nothing under way",
+            planned(json!({}), "queued"),
+            vec![],
+            (vec![Due::StartBolt(bolt())], places(turn(1))),
+            (vec![], none),
+        ),
+        (
+            "a bolt with no place whose unit came back",
+            planned(json!({}), "came-back"),
+            vec![],
+            (vec![Due::StartBolt(bolt())], places(none)),
+            (vec![], none),
+        ),
+        (
+            "a bolt that started and has no place",
+            planned(started(), "queued"),
+            vec![],
+            (vec![Due::StartBolt(bolt())], places(turn(1))),
+            (vec![Due::StartBolt(bolt())], places(none)),
+        ),
+        (
+            "a bolt with no place and a unit started",
+            planned(json!({}), "started"),
+            vec![],
+            (vec![Due::StartBolt(bolt())], places(work)),
+            (vec![Due::StartBolt(bolt())], places(work)),
+        ),
+        (
+            "a bolt with no place and a unit merged",
+            planned(json!({}), "merged"),
+            vec![],
+            (vec![Due::StartBolt(bolt())], places(merge)),
+            (vec![Due::StartBolt(bolt())], places(merge)),
+        ),
+        (
+            "a bolt whose units have ended",
+            planned(started(), "merged"),
+            at(BranchCreated, None),
+            (vec![Due::RequestMerge(bolt())], merge),
+            (vec![Due::RequestMerge(bolt())], merge),
+        ),
+        (
+            "a bolt whose merge is asked for, with a queued unit",
+            with_a_later(planned(started(), "merged")),
+            at(MergeRequested, None),
+            (
+                vec![Due::CancelMerge(bolt())],
+                ForARun {
+                    with_turn: 1,
+                    ..asked
+                },
+            ),
+            (vec![], asked),
+        ),
+        (
+            "a bolt whose merge the queue sent back, with a queued unit",
+            with_a_later(planned(started(), "merged")),
+            at(MergeFailed, None),
+            (
+                vec![start_unit(LATER)],
+                ForARun {
+                    with_turn: 1,
+                    ..asked
+                },
+            ),
+            (vec![], asked),
+        ),
+    ];
+    let held = [
+        NewWork::Joining {
+            since: OffsetDateTime::UNIX_EPOCH,
+        },
+        NewWork::Unknown {
+            why: "the file does not read".to_owned(),
+        },
+    ];
+    for (what, mut standing, places, without, during) in cases {
+        let found = (due(&standing, &places), for_a_run(&standing, &places));
+        assert_eq!(found, without, "{what}");
+        for new_work in held.clone() {
+            standing.new_work = new_work;
+            let found = (due(&standing, &places), for_a_run(&standing, &places));
+            assert_eq!(found, during, "{what}, {:?}", standing.new_work);
+        }
     }
 }
