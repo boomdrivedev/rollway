@@ -21,7 +21,7 @@ use std::time::Duration;
 
 use rollway_rules::pace::{next_start, Ended as EndedRun, SOON};
 use rollway_rules::rest::{Drive as Stands, Work};
-use rollway_rules::{for_a_run, is_of_the_plan, NewWork, Standing};
+use rollway_rules::{is_of_the_plan, NewWork, Standing};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::{sleep_until, Instant};
@@ -41,7 +41,7 @@ use super::news::Socket;
 use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
 use crate::new_work::AskNewWork;
-use crate::store::drive_store::{Clock, Reading};
+use crate::store::drive_store::{Clock, Left, Reading};
 use crate::store::DriveStore;
 
 /// How long after one look the next one comes.
@@ -660,10 +660,11 @@ fn found_in(
     {
         return Ok(found);
     }
-    let mut standing = reading.standing()?;
-    standing.new_work = new_work;
-    let runs = reading.runs()?;
-    let places = runs.places(&standing);
+    let Left {
+        standing,
+        runs,
+        due,
+    } = reading.for_a_run(new_work)?;
     let started = runs.started.values().chain(runs.bolts.values());
     let started = started.chain(runs.earlier.iter().map(|(_, started)| started));
     let launches = started
@@ -671,12 +672,9 @@ fn found_in(
         .collect();
     Ok(Found {
         at,
-        has_work: for_a_run(&standing, &places).is_any(),
+        has_work: due.is_any(),
         count: reading.count()?,
-        yes: Yes {
-            number: reading.newest_yes()?,
-            store: reading.first()?,
-        },
+        yes: reading.yes()?,
         standing: Arc::new(standing),
         launches: Arc::new(launches),
     })
