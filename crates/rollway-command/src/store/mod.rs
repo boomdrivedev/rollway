@@ -19,7 +19,7 @@ pub mod led;
 pub mod materialize;
 pub mod open;
 pub mod tables;
-mod through;
+pub(crate) mod through;
 
 pub use drive_store::DriveStore;
 

@@ -25,6 +25,8 @@ pub(super) const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
 pub(super) struct Connection {
     lines: BufReader<UnixStream>,
     pub(super) hello: Hello,
+    #[cfg(test)]
+    _still: clock::Still,
 }
 
 /// Why no line came.
@@ -47,6 +49,8 @@ impl Connection {
     /// Connects to the resident on `socket`: none where nothing listens there, or
     /// where it ends before its hello, or why it does not answer.
     pub(super) async fn to(socket: &Path) -> Result<Option<Connection>, String> {
+        #[cfg(test)]
+        let still = clock::Still::while_it_is_open();
         let Ok(Ok(stream)) =
             tokio::time::timeout(ANSWERS_WITHIN, UnixStream::connect(socket)).await
         else {
@@ -65,7 +69,12 @@ impl Connection {
             Err(broken) => Err(broken),
         };
         match hello.map(serde_json::from_value) {
-            Ok(Ok(wire::Line::Hello(hello))) => Ok(Some(Connection { lines, hello })),
+            Ok(Ok(wire::Line::Hello(hello))) => Ok(Some(Connection {
+                lines,
+                hello,
+                #[cfg(test)]
+                _still: still,
+            })),
             // It is no resident of Rollway's that answers so.
             Ok(_) | Err(Broken::Ended) => Ok(None),
             Err(Broken::Silent(why)) => Err(why),
@@ -248,6 +257,40 @@ async fn heard(
             serde_json::from_slice(&line).map_err(|_| Broken::Ended)
         }
         Ok(_) => Err(Broken::Ended),
+    }
+}
+
+/// The paused clock of a test, which jumps to the next timer wherever its runtime waits
+/// for a socket, and so past each bound of a connection whose other end is on another
+/// runtime.
+#[cfg(test)]
+pub(crate) mod clock {
+    use std::cell::Cell;
+    use std::sync::mpsc;
+
+    thread_local! {
+        static STANDS: Cell<bool> = const { Cell::new(false) };
+    }
+
+    /// Has the clock of each runtime of this thread stand still, or not, while a
+    /// connection to a resident is open.
+    pub(crate) fn stands_while_connected(stands: bool) {
+        STANDS.set(stands);
+    }
+
+    /// A connection that is open. A blocking task that waits keeps the clock where it is.
+    pub(super) struct Still(
+        #[expect(dead_code, reason = "its drop ends the task")] Option<mpsc::Sender<()>>,
+    );
+
+    impl Still {
+        pub(super) fn while_it_is_open() -> Still {
+            Still(STANDS.get().then(|| {
+                let (open, ends) = mpsc::channel();
+                tokio::task::spawn_blocking(move || ends.recv());
+                open
+            }))
+        }
     }
 }
 

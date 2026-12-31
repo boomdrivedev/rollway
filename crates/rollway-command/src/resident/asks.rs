@@ -9,6 +9,7 @@ use std::time::Duration;
 use livestore::live_queries::{DbQueryDef, Decoder};
 use livestore::{query_db, QueryInput};
 use serde_json::Value;
+use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use weir_resident::health::CaughtUp;
@@ -145,24 +146,17 @@ impl Answer<'_> {
     /// of the store, or what the lead tells. An opening of the store between ends
     /// nothing.
     async fn news(&mut self, lead: &Lead, id: &str) -> io::Result<()> {
-        let mut told = lead.news();
+        let mut heard = Heard::default();
         loop {
-            told.mark_unchanged();
+            heard.marks(lead).await;
             if lead.is_over().await {
                 return self.unserved(id).await;
             }
-            let store = lead.store().await;
-            let mut events = store.and_then(|store| store.watch(newest()).ok());
-            let mut last = events.as_mut().map(Watch::seen);
-            loop {
-                self.lines.write(&Line::News {}).await?;
-                tokio::select! {
-                    biased;
-                    () = self.stop.cancelled() => return Ok(()),
-                    // The store can be another now.
-                    _ = told.changed() => break,
-                    () = moved(&mut events, &mut last, self.stop) => {}
-                }
+            self.lines.write(&Line::News {}).await?;
+            tokio::select! {
+                biased;
+                () = self.stop.cancelled() => return Ok(()),
+                () = heard.more(self.stop) => {}
             }
         }
     }
@@ -204,6 +198,53 @@ pub fn newest() -> DbQueryDef<i64> {
     });
     let sql = r#"select max("number") as "newest" from "store_tree""#;
     query_db(QueryInput::new(sql, Vec::new(), decode))
+}
+
+/// What one reader has heard of news on a drive.
+#[derive(Default)]
+pub struct Heard {
+    /// What the lead tells, and the events of the store that it holds.
+    told: Option<watch::Receiver<()>>,
+    events: Option<Watch<DbQueryDef<i64>>>,
+    last: Option<i64>,
+}
+
+impl Heard {
+    /// Takes all that came on the drive of `lead` as heard. What comes from here on is
+    /// news, so a reader marks before it reads.
+    pub async fn marks(&mut self, lead: &Lead) {
+        let told = self.told.get_or_insert_with(|| {
+            let mut told = lead.news();
+            told.mark_changed();
+            told
+        });
+        // The store can be another now.
+        if told.has_changed().unwrap_or(true) {
+            told.mark_unchanged();
+            let store = lead.store().await;
+            self.events = store.and_then(|store| store.watch(newest()).ok());
+        }
+        self.last = self.events.as_mut().map(Watch::seen);
+    }
+
+    /// Returns once there is news since the last mark: any number of events is one. It
+    /// returns never where nothing was marked yet.
+    pub async fn more(&mut self, stop: &CancellationToken) {
+        let Some(told) = &mut self.told else {
+            return std::future::pending().await;
+        };
+        tokio::select! {
+            biased;
+            changed = told.changed() => {
+                if changed.is_err() {
+                    std::future::pending::<()>().await;
+                }
+                // The next mark reads which store it is.
+                told.mark_changed();
+            }
+            () = moved(&mut self.events, &mut self.last, stop) => {}
+        }
+    }
 }
 
 /// Returns once the store that `events` follows holds a newer event than `last`; never

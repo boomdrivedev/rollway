@@ -1018,6 +1018,13 @@ impl<'a> Reading<'a> {
         Ok(count.unwrap_or_default())
     }
 
+    /// The number of the last event of the store's log, or 0.
+    pub(crate) fn last(&self) -> Result<u64, String> {
+        let rows = self.log("SELECT max(seqNumGlobal) AS last FROM eventlog")?;
+        let last = rows.first().and_then(|row| row["last"].as_u64());
+        Ok(last.unwrap_or_default())
+    }
+
     /// The name of the log's first event of a version that Rollway does not
     /// speak, or none.
     fn of_another_version(&self) -> Result<Option<String>, String> {

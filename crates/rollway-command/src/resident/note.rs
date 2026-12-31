@@ -155,7 +155,8 @@ mod tests {
             let start = kit.clock().now();
             let at = |seconds: u64| moment(start + Duration::from_secs(seconds));
             let quit = kit.tasks().token().child_token();
-            let keeps = hosting(&kit, &runs, &Kept::default()).keep(local(), unread, quit);
+            let keeps = hosting(&kit, &runs, &Kept::default()).await;
+            let keeps = keeps.keep(local(), unread, quit);
             kit.tasks().spawn(|_| keeps);
             seconds(1).await;
             let first = json!({
@@ -184,7 +185,7 @@ mod tests {
             let runs = Runs::of(&kit, &world);
             let why = "/a/host.toml does not read: no `=`";
             let (reads, unread) = watch::channel(vec![why.to_owned()]);
-            let hosting = hosting(&kit, &runs, &Kept::default());
+            let hosting = hosting(&kit, &runs, &Kept::default()).await;
             let start = moment(kit.clock().now());
             for has_store in [false, true] {
                 if has_store {

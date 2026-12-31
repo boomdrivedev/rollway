@@ -316,7 +316,7 @@ mod tests {
     fn a_drive_that_an_account_attaches() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let own = hosting(&kit, &runs, &kept);
+            let own = hosting(&kit, &runs, &kept).await;
             has_work(&own, "d1").await;
             has_work(&own, "local").await;
             lists(&kit, &["local"]);
@@ -346,7 +346,7 @@ mod tests {
     fn an_accounts_file_that_does_not_read() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             lists(&kit, &["local"]);
             let folder = config(&kit).join("accounts");
@@ -381,7 +381,7 @@ mod tests {
     fn a_drive_that_is_added_and_one_that_goes() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             has_work(&hosting, "d1").await;
             keeps(&kit, hosting);
@@ -410,7 +410,7 @@ mod tests {
     fn a_drive_that_fails_beside_another() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             let d1 = DriveId::new("d1").unwrap();
             let store = (hosting.stores)(&d1, &weir_bounded::Halt::default());
@@ -437,7 +437,7 @@ mod tests {
     fn the_log_says_a_cause_once() {
         kit::run(Setup::default(), |kit| async move {
             let kept = Kept::default();
-            let log = hosting(&kit, &failing(&kit), &kept).log;
+            let log = hosting(&kit, &failing(&kit), &kept).await.log;
             let at = |minute: u32, folder: &str| {
                 vec![format!(
                     "/T/.tmp{folder}/a: gone at 2026-01-01T00:0{minute}:00Z,\n  no route"
@@ -469,7 +469,7 @@ mod tests {
     fn the_log_says_no_secret() {
         kit::run(Setup::default(), |kit| async move {
             let kept = Kept::default();
-            let log = hosting(&kit, &failing(&kit), &kept).log;
+            let log = hosting(&kit, &failing(&kit), &kept).await.log;
             let secret = format!("ghp_{}", "a1B2".repeat(9));
             log.fails("the drive d1", &[format!("401 with {secret}")]);
             log.fails(
