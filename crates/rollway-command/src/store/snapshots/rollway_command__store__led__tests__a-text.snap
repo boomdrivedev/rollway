@@ -1,0 +1,10 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the line is not an object"
+  }
+}

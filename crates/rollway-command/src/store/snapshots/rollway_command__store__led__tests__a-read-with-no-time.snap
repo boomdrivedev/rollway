@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the field `within_ms` of the ask `read` is missing",
+    "store": "rollway_local"
+  }
+}
