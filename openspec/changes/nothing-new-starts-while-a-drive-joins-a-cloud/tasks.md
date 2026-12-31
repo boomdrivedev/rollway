@@ -12,7 +12,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 
 ## 2. The seam
 
-- [ ] 2.1 The new `crates/rollway-command/src/new_work.rs` holds `AskNewWork`, `of_computer`, `answer` with its one line, and the words (decision 3). `Host`, `Hosting`, `resident::Host` and `Asking` take the seam as a field, `command.rs` fills each, and the tests' hosts give `Starts` unless a test gives another (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). A drive with the cloud asks nothing. Done when tests of the words pass, for a join of today, one of another day, and an answer that is not known with a secret in its reason, and one that a drive with the cloud calls no seam: `sluice exec main -- moon run command:test-files -- --lib new_work::`
+- [x] 2.1 The new `crates/rollway-command/src/new_work.rs` holds `AskNewWork`, `of_computer`, `answer` with its one line, and the words (decision 3). `Host`, `Hosting`, `resident::Host` and `Asking` take the seam as a field, `command.rs` fills each, and the tests' hosts give `Starts` unless a test gives another (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). A drive with the cloud asks nothing. Done when tests of the words pass, for a join of today, one of another day, and an answer that is not known with a secret in its reason, and one that a drive with the cloud calls no seam: `sluice exec main -- moon run command:test-files -- --lib new_work::`
 
 ## 3. A pass and a follow
 

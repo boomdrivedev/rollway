@@ -20,9 +20,9 @@ use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::act::Answer;
 use rollway_rules::joining::ChangeMaker;
 use rollway_rules::{
-    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NumberedChange, Owner,
-    OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal, ProposalState, ProposedBolt,
-    ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
+    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NewWork,
+    NumberedChange, Owner, OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal,
+    ProposalState, ProposedBolt, ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
@@ -1235,6 +1235,8 @@ pub fn standing<E: Display>(
         // A start that the log holds stays taken, whatever is in force since.
         newest: None,
         stands_for: BTreeMap::new(),
+        // Whoever asks what is due says it.
+        new_work: NewWork::Starts,
     };
     standing.normalize();
     Ok(standing)

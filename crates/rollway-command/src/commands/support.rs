@@ -8,7 +8,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use rollway_rules::signed;
+use rollway_rules::{signed, NewWork};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_resident::kit::cloud::Cloud;
@@ -124,6 +124,7 @@ pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
         timber: Box::new(Script::default()),
         run: Box::new(empty_flume()),
         offset: None,
+        new_work: Arc::new(|_| NewWork::Starts),
         begin: Box::new(|_| Ok(())),
         priority: None,
         warn: Box::new(|_| ()),

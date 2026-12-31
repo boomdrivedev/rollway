@@ -30,6 +30,7 @@ use weir_resident::tasks::Tasks;
 use super::log::Log;
 use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
+use crate::new_work::AskNewWork;
 use crate::store::drive_store::Clock;
 use crate::store::DriveStore;
 
@@ -49,6 +50,8 @@ pub struct Hosting {
     /// Flume's configuration folder, which holds the computer's `host.toml` files.
     pub configuration: PathBuf,
     pub stores: Stores,
+    /// What says whether new work may start in a drive.
+    pub new_work: AskNewWork,
     /// What starts each run, as a child of the resident.
     pub runs: Arc<dyn Run>,
     /// The program of each run: this one.
@@ -444,6 +447,7 @@ pub(crate) mod tests {
     use std::process::ExitStatus;
     use std::sync::Mutex;
 
+    use rollway_rules::NewWork;
     use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
 
@@ -620,6 +624,7 @@ pub(crate) mod tests {
         Hosting {
             configuration: kit.state().join("config"),
             stores: stores(kit),
+            new_work: Arc::new(|_| NewWork::Starts),
             runs: Arc::new(runs.clone()),
             program: PathBuf::from("rollway"),
             tasks: kit.tasks().clone(),

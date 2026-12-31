@@ -48,6 +48,7 @@ use super::{last_digits, next_command, Answer, Host, Outcome, Refused, WAITING};
 use crate::boom;
 use crate::drive::LOCAL;
 use crate::flume;
+use crate::new_work::AskNewWork;
 use crate::pages;
 use crate::planning::commit::{self, PLANNED};
 use crate::planning::kinds::Runs;
@@ -84,6 +85,8 @@ pub struct Asking<'a> {
     pub run: Box<dyn Run>,
     /// The source of the ids that Rollway gives.
     pub ids: Box<dyn FnMut() -> Result<String, String>>,
+    /// What says whether new work may start in the drive.
+    pub new_work: AskNewWork,
     /// What gives the amendments of a repository's units.
     pub refused: Box<Refusals<'a>>,
 }
@@ -864,6 +867,7 @@ mod tests {
     use std::cell::Cell;
     use std::sync::{Arc, Mutex};
 
+    use rollway_rules::NewWork;
     use weir_resident::kit::{self, Scripted};
 
     use super::*;
@@ -899,6 +903,7 @@ mod tests {
                 counter.set(counter.get() + 1);
                 Ok(format!("019b5f3a{:024x}", counter.get()))
             }),
+            new_work: Arc::new(|_| NewWork::Starts),
             refused: Box::new(|_| Ok(Amendments::default())),
         }
     }

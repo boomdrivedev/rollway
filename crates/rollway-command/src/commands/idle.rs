@@ -192,7 +192,7 @@ impl Idle {
 
 /// The time of day of `at` on a clock at `offset`, with its day where that
 /// is not the day of `now`.
-fn when(at: OffsetDateTime, now: OffsetDateTime, offset: Option<UtcOffset>) -> String {
+pub(crate) fn when(at: OffsetDateTime, now: OffsetDateTime, offset: Option<UtcOffset>) -> String {
     let time = time_of_day(at, offset);
     let day = |of: OffsetDateTime| of.to_offset(offset.unwrap_or(UtcOffset::UTC)).date();
     let date = day(at);

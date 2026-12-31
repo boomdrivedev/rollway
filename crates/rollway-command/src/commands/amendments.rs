@@ -1107,10 +1107,10 @@ mod tests {
     use std::io;
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use rollway_rules::Newest;
+    use rollway_rules::{NewWork, Newest};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -2567,6 +2567,7 @@ mod tests {
             drive: host.store.drive().clone(),
             run: Box::new(programs.clone()),
             ids: Box::new(|| Ok(id(0xee))),
+            new_work: Arc::new(|_| NewWork::Starts),
             refused: Box::new(move |_| Ok(read.clone())),
         };
         let taken = ask(&mut asking, &asked);

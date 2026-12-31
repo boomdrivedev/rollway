@@ -27,6 +27,7 @@ use weir_resident::run::{Run, Why};
 use weir_resident::store::DriveId;
 use weir_resident::tasks::{self, Tasks};
 
+use crate::new_work::AskNewWork;
 use crate::store::drive_store::Clock;
 use drive::{Hosting, Stores, EVERY};
 use log::Log;
@@ -57,6 +58,8 @@ pub struct Host {
     /// Flume's configuration folder, which holds the `host.toml` files.
     pub configuration: PathBuf,
     pub stores: Stores,
+    /// What says whether new work may start in a drive.
+    pub new_work: AskNewWork,
     /// This program, which runs each drive too.
     pub program: PathBuf,
     /// The version that Rollway's installer wrote, or none.
@@ -122,6 +125,7 @@ impl Host {
         Ok(Hosting {
             configuration: self.configuration,
             stores: self.stores,
+            new_work: self.new_work,
             runs: Arc::new(children),
             program: self.program,
             tasks: tasks.clone(),
