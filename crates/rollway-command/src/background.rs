@@ -653,12 +653,20 @@ fn apart(
     folder: &Path,
     variables: impl Iterator<Item = OsString>,
 ) -> Command {
+    let mut command = outside(program, folder, variables);
+    command.args(["--drive", drive.as_str()]);
+    command
+}
+
+/// The program `program`, to run in `folder` with this process's variables, whose names
+/// are `variables`, but the owner of its children and those of the window, and with no
+/// input and no output.
+fn outside(program: &Path, folder: &Path, variables: impl Iterator<Item = OsString>) -> Command {
     let mut command = Command::new(program);
     for name in variables.filter(is_of_the_window) {
         command.env_remove(name);
     }
     command
-        .args(["--drive", drive.as_str()])
         .current_dir(folder)
         .env_remove(OWNER)
         .stdin(Stdio::null())
@@ -697,10 +705,32 @@ pub fn begin(program: &Path, drive: &DriveId, folder: &Folder, yes: i64) -> Resu
         .map_err(|error| format!("{} does not run: {error}", program.display()))
 }
 
-/// Takes this process, which [`begin`] started, into a session of its own, so
-/// that neither a hangup nor a Ctrl-C of the terminal reaches it. One that
-/// leads its process group already, as in a shell or from [`give_head`], stays
-/// in its session, whose terminal signals its group for neither.
+/// The program `program` as the resident of the state folder `state` that a command
+/// starts by itself, with this process's variables, whose names are `variables`, but
+/// those of the window.
+fn host_apart(program: &Path, state: &Path, variables: impl Iterator<Item = OsString>) -> Command {
+    let mut host = outside(program, state, variables);
+    host.args(["host", "--apart"]);
+    host
+}
+
+/// Starts `program`, a `rollway`, as the resident of the state folder `state`, whose
+/// lines go to the file `log`, and does not wait for it.
+pub fn begin_host(program: &Path, state: &Path, log: &Path) -> io::Result<()> {
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let mut host = host_apart(program, state, variables);
+    let log = OpenOptions::new().create(true).append(true).open(log)?;
+    let mut child = host.stderr(log).spawn()?;
+    // As in `give_head`: one that ended stays in the table until it is waited for.
+    std::thread::Builder::new().spawn(move || child.wait())?;
+    Ok(())
+}
+
+/// Takes this process, which [`begin`] or [`begin_host`] started, into a session
+/// of its own, so that neither a hangup nor a Ctrl-C of the terminal reaches it.
+/// One that leads its process group already, as in a shell or from
+/// [`give_head`], stays in its session, whose terminal signals its group for
+/// neither.
 pub fn leaves_the_terminal() {
     let _ = rustix::process::setsid();
 }

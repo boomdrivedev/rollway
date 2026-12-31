@@ -1,0 +1,30 @@
+---
+source: crates/rollway-command/src/resident/start.rs
+expression: text
+---
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.boomdrive.rollway.host-by-command</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/tools/a &amp; b/&lt;c&gt;/rollway</string>
+		<string>host</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/tools/a &amp; b/&lt;c&gt;:/usr/bin</string>
+	</dict>
+	<key>ExitTimeOut</key>
+	<integer>20</integer>
+	<key>StandardOutPath</key>
+	<string>/state/a &amp; b/&lt;c&gt;/host.log</string>
+	<key>StandardErrorPath</key>
+	<string>/state/a &amp; b/&lt;c&gt;/host.log</string>
+</dict>
+</plist>

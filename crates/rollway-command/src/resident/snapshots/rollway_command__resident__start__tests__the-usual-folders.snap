@@ -1,0 +1,17 @@
+---
+source: crates/rollway-command/src/resident/start.rs
+expression: "usual.join(\"\\n\")"
+---
+/tools
+/home/ada/.local/bin
+/home/ada/.nix-profile/bin
+/home/ada/.cargo/bin
+/etc/profiles/per-user/ada/bin
+/run/current-system/sw/bin
+/nix/var/nix/profiles/default/bin
+/opt/homebrew/bin
+/usr/local/bin
+/usr/bin
+/bin
+/usr/sbin
+/sbin

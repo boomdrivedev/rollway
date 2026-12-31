@@ -17,6 +17,7 @@ pub mod news;
 pub mod note;
 #[cfg(test)]
 pub(crate) mod stand_in;
+pub mod start;
 
 use std::collections::BTreeMap;
 use std::fs::DirBuilder;

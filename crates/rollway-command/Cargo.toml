@@ -72,6 +72,9 @@ toml.workspace = true
 time = { workspace = true, features = ["formatting", "local-offset"] }
 # The session of its own of a run that a yes starts in the background.
 rustix.workspace = true
+# The home of the user, by which a command knows whether the service manager may run
+# the resident.
+nix.workspace = true
 # The name of the socket of flume's resident.
 sha1.workspace = true
 # The random bytes of each id that a proposal gives.

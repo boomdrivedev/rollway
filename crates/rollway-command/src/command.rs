@@ -230,6 +230,9 @@ enum Command {
         /// nothing to do, and no command starts another beside it
         #[arg(long)]
         managed: bool,
+        /// The resident that a command starts by itself, in a session of its own
+        #[arg(long, hide = true, conflicts_with = "managed")]
+        apart: bool,
     },
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
@@ -416,7 +419,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
             ..
         } | Command::GiveHead
     );
-    if is_background {
+    if is_background || matches!(cli.command, Command::Host { apart: true, .. }) {
         background::leaves_the_terminal();
     }
     let is_for_host = matches!(cli.command, Command::Run { for_host: true, .. });
@@ -480,7 +483,7 @@ fn run(
 ) -> (Option<DriveId>, Outcome) {
     let command = match command {
         Command::Planning(step) => return (None, planning(build, step)),
-        Command::Host { managed } => return (None, resident(build, ledger, drive, managed)),
+        Command::Host { managed, .. } => return (None, resident(build, ledger, drive, managed)),
         command => command,
     };
     match taken(drive) {
@@ -1151,7 +1154,7 @@ mod tests {
             Cli::try_parse_from(arguments).ok().map(|cli| cli.command)
         };
         let managed = |arguments: &[&str]| match parses(arguments) {
-            Some(Command::Host { managed }) => Some(managed),
+            Some(Command::Host { managed, .. }) => Some(managed),
             _ => None,
         };
         assert_eq!(managed(&["host", "--managed"]), Some(true));
@@ -1591,7 +1594,10 @@ mod tests {
             &terminal,
             drive,
             false,
-            Command::Host { managed: false },
+            Command::Host {
+                managed: false,
+                apart: false,
+            },
         );
         assert!(named.is_none());
         let Err(Refused::InvalidInput(words)) = outcome else {

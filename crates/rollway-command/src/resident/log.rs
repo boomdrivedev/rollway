@@ -18,7 +18,7 @@ use crate::store::drive_store::Clock;
 const LONGEST: usize = 300;
 
 /// What stands in the place of a reason that holds a secret.
-const HOLDS_A_SECRET: &str = "its reason holds a secret";
+pub(super) const HOLDS_A_SECRET: &str = "its reason holds a secret";
 
 pub struct Log {
     out: Mutex<Box<dyn Write + Send>>,
