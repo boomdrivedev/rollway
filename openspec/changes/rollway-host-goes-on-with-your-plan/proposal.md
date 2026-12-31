@@ -41,17 +41,25 @@ A yes starts its own run as today, and no pass changes.
 - `a-launch-belongs-to-the-unit-whose-start-names-its-id@658354c4d553` and `an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`: a run that is started again makes the same pass as today, which asks for no launch that Flume holds.
 - `each-wait-names-whom-or-what-it-waits-on@0976537a1238`: while a run that ends soon waits, the plan gives why and until when.
 - `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f`: what is due and how long a start waits are functions of `rollway-rules`.
+- `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: a proposal has a unit for each part that this leaves out, as the table below says.
+- `each-wait-of-a-place-on-its-caller-is-one-question@288cbc33acd4`: the resident's run is a follow, so it asks for the one retry of a stage that a restart cut off, by the key of its question. The resident itself asks for none.
 
 ## What this leaves out
 
-These parts of `rollway-has-a-resident-rollway-host@809eca224870` hold only with a later plan. Nobody reads them as done:
+These parts of `rollway-has-a-resident-rollway-host@809eca224870` stay in the old way when this lands. Nobody reads them as done. Each has a unit in the proposal `01a2c9f71940ce13a5b53785b783f305` of the drive `local`, as `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks:
 
-- Point 2 and point 4: the resident's socket, its lead of the stores, the commands that ask it (`a-rollway-command-opens-its-store-only-to-read-or-write-it@6e38ed2cb39b`), and the events of Rollway's and Flume's stores by which it hears of news. It looks at its start and each minute alone.
-- The hand-over to a newer resident in point 1, which needs the socket, and the start by a command on a bare install (`the-service-manager-starts-each-resident@976f5b94d4e5`).
-- Point 3's stop of new work while a drive joins a cloud, before its `host.toml` names Rollway's store.
-- Point 7: a yes still starts a process of its own.
+| Part | What stays meanwhile | Its unit |
+|---|---|---|
+| Points 2 and 4: the resident's socket, its lead of the stores, the commands that ask it (`a-rollway-command-opens-its-store-only-to-read-or-write-it@6e38ed2cb39b`), and the events of Rollway's and Flume's stores by which it hears of news | It looks at its start and each minute alone, and each command opens the store | `rollway-host-serves-the-plan` |
+| Point 1: the hand-over to a newer resident, which needs the socket, and the start by a command on a bare install (`the-service-manager-starts-each-resident@976f5b94d4e5`) | Only the computer's service starts it, or a person | `rollway-host-gives-way-to-a-newer-one` |
+| Point 3: nothing new starts while a drive joins a cloud, before its `host.toml` names Rollway's store | A join under way stops no start | `nothing-new-starts-while-a-drive-joins-a-cloud` |
+| Point 7: a yes starts no process of its own | A yes starts its own run | `a-yes-starts-no-process-of-its-own` |
 
-Point 6, a unit that the restart cut off, is the unit `a-unit-that-a-restart-cut-off-runs-again` of the same bolt. For the others the plan of the drive holds no unit on 2026-12-30. `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks for one before this lands.
+The rule holds once the plan has the four, by a member's yes to that proposal, or once a person says that a part is left out. This change lands after that. No agent gives that yes.
+
+The four are in the bolt of this change, since a unit waits only for units of its own bolt or for work that has landed, and each needs `rollway host`. So the bolt reaches main after them, unless the member moves them on the sheet.
+
+Point 6, a unit that the restart cut off, is the unit `a-unit-that-a-restart-cut-off-runs-again`, which the bolt holds already.
 
 ## Impact
 

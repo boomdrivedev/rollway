@@ -116,11 +116,17 @@ Not taken: to cut the file back at the end. A window keeps its place in the file
 
 At a signal the resident calls `Run::stop` with `Why::Signal` and 10 seconds. The line of the end comes first, then each child gets SIGTERM, and SIGKILL after Weir's grace, within 7 seconds in all. The halt ends a wait on Timber's command, and its socket answers or fails within 5 seconds. Weir's runtime gives its threads one second more. So 12 seconds hold, under the 20 that launchd gives. Unlike Millpond, the stop waits for no child to end by itself, since a run can take days and loses nothing.
 
-### 9. The rules that the code keeps
+### 9. Work that a restart cut off
+
+The bolt has a follow ask flume for the retry of a stage that a restart cut off (`crates/rules/src/cut_off.rs`, and the spec `unit-runs`). The run of `--for-host` is a follow, so it does the same with no code of its own, and the resident asks flume for nothing. Its unit is started, so it is due by decision 3. A cut-off stage waits for flume and not for the person, so a run that ends beside one writes no `settled`. In the lines, the pause's record comes first, and then the unit's `goes on`.
+
+### 10. The rules that the code keeps
 
 - `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`: decisions 2, 4 and 8.
 - `rollway-has-a-resident-rollway-host@809eca224870`, `the-service-manager-starts-each-resident@976f5b94d4e5`, `rollway-runs-on-hosts-and-in-the-cloud-and-never-in-ci@7b248f387bd7`: decisions 1, 2 and 4.
 - `every-tool-takes-its-drive-through-weirs-one-reading-of-host-toml@8cda179f9303`: decision 1.
+- `each-wait-of-a-place-on-its-caller-is-one-question@288cbc33acd4`: decision 9.
+- `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: the Non-Goals, each a unit of the proposal that `proposal.md` names.
 - `each-process-a-tool-starts-goes-through-weir-residents-child-call@b238a3f99eb0`, `a-memory-kill-ends-only-the-work-it-kills-in@ef0d2cd86a8d`: decision 2.
 - `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f`: decisions 3 and 5.
 - `news-from-outside-wakes-a-tool-and-decides-nothing@7655cc680ce2`: a changed file only has a look read the store.
