@@ -20,6 +20,9 @@ fn none(part: Part) -> Facts {
     }
 }
 
+/// A case's name, what differs in it from [`none`], and the step of each [`Part`].
+type Case = (&'static str, fn(&mut Facts), [Step; 3]);
+
 /// Each case of a command's way, with the step of a command that only reads, of one
 /// that can change something and of a process that Rollway started by itself.
 #[test]
@@ -34,7 +37,7 @@ fn each_case() {
         })
     };
     let own = Alone(Quiet);
-    let cases: [(&str, fn(&mut Facts), [Step; 3]); 16] = [
+    let cases: [Case; 16] = [
         ("one that is not older", |f| f.answers = AS_NEW, [Use; 3]),
         (
             "an older one",
