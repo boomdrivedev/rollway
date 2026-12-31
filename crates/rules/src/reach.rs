@@ -69,8 +69,10 @@ pub enum Step {
 /// Why a command goes on by itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
-    /// There is nothing to say of it.
+    /// There is nothing to say of it, since [`Part::Own`] has no person to tell.
     Quiet,
+    /// None runs, and a command that only reads starts none.
+    NoneRuns,
     /// The computer's service starts the resident, and none answers.
     NoneOfTheService,
     /// The service started none in the place of the one that the command had end.
@@ -106,19 +108,16 @@ pub fn next(facts: &Facts) -> Step {
     if facts.has_started {
         return waits_else(Reason::DidNotComeUp);
     }
-    if facts.part == Part::Reads && facts.had_end.is_none() {
-        return Step::Alone(Reason::Quiet);
-    }
     // Also where a service's resident came and went in the place of the one that this
     // command had end.
     if facts.last_kept_by == Keeper::Service {
-        return Step::Alone(match facts.part {
-            Part::Changes => Reason::NoneOfTheService,
-            _ => Reason::Quiet,
-        });
+        return Step::Alone(Reason::NoneOfTheService);
     }
-    match facts.may_start {
-        true => Step::Start,
-        false => Step::Alone(Reason::TooOld),
+    if !facts.may_start {
+        return Step::Alone(Reason::TooOld);
     }
+    if facts.part == Part::Reads && facts.had_end.is_none() {
+        return Step::Alone(Reason::NoneRuns);
+    }
+    Step::Start
 }

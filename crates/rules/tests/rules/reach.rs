@@ -59,16 +59,16 @@ fn each_case() {
             |f| (f.answers, f.has_started) = (OLDER, true),
             [Use; 3],
         ),
-        ("none", |_| (), [own, Start, own]),
+        ("none", |_| (), [Alone(NoneRuns), Start, own]),
         (
             "none, and a newer version has run",
             |f| f.may_start = false,
-            [own, Alone(TooOld), own],
+            [Alone(TooOld), Alone(TooOld), own],
         ),
         (
             "none beside a service",
             |f| f.last_kept_by = Keeper::Service,
-            [own, Alone(NoneOfTheService), own],
+            [Alone(NoneOfTheService), Alone(NoneOfTheService), own],
         ),
         (
             "none yet of the service, whose last it had end",
@@ -88,7 +88,7 @@ fn each_case() {
         (
             "none, as it had one end, and a service's came and went since",
             |f| (f.had_end, f.last_kept_by) = (Some(Keeper::Nobody), Keeper::Service),
-            [own, Alone(NoneOfTheService), own],
+            [Alone(NoneOfTheService), Alone(NoneOfTheService), own],
         ),
         (
             "none, as it had one end, and a newer version came and went since",
@@ -142,12 +142,15 @@ fn facts() -> impl Strategy<Value = Facts> {
 proptest! {
     /// Whatever a command knows, a process of Rollway's own asks, starts and waits for
     /// nothing, no command starts one where it had a service's end, one that only reads
-    /// starts one only after it had one end, and none asks or starts a second time.
+    /// starts one only after it had one end, and none asks or starts a second time. Each
+    /// but a process of Rollway's own has something to say where it goes on by itself.
     #[test]
     fn over_all_facts(facts in facts()) {
         let step = next(&facts);
         if facts.part == Part::Own {
             prop_assert!(matches!(step, Step::Use | Step::Alone(_)));
+        } else {
+            prop_assert_ne!(step, Step::Alone(Reason::Quiet));
         }
         if step == Step::Start {
             prop_assert_ne!(facts.had_end, Some(Keeper::Service));
