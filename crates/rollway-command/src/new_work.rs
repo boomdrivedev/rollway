@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use rollway_rules::NewWork;
+use rollway_rules::{held_back, NewWork, Standing, Unit};
 use serde_json::{json, Value};
 use time::{OffsetDateTime, UtcOffset};
 use weir_resident::store::DriveId;
@@ -86,6 +86,14 @@ pub(crate) fn wait(new_work: &NewWork) -> Option<String> {
             reason(why)
         )),
     }
+}
+
+/// [`wait`] of `unit` of `standing`, or none where it waits for something else, or for
+/// nothing.
+pub(crate) fn why_waits(standing: &Standing, unit: &Unit) -> Option<String> {
+    let mut held = held_back(standing).into_iter();
+    held.find(|each| each.id == unit.id)?;
+    wait(&standing.new_work)
 }
 
 /// What a yes says that starts nothing yet, or none where new work may start.

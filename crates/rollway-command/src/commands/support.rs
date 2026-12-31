@@ -6,7 +6,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use rollway_rules::{signed, NewWork};
 use serde_json::{json, Value};
@@ -44,6 +44,11 @@ pub(crate) use crate::store::tables::tests::{
 
 /// The moment of the tests' clock, as `at` gives it.
 pub(crate) const NOW: &str = "2026-12-11T09:00:00Z";
+
+/// Since when the drive of a test that joins a cloud does so, on the day of [`NOW`]
+/// and on the day before it.
+pub(crate) const JOINED: &str = "2026-12-11T08:15:00Z";
+pub(crate) const JOINED_BEFORE: &str = "2026-12-10T08:15:00Z";
 
 /// Words that the store refuses at a commit though the rules take them: they
 /// hold a secret, of a made-up value.
@@ -130,6 +135,35 @@ pub(crate) fn host_of(store: DriveStore, stdin: &str) -> Host {
         warn: Box::new(|_| ()),
         look: plain_look(),
         tells: plain_look(),
+    }
+}
+
+/// Has `host` take whether new work may start from the value that this gives, which
+/// begins as `first` and which a test can change while a command runs.
+pub(crate) fn new_work(host: &mut Host, first: NewWork) -> Arc<Mutex<NewWork>> {
+    let says = Arc::new(Mutex::new(first));
+    let said = Arc::clone(&says);
+    host.new_work = Arc::new(move |_| said.lock().unwrap().clone());
+    says
+}
+
+/// The answer of a drive that is joining a cloud since the morning of [`NOW`].
+pub(crate) fn joining() -> NewWork {
+    joining_since(JOINED)
+}
+
+/// The same, since `since`.
+pub(crate) fn joining_since(since: &str) -> NewWork {
+    let since = OffsetDateTime::parse(since, &time::format_description::well_known::Rfc3339);
+    NewWork::Joining {
+        since: since.unwrap(),
+    }
+}
+
+/// An answer that is not known.
+pub(crate) fn not_known() -> NewWork {
+    NewWork::Unknown {
+        why: "host.toml does not read".to_owned(),
     }
 }
 
