@@ -2043,6 +2043,32 @@ mod tests {
             });
         }
 
+        /// A planning run is retried by nobody: the wait for one whose stage a
+        /// restart cut off ends as for a stage that failed.
+        #[test]
+        fn a_planning_run_that_a_restart_cut_off() {
+            kit::run(Setup::default(), |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                let cut_off = Step::CutOff {
+                    stage: "main.answer#1/1",
+                    since: 1_798_648_953,
+                    by: Some("computer_stopped"),
+                };
+                world.goes(RUN, &[at("main.answer#1/1", "claude"), cut_off]);
+                host.run = Box::new(world.clone());
+                let (mut screen, told) = screen(pending());
+                let outcome = wait(&mut host, &mut screen, &run()).await;
+                assert_eq!(
+                    refused(outcome),
+                    "rollway: refused: the planning run ended with no proposal: \
+                     The computer restarted while the agent was at work.\n"
+                );
+                assert_eq!(records(&told.lock().unwrap()), PLANS);
+                assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
+            });
+        }
+
         /// The reasons that a run left in its place come before the sheet.
         #[test]
         fn a_run_that_left_its_reasons() {
