@@ -18,8 +18,8 @@
 //! key signs. A dropped bolt whose merge is asked for has the ask taken back
 //! first, and stays in the plan where the merge came before that
 //! ([`super::bolts::take_ask_back`]). Where the plan changed meanwhile, the
-//! refusal says what became of the ask. On a drive with no cloud each then starts the drive's run in
-//! the background, as an approval does ([`super::watch`]).
+//! refusal says what became of the ask. On a drive with no cloud the resident hears of either
+//! and starts the drive's run, as after an approval ([`super::watch`]).
 //!
 //! On a drive with no cloud a member also drops a started unit whose launch
 //! flume never confirmed. The drop reads flume's launches once, by the id that

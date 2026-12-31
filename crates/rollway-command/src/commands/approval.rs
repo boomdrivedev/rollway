@@ -17,8 +17,9 @@
 //! (a-rollway-command-opens-its-store-only-to-read-or-write-it;
 //! rollway-signs-with-the-key-that-timber-names). It writes
 //! `v1.BoltApproved`, which the rules judge again at the head. On a drive
-//! with no cloud it then starts the drive's run in the background, which
-//! asks for the merge, as an answer does ([`super::answer`]).
+//! with no cloud the resident hears of that event and starts the drive's run,
+//! which asks for the merge. The approval starts none, as an answer does not
+//! ([`super::answer`]).
 
 use std::path::Path;
 

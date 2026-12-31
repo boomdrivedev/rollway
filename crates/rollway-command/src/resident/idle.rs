@@ -201,8 +201,9 @@ mod tests {
         });
     }
 
-    /// An agent works at a unit for an hour, in a run of the resident's own and in one
-    /// that a yes started, and nobody asks: the resident runs on.
+    /// An agent works at a unit for an hour, in a run of the resident's own and
+    /// beside something else that holds the drive's lock, and nobody asks: the resident
+    /// runs on.
     #[test]
     fn an_agent_at_work_for_an_hour() {
         kit::run(Setup::default(), |kit| async move {

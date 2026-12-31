@@ -1,6 +1,8 @@
 //! A window that watches the drive's run, wherever that run was started: it
 //! prints what the run writes to the drive's file ([`crate::background`]),
-//! as the run itself would, opens no store and asks flume nothing. Its end
+//! as the run itself would, and asks flume nothing. The window opens no store:
+//! [`follow`] reads it while no run is at work, and an answer once it is
+//! written, each to learn whether a run is to come. The end of a window
 //! ends the watching and nothing else. A record's text is drawn from its JSON
 //! and from its field `shown`, which no window prints.
 //!

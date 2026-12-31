@@ -8,9 +8,9 @@
 //! the person's key sign, and writes them in one
 //! write (a-tool-holds-no-store-or-connection-while-it-waits-on-a-person),
 //! so a start that nobody signs leaves nothing. It then goes on as an
-//! approval does ([`super::watch`]): it starts the drive's run in the
-//! background, which launches the unit, and follows the run's lines; on a
-//! drive with the cloud the broker launches it.
+//! approval does ([`super::watch`]): the resident hears of the yes and starts
+//! the drive's run, which launches the unit, and the command shows the run's
+//! lines; on a drive with the cloud the broker launches it.
 //!
 //! flume alone knows the kinds, so the kind goes to it as it was typed. A
 //! kind that flume says lands nothing is refused before anybody signs

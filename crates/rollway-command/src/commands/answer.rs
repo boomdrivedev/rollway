@@ -23,10 +23,10 @@
 //! An approval names, before the key signs, each unit of an earlier plan
 //! that starts with it ([`super::starts`]), and says after it when it was
 //! signed and how many units start now. Where
-//! it leaves work in the plan of a drive with no cloud, it starts the
-//! drive's run in the background ([`crate::background`]), once its event is
-//! written, and in a terminal the command goes on with the run's lines
-//! ([`super::watch`]). Where the yes drops a bolt whose place still stands,
+//! it leaves something due on a drive with no cloud, the resident hears of
+//! its event and starts the drive's run, and the answer starts none
+//! (rollway-has-a-resident-rollway-host). In a terminal the command goes on
+//! with the run's lines ([`super::watch`]). Where the yes drops a bolt whose place still stands,
 //! the answer gives the command that gives the place up, as `rollway drop
 //! --bolt` does ([`bolts::gives_up`]).
 
@@ -321,9 +321,9 @@ impl<'a> Judged<'a> {
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
 /// the key that timber names. The member reads the sheet before they
-/// sign, with every word where `full`. An approval of the proposal starts
-/// the drive's run in the background, where the drive has no cloud and the
-/// plan holds work.
+/// sign, with every word where `full`. An approval of the proposal
+/// starts no run: where the drive has no cloud and something is due, it says whether
+/// a resident is there to start one.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,

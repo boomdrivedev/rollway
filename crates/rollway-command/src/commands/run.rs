@@ -42,8 +42,9 @@
 //! Rollway names the branch that a unit starts from, and no field of
 //! flume's names the bolt (flume-never-names-a-bolt).
 //!
-//! `rollway run --follow`, in [`super::follow`], makes this same pass again
-//! and again. Whichever makes passes holds the drive's lock
+//! The drive's one run, in [`super::follow`], which the resident alone starts,
+//! makes this same pass again and again; a person's `rollway run --follow` only
+//! shows it ([`super::watch`]). Whichever makes passes holds the drive's lock
 //! ([`crate::background`]), so a `rollway run` beside one says that a run is
 //! at work, and makes none.
 
