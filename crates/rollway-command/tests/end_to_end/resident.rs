@@ -312,12 +312,6 @@ impl Drop for Versions {
         for run in left.into_iter().filter(|run| lives(*run)) {
             let _ = kill_process_group(run, Signal::KILL);
         }
-        // The run of a yes is no child of a resident: it ends with its plan.
-        self.runs.lands("first");
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(30) && self.runs.folder().is_held() {
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 }
 
@@ -476,8 +470,9 @@ const GIVES: &str = "#!/bin/sh\ncase \"$1\" in *passphrase*) echo only-for-this-
 /// What a read says where none runs.
 const NONE_RUNS: &str = "No rollway host runs. The next command that changes something starts one.";
 
-/// None runs, and each command that only reads says so and starts none. A member's yes,
-/// signed by a stand-in for a security key, starts one, and its unit has one launch.
+/// None runs, and each command that only reads, a person's follow among them, says so and
+/// starts none. A member's yes, signed by a stand-in for a security key, starts one, whose
+/// child is the only run, and its unit has one launch.
 #[test]
 fn a_first_yes_starts_the_resident() {
     let of = Versions::of(Runs::of_no_plan());
@@ -488,7 +483,14 @@ fn a_first_yes_starts_the_resident() {
     let file = key().write(home, "id_ed25519_sk", "a test's key");
     names_the_key(&of.runs, &file);
 
-    for read in [&["proposals"][..], &["show"], &["plan"], &["status"]] {
+    let reads = [
+        &["proposals"][..],
+        &["show"],
+        &["plan"],
+        &["status"],
+        &["run", "--follow"],
+    ];
+    for read in reads {
         let (answer, said) = of.says(NEW, read, "");
         assert!(!answer.trim().is_empty(), "{read:?} has no answer");
         assert_eq!(said.matches(NONE_RUNS).count(), 1, "{read:?}: {said}");
@@ -509,8 +511,11 @@ fn a_first_yes_starts_the_resident() {
     assert_eq!(getsid(Some(resident)).unwrap(), resident);
     let (_, said) = of.says(NEW, &["plan"], "");
     assert!(!said.contains(NONE_RUNS), "{said}");
-    of.runs.first_works();
+    of.is_at_work();
     of.ends_the_plan();
+    assert_eq!(of.answers(), (NEW.to_owned(), resident));
+    let starts = of.logged().matches(" rollway host: starts").count();
+    assert_eq!(starts, 1, "{}", of.logged());
 }
 
 /// Has a stand-in `timber` name the tests' key in `file`.
