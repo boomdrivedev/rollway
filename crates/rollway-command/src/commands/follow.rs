@@ -4043,6 +4043,68 @@ mod tests {
         });
     }
 
+    /// A restart that cuts off a stage in the place of a bolt whose merge was
+    /// asked for, or the stage of its live fix: flume is asked once for its
+    /// retry, the bolt lands, and the ask for its merge stays what it was.
+    #[test]
+    fn a_bolt_and_a_fix_that_a_restart_cut_off() {
+        for is_fix in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                world.goes("change--first", &[Step::Lands(A)]);
+                let tested = |id: &str| queued(id, json!("under_test"));
+                let (place, merges) = if is_fix {
+                    let live = Step::Is(mended("live", None));
+                    let steps = [
+                        Step::Fixes(mended("live", None)),
+                        live.clone(),
+                        live.clone(),
+                        live.clone(),
+                        live,
+                        Step::Is(mended("landed", Some("unsubmitted"))),
+                        tested("4"),
+                        Step::Lands(C),
+                    ];
+                    world.goes("bolt--the-bolt", &steps);
+                    let steps = [
+                        applies(1, "base"),
+                        restarted(CUT_AT),
+                        applies(2, "base"),
+                        Step::Lands(B),
+                    ];
+                    world.goes(FIX, &steps);
+                    (FIX, 2)
+                } else {
+                    let steps = [tested("1"), restarted(CUT_AT), tested("1"), Step::Lands(C)];
+                    world.goes("bolt--the-bolt", &steps);
+                    ("bolt--the-bolt", 1)
+                };
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    world.answered(),
+                    [(place.to_owned(), key(CUT_AT))],
+                    "{said}"
+                );
+                let line = "goes on   The goal of the-bolt  \
+                            the computer was restarted while its agent worked";
+                assert_eq!(count_of(&said, line), 1, "{said}");
+                assert_eq!(count_of(&said, "goes on"), 1, "{said}");
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
+                    "{said}"
+                );
+                done(outcome);
+                let retries = world.calls("retry").into_iter();
+                let asks = retries.filter(|call| call.contains(&"--submission".to_owned()));
+                assert_eq!(asks.count(), merges, "the asks for the merge");
+            });
+        }
+    }
+
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
     /// at each of its looks: every step is done once.
     #[test]
