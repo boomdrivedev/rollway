@@ -201,12 +201,7 @@ impl OnHost {
     /// folder that holds the state of each tool.
     pub fn beside(state: Option<&Path>) -> OnHost {
         let run = Programs::new(state.map(Path::to_path_buf));
-        OnHost::by(state, Box::new(run))
-    }
-
-    /// The same, whose command `run` runs.
-    pub fn by(state: Option<&Path>, run: Box<dyn Run>) -> OnHost {
-        OnHost::at(socket_beside(state), run)
+        OnHost::at(socket_beside(state), Box::new(run))
     }
 
     /// timber's process alone, asked on its socket beside the state folder
@@ -544,6 +539,7 @@ pub fn signing_key(timber: &dyn Ask) -> Result<SigningKey, String> {
 /// timber as a test scripts it.
 #[cfg(test)]
 pub(crate) mod script {
+    use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -607,6 +603,43 @@ pub(crate) mod script {
                 }
                 Question::SigningKey => held.1.clone(),
             }
+        }
+    }
+
+    /// timber's process on a socket of its own, which takes each connection and says
+    /// nothing.
+    pub(crate) struct Silent {
+        folder: tempfile::TempDir,
+        listener: UnixListener,
+        /// Each connection that it took, which stands as long as this.
+        taken: Vec<UnixStream>,
+    }
+
+    impl Silent {
+        pub(crate) fn new() -> Silent {
+            // A short path, which a socket needs.
+            let folder = tempfile::tempdir().unwrap();
+            let socket = folder.path().join(SOCKET);
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            Silent {
+                folder,
+                listener,
+                taken: Vec::new(),
+            }
+        }
+
+        /// Rollway's state folder beside its socket.
+        pub(crate) fn state(&self) -> PathBuf {
+            self.folder.path().join("rollway")
+        }
+
+        /// Whether a call came.
+        pub(crate) fn is_called(&mut self) -> bool {
+            let taken = self.listener.accept().ok();
+            self.taken.extend(taken.map(|(stream, _)| stream));
+            !self.taken.is_empty()
         }
     }
 }

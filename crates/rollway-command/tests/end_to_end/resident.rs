@@ -15,7 +15,7 @@ use rustix::process::{kill_process, kill_process_group, test_kill_process, Pid, 
 use serde_json::{json, Value};
 
 use crate::background::{until, Runs};
-use crate::binary::{draft, printed, program, rollway};
+use crate::binary::{draft, printed, program, rollway, scratch, stand_in};
 
 /// How long the resident has to end.
 const ENDS_WITHIN: Duration = Duration::from_secs(12);
@@ -243,4 +243,44 @@ fn a_resident_that_serves_the_store() {
     assert!(took < ENDS_WITHIN, "{took:?}");
     assert!(!lives(run), "its run goes on");
     assert_eq!(is_told()["repositories"], through["repositories"]);
+}
+
+/// No timber is on its socket, and a stand-in that keeps each of its starts is the one
+/// on `PATH`: the resident opens the store of a drive with nothing due, by the stores
+/// that the program itself builds, and never starts it. A command, which may, does.
+#[test]
+fn a_resident_starts_no_timber() {
+    let runs = Runs { home: scratch() };
+    let home = runs.home.path();
+    // What waits for the person starts no run, whose own ask would be kept too.
+    let made = rollway(home, &["--json", "propose"], &draft("a-plan"));
+    assert_eq!(made.status.code(), Some(0), "{made:?}");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let starts = bin.join("starts");
+    let script = format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 1\n", starts.display());
+    stand_in(&bin, "timber", &script);
+
+    let asks_timber = || {
+        let mut command = runs.command(&program());
+        command.env("ROLLWAY_TESTS_TIMBER", "1");
+        command
+    };
+    let mut resident = Resident::starts_by(&runs, asks_timber());
+    let socket = led::socket(&home.join("state/rollway"));
+    // It asks for the ledger before it opens the store.
+    until("the resident holds the store", || {
+        let mut caller = Caller::of(&socket);
+        caller.says(&json!({"ask": "settle", "store": "rollway_local", "within_ms": 0}));
+        caller.hears().get("settled").is_some().then_some(())
+    });
+    let (ended, _) = resident.ends(Signal::TERM);
+    assert!(ended.success(), "{ended}: {}", logged(&runs));
+    let started = std::fs::read_to_string(&starts).unwrap_or_default();
+    assert_eq!(started, "", "the resident started timber");
+
+    let plan = asks_timber().args(["--json", "plan"]).output().unwrap();
+    assert_eq!(plan.status.code(), Some(0), "{plan:?}");
+    let started = std::fs::read_to_string(&starts).unwrap_or_default();
+    assert!(started.contains("ledger entries --json"), "{started:?}");
 }

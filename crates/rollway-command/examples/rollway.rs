@@ -1,7 +1,9 @@
 //! The command line as a program with a build's name of its own, which the
 //! library's tests start in place of `rollway`, whose own is another at
 //! each commit. It counts each member's act by the tests' own ledger, or, where
-//! [`OWNER`] holds a key's OpenSSH line, by a computer's own ledger of that key.
+//! [`OWNER`] holds a key's OpenSSH line, by a computer's own ledger of that key. Where
+//! [`TIMBER`] is set, it counts as `rollway` itself does, by the ledger that timber
+//! gives.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,6 +17,9 @@ mod members;
 
 /// The variable that names the owner's key.
 const OWNER: &str = "ROLLWAY_TESTS_OWNER";
+
+/// The variable that has the program ask timber.
+const TIMBER: &str = "ROLLWAY_TESTS_TIMBER";
 
 /// A computer's own ledger, which holds its owner's key alone.
 struct Own(PublicKey);
@@ -44,6 +49,9 @@ fn main() -> ExitCode {
         tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
         built_by: "rustc 0.0.0 for a-test",
     };
+    if std::env::var_os(TIMBER).is_some() {
+        return rollway_command::main(build);
+    }
     let ledger: Arc<dyn Ledger> = match std::env::var(OWNER) {
         Ok(line) => Arc::new(Own(PublicKey::from_openssh(&line).expect("a key's line"))),
         Err(_) => Arc::new(members::Members),

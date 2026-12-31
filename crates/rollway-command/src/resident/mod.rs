@@ -281,15 +281,15 @@ mod tests {
     use rollway_rules::NewWork;
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::drive::tests::{hosting, of_status, Kept, Runs, Silent, FAILED};
+    use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
     use super::news::tests::{Flume, Mood};
     use super::*;
     use crate::commands::follow::world::World;
     use crate::commands::support::{self, approved, id, no_bolt};
-    use crate::programs::HaltedBy;
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
     use crate::store::DriveStore;
-    use crate::timber::OnHost;
+    use crate::timber::script::Silent;
+    use crate::timber::{Answer, Ask, OnHost, Question};
 
     fn config(kit: &Kit) -> PathBuf {
         kit.state().join("config")
@@ -463,8 +463,28 @@ mod tests {
         within.await.unwrap_or_else(|_| panic!("{what}"));
     }
 
-    /// The timber of one drive never answers: the store of the other opens, and it gets
-    /// its run.
+    /// timber's process, asked on its socket alone and again until `until`, so that it is
+    /// silent for as long as a test needs.
+    struct StillAsked {
+        timber: OnHost,
+        until: weir_bounded::Halt,
+        halt: weir_bounded::Halt,
+    }
+
+    impl Ask for StillAsked {
+        fn ask(&self, question: Question) -> Answer {
+            loop {
+                let answer = self.timber.ask(question);
+                if self.until.halted() || self.halt.halted() {
+                    return answer;
+                }
+            }
+        }
+    }
+
+    /// The timber of one drive takes the call and says nothing: the store of the other
+    /// opens meanwhile, and it gets its run. The first gets its own once the resident
+    /// asks no more.
     #[test]
     fn a_silent_timber_beside_another_drive() {
         kit::run(Setup::default(), |kit| async move {
@@ -473,18 +493,20 @@ mod tests {
             has_work(&own, "d1").await;
             has_work(&own, "local").await;
             lists(&kit, &["d1", "local"]);
-            let (asks, asked) = std::sync::mpsc::channel();
-            let stores = own.stores.clone();
+            let mut timber = Silent::new();
+            let (stores, state) = (own.stores.clone(), timber.state());
+            let until = weir_bounded::Halt::default();
+            let ends = until.clone();
             let silent = move |drive: &DriveId, halt: &weir_bounded::Halt| {
                 let store = stores(drive, halt);
                 if drive.as_str() != "d1" {
                     return store;
                 }
-                let run = HaltedBy {
-                    run: Silent(asks.clone()),
+                store.by_timber(Arc::new(StillAsked {
+                    timber: OnHost::socket_alone(Some(&state), halt),
+                    until: until.clone(),
                     halt: halt.clone(),
-                };
-                store.by_timber(Arc::new(OnHost::by(None, Box::new(run))))
+                }))
             };
             let hosting = Hosting {
                 stores: Arc::new(silent),
@@ -494,16 +516,22 @@ mod tests {
             // The call that never ends would hold a paused clock.
             tokio::time::resume();
             keeps(&kit, hosting);
-            comes("d1's timber is asked", async || asked.try_recv().is_ok()).await;
+            comes("d1's timber is asked", async || timber.is_called()).await;
             comes("local gets its run", async || {
                 runs.drives().contains(&"local".to_owned())
             })
             .await;
             for lead in leads.each() {
                 let is_open = lead.store().await.is_some();
-                assert_eq!(is_open, lead.is_the_computers().await);
+                assert_eq!(is_open, lead.drive.as_str() == "local");
             }
             assert!(!runs.drives().contains(&"d1".to_owned()));
+
+            ends.halt();
+            comes("d1 gets its run", async || {
+                runs.drives().contains(&"d1".to_owned())
+            })
+            .await;
         });
     }
 

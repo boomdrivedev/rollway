@@ -600,10 +600,9 @@ pub(crate) mod tests {
     use crate::drive::local;
     use crate::ledger::given::Given;
     use crate::ledger::own::plain;
-    use crate::programs::HaltedBy;
     use crate::store::led;
     use crate::store::open::tests::{build, BUILT};
-    use crate::timber::script::Script;
+    use crate::timber::script::{self, Script};
     use crate::timber::OnHost;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
@@ -1294,22 +1293,6 @@ pub(crate) mod tests {
         });
     }
 
-    /// timber's command, which never answers. It says once that it was asked.
-    pub(crate) struct Silent(pub(crate) std::sync::mpsc::Sender<()>);
-
-    impl Run for Silent {
-        fn output(&self, _: Call, halt: &Halt) -> io::Result<Ended> {
-            self.0.send(()).unwrap();
-            while !halt.halted() {
-                std::thread::sleep(Duration::from_millis(5));
-            }
-            Ok(Ended {
-                stopped: Some(Stopped::Halted),
-                ..of_status(15, "")
-            })
-        }
-    }
-
     /// A look that waits on timber ends with the resident's stop, and starts nothing.
     #[test]
     fn a_stop_while_timber_does_not_answer() {
@@ -1317,16 +1300,12 @@ pub(crate) mod tests {
             let world = World::default();
             says_yes(&host(&kit, &world), &world, "tidy").await;
             let (runs, kept) = (Runs::of(&kit, &world), Kept::default());
-            let (asks, asked) = std::sync::mpsc::channel();
-            let stores = stores(&kit);
+            let mut silent = script::Silent::new();
+            let (stores, state) = (stores(&kit), silent.state());
             let tasks = kit.tasks().scope();
             let hosting = Hosting {
                 stores: Arc::new(move |drive, halt| {
-                    let run = HaltedBy {
-                        run: Silent(asks.clone()),
-                        halt: halt.clone(),
-                    };
-                    let timber = OnHost::by(None, Box::new(run));
+                    let timber = OnHost::socket_alone(Some(&state), halt);
                     stores(drive, halt).by_timber(Arc::new(timber))
                 }),
                 tasks: tasks.clone(),
@@ -1335,7 +1314,7 @@ pub(crate) mod tests {
             let (_reads, unread) = watch::channel(Vec::new());
             let quit = tasks.token().child_token();
             let keeps = tasks.spawn(|_| hosting.keep(local(), unread, quit));
-            while asked.try_recv().is_err() {
+            while !silent.is_called() {
                 assert!(!keeps.is_finished());
                 tokio::task::yield_now().await;
             }

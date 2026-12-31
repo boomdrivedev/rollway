@@ -76,7 +76,6 @@ use crate::events::{v1, Event};
 use crate::heads;
 use crate::ledger::{Ledger, NotForGood, Source, Told, Unread, UnreadOwn};
 use crate::not_judged;
-use crate::programs::{HaltedBy, Programs};
 use crate::sign::PublicKey;
 use crate::timber::{HeldHead, OnHost, StoreHead};
 
@@ -1370,19 +1369,15 @@ impl DriveStore {
     }
 
     /// The store of `drive` on this host, as [`DriveStore::of_host`] gives it, for
-    /// one call of the resident: each wait on timber's command ends at `halt`, and an
-    /// opening waits [`HELD_FOR_A_LOOK`] at most for another holder, since the next
-    /// look opens it again.
+    /// one call of the resident: it asks timber on its socket alone and starts no
+    /// command of timber's, the wait there ends at `halt`, and an opening waits
+    /// [`HELD_FOR_A_LOOK`] at most for another holder, since the next look opens it
+    /// again.
     pub fn of_resident(drive: DriveId, build: Build, halt: &Halt) -> DriveStore {
         let store = DriveStore::of_vars(drive, build, |name| {
             std::env::var_os(name).map(PathBuf::from)
         });
-        let state = store.state().map(Path::to_path_buf);
-        let run = HaltedBy {
-            run: Programs::new(state.clone()),
-            halt: halt.clone(),
-        };
-        let timber = Arc::new(OnHost::by(state.as_deref(), Box::new(run)));
+        let timber = Arc::new(OnHost::socket_alone(store.state(), halt));
         let ledger = Source::of_accounts(store.accounts.clone(), timber);
         DriveStore { ledger, ..store }.waiting(HELD_FOR_A_LOOK, PUSH_FOR)
     }
