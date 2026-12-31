@@ -34,6 +34,8 @@ const WAITS: &str = "Waiting for the new version of rollway host.";
 
 const NONE_OF_THE_SERVICE: &str = "The computer's service starts rollway host, and none answers now. Start it by hand: rollway host";
 
+const NONE_RUNS: &str = "No rollway host runs. The next command that changes something starts one.";
+
 /// An ask to give way whose service brought the same older version back.
 #[derive(Deserialize, Serialize)]
 struct Asked {
@@ -295,6 +297,7 @@ impl Reaching {
     fn says_why(&self, why: Reason) {
         match why {
             Reason::Quiet => {}
+            Reason::NoneRuns => self.says(NONE_RUNS),
             Reason::NoneOfTheService => self.says(NONE_OF_THE_SERVICE),
             Reason::ServiceStartedNone => self.says(&format!(
                 "The computer's service started no new rollway host in {} seconds. Look at the service.",
@@ -302,7 +305,9 @@ impl Reaching {
             )),
             Reason::TooOld => {
                 if let Reach::StartNone(refused) = self.reach(None) {
-                    self.says(&format!("This rollway starts no rollway host: {refused}"));
+                    self.says(&format!(
+                        "No rollway host runs, and this rollway starts none: {refused}"
+                    ));
                 }
             }
             Reason::DidNotComeUp => self.says(&format!(
@@ -611,21 +616,42 @@ mod tests {
     }
 
     /// With none running, one that can change something starts one, also where the last
-    /// one was a command's, and one that only reads starts none.
+    /// one was a command's. One that only reads starts none, and says that none runs
+    /// until one does.
     #[test]
     fn the_first_that_changes_something() {
         kit::run(Setup::default(), |_kit| async move {
             let computer = Computer::that_ran(&[]);
             let starts = computer.starter(NEW);
-            assert_eq!(computer.goes(NEW, Part::Reads, starts.clone()).await, "");
+            let told = computer.goes(NEW, Part::Reads, starts.clone()).await;
             assert_eq!(starts.starts(), 0);
+            insta::assert_snapshot!("a-read-and-none-runs", told);
             let (way, told) = computer.command(NEW, Part::Changes, starts.clone());
             assert!(way.goes().await.opens_until.is_some());
             assert_eq!(starts.starts(), 1);
             assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
             let (way, _) = computer.command(NEW, Part::Changes, starts.clone());
             assert_eq!(way.goes().await.opens_until, None, "it ran before");
+            assert_eq!(computer.goes(NEW, Part::Reads, starts.clone()).await, "");
             assert_eq!(starts.starts(), 1);
+        });
+    }
+
+    /// The last one, which nobody kept, has ended, as one does for being idle: each read
+    /// says at once that none runs, and starts none.
+    #[test]
+    fn a_read_after_the_last_one_ended() {
+        kit::run(Setup::default(), |_kit| async move {
+            let computer = Computer::that_ran(&[NEW]);
+            computer.has_run_one_of(Keeper::Nobody);
+            let starts = computer.starter(NEW);
+            for _ in 0..2 {
+                let begun = Instant::now();
+                let told = computer.goes(NEW, Part::Reads, starts.clone()).await;
+                assert!(begun.elapsed() < LOOKS_EVERY, "it waits for none");
+                insta::assert_snapshot!("a-read-and-none-runs", told);
+            }
+            assert_eq!(starts.starts(), 0);
         });
     }
 
@@ -668,20 +694,21 @@ mod tests {
         });
     }
 
-    /// A service kept the last one, and none answers: nothing is started, and one that
-    /// can change something says so. After one of a person's, commands start one again.
+    /// A service kept the last one, and none answers: nothing is started, and each
+    /// command says so at once, a read too. After one of a person's, commands start one again.
     #[test]
     fn none_beside_a_service() {
         kit::run(Setup::default(), |_kit| async move {
             let computer = Computer::that_ran(&[NEW]);
             computer.has_run_one_of(Keeper::Service);
             let starts = computer.starter(NEW);
-            assert_eq!(computer.goes(NEW, Part::Reads, starts.clone()).await, "");
-            let begun = Instant::now();
-            let told = computer.goes(NEW, Part::Changes, starts.clone()).await;
-            assert!(begun.elapsed() < LOOKS_EVERY, "it waits for none");
+            for part in [Part::Reads, Part::Changes] {
+                let begun = Instant::now();
+                let told = computer.goes(NEW, part, starts.clone()).await;
+                assert!(begun.elapsed() < LOOKS_EVERY, "it waits for none");
+                insta::assert_snapshot!("none-beside-a-service", told);
+            }
             assert_eq!(starts.starts(), 0);
-            insta::assert_snapshot!("none-beside-a-service", told);
 
             computer.has_run_one_of(Keeper::Nobody);
             assert_eq!(computer.goes(NEW, Part::Changes, starts.clone()).await, "");
@@ -690,24 +717,25 @@ mod tests {
     }
 
     /// A command older than the newest that has run starts none, and one of no version
-    /// where one has run. A program that reads the answer is told nothing.
+    /// where one has run. Each says why, a read too. A program that reads the answer is told nothing.
     #[test]
     fn an_older_command_with_none_running() {
         kit::run(Setup::default(), |_kit| async move {
             let computer = Computer::that_ran(&[NEW]);
             let starts = computer.starter(OLD);
-            let told = computer.goes(OLD, Part::Changes, starts.clone()).await;
-            insta::assert_snapshot!("it-is-too-old", told);
-            let told = computer.goes("", Part::Changes, starts.clone()).await;
-            insta::assert_snapshot!("it-has-no-version", told);
-            assert_eq!(computer.goes(OLD, Part::Reads, starts.clone()).await, "");
-            let (way, told) = computer.command(OLD, Part::Changes, starts.clone());
-            let quiet = Way::of(Reaching {
-                tells: None,
-                ..way.reaching.unwrap()
-            });
-            assert_eq!(quiet.goes().await.opens_until, None);
-            assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+            for part in [Part::Reads, Part::Changes] {
+                let told = computer.goes(OLD, part, starts.clone()).await;
+                insta::assert_snapshot!("it-is-too-old", told);
+                let told = computer.goes("", part, starts.clone()).await;
+                insta::assert_snapshot!("it-has-no-version", told);
+                let (way, told) = computer.command(OLD, part, starts.clone());
+                let quiet = Way::of(Reaching {
+                    tells: None,
+                    ..way.reaching.unwrap()
+                });
+                assert_eq!(quiet.goes().await.opens_until, None);
+                assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+            }
             assert_eq!(starts.starts(), 0);
         });
     }
