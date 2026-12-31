@@ -4,24 +4,30 @@
 //! nothing else is tried. A resident whose folders are not those of the user's own home,
 //! as in a test, belongs to what made them, and one on a system with neither to nobody:
 //! the command starts those itself, in a session of their own.
+//!
+//! One start is made at a time, and only while no resident holds the lock, so that no
+//! resident that runs is told to go for another.
 
 use std::ffi::{OsStr, OsString};
-use std::fs::DirBuilder;
+use std::fs::{DirBuilder, File, OpenOptions, TryLockError};
 use std::io;
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
 use nix::unistd::{Uid, User};
+use tokio::time::{timeout_at, Instant};
 use weir_bounded::Halt;
 use weir_resident::children::{Call, Ended, Run};
 
+use super::lock;
 use super::log::told;
 use crate::background;
 use crate::programs::Programs;
-use crate::store::open;
+use crate::store::through::Connection;
+use crate::store::{led, open};
 
 /// The name of launchd's job. No other tool's job has it, so a start may have launchd
 /// forget it.
@@ -41,6 +47,12 @@ const CALLS_FOR: Duration = Duration::from_secs(10);
 
 /// How long a service manager gives the resident to stop: more than its own bound.
 const STOPS_WITHIN: u32 = 20;
+
+/// How long a start has until the resident answers.
+pub const COMES_UP_WITHIN: Duration = Duration::from_secs(5);
+
+/// How often a wait for a resident looks.
+pub const LOOKS_EVERY: Duration = Duration::from_millis(100);
 
 /// The resident's log, and the one before it.
 const LOG: &str = "host.log";
@@ -410,12 +422,105 @@ fn why_not(ended: &Ended) -> Option<String> {
     Some(lines[lines.len().saturating_sub(3)..].join(" "))
 }
 
-#[cfg(test)]
-mod tests {
-    use weir_resident::kit::{Answer, Scripted};
+/// What came of a start.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Came {
+    /// A resident answers: one that this start made where it is `started`.
+    Up {
+        started: bool,
+    },
+    Refused(Refused),
+    /// None answered in time.
+    Silent,
+}
 
+/// The lock of the one start at a time, held until it is dropped.
+struct Starting(File);
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
+}
+
+impl Starting {
+    /// Takes the lock in the state folder `state`, which it makes, or gives none where
+    /// another start holds it until `end`.
+    async fn takes(state: &Path, end: Instant) -> io::Result<Option<Starting>> {
+        let mut folder = DirBuilder::new();
+        folder.recursive(true).mode(0o700).create(state)?;
+        let mut options = OpenOptions::new();
+        let options = options.write(true).create(true).truncate(false);
+        let file = options.mode(0o600).open(state.join("host.start.lock"))?;
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Some(Starting(file))),
+                Err(TryLockError::WouldBlock) if Instant::now() < end => {
+                    tokio::time::sleep(LOOKS_EVERY).await;
+                }
+                Err(TryLockError::WouldBlock) => return Ok(None),
+                Err(TryLockError::Error(error)) => return Err(error),
+            }
+        }
+    }
+}
+
+/// Whether a resident answers on `socket` before `end`.
+async fn answers(socket: &Path, end: Instant) -> bool {
+    let connects = timeout_at(end, Connection::to(socket)).await;
+    matches!(connects, Ok(Ok(Some(_))))
+}
+
+/// Has a resident run in the state folder `state`, and returns once one answers or
+/// `within` passed. It starts one by `starts` where none answers and none holds the
+/// lock: another start, or the end of the last one, can be at work.
+pub async fn comes_up(state: &Path, starts: Arc<dyn Starts>, within: Duration) -> Came {
+    let end = Instant::now() + within;
+    let refused = |error: io::Error| {
+        Came::Refused(Refused {
+            by: By::Command.name(),
+            why: told(&format!("{}: {error}", state.display())),
+        })
+    };
+    let _starting = match Starting::takes(state, end).await {
+        Ok(Some(starting)) => starting,
+        Ok(None) => return Came::Silent,
+        Err(error) => return refused(error),
+    };
+    let socket = led::socket(state);
+    let mut started = false;
+    loop {
+        if answers(&socket, end).await {
+            return Came::Up { started };
+        }
+        if !started && !lock::is_running(state) {
+            let starts = starts.clone();
+            // A call of a service manager's command can wait.
+            match tokio::task::spawn_blocking(move || starts.start()).await {
+                Ok(Ok(())) => started = true,
+                Ok(Err(why)) => return Came::Refused(why),
+                Err(error) => return refused(io::Error::other(error)),
+            }
+        } else if Instant::now() >= end {
+            return Came::Silent;
+        } else {
+            tokio::time::sleep(LOOKS_EVERY).await;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
+    use rollway_rules::reach::Keeper;
+    use weir_resident::kit::{self, Answer, Scripted, Setup};
+
+    use super::super::lock::tests::held_by;
     use super::super::log::HOLDS_A_SECRET;
+    use super::super::stand_in::{Does, StandIn};
     use super::*;
+    use crate::store::through::clock::stands_while_connected;
 
     const PLACE: &str = "/state/a & b/<c>";
 
@@ -659,5 +764,122 @@ mod tests {
         std::fs::write(&log, vec![b'a'; long + 1]).unwrap();
         starter.start().unwrap();
         assert!(!log.exists() && before.exists());
+    }
+
+    /// A starter that a test makes up: it counts its starts, and does `then` at each.
+    pub(crate) struct Made<F> {
+        starts: Mutex<usize>,
+        then: F,
+    }
+
+    impl<F> Made<F> {
+        pub(crate) fn new(then: F) -> Arc<Made<F>> {
+            let starts = Mutex::new(0);
+            Arc::new(Made { starts, then })
+        }
+
+        pub(crate) fn starts(&self) -> usize {
+            *self.starts.lock().unwrap()
+        }
+    }
+
+    impl<F: Fn() -> Result<(), Refused> + Send + Sync> Starts for Made<F> {
+        fn start(&self) -> Result<(), Refused> {
+            *self.starts.lock().unwrap() += 1;
+            (self.then)()
+        }
+    }
+
+    /// Two starts at one moment, in both orders: the second finds the resident of the
+    /// first, and the starter is called once.
+    #[test]
+    fn two_starts_at_once() {
+        for order in [[0, 1], [1, 0]] {
+            kit::run(Setup::default(), move |_kit| async move {
+                stands_while_connected(true);
+                let folder = tempfile::tempdir().unwrap();
+                let state = folder.path().to_path_buf();
+                let starts = Made::new({
+                    let state = state.clone();
+                    move || {
+                        let state = state.clone();
+                        tokio::spawn(async move {
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                            let of = ("0.9.0", 7);
+                            StandIn::starts(&state, of, Keeper::Nobody, Does::Refuses, None);
+                        });
+                        Ok(())
+                    }
+                });
+                let start = |after: u64| {
+                    let (state, starts) = (state.clone(), starts.clone());
+                    async move {
+                        tokio::time::sleep(LOOKS_EVERY / 2 * u32::try_from(after).unwrap()).await;
+                        comes_up(&state, starts, COMES_UP_WITHIN).await
+                    }
+                };
+                let came = tokio::join!(start(order[0]), start(order[1]));
+                let up = |after| Came::Up {
+                    started: after == 0,
+                };
+                assert_eq!(came, (up(order[0]), up(order[1])));
+                assert_eq!(starts.starts(), 1);
+            });
+        }
+    }
+
+    /// Beside a resident that holds the lock, one that answers or one that does not yet,
+    /// nothing is started, and launchd is asked to forget nothing.
+    #[test]
+    fn a_start_beside_a_resident_that_runs() {
+        for answers in [true, false] {
+            kit::run(Setup::default(), move |_kit| async move {
+                stands_while_connected(true);
+                let folder = tempfile::tempdir().unwrap();
+                let state = folder.path();
+                let of = ("0.9.0", 7);
+                let (mut _stands, mut _held) = (None, None);
+                if answers {
+                    let one = StandIn::starts(state, of, Keeper::Nobody, Does::Refuses, None);
+                    _stands = Some(one);
+                } else {
+                    _held = Some(held_by(state, 7, Keeper::Nobody, None));
+                }
+                let runs = Scripted::default();
+                let starts = Arc::new(starter(By::Launchd, state, &runs));
+                let came = comes_up(state, starts, COMES_UP_WITHIN).await;
+                let expected = match answers {
+                    true => Came::Up { started: false },
+                    false => Came::Silent,
+                };
+                assert_eq!(came, expected);
+                assert_eq!(runs.calls(), []);
+            });
+        }
+    }
+
+    /// One that is started and never answers is waited for no longer than its time, and
+    /// is not started again. A refusal is given at once.
+    #[test]
+    fn a_start_that_brings_none() {
+        kit::run(Setup::default(), |_kit| async move {
+            let folder = tempfile::tempdir().unwrap();
+            let starts = Made::new(|| Ok(()));
+            let begun = Instant::now();
+            let came = comes_up(folder.path(), starts.clone(), COMES_UP_WITHIN).await;
+            assert_eq!((came, starts.starts()), (Came::Silent, 1));
+            assert!(begun.elapsed() >= COMES_UP_WITHIN);
+
+            let refused = Refused {
+                by: "launchd",
+                why: "no".to_owned(),
+            };
+            let starts = Made::new({
+                let refused = refused.clone();
+                move || Err(refused.clone())
+            });
+            let came = comes_up(folder.path(), starts.clone(), COMES_UP_WITHIN).await;
+            assert_eq!((came, starts.starts()), (Came::Refused(refused), 1));
+        });
     }
 }
