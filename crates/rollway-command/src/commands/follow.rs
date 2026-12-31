@@ -2412,10 +2412,28 @@ pub(super) mod world {
         Fixes(Value),
         /// flume gives no answer to this look in time.
         Slow,
+        /// The session `stage` of the place, which stood as at the look before,
+        /// was lost at the moment `since`, in seconds, because of what `by`
+        /// names, where flume names it. It stands until a retry names the key
+        /// of its question.
+        CutOff {
+            stage: &'static str,
+            since: i64,
+            by: Option<&'static str>,
+        },
         /// Before the merge of a bolt's place is asked for, flume refuses
         /// the look with these words, or gives a place that waits on
         /// nothing.
         Unasked(Option<&'static str>),
+    }
+
+    /// The question of a place whose stage was lost.
+    struct Question {
+        place: String,
+        key: String,
+        stage: &'static str,
+        since: i64,
+        is_answered: bool,
     }
 
     #[derive(Default)]
@@ -2510,6 +2528,19 @@ pub(super) mod world {
         comes: Option<(usize, Vec<String>)>,
         /// Why flume drops no place, or none where it does.
         pub(in crate::commands) keeps: Option<&'static str>,
+        /// How each place stood when its status last came from a step.
+        stood: BTreeMap<String, Value>,
+        /// The question of each lost stage that a look found.
+        questions: Vec<Question>,
+        /// The key of each retry that flume took by the key of a question.
+        pub(in crate::commands) taken: Vec<String>,
+        /// The words in which flume refuses the next such retries, in order.
+        pub(in crate::commands) refuses: Vec<&'static str>,
+        /// How many of the next such retries flume takes with an answer that
+        /// never comes.
+        pub(in crate::commands) unheard: usize,
+        /// How many looks still show a question whose retry flume took.
+        pub(in crate::commands) still_asks: usize,
     }
 
     /// The folder on the host of the places that `flume list` gives.
@@ -2565,6 +2596,17 @@ pub(super) mod world {
                 Some(place_of(launch))
             });
             names.collect()
+        }
+
+        /// The place and the key that each `flume retry --answers` named, in
+        /// order.
+        pub(in crate::commands) fn answered(&self) -> Vec<(String, String)> {
+            let retries = self.calls("retry").into_iter();
+            let named = retries.filter_map(|call| {
+                let at = call.iter().position(|each| each == "--answers")?;
+                Some((call[1].clone(), call[at + 1].clone()))
+            });
+            named.collect()
         }
 
         /// The calls of `flume <act>`.
@@ -2782,6 +2824,96 @@ pub(super) mod world {
             self.requests[at].clone()
         }
 
+        /// The status of `place` while its next step is a lost stage whose
+        /// question no retry answered, or none. An answered one is over.
+        fn cut_off(&mut self, place: &str) -> Option<Value> {
+            let steps = self.steps.get_mut(place)?;
+            let Some(&Step::CutOff { stage, since, by }) = steps.first() else {
+                return None;
+            };
+            let key = format!("wait/lost/{stage}/{since}");
+            let mut questions = self.questions.iter();
+            match questions.find(|each| each.place == place && each.key == key) {
+                Some(question) if question.is_answered && self.still_asks == 0 => {
+                    steps.remove(0);
+                    return None;
+                }
+                Some(question) if question.is_answered => self.still_asks -= 1,
+                Some(_) => {}
+                None => self.questions.push(Question {
+                    place: place.to_owned(),
+                    key,
+                    stage,
+                    since,
+                    is_answered: false,
+                }),
+            }
+            let mut status = self.stood.get(place).cloned().unwrap_or(json!({}));
+            let mut stages = status["stages"].as_array().cloned().unwrap_or_default();
+            match stages.iter_mut().find(|each| each["name"] == stage) {
+                Some(lost) => lost["state"] = json!("lost"),
+                None => stages.push(json!({"name": stage, "state": "lost", "starts": 1})),
+            }
+            status["current"] = json!(stage);
+            status["stages"] = json!(stages);
+            status["store_id"] = json!(self.id_now(place));
+            status["waiting_on"] = json!({
+                "act": "retry", "stage": stage, "why": "lost", "since": since,
+                "words": "The computer restarted while the agent was at work.",
+            });
+            if let Some(by) = by {
+                status["waiting_on"]["cut_off_by"] = json!(by);
+            }
+            Some(status)
+        }
+
+        /// The places of flume's store that a question was asked of, each with
+        /// its questions.
+        fn asked_of(&self) -> Vec<Value> {
+            let mut places: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+            for (number, question) in self.questions.iter().enumerate() {
+                let asked_at = OffsetDateTime::from_unix_timestamp(question.since).unwrap();
+                let answer = question.is_answered.then(|| json!({"act": "retry"}));
+                places.entry(&question.place).or_default().push(json!({
+                    "key": question.key,
+                    "id": format!("question-{number}"),
+                    "stage": question.stage,
+                    "asked_at": moment(asked_at),
+                    "answer": answer,
+                }));
+            }
+            let places = places.into_iter();
+            let places = places.map(
+                |(place, questions)| json!({"id": self.id_now(place), "questions": questions}),
+            );
+            places.collect()
+        }
+
+        /// What flume does of the retry of `place` that names the question
+        /// `key`: it takes one.
+        fn takes_answer(&mut self, place: &str, key: &str) -> Result<Value, String> {
+            if !self.refuses.is_empty() {
+                return Err(self.refuses.remove(0).into());
+            }
+            let mut questions = self.questions.iter_mut();
+            let question = questions.find(|each| each.place == place && each.key == key);
+            let question =
+                question.ok_or_else(|| format!("the place {place} holds no question {key}"))?;
+            if question.is_answered {
+                return Err(format!(
+                    "the question {key} of the place {place} was answered and takes no more moves: \
+                     it was retried"
+                ));
+            }
+            question.is_answered = true;
+            self.taken.push(key.to_owned());
+            if self.unheard > 0 {
+                self.unheard -= 1;
+                return Err(STOPPED.into());
+            }
+            Ok(json!({"acted": {"act": "retry"}}))
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
@@ -2940,6 +3072,9 @@ pub(super) mod world {
                             {"waiting_on": waits, "submission": {"read": "none"}},
                         ]}}));
                     }
+                    if let Some(status) = self.cut_off(&place) {
+                        return Ok(json!({"status": {"places": [status]}}));
+                    }
                     let steps = self.steps.entry(place.clone()).or_default();
                     let step = match steps.len() {
                         0 => Step::Is(json!({})),
@@ -2949,8 +3084,9 @@ pub(super) mod world {
                     match step {
                         Step::Is(status) => {
                             if let Some(head) = status["head"].as_str() {
-                                self.heads.insert(place, head.to_owned());
+                                self.heads.insert(place.clone(), head.to_owned());
                             }
+                            self.stood.insert(place, status.clone());
                             Ok(json!({"status": {"places": [status]}}))
                         }
                         Step::Fixes(status) => {
@@ -2968,6 +3104,7 @@ pub(super) mod world {
                         }
                         Step::Slow => Err(STOPPED.into()),
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
+                        Step::CutOff { .. } => unreachable!("its question stands"),
                         Step::Lands(_) | Step::Drops | Step::Done => {
                             let (outcome, commit) = match step {
                                 Step::Lands(commit) => ("landed", Some(commit)),
@@ -2982,6 +3119,9 @@ pub(super) mod world {
                     }
                 }
                 "retry" => {
+                    if let Some(key) = after("--answers") {
+                        return self.takes_answer(&arguments[1], &key);
+                    }
                     self.submits(&arguments[1]);
                     Ok(json!({"acted": {}}))
                 }
@@ -2989,6 +3129,9 @@ pub(super) mod world {
                     let mut store = json!({"store": "flume_local", "drive": "local"});
                     if self.merges {
                         store["merge_requests"] = json!(self.requests);
+                    }
+                    if !self.questions.is_empty() {
+                        store["places"] = json!(self.asked_of());
                     }
                     Ok(json!({"stores": [store], "closed": []}))
                 }
@@ -3036,6 +3179,9 @@ pub(super) mod world {
     thread_local! {
         /// How long after its call the answer to a read of a place comes.
         static LATE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+        /// The same of the retry of a lost stage.
+        static RETRY_LATE: std::cell::Cell<Duration> =
+            const { std::cell::Cell::new(Duration::ZERO) };
     }
 
     /// Each read of a place on this thread's clock answers `late` after its
@@ -3046,6 +3192,16 @@ pub(super) mod world {
 
     pub(in crate::commands) fn late() -> Duration {
         LATE.get()
+    }
+
+    /// Each retry of a lost stage on this thread's clock answers `late` after
+    /// flume took it from now on.
+    pub(in crate::commands) fn retries_after(late: Duration) {
+        RETRY_LATE.set(late);
+    }
+
+    pub(in crate::commands) fn retry_late() -> Duration {
+        RETRY_LATE.get()
     }
 
     /// The id of the place named `place` in flume's store.
