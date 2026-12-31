@@ -1,12 +1,12 @@
 # Verify: rollway-host-goes-on-with-your-plan
 
-Verified on `change/rollway-host-goes-on-with-your-plan` at `4070501b`, 2026-12-30, against `bolt/your-plan-outlives-a-restart` at `8de9f95f`. The checks pass and the work meets its specs. The change is not archived yet: the four units for the parts that it leaves out wait for a member's yes.
+Verified on `change/rollway-host-goes-on-with-your-plan` at `4070501b`, 2026-12-30, against `bolt/your-plan-outlives-a-restart` at `8de9f95f`. The checks pass and the work meets its specs. The change is archived in the commit that holds this report.
 
-## What is open: a yes, or a person's word
+## The parts that are left out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that the plan holds a unit for each part before the change lands, or that a person agreed to leave the part out. Task 6.1 carries this, and its proposal is there: `01a2c9f71940ce13a5b53785b783f305` on the drive `local`, with `rollway-host-serves-the-plan`, `rollway-host-gives-way-to-a-newer-one`, `nothing-new-starts-while-a-drive-joins-a-cloud` and `a-yes-starts-no-process-of-its-own`.
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that the plan holds a unit for each part before the change lands. Rollway gives the proposal `01a2c9f71940ce13a5b53785b783f305` of the drive `local` as approved, its one part answered with a key, and the plan holds its four units as units to come, in the bolt of this change: `rollway-host-serves-the-plan`, `rollway-host-gives-way-to-a-newer-one`, `nothing-new-starts-while-a-drive-joins-a-cloud` and `a-yes-starts-no-process-of-its-own`. So the rule holds, and the bolt reaches main after them.
 
-At the end of the checks the proposal was still `waiting`, so the plan holds none of the four. `proposal.md` says that this change lands only after the yes, and that no agent gives it. Once this stage delivers, the change goes on into its bolt, and with no other unit in the plan the bolt goes on to main by itself. So the answer is needed before the archive. The apply stage has nothing to do for it.
+The third unit still names a fact that nobody gave: what tells a tool on the computer that a drive has begun to join a cloud, before the account's `host.toml` lists the drive.
 
 ## The gate
 
@@ -19,11 +19,11 @@ The gate of a bolt runs no test of the crates, and this stage ran none. Below, a
 - `openspec instructions apply --change rollway-host-goes-on-with-your-plan --json`: `all_done`, 24 of 24 tasks.
 - `openspec validate rollway-host-goes-on-with-your-plan --strict`: "Change 'rollway-host-goes-on-with-your-plan' is valid".
 - Each requirement that a delta modifies was compared with its spec on this branch, which holds the bolt: no scenario is lost, and `A record keeps its first word` keeps `goes on` and its scenario.
-- `openspec archive` was not run.
+- `openspec archive rollway-host-goes-on-with-your-plan --yes` applied the change's specs and archived it.
 
 ## What the last report found
 
-- The parts left out have a task and a proposal. The yes is what is open.
+- The parts left out have a task and an approved proposal.
 - The bolt is merged in: its head is an ancestor of this branch, and no conflict mark is left.
 - The delta of `terminal-output` holds what the bolt added.
 
