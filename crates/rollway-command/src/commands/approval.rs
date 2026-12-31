@@ -332,12 +332,15 @@ mod tests {
             let (mut host, keys, path, _) = host_with_key(&kit);
             the_bolt(&host, Some("manual")).await;
             support::new_work(&mut host, support::joining());
+            let looks = support::wakes(&mut host, true);
             let given = (Some(HEAD), None, Some(path.as_path()));
             let answer = approve(&mut host, "the-bolt", given.0, given.1, given.2).await;
             let answer = answer.unwrap();
             let says = "Nothing new starts yet: this drive is joining a cloud since 8:15 AM UTC.";
             let line = format!("The bolt the-bolt can land at 4e1f0a2. {says} See it:");
             assert!(answer.text().contains(&line), "{}", answer.text());
+            // Its units have their turn and may not start, so no run comes.
+            assert_eq!(looks.get(), 0);
             assert_eq!(answer.json["from_before"], json!([]));
             let told = flat(&keys.told());
             assert!(told.starts_with(says), "{told}");
