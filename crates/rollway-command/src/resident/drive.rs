@@ -47,6 +47,9 @@ use crate::store::DriveStore;
 /// How long after one look the next one comes.
 pub const EVERY: Duration = Duration::from_secs(60);
 
+/// How often the lock of a drive is tested while something else holds it.
+const TESTS_EVERY: Duration = Duration::from_secs(2);
+
 /// How long a run may stand: weir's child call wants a limit. One that is ended there
 /// is started again at the next look, and loses nothing.
 const RUNS_FOR: Duration = Duration::from_secs(7 * 24 * 60 * 60);
@@ -184,6 +187,11 @@ impl Known {
     fn is_newer(&self, yes: &Yes) -> bool {
         let last = self.yes.as_ref();
         last.is_none_or(|last| last.store != yes.store || last.number < yes.number)
+    }
+
+    /// Whether something held the drive's lock at the last look.
+    fn is_held(&self) -> bool {
+        self.stands.is_some_and(|stands| stands.runs)
     }
 
     /// Until when no run is started, or none where one can start now.
@@ -342,7 +350,25 @@ impl Hosting {
                 () = known.heard.more(&quit), if files.is_empty() => {
                     self.own.ending.happens();
                 }
+                () = self.frees(drive), if files.is_empty() && known.is_held() => {}
                 () = sleep_until(next) => {}
+            }
+        }
+    }
+
+    /// Returns once nothing holds the lock of `drive`: the end of a single pass writes no
+    /// event. It tests the lock alone, off the runtime's threads, and opens no store.
+    async fn frees(&self, drive: &DriveId) {
+        loop {
+            tokio::time::sleep(TESTS_EVERY).await;
+            let (stores, of) = (self.stores.clone(), drive.clone());
+            let held = self.tasks.core_caught(move |halt| {
+                let folder = stores(&of, halt).run();
+                folder.is_ok_and(|folder| folder.is_held())
+            });
+            // The look says what fails.
+            if !held.await.unwrap_or(false) {
+                return;
             }
         }
     }
@@ -1127,6 +1153,90 @@ pub(crate) mod tests {
             let _held = host.store.run().unwrap().take().await.unwrap();
             let runs = Runs::of(&kit, &world);
             kept_for(&kit, &runs, 10).await;
+            assert_eq!(runs.drives(), Vec::<String>::new());
+        });
+    }
+
+    /// The lock is held for a minute, and a yes comes in its first second: one run
+    /// starts once the lock is free, and the store is not opened anew for the wait.
+    /// Another drive has its run meanwhile.
+    #[test]
+    fn a_lock_that_another_holds() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            let other = DriveId::new("other").unwrap();
+            let runs = Runs::of(&kit, &world);
+            let of_drive = |drive: &DriveId| {
+                let store = (runs.stores)(drive, &Halt::default());
+                support::host_of(store, "")
+            };
+            for (drive, unit, name) in [(local(), 0xc1, "tidy"), (other.clone(), 0xc2, "later")] {
+                let units = [no_bolt(&id(unit), name)];
+                support::made(&of_drive(&drive), &id(0xa1), &[], &units).await;
+                world.goes(&format!("chore--{name}"), &[Step::Lands(A)]);
+            }
+            let says_yes = async |command: &Host| {
+                let yes = support::yes_of(command, &id(0xa1), &support::a_key()).await;
+                support::write(command, "v1.ProposalAnswered", yes).await;
+            };
+            let hosting = hosting(&kit, &runs, &Kept::default()).await;
+            let command = of_drive(&local());
+            let held = command.store.run().unwrap().take().await.unwrap();
+            let start = Instant::now();
+            let (_reads, unread) = watch::channel(Vec::new());
+            let quit = CancellationToken::new();
+            let keeps = [local(), other.clone()].map(|drive| {
+                let keeps = hosting.clone().keep(drive, unread.clone(), quit.clone());
+                kit.tasks().spawn(|_| keeps)
+            });
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let mut openings = hosting.lead(&local()).news();
+            openings.mark_unchanged();
+            says_yes(&command).await;
+
+            tokio::time::sleep(Duration::from_secs(20)).await;
+            says_yes(&of_drive(&other)).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(runs.drives(), ["other"]);
+            tokio::time::sleep(EVERY - start.elapsed()).await;
+            assert_eq!(runs.drives(), ["other"]);
+            assert!(!openings.has_changed().unwrap(), "no opening for the wait");
+
+            drop(held);
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(runs.drives(), ["other", "local"]);
+            tokio::time::sleep(EVERY * 2).await;
+            assert_eq!(runs.drives().len(), 2);
+            assert_eq!(world.launched(), ["chore--later", "chore--tidy"]);
+            quit.cancel();
+            for keeps in keeps {
+                keeps.await.unwrap();
+            }
+        });
+    }
+
+    /// The resident's stop ends the wait for a lock at once.
+    #[test]
+    fn a_lock_that_another_holds_at_a_stop() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            let host = host(&kit, &world);
+            says_yes(&host, &world, "tidy").await;
+            let _held = host.store.run().unwrap().take().await.unwrap();
+            let runs = Runs::of(&kit, &world);
+            let tasks = kit.tasks().scope();
+            let hosting = Hosting {
+                tasks: tasks.clone(),
+                ..hosting(&kit, &runs, &Kept::default()).await
+            };
+            let (_reads, unread) = watch::channel(Vec::new());
+            let quit = tasks.token().child_token();
+            let keeps = tasks.spawn(|_| hosting.keep(local(), unread, quit));
+            tokio::time::sleep(Duration::from_secs(11)).await;
+            let stop = Instant::now();
+            tasks.token().cancel();
+            keeps.await.unwrap();
+            assert!(stop.elapsed() < Duration::from_secs(1));
             assert_eq!(runs.drives(), Vec::<String>::new());
         });
     }
