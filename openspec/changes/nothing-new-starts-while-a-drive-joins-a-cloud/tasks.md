@@ -28,7 +28,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
   - the join is given up with nothing written to the store: one run within a minute. Once where no run stood during the join, and once where a run ended during it and its file is settled;
   - a run dies during the join with a unit at work: a run is started, and flume holds one launch of the unit and none of the queued one;
   - an answer that is not known: nothing new starts, and a run is started within a minute of the answer.
-- [ ] 4.2 The join of one drive holds back no other. Done when a test of two drives in `resident/mod.rs`, one joining, starts the other's run alone: `sluice exec main -- moon run command:test-files -- --lib resident::tests::joining`
+- [x] 4.2 The join of one drive holds back no other. Done when a test of two drives in `resident/mod.rs`, one joining, starts the other's run alone: `sluice exec main -- moon run command:test-files -- --lib resident::tests::joining`
 
 ## 5. What a person reads
 
