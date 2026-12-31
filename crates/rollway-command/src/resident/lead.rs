@@ -7,10 +7,12 @@
 //! commit is weir's and takes no turn, since it names the event that it follows.
 //! The resident makes no store.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio::time::Instant;
 use weir_resident::serve::Serving;
 use weir_resident::store::{DriveId, OpenStore};
@@ -19,16 +21,46 @@ use weir_resident::tasks::Tasks;
 use super::drive::Stores;
 use super::log::Log;
 use crate::ledger::{Ledger, UnreadOwn};
-use crate::store::drive_store::{Holding, Unopened};
+use crate::store::drive_store::{Holding, Reading, Unopened};
 use crate::store::held::{Dump, Held};
 use crate::store::led::Handed;
-use crate::store::DriveStore;
+use crate::store::{open, DriveStore};
 
 /// How long an opening tries again while a command holds the store.
 const HELD_FOR: Duration = Duration::from_secs(5);
 
 /// How often it tries.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
+
+/// The leads of the resident's drives, by the ids of their stores.
+#[derive(Clone, Default)]
+pub struct Leads(Arc<Mutex<BTreeMap<String, Arc<Lead>>>>);
+
+impl Leads {
+    fn held(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, Arc<Lead>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Answers for the store of `lead` by it from now on.
+    pub fn add(&self, lead: &Arc<Lead>) {
+        self.held()
+            .insert(open::store_id(&lead.drive), lead.clone());
+    }
+
+    /// Answers for the store of `lead` no more, unless another lead of it came since.
+    pub fn remove(&self, lead: &Arc<Lead>) {
+        let id = open::store_id(&lead.drive);
+        let mut held = self.held();
+        if held.get(&id).is_some_and(|held| Arc::ptr_eq(held, lead)) {
+            held.remove(&id);
+        }
+    }
+
+    /// The lead of the store `id`.
+    pub fn of(&self, id: &str) -> Option<Arc<Lead>> {
+        self.held().get(id).cloned()
+    }
+}
 
 /// The lead of one drive's store.
 pub struct Lead {
@@ -41,12 +73,15 @@ pub struct Lead {
     turn: tokio::sync::Mutex<Turn>,
     /// The ledger that a command gave last, and how it reads.
     given: Mutex<Option<(Handed, Arc<dyn Ledger>)>>,
+    /// Moves at each opening of the store, at its end, and at each word of news that
+    /// came from elsewhere.
+    news: watch::Sender<()>,
 }
 
 /// What the holder of the turn has of the store.
 #[derive(Default)]
 struct Turn {
-    led: Option<Led>,
+    led: Option<Arc<Led>>,
     /// Whether another process has the store until it gives it back.
     is_lent: bool,
     /// Whether the drive went, so that nothing opens its store again.
@@ -84,11 +119,13 @@ impl Turn {
     /// Whether nothing is to be opened: the store is open as `host_toml` attaches
     /// it, or is not the resident's to open.
     fn is_kept(&self, host_toml: &Option<PathBuf>) -> bool {
-        self.is_lent
-            || self.is_over
-            || self.led.as_ref().is_some_and(|led| {
-                led.host_toml == *host_toml && led.holding.store().closed().is_none()
-            })
+        self.is_lent || self.is_over || self.open().is_some_and(|led| led.host_toml == *host_toml)
+    }
+
+    /// The open store, unless LiveStore shut it.
+    fn open(&self) -> Option<&Arc<Led>> {
+        let led = self.led.as_ref()?;
+        led.holding.store().closed().is_none().then_some(led)
     }
 }
 
@@ -109,7 +146,19 @@ impl Lead {
             log,
             turn: tokio::sync::Mutex::default(),
             given: Mutex::default(),
+            news: watch::Sender::default(),
         }
+    }
+
+    /// What moves at each opening of the store, at its end and at each
+    /// [`Lead::tells`]. The store's own events move it not.
+    pub fn news(&self) -> watch::Receiver<()> {
+        self.news.subscribe()
+    }
+
+    /// Tells each caller that hears of news on the drive that there is some.
+    pub fn tells(&self) {
+        self.news.send_replace(());
     }
 
     /// Opens the store where one is here and is not open, and opens it again where
@@ -177,19 +226,35 @@ impl Lead {
         let host_toml = of.syncing();
         let holding = of.led_with(ledger, self.tasks.token()).await?;
         self.serving.store(holding.store());
-        turn.led = Some(Led {
+        turn.led = Some(Arc::new(Led {
             of,
             holding,
             host_toml,
-        });
+        }));
+        self.tells();
         Ok(())
     }
 
     /// The open store, or none where the resident does not hold it now.
     pub async fn store(&self) -> Option<Arc<OpenStore>> {
         let turn = self.turn.lock().await;
-        let store = turn.led.as_ref()?.holding.store();
-        store.closed().is_none().then(|| store.clone())
+        Some(turn.open()?.holding.store().clone())
+    }
+
+    /// What `read` reads of the open store in the turn, or none where the resident
+    /// does not hold it now.
+    pub async fn reads<T: Send + 'static>(
+        &self,
+        read: impl FnOnce(&Reading<'_>) -> Result<T, String> + Send + 'static,
+    ) -> Option<Result<T, String>> {
+        let turn = self.turn.lock().await;
+        let led = turn.open()?.clone();
+        let read = self.tasks.core_caught(move |_| {
+            led.holding.reads(&led.of, None)?;
+            read(&led.holding.reading(&led.of))
+        });
+        let read = read.await;
+        Some(read.map_err(|panicked| panicked.to_string()).flatten())
     }
 
     /// The store at one moment, its members' acts counted by the ledger that a
@@ -198,15 +263,9 @@ impl Lead {
     pub async fn copy(&self, handed: &Handed) -> Result<Copy, NoCopy> {
         let ledger = self.ledger(Some(handed)).await.map_err(NoCopy::Failed)?;
         let mut turn = self.turn.lock().await;
-        let held = |turn: &Turn| {
-            let led = turn.led.as_ref();
-            led.is_some_and(|led| led.holding.store().closed().is_none())
-        };
-        if !held(&turn) {
-            return Err(NoCopy::NotHeld);
-        }
-        let counts = turn.led.as_ref();
-        let counts = counts.map_or(Ok(false), |led| led.holding.counts_by(&led.of, &ledger));
+        let led = turn.open().ok_or(NoCopy::NotHeld)?;
+        let read = led.holding.reads(&led.of, None);
+        let counts = read.and_then(|()| led.holding.counts_by(&led.of, &ledger));
         if !counts.map_err(NoCopy::Failed)? {
             match self.leads(&mut turn, ledger).await {
                 Ok(()) => {}
@@ -249,6 +308,12 @@ impl Lead {
         if let Some(led) = turn.led.take() {
             led.holding.shut().await;
         }
+        self.tells();
+    }
+
+    /// Whether [`Lead::ends`] shut the store for good.
+    pub async fn is_over(&self) -> bool {
+        self.turn.lock().await.is_over
     }
 
     /// The ledger that a command `handed`, else the one that a command gave last, else

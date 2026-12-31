@@ -28,6 +28,9 @@ weir-instance.workspace = true
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in.
 livestore-schema.workspace = true
+# The query that weir's watch of an open store follows, by which `rollway host`
+# hears of an event.
+livestore.workspace = true
 # The store's opening through weir, and the host's attachment to the cloud
 # whose host.toml names the drives and lists the stores of each that sync;
 # and the reading of the version that Rollway's installer wrote.

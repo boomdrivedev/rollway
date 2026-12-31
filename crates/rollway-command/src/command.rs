@@ -869,6 +869,7 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
             }
         }),
         version: version::installed(&program).map(|version| version.to_string()),
+        build,
         program,
     };
     host.runs().map_err(Refused::Words)?;

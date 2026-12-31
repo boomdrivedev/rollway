@@ -101,6 +101,9 @@ weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe8
 # that a build holds one copy
 # (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+# LiveStore's client, whose query of the tables names what `rollway host` has weir
+# watch in an open store, at the same source and revision.
+livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 # The runtime that each read and each write of the store runs on, one
 # current-thread runtime a call, at the version weir takes.
 tokio = { version = "1", features = ["net", "rt", "signal", "sync", "time"] }

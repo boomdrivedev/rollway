@@ -2,8 +2,11 @@
 //! computer's service manager keeps running
 //! (rollway-has-a-resident-rollway-host, the-service-manager-starts-each-resident).
 //! On each drive with no cloud it starts the drive's run as its child where
-//! something is due and nothing runs it, as after a restart of the computer.
+//! something is due and nothing runs it, as after a restart of the computer. It holds
+//! each drive's store open and serves it on its socket
+//! (each-resident-serves-its-stores-to-a-caller-on-the-host).
 
+pub mod asks;
 pub mod drive;
 pub mod lead;
 pub mod lock;
@@ -25,11 +28,16 @@ use tokio_util::sync::CancellationToken;
 use weir_attach::{read_host_drives, HostDrives};
 use weir_resident::children::Children;
 use weir_resident::run::{Run, Why};
+use weir_resident::serve::{About, Serving};
 use weir_resident::store::DriveId;
 use weir_resident::tasks::{self, Tasks};
 
 use crate::store::drive_store::Clock;
+use crate::store::led;
+use crate::version::Build;
+use asks::Asked;
 use drive::{Hosting, Stores, EVERY};
+use lead::Leads;
 use log::Log;
 
 /// The resident's name in its log and its refusals.
@@ -62,6 +70,8 @@ pub struct Host {
     pub program: PathBuf,
     /// The version that Rollway's installer wrote, or none.
     pub version: Option<String>,
+    /// What this program names its build by, which its hello gives.
+    pub build: Build,
 }
 
 impl Host {
@@ -115,12 +125,26 @@ impl Host {
     }
 
     /// Takes the resident's children, and with them ends each run that a killed
-    /// resident left, whose lock is then free.
+    /// resident left, whose lock is then free. Then it listens on its socket, before
+    /// a store is opened: with none, each command would wait for a store that nobody
+    /// serves.
     async fn hosting(self, tasks: &Tasks) -> Result<Hosting, String> {
         let children = Children::own(&self.state, tasks, BLOCKING).await;
         let children = children.map_err(|error| error.to_string())?;
         let clock: Clock = Arc::new(OffsetDateTime::now_utc);
+        let leads = Leads::default();
+        let about = About {
+            version: self.version.unwrap_or_default(),
+            revision: self.build.tree.to_owned(),
+            build: self.build.built_by.to_owned(),
+            protocol: led::PROTOCOL,
+        };
+        let serving = Serving::new(about, tasks).asks(Asked(leads.clone()));
+        let listens = serving.listen(&led::socket(&self.state)).await;
+        listens.map_err(|error| error.to_string())?;
         Ok(Hosting {
+            serving,
+            leads,
             configuration: self.configuration,
             stores: self.stores,
             runs: Arc::new(children),

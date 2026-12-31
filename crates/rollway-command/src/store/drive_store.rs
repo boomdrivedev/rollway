@@ -582,7 +582,7 @@ pub(crate) struct Holding {
 
 impl Holding {
     /// The read of the open store of `of`.
-    fn reading<'a>(&'a self, of: &'a DriveStore) -> Reading<'a> {
+    pub(crate) fn reading<'a>(&'a self, of: &'a DriveStore) -> Reading<'a> {
         Reading::of(&*self.store, &of.drive, of.named(), &self.ledger)
     }
 
@@ -613,7 +613,7 @@ impl Holding {
     /// Shuts the store and ends its tasks. A lock still held at the end is
     /// released with the folder's own lock all the same, and the act's
     /// answer stands.
-    pub(crate) async fn shut(self) {
+    pub(crate) async fn shut(&self) {
         let _ = self.store.shut().await;
         self.stop.cancel();
         self.tasks.close();
@@ -627,7 +627,7 @@ impl Holding {
     /// name that this build knows in another form, and passes over one of a
     /// name that it does not know. An unknown name of a version that Rollway
     /// speaks stops nothing.
-    fn reads(&self, of: &DriveStore, behind: Option<&Behind>) -> Result<(), String> {
+    pub(crate) fn reads(&self, of: &DriveStore, behind: Option<&Behind>) -> Result<(), String> {
         let folder = self.store.folder();
         if let Some(closed) = self.store.closed() {
             return Err(open::told(closed.to_string(), folder));
@@ -662,7 +662,7 @@ pub struct Reading<'a> {
 impl<'a> Reading<'a> {
     /// The read of `store`, the store of `drive`, which the command named where
     /// `named` does, whose members' acts count by `ledger`.
-    pub(super) fn of(
+    pub(crate) fn of(
         store: &'a dyn Held,
         drive: &'a DriveId,
         named: Option<&'a DriveId>,

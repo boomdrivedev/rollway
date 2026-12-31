@@ -2520,6 +2520,7 @@ dependencies = [
  "clap",
  "getrandom 0.3.4",
  "insta",
+ "livestore",
  "livestore-schema",
  "proptest",
  "rollway-brief",

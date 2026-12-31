@@ -2,10 +2,8 @@
 //! drive's run as a child of the resident where something is due and nothing runs it.
 //! Each drive is a task of its own, so what fails or hangs in one holds no other.
 //!
-//! A look reads Rollway's store alone, and opens it only where its log changed since
-//! the last look. The one other tool that it waits on is timber, for the drive's
-//! ledger, and the stop of the resident ends that wait
-//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+//! A look reads Rollway's store alone, which the drive's [`Lead`] holds open, and only
+//! where its log changed since the last look.
 
 use std::fs::Metadata;
 use std::future::pending;
@@ -24,13 +22,15 @@ use tokio::time::{sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
 use weir_bounded::{Halt, Stopped};
 use weir_resident::children::{Call, Ended, Run};
+use weir_resident::serve::Serving;
 use weir_resident::store::DriveId;
 use weir_resident::tasks::Tasks;
 
+use super::lead::{Lead, Leads};
 use super::log::Log;
 use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
-use crate::store::drive_store::Clock;
+use crate::store::drive_store::{Clock, Reading};
 use crate::store::DriveStore;
 
 /// How long after one look the next one comes.
@@ -49,6 +49,9 @@ pub struct Hosting {
     /// Flume's configuration folder, which holds the computer's `host.toml` files.
     pub configuration: PathBuf,
     pub stores: Stores,
+    /// Serves each store that the resident holds.
+    pub serving: Serving,
+    pub leads: Leads,
     /// What starts each run, as a child of the resident.
     pub runs: Arc<dyn Run>,
     /// The program of each run: this one.
@@ -171,15 +174,72 @@ impl Known {
     }
 }
 
+/// What a look read beside the drive's store.
+enum Beside {
+    /// What it found with no word of the store.
+    Found(Look),
+    /// The store decides, whose log's file stands as `stamp` says. Its last run
+    /// settled at `settled`.
+    Store {
+        stamp: Option<Stamp>,
+        settled: Option<Settled>,
+    },
+}
+
 impl Hosting {
-    /// Keeps `drive` until `quit`: looks at it at once and then each minute, and
-    /// starts its run where something is due. It starts none while `unread` names a
-    /// `host.toml` of the computer that does not read, since that one can attach the
-    /// drive to a cloud, which leads its work. A run that is at work at `quit` goes on
-    /// to its end, unless the resident stops.
+    /// Keeps `drive` until `quit`: holds its store open, looks at it at once and then
+    /// each minute, and starts its run where something is due. It starts none while
+    /// `unread` names a `host.toml` of the computer that does not read, since that one
+    /// can attach the drive to a cloud, which leads its work, and leaves the store as
+    /// it is. At `quit` it lets the store go, and a run that is at work goes on to its
+    /// end, unless the resident stops.
     pub async fn keep(
         self,
         drive: DriveId,
+        unread: watch::Receiver<Vec<String>>,
+        quit: CancellationToken,
+    ) {
+        let lead = self.lead(&drive);
+        let leads = async {
+            loop {
+                tokio::select! {
+                    biased;
+                    () = quit.cancelled() => break,
+                    () = tokio::time::sleep(EVERY) => {}
+                }
+                // Also while a run is at work, which can take days.
+                if unread.borrow().is_empty() {
+                    lead.keeps().await;
+                }
+            }
+            self.leads.remove(&lead);
+            lead.ends().await;
+        };
+        let looks = self.looks_each(&drive, &lead, unread.clone(), quit.clone());
+        tokio::join!(leads, looks);
+    }
+
+    /// The lead of `drive`, made where there is none.
+    fn lead(&self, drive: &DriveId) -> Arc<Lead> {
+        let lead = self.leads.of(&crate::store::open::store_id(drive));
+        lead.unwrap_or_else(|| {
+            let lead = Arc::new(Lead::new(
+                drive.clone(),
+                self.stores.clone(),
+                self.serving.clone(),
+                self.tasks.clone(),
+                self.log.clone(),
+            ));
+            self.leads.add(&lead);
+            lead
+        })
+    }
+
+    /// Looks at `drive` until `quit`, as [`Hosting::keep`] says.
+    async fn looks_each(
+        &self,
+        drive: &DriveId,
+        lead: &Lead,
         mut unread: watch::Receiver<Vec<String>>,
         quit: CancellationToken,
     ) {
@@ -190,7 +250,8 @@ impl Hosting {
             let files = unread.borrow_and_update().join("; ");
             let note = if files.is_empty() {
                 unread_since = None;
-                if self.looks(&drive, &mut known).await {
+                lead.keeps().await;
+                if self.looks(drive, &mut known).await {
                     next = Instant::now() + EVERY;
                 }
                 known.held_back.clone()
@@ -198,7 +259,7 @@ impl Hosting {
                 let since = *unread_since.get_or_insert_with(|| (self.clock)());
                 Some(Note::of(since, &files, None))
             };
-            self.note(&drive, &mut known, note).await;
+            self.note(drive, &mut known, note).await;
             let next = known.waits_until().map_or(next, |from| from.min(next));
             tokio::select! {
                 biased;
@@ -264,17 +325,15 @@ impl Hosting {
     /// then says.
     async fn look(&self, drive: &DriveId, known: &mut Known) -> Option<Look> {
         let (stores, of) = (self.stores.clone(), drive.clone());
-        let mut found = known.found.take();
-        let looked = self.tasks.core_caught(move |halt| {
-            let looked = look_at(&stores(&of, halt), halt, &mut found);
-            (looked, found)
-        });
-        let looked = match looked.await {
-            Ok((looked, found)) => {
-                known.found = found;
-                looked
-            }
-            Err(panicked) => Err(panicked.to_string()),
+        let beside = self
+            .tasks
+            .core_caught(move |halt| look_beside(&stores(&of, halt)));
+        let beside = beside.await.map_err(|panicked| panicked.to_string());
+        let looked = match beside.flatten() {
+            Ok(Beside::Found(look)) => Ok(look),
+            // The lead said why it holds no store.
+            Ok(Beside::Store { stamp, settled }) => self.read(drive, known, stamp, settled).await?,
+            Err(why) => Err(why),
         };
         // What a stop cut off is no failure of the drive.
         if self.tasks.token().is_cancelled() {
@@ -284,6 +343,41 @@ impl Hosting {
         let failures: Vec<String> = failures.into_iter().collect();
         self.log.fails(&of_drive(drive), &failures);
         looked.ok()
+    }
+
+    /// What the store of `drive` says is due, whose log's file stands as `stamp` says
+    /// and whose last run settled at `settled`, or none where the resident does not
+    /// hold the store now. It reads the store only where the log changed since the last
+    /// time.
+    async fn read(
+        &self,
+        drive: &DriveId,
+        known: &mut Known,
+        stamp: Option<Stamp>,
+        settled: Option<Settled>,
+    ) -> Option<Result<Look, String>> {
+        let is_known = |found: &Found| found.stamp.is_some() && found.stamp == stamp;
+        let found = match known.found.take().filter(is_known) {
+            Some(found) => found,
+            None => {
+                let read = self.lead(drive);
+                match read.reads(move |reading| found_in(reading, stamp)).await? {
+                    Ok(found) => found,
+                    Err(why) => return Some(Err(why)),
+                }
+            }
+        };
+        let now = Settled {
+            count: found.count,
+            store: found.yes.store.clone(),
+        };
+        let look = if !found.has_work || settled == Some(now) {
+            Look::Rests
+        } else {
+            Look::Due(found.yes.clone())
+        };
+        known.found = Some(found);
+        Some(Ok(look))
     }
 
     /// Runs `drive` as a child of the resident until the run ends, and counts how it
@@ -380,61 +474,36 @@ fn how_it_ended(ended: &Ended) -> Option<String> {
     })
 }
 
-/// Looks at the drive of `store`, whose waits end at `halt`. `found` is what the last
-/// opening read, and what this one reads where the log changed since.
-fn look_at(store: &DriveStore, halt: &Halt, found: &mut Option<Found>) -> Result<Look, String> {
+/// Looks at what lies beside the store of the drive of `store`.
+fn look_beside(store: &DriveStore) -> Result<Beside, String> {
     if store.syncing().is_some() {
-        return Ok(Look::Rests);
+        return Ok(Beside::Found(Look::Rests));
     }
     let folder = store.run()?;
     if folder.is_held() {
-        return Ok(Look::Held);
+        return Ok(Beside::Found(Look::Held));
     }
     if !store.is_there() {
-        return Ok(Look::Rests);
+        return Ok(Beside::Found(Look::Rests));
     }
-    let stamp = store.log_file().as_deref().and_then(Stamp::of);
-    let is_known = |found: &Found| found.stamp.is_some() && found.stamp == stamp;
-    let found = match found.take().filter(is_known) {
-        Some(known) => found.insert(known),
-        None => found.insert(read(store, halt, stamp)?),
-    };
-    let settled = Settled {
-        count: found.count,
-        store: found.yes.store.clone(),
-    };
-    if !found.has_work || folder.settled() == Some(settled) {
-        return Ok(Look::Rests);
-    }
-    Ok(Look::Due(found.yes.clone()))
+    Ok(Beside::Store {
+        stamp: store.log_file().as_deref().and_then(Stamp::of),
+        settled: folder.settled(),
+    })
 }
 
-/// Opens `store` on a runtime of its own, as a command does, and reads what a run
-/// would take further, with the log as it stood before, `stamp`.
-fn read(store: &DriveStore, halt: &Halt, stamp: Option<Stamp>) -> Result<Found, String> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .map_err(|error| format!("no runtime starts: {error}"))?;
-    let reading = store.reading(|reading| {
-        let standing = reading.standing()?;
-        let places = reading.runs()?.places(&standing);
-        Ok(Found {
-            stamp,
-            has_work: for_a_run(&standing, &places).is_any(),
-            count: reading.count()?,
-            yes: Yes {
-                number: reading.newest_yes()?,
-                store: reading.first()?,
-            },
-        })
-    });
-    runtime.block_on(async {
-        tokio::select! {
-            biased;
-            () = halt.wait() => Err("the resident stops".to_owned()),
-            found = reading => found,
-        }
+/// Reads what a run would take further, with the log as it stood before, `stamp`.
+fn found_in(reading: &Reading<'_>, stamp: Option<Stamp>) -> Result<Found, String> {
+    let standing = reading.standing()?;
+    let places = reading.runs()?.places(&standing);
+    Ok(Found {
+        stamp,
+        has_work: for_a_run(&standing, &places).is_any(),
+        count: reading.count()?,
+        yes: Yes {
+            number: reading.newest_yes()?,
+            store: reading.first()?,
+        },
     })
 }
 
@@ -617,9 +686,20 @@ pub(crate) mod tests {
     pub(crate) fn hosting(kit: &Kit, runs: &Runs, kept: &Kept) -> Hosting {
         let clock = kit.clock();
         let clock: Clock = Arc::new(move || clock.now());
+        let leads = Leads::default();
+        let about = weir_resident::serve::About {
+            version: String::new(),
+            revision: "a-test".to_owned(),
+            build: "a-test".to_owned(),
+            protocol: crate::store::led::PROTOCOL,
+        };
+        let serving = Serving::new(about, kit.tasks());
+        let serving = serving.asks(crate::resident::asks::Asked(leads.clone()));
         Hosting {
             configuration: kit.state().join("config"),
             stores: stores(kit),
+            serving,
+            leads,
             runs: Arc::new(runs.clone()),
             program: PathBuf::from("rollway"),
             tasks: kit.tasks().clone(),
