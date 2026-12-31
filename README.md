@@ -211,6 +211,15 @@ see, and the next command that changes something starts one. Its lines are in
 `host.log` in Rollway's state folder. One that a service keeps does not end for being
 idle, and its service keeps its lines.
 
+Where no resident answers, those four say so on standard error before their answer,
+and read the store by themselves. On a computer with no such service the line is
+`No rollway host runs. The next command that changes something starts one.`
+On one whose service keeps the resident, it says that the service starts
+`rollway host` and that none answers now, and gives `rollway host` to start it by
+hand. A version older than the newest that ran as the resident says that none runs
+and why it starts none. With `--json` no line is said: there it is `resident` in
+`run`, which is null.
+
 An update of Rollway takes over at your next command: a command of the newer version
 has the older resident end, and goes on through the next one, which the service
 starts, or the command where no service does. The plan's runs go on from where they

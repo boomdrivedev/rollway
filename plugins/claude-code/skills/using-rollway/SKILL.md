@@ -483,7 +483,10 @@ the command, run it in the background, or tell the member.
 `rollway host --managed`, and where no service does, commands start it by
 themselves. A command of a newer version also replaces an older one by itself. Start
 none yourself, and end none. Where a line on standard error says to update the
-service, or to look at it, tell the member. The resident starts the run of each
+service, or to look at it, or that the service starts `rollway host` and none answers
+now, tell the member, and start none yourself, though the line gives the command.
+`No rollway host runs` on a read asks nothing of you: the next command that changes
+something starts one. The resident starts the run of each
 drive with no cloud that has work due, at once at an answer or at the end of a unit,
 and within a minute otherwise. It holds each drive's store, and your commands read
 and write through it by themselves: there is
