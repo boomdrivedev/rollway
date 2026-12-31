@@ -793,13 +793,24 @@ mod tests {
         });
     }
 
-    /// The run that the resident starts: its arguments, its folder, and that it
-    /// takes neither the variables of a window nor the owner.
+    /// The run that the resident starts: its arguments, with the drive as the recipient
+    /// of its places' ends, its folder, and that it takes neither the variables of a
+    /// window, which the resident can have, nor the owner.
     #[test]
     fn the_program_for_the_host() {
         let folder = Folder::of(Path::new("/state/rollway"), &local());
-        let window = ["FLUME_PLACE", "FLUME_RECIPIENT", "HERDR_PANE_ID", "TMUX"];
-        let names = window.iter().chain(&["HOME", "PATH"]).map(OsString::from);
+        let window = [
+            "FLUME_PLACE",
+            "FLUME_RECIPIENT",
+            "HERDR_PANE_ID",
+            "REX_SESSION",
+            "TMUX",
+            "TMUX_PANE",
+            "ZELLIJ",
+            "ZELLIJ_PANE_ID",
+        ];
+        let names = window.iter().chain(&["HOME", "PATH", "TMUX_TMPDIR"]);
+        let names = names.map(OsString::from);
         let run = run_for_host(Path::new("/bin/rollway"), &local(), &folder, names);
         assert_eq!(run.get_program(), "/bin/rollway");
         let arguments: Vec<_> = run.get_args().collect();
@@ -817,7 +828,8 @@ mod tests {
         assert_eq!(run.get_current_dir(), Some(runs));
         let variables: Vec<_> = run.get_envs().collect();
         let removed = window.iter().chain(&["WEIR_RESIDENT_OWNER"]);
-        let removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
+        let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
+        removed.sort_unstable();
         assert_eq!(variables, removed);
     }
 
