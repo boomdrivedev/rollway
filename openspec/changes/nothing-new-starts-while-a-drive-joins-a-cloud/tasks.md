@@ -8,7 +8,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 - [x] 1.2 `turns` gives no unit unless new work may start, and `held_back` gives those that it would give else (decision 2). Done when one property test over the sequences of `generate::sequences()` holds both, for `Joining` and for `Unknown` (`a-rule-over-every-input-is-one-property-test@e907c4f925b9`), in `crates/rules/tests/rules/properties.rs`, with the command of 1.1.
 - [x] 1.3 `due` follows the table of decision 2: no start of a bolt with nothing under way, the place of a bolt that has started or has a unit started or merged, the merge of a bolt whose units have ended, and no merge taken back. Done when one table in `crates/rules/tests/rules/due.rs` holds each row with and without a join, and holds what `for_a_run` counts of each, with the command of 1.1.
 - [x] 1.4 The WebAssembly module gives what it gave: no file under `crates/rules/tests/due` or `crates/rules/tests/cases` and no snapshot of them changes. Done when `sluice exec main -- moon run rules:test-files -- --test rules due::` passes and `git status --short crates/rules/tests` names only `rules/due.rs`, `rules/properties.rs` and a file that 1.1 adds.
-- [ ] 1.5 The rules build for the machine and for the browser. Done when `sluice exec main -- moon run rules:lint` passes.
+- [x] 1.5 The rules build for the machine and for the browser. Done when `sluice exec main -- moon run rules:lint` passes.
 
 ## 2. The seam
 

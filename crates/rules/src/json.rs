@@ -145,7 +145,7 @@ pub fn judge_event_json(
         },
     };
     let verdict = match judged.taken {
-        Ok(()) => Verdict::Taken(standing),
+        Ok(()) => Verdict::Taken(Box::new(standing)),
         Err(refusal) => Verdict::Refused(refusal),
     };
     let checked = judged.checked.as_ref();
