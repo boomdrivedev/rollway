@@ -186,6 +186,22 @@ pub fn for_a_run(standing: &Standing, places: &[BoltPlace]) -> ForARun {
     }
 }
 
+/// Whether a record of flume's store, a launch or an end of the launch `record`, is of
+/// the plan: the launch is one of `launches`, those that the starts in the plan name
+/// of its units and its bolts, or one that ended with nothing merged, as a member took
+/// it back or for another reason. A record that names no launch is of other work
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id).
+pub fn is_of_the_plan(
+    standing: &Standing,
+    launches: &BTreeSet<String>,
+    record: Option<&str>,
+) -> bool {
+    let ended = || standing.tries.values().chain(standing.bolt_tries.values());
+    record.is_some_and(|launch| {
+        launches.contains(launch) || ended().flatten().any(|ran| ran.launch == launch)
+    })
+}
+
 /// Whether something can be due of `bolt`: it is open, and it waits for
 /// no answer.
 fn is_at_work(bolt: &Bolt) -> bool {
