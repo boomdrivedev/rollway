@@ -16,6 +16,9 @@
 //! kind that flume says lands nothing is refused before anybody signs
 //! ([`super::lands`]).
 //!
+//! While the drive joins a cloud, or where nobody can say whether it does, a person's
+//! start is refused before anything is read or signed, since nothing new starts then.
+//!
 //! In a session with a place, an agent's, the same words are only proposed as
 //! a draft of them is, so they join the proposal that waits for the repository
 //! where one does, and wait for a person
@@ -39,6 +42,7 @@ use super::{
     Outcome, Refused, PLAN,
 };
 use crate::events::v1;
+use crate::new_work;
 use crate::pages;
 use crate::sheet::{ledger_page, BY_ITSELF};
 use crate::sign;
@@ -109,6 +113,11 @@ pub async fn start(
         return Err(Refused::InvalidInput(
             "the words are empty: say what the unit does".to_owned(),
         ));
+    }
+    if *session == Session::Person {
+        if let Some(why) = new_work::refusal(&host.new_work()) {
+            return Err(Refused::Words(why));
+        }
     }
     let (head, columns, of_ledger) = host
         .store
@@ -448,6 +457,57 @@ mod tests {
         let launch = world.calls("launch").pop().unwrap();
         let at = launch.iter().position(|each| each == option)?;
         Some(launch[at + 1].clone())
+    }
+
+    /// A person's start on a drive that joins a cloud is refused before the store is read,
+    /// which makes none, and before a key is asked, which the host of a test fails at.
+    #[test]
+    fn joining_refuses_a_persons_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (new_work, words) in [
+                (
+                    support::joining(),
+                    "This drive is joining a cloud. New work starts there.",
+                ),
+                (
+                    support::not_known(),
+                    "It is not known whether this drive is joining a cloud, so nothing new \
+                     starts: host.toml does not read.",
+                ),
+            ] {
+                support::new_work(&mut host, new_work);
+                let (mut screen, told) = screen(pending());
+                let starting = starting(&kit, "flume/chore", WORDS);
+                let outcome = start(&mut host, &Session::Person, &starting, &mut screen).await;
+                let text = printed(&outcome, false);
+                assert_eq!(text.exit, 1);
+                assert_eq!(flat(&text.stderr), format!("rollway: refused: {words}"));
+                let as_json = printed(&outcome, true);
+                assert_eq!(as_json.exit, 1);
+                let json: Value = serde_json::from_str(&as_json.stdout()).unwrap();
+                let error = json!({"kind": "failed", "message": words, "next": []});
+                assert_eq!(json, json!({ "error": error }));
+                assert!(told.lock().unwrap().is_empty());
+                assert!(!host.store.is_there());
+            }
+        });
+    }
+
+    /// A proposal starts nothing, so an agent's start is taken during a join.
+    #[test]
+    fn joining_lets_a_session_with_a_place_propose() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = host(&kit);
+            support::new_work(&mut host, support::joining());
+            let session = Session::Place(Some(PLACE.to_owned()));
+            let (mut screen, _) = screen(pending());
+            let starting = starting(&kit, "flume/chore", WORDS);
+            let outcome = start(&mut host, &session, &starting, &mut screen).await;
+            assert!(outcome.unwrap().text().contains("It needs approval"));
+            assert_eq!(support::logged(&kit).await, PROPOSED);
+            assert!(world.calls("launch").is_empty());
+        });
     }
 
     #[test]
