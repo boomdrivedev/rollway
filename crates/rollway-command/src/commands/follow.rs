@@ -3453,8 +3453,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        answers_after, at, begins_anew, between, queued, screen, support_now, terminal, ticks,
-        under_test, withdrawn, words_of, works, Step, World, FIX,
+        answers_after, at, begins_anew, between, queued, retries_after, screen, support_now,
+        terminal, ticks, under_test, withdrawn, words_of, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -3824,6 +3824,49 @@ mod tests {
                 ]
             );
         });
+    }
+
+    /// flume took a retry and no run read its answer: the follow ended before
+    /// it came, or it never came and flume still shows the question for a
+    /// while. Asked again by the same key, flume starts nothing twice.
+    #[test]
+    fn a_retry_whose_answer_no_run_read() {
+        for is_stopped in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                if is_stopped {
+                    retries_after(Duration::from_secs(240));
+                    let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+                    follow(&mut host, None, &mut screen).await.unwrap();
+                    retries_after(Duration::ZERO);
+                } else {
+                    let mut state = world.0.lock().unwrap();
+                    (state.unheard, state.still_asks) = (1, 8);
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let asked = world.answered();
+                let taken = world.0.lock().unwrap().taken.clone();
+                assert_eq!(taken, [key(CUT_AT)], "the retries that were asked for");
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                assert_eq!(asked.len(), if is_stopped { 1 } else { 2 }, "{asked:?}");
+                let said = records(&told.lock().unwrap());
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                    "{said}"
+                );
+                done(outcome);
+            });
+        }
     }
 
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
