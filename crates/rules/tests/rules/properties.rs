@@ -6,9 +6,9 @@
 //! that the rules said before it, the next elaborations keep
 //! their shape apart from the plan, a bolt set manual stays manual, each
 //! owner names a bolt, a proposal that a part's answer approves or drops
-//! had a yes or a drop that stands of each of its parts, and the units
+//! had a yes or a drop that stands of each of its parts, the units
 //! whose turn has come are the starts that the rules take outside bolts that
-//! came back. The crate's generator
+//! came back, and none has its turn while its drive joins a cloud. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
 //! sequence as the store's log holds its events, each picked against the
 //! standing as it stands, and each is read here as the rules read it. An
@@ -24,11 +24,12 @@ use rollway_rules::act::{
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, AmendedTry, BoltState, Change, Elaboration, ElaborationState, Newest,
-    Offered, OwnerSource, Part, PartState, Policy, Proposal, ProposalState, ProposedBolt, Refusal,
-    Rule, Standing, Unit, UnitState,
+    held_back, judge, turns, Act, AmendedTry, BoltState, Change, Elaboration, ElaborationState,
+    NewWork, Newest, Offered, OwnerSource, Part, PartState, Policy, Proposal, ProposalState,
+    ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 use serde_json::json;
+use time::OffsetDateTime;
 
 /// The act of `event`, which every generated event is.
 fn read(event: &Event) -> Act {
@@ -448,6 +449,24 @@ proptest! {
             for unit in turns(&told) {
                 let held = unit.claims.iter().any(|claim| claim == REPLACED || claim == NOT_TOLD);
                 assert!(!held, "after {act:?}, {unit:?} has its turn");
+            }
+        });
+    }
+
+    /// While a drive joins a cloud, or while nobody knows whether it does, no unit
+    /// has its turn, and those held back are the ones that have it else.
+    #[test]
+    fn new_work_that_may_not_start_is_held_back(events in generate::sequences()) {
+        let held = [
+            NewWork::Joining { since: OffsetDateTime::UNIX_EPOCH },
+            NewWork::Unknown { why: "the file does not read".to_owned() },
+        ];
+        drive(&events, |_, act, _, after| {
+            assert!(held_back(after).is_empty(), "after {act:?}");
+            for new_work in &held {
+                let joining = Standing { new_work: new_work.clone(), ..after.clone() };
+                assert!(turns(&joining).is_empty(), "after {act:?}, {new_work:?}");
+                assert_eq!(held_back(&joining), turns(after), "after {act:?}, {new_work:?}");
             }
         });
     }

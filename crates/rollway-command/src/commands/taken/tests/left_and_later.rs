@@ -4,11 +4,14 @@
 //! one does not compile until it has its outcome here.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Reason, Repository};
 use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
-use rollway_rules::{Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit};
+use rollway_rules::{
+    NewWork, Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit,
+};
 
 use weir_bounded::Halt;
 use weir_resident::children::{Call, Ended, Run as Runs};
@@ -856,6 +859,7 @@ fn an_ask_for_the_rule_of_a_queued_unit() {
                 drive: crate::drive::local(),
                 run: Box::new(programs.clone()),
                 ids: Box::new(|| Ok(id(0x70))),
+                new_work: Arc::new(|_| NewWork::Starts),
                 refused: Box::new(move |_| read.clone()),
             };
             let asked = ToAsk {

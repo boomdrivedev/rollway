@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the ledger of the ask `read` holds not just one of `own`, `account`, `unread`",
+    "store": "rollway_local"
+  }
+}

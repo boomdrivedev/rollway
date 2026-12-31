@@ -1,0 +1,10 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "the field `store` of the ask `news` is missing"
+  }
+}

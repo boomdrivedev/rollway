@@ -5,7 +5,7 @@
 //! what is still to start; then each amendment that no place took
 //! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
 //! and of a bolt's, and flume says where a bolt's merge stands, on a drive with
-//! no cloud.
+//! no cloud. Before all of it stands that the drive is joining a cloud, where it is.
 
 use rollway_rules::records::branch;
 use rollway_rules::UnitState;
@@ -14,10 +14,11 @@ use serde_json::{json, Value};
 use super::amendments::{self, Judged};
 use super::bolts::Bolts;
 use super::idle::Idle;
-use super::plan::{name_in, waits_words};
+use super::plan::{name_in, new_work_json, waits_words};
 use super::run::Clones;
 use super::{back, bolts, Answer, Host, Outcome, Refused};
 use crate::ledger::Told;
+use crate::new_work;
 use crate::pages;
 use crate::sheet;
 
@@ -41,7 +42,8 @@ pub async fn status(host: &mut Host) -> Outcome {
     if idle.is_some() {
         waiting.extend(bolts::waiting(host, standing, &runs));
     }
-    let mut pages = Vec::new();
+    let joins = new_work::of_drive(&standing.new_work, host.now());
+    let mut pages: Vec<_> = joins.iter().map(|words| pages::plain(words)).collect();
     let mut waits = Vec::new();
     // Each by its name, by which the lines below and the commands name it.
     let named = waiting.into_iter().map(|mut change| {
@@ -55,8 +57,9 @@ pub async fn status(host: &mut Host) -> Outcome {
     if waits.is_empty() {
         pages.push(pages::plain("nothing came back"));
     }
-    let run = idle.map_or(Value::Null, |idle| idle.json(host));
+    let run = idle.map_or(Value::Null, |idle| idle.json());
     let mut json = json!({"waiting": waits, "run": run});
+    json["new_work"] = new_work_json(host, standing);
     let plan = &standing.plan;
     for (key, word, state) in [
         ("started", "runs", UnitState::Started),
@@ -86,8 +89,11 @@ pub async fn status(host: &mut Host) -> Outcome {
             }
             let why = known.why_waits(host, unit);
             let for_planning = standing.waits_for_planning(unit);
-            let for_whom = if for_planning { "planning" } else { "boom" };
-            let for_whom = why.as_ref().map(|_| for_whom.to_owned());
+            let for_join = known.waits_for_join(unit);
+            let whom = if for_planning { "planning" } else { "boom" };
+            // A join is nobody's answer, and a field of its own says it.
+            let for_whom = why.as_ref().filter(|_| !for_join);
+            let for_whom = for_whom.map(|_| whom.to_owned());
             let of_units = waits_words(&waits);
             // Last, since it ends with a command.
             let words = match why {
@@ -104,6 +110,7 @@ pub async fn status(host: &mut Host) -> Outcome {
                 "name": unit.name,
                 "waits": waits,
                 "waits_for_planning": for_planning,
+                "waits_for_join": for_join,
                 "rules_unread": known.rules_unread(unit),
             })
         });

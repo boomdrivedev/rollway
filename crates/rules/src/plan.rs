@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
+use time::OffsetDateTime;
 
 use crate::again::{AmendedTry, Newest};
 use crate::milestones::Milestone;
@@ -73,6 +74,24 @@ pub struct Standing {
     /// and it is left out of the text of a standing that has none, as `elaborations` is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stands_for: BTreeMap<String, BTreeSet<String>>,
+    /// Whether new work may start in the drive, as the host knows it. A host fills it
+    /// before it asks what is due. No act sets it, and the judge does not read it,
+    /// since a start that was written stays taken. No text holds it, so one that is
+    /// read says that new work may start.
+    #[serde(skip)]
+    pub new_work: NewWork,
+}
+
+/// Whether new work may start in a drive, as the host knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum NewWork {
+    /// It may.
+    #[default]
+    Starts,
+    /// The drive is joining a cloud since then, and its work under way ends first.
+    Joining { since: OffsetDateTime },
+    /// Nobody knows, for this reason, so nothing new starts.
+    Unknown { why: String },
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent

@@ -147,12 +147,17 @@ Where flume does not say in time how a place stands, `rollway plan` and `rollway
 
 ### Requirement: A place that stopped never reads as at work
 
-Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer or that it is held. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
+Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer, that it is held, or, while a run is at work, that it goes on. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
 
 #### Scenario: An agent that stalled
 
 - **WHEN** flume gives the line of a unit whose state is `stalled`, no whole status in time, and no run recorded a wait of it
 - **THEN** the unit reads `stalled`, and the plan says that an agent does not go on, with `rollway show` and the unit's name
+
+#### Scenario: A cut-off agent whose status comes late
+
+- **WHEN** the run at work said last that a unit goes on, and flume gives the unit's line with the state `lost` and no whole status in time
+- **THEN** the plan counts nothing of the unit among what waits for the person
 
 ### Requirement: Only a question reads as a question
 
@@ -385,12 +390,12 @@ A command line that Rollway does not understand SHALL print why and its usage as
 
 ### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where no run is at work and approved work waits for one, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give the same as `run`.
+On a drive with no cloud, where approved work waits, no run is at work and no resident runs, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway host`, which starts the work. With `--json` none SHALL print it, and the plan and the proposals SHALL give it as `run`.
 
 #### Scenario: Two units and a run that died
 
 - **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
-- **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway run --follow`
+- **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway host`
 
 #### Scenario: Three units and no run ever
 
@@ -404,8 +409,8 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 #### Scenario: A follow after a run that died
 
-- **WHEN** a run died while a unit's agent worked, and `rollway run --follow` is started
-- **THEN** its first line says since when nothing runs and ends with `This goes on with it.`, and the unit lands
+- **WHEN** a run died while a unit's agent worked, no resident runs, and `rollway run --follow` is started, and then `rollway host`
+- **THEN** the first says since when nothing runs and ends with `Start it: rollway host`, and the second takes the unit to its landing
 
 #### Scenario: A run at work, and a plan with nothing to do
 
@@ -421,6 +426,11 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 - **WHEN** no run is at work, and the store passed over the yes of the one unit that is proposed
 - **THEN** the plan gives no such line, and `with_turn` is 0
+
+#### Scenario: The resident runs
+
+- **WHEN** a run died a moment ago with a unit in work, `rollway host` runs, and `rollway plan`, `rollway status`, `rollway proposals` and `rollway --json plan` are run
+- **THEN** none says that nothing runs or gives `rollway host` to start it, and the JSON's `run` gives an empty `next`
 
 ### Requirement: Work waits for a run where a run would take it further
 
@@ -461,7 +471,7 @@ After its counts, the plan's text SHALL give how many things wait for the person
 
 ### Requirement: What waits is answered by the command beside it
 
-The command of what waits SHALL be `rollway approve` for a proposal, with the start of its id only where several wait, `rollway approve --bolt <name>` for a manual bolt, `rollway run --follow` where nothing runs, `rollway status` for a unit or a bolt that came back, and else `rollway show <name>` of the unit, or of the bolt's first unit, which gives the words whole with the command that answers them. Each SHALL name the drive that `--drive` gave, and SHALL run as it stands.
+The command of what waits SHALL be `rollway approve` for a proposal, with the start of its id only where several wait, `rollway approve --bolt <name>` for a manual bolt, `rollway host` where nothing runs, `rollway status` for a unit or a bolt that came back, and else `rollway show <name>` of the unit, or of the bolt's first unit, which gives the words whole with the command that answers them. Each but `rollway host` SHALL name the drive that `--drive` gave, and each SHALL run as it stands.
 
 #### Scenario: One proposal, then two
 
@@ -746,7 +756,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway retry tries a unit again
 
-`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
 
 #### Scenario: An agent tries a unit again
 
@@ -769,7 +779,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway drop takes work out of the plan
 
-`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and each bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and each bolt that the drop ends. The rules SHALL judge the drop before the key is asked. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
 
 #### Scenario: A drop with a unit that waits
 
@@ -1047,3 +1057,87 @@ Where flume gives no answer to that read, or holds no such launch, one write SHA
 
 - **WHEN** the member's key does not sign the drop
 - **THEN** the store gains neither event, and the unit is still started
+
+### Requirement: Work that a run takes up again does not wait for the person
+
+While a follow is at work on the drive, `rollway plan`, `rollway show` and `rollway status` SHALL count no place whose question has `cut_off_by` among what waits for the person, also before flume took its retry. A unit SHALL read `at work` there, with an empty `asks`. Where the follow has said of that question that it waits, or no follow is at work, it SHALL wait for the person as any stopped work does (`each-wait-names-whom-or-what-it-waits-on@0976537a1238`).
+
+#### Scenario: A cut-off unit beside a run
+
+- **WHEN** a restart cut off a unit's stage, a run is at work that has not asked for the retry yet, and `rollway plan` and `rollway show` of the unit are run
+- **THEN** the plan says that nothing waits, the unit reads `at work` with an empty `asks`, and `rollway show` gives no command
+
+#### Scenario: A cut-off unit with no run
+
+- **WHEN** the same is read while no run is at work
+- **THEN** the plan says that an agent does not go on, and the unit's `asks` holds the `flume retry` that starts it
+
+#### Scenario: A retry that flume refused
+
+- **WHEN** the run at work has said that the cut-off unit waits, since flume refused its retry twice
+- **THEN** the plan counts the unit among what waits for the person
+
+#### Scenario: A cut-off fix of a bolt
+
+- **WHEN** a restart cut off the fix of a bolt that was sent back, a run is at work, and `rollway status` and `rollway plan` are run
+- **THEN** neither gives anything of the fix that waits, and the bolt reads `came back, and an agent mends it`
+
+### Requirement: The plan says why the resident starts no run
+
+While the resident runs and no run is at work, where a drive's runs end soon, `rollway plan` SHALL say after its counts since when, why, and when the next start is. Where a `host.toml` does not read, it SHALL say that nothing starts, and which file and why. The line SHALL give no command and SHALL not count among what waits for the person.
+
+#### Scenario: Runs that die at their start
+
+- **WHEN** each run since 3:51 PM died at once with the words `git is not there`, the next start is at 4:01 PM, and `rollway plan` is run
+- **THEN** it says `Rollway's run ends at once since 3:51 PM: git is not there. The next try is at 4:01 PM.`
+
+#### Scenario: A file that does not read
+
+- **WHEN** an account's `host.toml` does not read, the resident runs, and `rollway plan` is run on the computer's own drive
+- **THEN** it says that Rollway starts nothing until that file reads, with its path and why
+
+### Requirement: The JSON of a run gives the resident
+
+On a drive with no cloud, the `run` of `rollway --json plan`, `status` and `proposals` SHALL give `resident`: null where none runs, and else an object with `since_at`, `why` and `next_at`, each null where the drive's runs do not end soon. `next_at` SHALL be null too where a file that does not read holds the start back.
+
+#### Scenario: With and without a resident
+
+- **WHEN** `rollway --json plan` is run with no resident, with one whose runs go well, and with one whose runs die at their start
+- **THEN** `resident` is null, then an object of three nulls, and then one with the two moments in RFC 3339 and the reason
+
+### Requirement: The plan and the status say that a drive is joining a cloud
+
+While a drive joins a cloud, `rollway status` SHALL say as its first line, and `rollway plan` below its first, `This drive is joining a cloud since <time>. What has started goes on, and nothing new starts here.`, with the day where it is not today. Where it is not known whether the drive is joining, they SHALL say that nothing new starts, and why. They SHALL count it as nothing that waits for the person, and give no command for it.
+
+#### Scenario: A drive that joins
+
+- **WHEN** a drive began to join a cloud today, and another yesterday, and `rollway status` and `rollway plan` are run on each
+- **THEN** each says so once, with the time for the first, and with the time and the day for the second
+
+#### Scenario: No join
+
+- **WHEN** new work may start in the drive
+- **THEN** neither says anything of a join
+
+### Requirement: A unit that waits for a join says so wherever the plan is shown
+
+A queued unit that would have its turn but for its drive's join to a cloud SHALL say `waits for this drive to join a cloud`. `rollway plan`, `rollway status`, `rollway show`, `rollway retry`, `rollway run` and a follow SHALL each say so. A unit that waits for something else as well SHALL say that instead. No command SHALL count such a unit among what waits for a run.
+
+#### Scenario: Three queued units
+
+- **WHEN** a drive is joining a cloud, and of three queued units one waits for nothing else, one waits for the first, and one waits for planning
+- **THEN** the first says that it waits for the join, the second `after` with the first's title, and the third that it waits for planning, and no line says that a run would start one
+
+#### Scenario: A unit tried again
+
+- **WHEN** a member runs `rollway retry` on a unit that came back, on a drive that is joining a cloud
+- **THEN** the retry is written, and its answer says that the unit waits for this drive to join a cloud
+
+### Requirement: The JSON says whether new work may start
+
+The JSON of `rollway plan` and `rollway status` SHALL hold `new_work`, an object with `starts`, true or false, `joining_since_at`, the time in RFC 3339 in UTC or null, and `why`, why it is not known or null. On a drive with the cloud it SHALL be null. The JSON of a unit in `rollway plan`, in `rollway show` and among the queued ones of `rollway status` SHALL give `waits_for_join`, true or false.
+
+#### Scenario: Each answer
+
+- **WHEN** `rollway --json plan` and `rollway --json status` run on a drive where new work may start, on one that is joining a cloud, on one where it is not known, and on one with the cloud
+- **THEN** `new_work` has `starts` true, then false with the time, then false with why, and is null for the last

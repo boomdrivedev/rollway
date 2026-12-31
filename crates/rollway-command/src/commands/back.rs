@@ -18,8 +18,8 @@
 //! key signs. A dropped bolt whose merge is asked for has the ask taken back
 //! first, and stays in the plan where the merge came before that
 //! ([`super::bolts::take_ask_back`]). Where the plan changed meanwhile, the
-//! refusal says what became of the ask. On a drive with no cloud each then starts the drive's run in
-//! the background, as an approval does ([`super::watch`]).
+//! refusal says what became of the ask. On a drive with no cloud the resident hears of either
+//! and starts the drive's run, as after an approval ([`super::watch`]).
 //!
 //! On a drive with no cloud a member also drops a started unit whose launch
 //! flume never confirmed. The drop reads flume's launches once, by the id that
@@ -51,8 +51,8 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host,
-    Refused, FOLLOW, RUN, STATUS,
+    bolt_named, bolts, goes_on, is_kept, moment, next_command, signing, time_of_day,
+    waits_for_cloud, Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -242,17 +242,17 @@ pub async fn retry(
         .map_err(|refused| Refused::Words(format!("the retry is refused: {refused}")))?;
     host.store.write(&event).await?;
     let waits = match work_of {
-        WorkType::Unit => planning_awaited(host, &work_id).await?,
+        WorkType::Unit => awaited(host, &work_id).await?,
         WorkType::Bolt => None,
     };
     let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
     let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
-    Ok(goes_on(host, answer).await)
+    Ok(Written::begun(host, answer).await)
 }
 
-/// Why the unit `id`, which is now tried again, waits for planning or for Boom
-/// before it starts, or none where it does not.
-async fn planning_awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
+/// Why the unit `id`, which is now tried again, waits for planning, for Boom or for the
+/// drive's join to a cloud before it starts, or none where it does not.
+async fn awaited(host: &Host, id: &str) -> Result<Option<String>, Refused> {
     let read = host.store.reading(|reading| reading.standing());
     let standing = read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
@@ -516,7 +516,7 @@ pub async fn drop(
             args["closed_bolts"][index]["give_up"] = json!(command);
         }
     }
-    Ok(goes_on(host, Answer::new(page, args)).await)
+    Ok(Written::begun(host, Answer::new(page, args)).await)
 }
 
 /// Writes `event`, the drop of `bolt` that `key` signed, once the ask for the
@@ -564,10 +564,9 @@ async fn bolt_removed(
 /// where the bolt landed first, and where it is not known whether it did,
 /// with the command that drops it then and the one that keeps it.
 async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refused> {
-    let follow = next_command(host, FOLLOW);
     let words = match bolts::take_ask_back(host, bolt).await {
         Ok(Some(taken @ TakenBack::TooLate)) => {
-            format!("{}; go on with: {follow}", taken.words())
+            format!("{}; {}", taken.words(), goes_on(host, "go on with: "))
         }
         Ok(Some(taken @ TakenBack::Unsure)) => unsure(host, bolt, &taken.words()),
         Ok(taken) => return Ok(taken),
@@ -586,10 +585,14 @@ async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refus
 /// `bolt`, with the command that drops the bolt and the one that keeps it.
 fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
     let again = bolts::drops(bolt, host.store.named());
-    let follow = next_command(host, FOLLOW);
-    format!(
-        "{words}; go on with: {again}; or keep the bolt, and have its merge asked for again where the ask was taken back: {follow}"
-    )
+    let otherwise =
+        "or keep the bolt, and have its merge asked for again where the ask was taken back: ";
+    let keeps = if is_kept(host) {
+        format!("or keep the bolt: {}", goes_on(host, otherwise))
+    } else {
+        goes_on(host, otherwise)
+    };
+    format!("{words}; go on with: {again}; {keeps}")
 }
 
 /// The launch whose end a drop of `bolt` answers: the one that brought it back,
@@ -623,15 +626,6 @@ fn judged(standing: &Standing, name: &str, args: &Value) -> Result<Standing, Ref
     Ok(after)
 }
 
-/// The written answer `answer`, whose work goes on in the drive's run where
-/// the drive has no cloud.
-async fn goes_on(host: &Host, answer: Answer) -> Written {
-    if host.store.syncing().is_some() {
-        return Written::alone(answer);
-    }
-    Written::begun(host, answer).await
-}
-
 /// The person who asks for a retry: the member whom the drive's ledger holds
 /// the key for that timber names, which signs nothing
 /// (who-signed-is-read-from-the-key).
@@ -655,9 +649,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
-    use crate::commands::follow::follow;
     use crate::commands::follow::world::{
-        queued, screen, under_test, withdrawn, works, Step, World,
+        follows, queued, screen, under_test, withdrawn, works, Step, World,
     };
     use crate::commands::run;
     use crate::commands::run::scripts::{launch_of_bolt, starts, starts_bolt};
@@ -703,7 +696,7 @@ mod tests {
     /// What a follow says, as text, and its last words.
     async fn followed(host: &mut Host) -> (String, Result<String, String>) {
         let (mut screen, told) = screen(pending());
-        let outcome: Outcome = follow(host, None, &mut screen).await;
+        let outcome: Outcome = follows(host, None, &mut screen).await;
         let told = told.lock().unwrap();
         let said = support::records(&told);
         let outcome = match outcome {
@@ -742,7 +735,7 @@ mod tests {
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 
             let dropped = drop(&mut host, Named::Unit("second"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             assert!(
                 answer
                     .text()
@@ -776,7 +769,7 @@ mod tests {
             let agent = Session::Place(Some(PLACE.to_owned()));
             let words = Some("Read the log.");
             let asked = retry(&mut host, &agent, Named::Unit("second"), None, words).await;
-            let answer = asked.unwrap().returned();
+            let answer = asked.unwrap().returned(&host);
             assert_eq!(answer.json["place"], PLACE);
             assert_eq!(answer.json["member"], Value::Null);
 
@@ -795,6 +788,31 @@ mod tests {
             }
             let again = retry(&mut host, &agent, Named::Unit("second"), None, None).await;
             assert!(matches!(again, Err(Refused::NotFound { .. })), "{again:?}");
+        });
+    }
+
+    /// A retry is written during a join, and its answer says what its unit waits for. No
+    /// pass starts the unit before the join is given up.
+    #[test]
+    fn a_unit_tried_again_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = three_units(&kit).await;
+            assert!(followed(&mut host).await.1.is_err());
+            support::new_work(&mut host, support::joining());
+            let agent = Session::Place(Some(PLACE.to_owned()));
+            let asked = retry(&mut host, &agent, Named::Unit("second"), None, None).await;
+            let answer = asked.unwrap().returned(&host);
+            let says = "second is tried again. Now it waits for this drive to join a cloud";
+            assert!(answer.text().starts_with(says), "{}", answer.text());
+            let retried = "v1.WorkRetryRequested";
+            assert!(logged(&kit).await.iter().any(|event| event == retried));
+
+            let launches = world.calls("launch");
+            assert!(followed(&mut host).await.1.is_err());
+            assert_eq!(world.calls("launch"), launches);
+            let shown = status(&mut host).await.unwrap().text();
+            let line = "queued second waits for this drive to join a cloud";
+            assert!(shown.contains(line), "{shown}");
         });
     }
 
@@ -842,7 +860,7 @@ mod tests {
                 None,
             )
             .await;
-            let answer = asked.unwrap().returned();
+            let answer = asked.unwrap().returned(&host);
             assert_eq!(answer.json["member"], member_of(1));
             assert_eq!(logged(&kit).await.pop().unwrap(), "v1.WorkRetryRequested");
         });
@@ -906,7 +924,7 @@ mod tests {
             assert_eq!(refusal.rule, rollway_rules::Rule::BoltRetryNotAMembers);
 
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
             assert_eq!(answer.json["launch"], launch);
             assert_eq!(state(&host).await, BoltState::Dropped);
@@ -977,7 +995,7 @@ mod tests {
         keys.make(&key, Made::Ed25519Sk);
         host.keys = Box::new(keys);
         let dropped = drop(host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-        dropped.map(Written::returned)
+        dropped.map(|written| written.returned(host))
     }
 
     /// The state of the plan's one bolt.
@@ -1110,10 +1128,7 @@ mod tests {
     #[test]
     fn a_plan_that_changes_while_the_ask_is_taken_back() {
         for (meanwhile, says) in [
-            (
-                Meanwhile::Joins,
-                "and where none is at work: rollway run --follow",
-            ),
+            (Meanwhile::Joins, "and where none is at work: rollway host"),
             (Meanwhile::IsAskedAgain, "it was asked for again since"),
             (Meanwhile::Closes, "has landed all the same"),
         ] {
@@ -1125,7 +1140,7 @@ mod tests {
                 };
                 assert!(refusal.words.contains("nothing is dropped"));
                 assert!(refusal.words.contains(says), "{}", refusal.words);
-                let is_gone = refusal.words.contains("rollway run --follow");
+                let is_gone = refusal.words.contains("rollway host");
                 assert_eq!(is_gone, meanwhile == Meanwhile::Joins);
                 let left = match meanwhile {
                     Meanwhile::Closes => BoltState::Closed,
@@ -1223,7 +1238,7 @@ mod tests {
                 "nothing is dropped",
                 "not known whether the ask for its merge stands",
                 "rollway drop --bolt the-bolt",
-                "rollway run --follow",
+                "rollway host",
             ] {
                 assert!(why.contains(part), "{part}: {why}");
             }
@@ -1256,7 +1271,7 @@ mod tests {
                     }
                 }
                 let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-                let answer = dropped.unwrap().returned();
+                let answer = dropped.unwrap().returned(&host);
                 let launch = (has != Has::NeverStarted).then(|| launch_of_bolt(1, 1));
                 assert_eq!(answer.json["launch"], json!(launch));
                 assert_eq!(state(&host).await, BoltState::Dropped);
@@ -1555,7 +1570,7 @@ mod tests {
             host.run = Box::new(Scripted::default());
             starts(&host, 1, "bolt/the-bolt").await;
             let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             for said in [flat(&keys.told()), flat(&answer.text())] {
                 for part in [
                     "these wait for it and go with it: second, third",
@@ -1599,7 +1614,7 @@ mod tests {
             approved(&host, id(0xa1), &bolts, &units).await;
             starts(&host, 1, "bolt/the-bolt").await;
             let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             for said in [flat(&keys.told()), flat(&answer.text())] {
                 for part in [
                     format!("Your drop closes bolt the-bolt of {}", support::ROLLWAY),
@@ -1698,7 +1713,7 @@ mod tests {
             let (mut host, world, key) = three_units(&kit).await;
             let _ = followed(&mut host).await;
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             for part in ["second, third", "flume drop bolt--the-bolt"] {
                 assert!(answer.text().contains(part), "{part}: {}", answer.text());
             }
@@ -1737,7 +1752,7 @@ mod tests {
             ];
             approved(&host, id(0xa1), &bolts, &units).await;
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             let named = format!(
                 "Your drop closes bolt other-bolt of {}: nothing of it is left.",
                 support::ROLLWAY
@@ -1770,9 +1785,53 @@ mod tests {
             let held = flume::status(&world, folder, "bolt--the-bolt").unwrap();
             assert!(held.is_some());
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             assert!(!answer.text().contains("flume drop"), "{}", answer.text());
             assert_eq!(answer.json["give_up"], Value::Null);
         });
+    }
+
+    /// A drop that is refused for the ask for the bolt's merge says how the bolt goes
+    /// on: by a resident that the person starts, or by the one that runs.
+    #[test]
+    fn a_refused_drop_while_the_resident_runs() {
+        let landed = "it has landed; ";
+        let unsure = "go on with: rollway drop --bolt the-bolt --repository boomdrivedev/rollway; or keep the bolt";
+        for (lands, is_kept, words) in [
+            (true, false, format!("{landed}go on with: rollway host")),
+            (
+                true,
+                true,
+                format!("{landed}Rollway goes on with it by itself. See it: rollway run --follow"),
+            ),
+            (
+                false,
+                false,
+                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway host"),
+            ),
+            (
+                false,
+                true,
+                format!("{unsure}: Rollway goes on with it by itself. See it: rollway run --follow"),
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = under_test(&kit, true).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.landed = lands.then_some(B);
+                    state.pending = if lands { 0 } else { usize::MAX };
+                }
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let refused = dropped(&kit, &mut host).await;
+                let Err(Refused::Words(why)) = refused else {
+                    panic!("{refused:?}");
+                };
+                assert!(why.ends_with(&words), "{why}");
+            });
+        }
     }
 }

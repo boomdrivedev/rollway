@@ -23,10 +23,10 @@
 //! An approval names, before the key signs, each unit of an earlier plan
 //! that starts with it ([`super::starts`]), and says after it when it was
 //! signed and how many units start now. Where
-//! it leaves work in the plan of a drive with no cloud, it starts the
-//! drive's run in the background ([`crate::background`]), once its event is
-//! written, and in a terminal the command goes on with the run's lines
-//! ([`super::watch`]). Where the yes drops a bolt whose place still stands,
+//! it leaves something due on a drive with no cloud, the resident hears of
+//! its event and starts the drive's run, and the answer starts none
+//! (rollway-has-a-resident-rollway-host). In a terminal the command goes on
+//! with the run's lines ([`super::watch`]). Where the yes drops a bolt whose place still stands,
 //! the answer gives the command that gives the place up, as `rollway drop
 //! --bolt` does ([`bolts::gives_up`]).
 
@@ -38,7 +38,6 @@ use rollway_rules::records::Places;
 use rollway_rules::signed::{made, part_hash, proposal_hash};
 use rollway_rules::{
     judge, turns, Act, Bolt, BoltState, PartState, Proposal, ProposalPart, ProposalState, Standing,
-    Unit,
 };
 use serde_json::json;
 use weir_terminal::{Page, Weight, Words};
@@ -51,9 +50,9 @@ use super::planned;
 use super::proposals::own;
 use super::signing;
 use super::starts::Starts;
-use super::watch::{self, Written};
+use super::watch::{self, Follows, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused, FOLLOW,
+    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused,
     PROPOSALS,
 };
 use crate::events::{v1, Event};
@@ -229,12 +228,6 @@ fn dropped<'a>(before: &'a Standing, after: &Standing) -> Vec<&'a Bolt> {
     open.filter(is_dropped).collect()
 }
 
-/// Whether the plan of `standing` holds work that a run takes further.
-fn has_work(standing: &Standing) -> bool {
-    let plan = &standing.plan;
-    plan.units.iter().any(Unit::in_work) || plan.bolts.iter().any(Bolt::is_open)
-}
-
 /// A member's answer to one part of a proposal, which the rules take on the
 /// standing that it was read from, and that no key has signed yet.
 pub(super) struct Judged<'a> {
@@ -328,9 +321,9 @@ impl<'a> Judged<'a> {
 /// Answers the part that `part` names of the proposal that `given` names,
 /// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
 /// the key that timber names. The member reads the sheet before they
-/// sign, with every word where `full`. An approval of the proposal starts
-/// the drive's run in the background, where the drive has no cloud and the
-/// plan holds work.
+/// sign, with every word where `full`. An approval of the proposal
+/// starts no run: where the drive has no cloud and something is due, it says whether
+/// a resident is there to start one.
 pub async fn answer(
     host: &mut Host,
     answering: Answering,
@@ -491,68 +484,57 @@ pub async fn answer(
         let words = format!("{whose} of proposal {id} {done}, reading its changes up to {changes}, signed by {fingerprint}");
         above.push(Words::new(Weight::Plain, words));
     }
-    let mut written = Written {
-        answer: Answer {
-            pages: Vec::new(),
-            json: args,
-            record: None,
-        },
-        run: None,
-        see: None,
-        unread: Vec::new(),
+    let mut answer = Answer {
+        pages: Vec::new(),
+        json: args,
+        record: None,
     };
+    // On a drive with the cloud its broker takes up the work.
+    let has_cloud = host.store.syncing().is_some();
+    let follows = if approves {
+        Follows::of(host).await
+    } else {
+        None
+    };
+    let nothing = follows.as_ref().and_then(Follows::starts_nothing);
     let (line, unread);
     let mut below = Page::new();
     let mut next = None;
     if is_yes {
         let count = starts.count();
-        written.answer.json["starts"] = json!(count);
-        written.answer.json["from_before"] = starts.json();
-        let has_cloud = host.store.syncing().is_some();
-        if !has_cloud {
-            let command = next_command(host, FOLLOW);
-            written.see = Some(command.clone());
-            next = Some(command);
-        }
-        let begun = if !has_cloud && has_work(after) {
-            watch::begun(host).await.map(Some)
-        } else {
-            Ok(None)
+        answer.json["starts"] = json!(count);
+        answer.json["from_before"] = starts.json();
+        let from_before = starts.words_of_earlier();
+        // Where nothing started the yes stands, and a person starts what it brings.
+        let words = nothing.unwrap_or_else(|| match (count, has_cloud) {
+            // The words before these say it with why.
+            (0, _) if starts.not_yet().is_some() => String::new(),
+            (0, _) => "No unit starts yet.".to_owned(),
+            (_, true) => format!("The cloud starts {}.", units(count)),
+            (1, false) => format!("1 unit starts now{from_before}."),
+            (_, false) => format!("{} start now{from_before}.", units(count)),
+        });
+        let said = |words: &str| {
+            let words = [starts.not_yet().unwrap_or_default(), words];
+            let words = words.into_iter().filter(|words| !words.is_empty());
+            let words: Vec<&str> = words.collect();
+            format!("Approved, signed at {time}. {}", words.join(" "))
         };
-        let words = match begun {
-            Err(why) => {
-                // The yes stands, and a person starts what it brings.
-                watch::starts_nothing(&mut written.answer.json, &why);
-                format!("Nothing started: {why}.")
-            }
-            Ok(run) => {
-                written.run = run;
-                let from_before = starts.words_of_earlier();
-                match (count, has_cloud) {
-                    (0, _) => "No unit starts yet.".to_owned(),
-                    (_, true) => format!("The cloud starts {}.", units(count)),
-                    (1, false) => format!("1 unit starts now{from_before}."),
-                    (_, false) => format!("{} start now{from_before}.", units(count)),
-                }
-            }
-        };
-        line = format!("Approved, signed at {time}. {words}");
-        unread = format!("Approved, signed at {time}. {}", watch::UNREAD);
+        line = said(&words);
+        unread = said(watch::UNREAD);
     } else {
-        line = format!(
+        let signed = format!(
             "Signed at {time}: {whose} {done}, and {}.",
             proposal_words(after, &id, changes)
         );
-        unread = line.clone();
+        // A drop of the last part that waited approves the proposal.
+        line = match nothing {
+            Some(nothing) => format!("{signed} {nothing}"),
+            None => signed.clone(),
+        };
+        unread = format!("{signed} {}", watch::UNREAD);
         if answering == Answering::Approve {
-            written.answer.json["starts"] = json!(started(standing, after).len());
-        }
-        // A drop of the last part that waited approves the proposal, and
-        // only a yes starts a run.
-        if approves && host.store.syncing().is_none() {
-            let command = next_command(host, FOLLOW);
-            below.push(pages::command("Start it and watch: ", &command));
-            next = Some(command);
+            answer.json["starts"] = json!(started(standing, after).len());
         }
     }
     // The answer stands whatever flume says.
@@ -572,7 +554,7 @@ pub async fn answer(
     let left: Vec<(String, String)> = left.collect();
     if !left.is_empty() {
         let commands: Vec<&str> = left.iter().map(|(_, command)| command.as_str()).collect();
-        written.answer.json["give_up"] = json!(commands);
+        answer.json["give_up"] = json!(commands);
     }
     for (words, command) in &left {
         below.push(pages::command(words, command));
@@ -583,14 +565,21 @@ pub async fn answer(
         next = Some(command);
     }
     if let Some(next) = next {
-        written.answer.json["next"] = json!([next]);
+        answer.json["next"] = json!([next]);
     }
     let with = |line: &str| {
         let pages = [above.clone(), pages::plain(line), below.clone()];
         pages.into_iter().chain(of_ledger.clone()).collect()
     };
-    written.unread = with(&unread);
-    written.answer.pages = with(&line);
+    answer.pages = with(&line);
+    let Some(follows) = follows else {
+        return Ok(Written::alone(answer));
+    };
+    let mut written = Written::followed(host, answer, with(&unread), follows);
+    if !is_yes {
+        // A window finds the work of a yes by it, and a drop is none.
+        written.run = None;
+    }
     Ok(written)
 }
 
@@ -611,12 +600,12 @@ async fn end_place(host: &Host) -> Result<(), String> {
 mod tests {
     use std::cell::RefCell;
     use std::path::PathBuf;
-    use std::rc::Rc;
     use std::sync::Arc;
     use std::time::Duration;
 
+    use rollway_rules::act::WorkType;
     use rollway_rules::signed::act_hash;
-    use rollway_rules::{Rule, UnitState};
+    use rollway_rules::{launch_id, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
@@ -647,7 +636,7 @@ mod tests {
         full: bool,
     ) -> Outcome {
         let written = super::answer(host, answering, given, part, notes, key, full).await;
-        written.map(Written::returned)
+        written.map(|written| written.returned(host))
     }
 
     /// The host of a test with keys made in software, and the path of a
@@ -726,7 +715,7 @@ mod tests {
                 (
                     Answering::Approve,
                     "Nothing runs on this drive, and 1 unit waits for it. \
-                     Start it: rollway run --follow\n",
+                     Start it: rollway host\n",
                 ),
             ] {
                 // The yes is refused, and what nothing runs is said still.
@@ -848,64 +837,52 @@ mod tests {
         });
     }
 
-    /// The yeses that `host` starts a run for, each with how many events the
-    /// store held then, and whether a run starts at all.
-    fn begins(host: &mut Host, fails: bool) -> Rc<RefCell<Vec<i64>>> {
-        let begun: Rc<RefCell<Vec<i64>>> = Rc::default();
-        let kept = Rc::clone(&begun);
-        host.begin = Box::new(move |yes| {
-            kept.borrow_mut().push(yes);
-            if fails {
-                return Err("no program".to_owned());
-            }
-            Ok(())
-        });
-        begun
-    }
-
     /// Approves a proposal of the units `units` at 15:51 on the
-    /// host's clock, and gives the answer and the yeses that a run was
-    /// started for.
-    async fn yes_to(kit: &Kit, units: &[Value], fails: bool) -> (Answer, Vec<i64>) {
+    /// host's clock, where a resident `answers` or none does, and gives the answer
+    /// and how often it looked for one.
+    async fn yes_to(kit: &Kit, units: &[Value], answers: bool) -> (Answer, usize) {
         let (mut host, _, path) = host_with_key(kit);
-        let begun = begins(&mut host, fails);
+        let looks = support::wakes(&mut host, answers);
         host.offset = UtcOffset::from_hms(6, 51, 0).ok();
         support::made(&host, &id(0xa1), &[], units).await;
         let yes = Answering::Approve;
         let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
         assert_eq!(support::logged(kit).await.len(), 2);
-        let begun = begun.take();
-        (answer.unwrap(), begun)
+        (answer.unwrap(), looks.get())
     }
 
-    /// The first line after the touch, and one run for the yes, after its
-    /// event is written: of three units, of one, and where the run does not
-    /// start.
+    /// The first line after the touch, and one look for the resident, after the yes is
+    /// written: of three units, of one, and where no resident answers.
     #[test]
     fn a_yes_starts_its_units() {
-        for (count, fails, words) in [
-            (3, false, "3 units start now."),
-            (1, false, "1 unit starts now."),
-            (1, true, "Nothing started: no program."),
+        for (count, answers, words) in [
+            (3, true, "3 units start now."),
+            (1, true, "1 unit starts now."),
+            (1, false, "Nothing started: no rollway host runs."),
         ] {
             kit::run(Setup::default(), move |kit| async move {
                 let given: Vec<Value> = (0..count)
                     .map(|n| support::no_bolt(&id(0xc1 + n), &format!("tidy-{n}")))
                     .collect();
-                let (answer, begun) = yes_to(&kit, &given, fails).await;
-                let does = if fails { "Start" } else { "See" };
-                let see = format!("{does} it: rollway run --follow\n");
+                let (answer, looks) = yes_to(&kit, &given, answers).await;
+                let (does, next) = if answers {
+                    ("See", "rollway run --follow")
+                } else {
+                    ("Start", "rollway host")
+                };
                 assert_eq!(
                     answer.text(),
-                    flat(&format!("Approved, signed at 3:51 PM. {words}\n{see}"))
+                    flat(&format!(
+                        "Approved, signed at 3:51 PM. {words}\n{does} it: {next}\n"
+                    ))
                 );
-                assert_eq!(begun, [2]);
-                assert_eq!(answer.json["starts"], if fails { 0 } else { count });
-                assert_eq!(answer.json["next"], json!(["rollway run --follow"]));
-                let why = if fails {
-                    json!("no program")
-                } else {
+                assert_eq!(looks, 1);
+                assert_eq!(answer.json["starts"], if answers { count } else { 0 });
+                assert_eq!(answer.json["next"], json!([next]));
+                let why = if answers {
                     Value::Null
+                } else {
+                    json!("no rollway host runs")
                 };
                 assert_eq!(answer.json["not_begun"], why);
             });
@@ -957,13 +934,86 @@ mod tests {
         }
     }
 
+    /// A yes during a join, with a unit of its own and one from before that never
+    /// started: it is written, the words before the key signs and the answer each say
+    /// that nothing new starts yet, and neither counts or names a unit that starts.
+    #[test]
+    fn joining_takes_a_yes_that_starts_nothing_yet() {
+        for (new_work, why) in [
+            (
+                support::joining(),
+                "this drive is joining a cloud since 8:15 AM UTC",
+            ),
+            (
+                support::joining_since(support::JOINED_BEFORE),
+                "this drive is joining a cloud since 8:15 AM UTC on 10 December",
+            ),
+            (
+                support::not_known(),
+                "it is not known whether this drive is joining a cloud: host.toml does not read",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                support::new_work(&mut host, new_work);
+                let gate = support::no_bolt(&id(0xd1), "gate");
+                support::approved(&host, id(0xa1), &[], &[gate]).await;
+                let own = support::no_bolt(&id(0xc1), "tidy");
+                support::made(&host, &id(0xa2), &[], &[own]).await;
+                let before = support::logged(&kit).await.len();
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+                let answer = answer.unwrap();
+                let says = format!("Nothing new starts yet: {why}.");
+                let told = flat(&keys.told());
+                assert!(
+                    told.starts_with(&format!("{says} Build this unit?")),
+                    "{told}"
+                );
+                assert!(!told.contains("also starts"), "{told}");
+                let text = answer.text();
+                let line = format!("Approved, signed at 9:00 AM UTC. {says} ");
+                assert!(text.starts_with(&line), "{text}");
+                assert!(!text.contains("starts now"), "{text}");
+                assert_eq!(answer.json["starts"], 0);
+                assert_eq!(answer.json["from_before"], json!([]));
+                let logged = support::logged(&kit).await;
+                assert_eq!(logged.len(), before + 1);
+                assert_eq!(logged.last().unwrap(), v1::ProposalPartAnswered::NAME);
+            });
+        }
+    }
+
+    /// A yes whose one unit waits for a unit that runs says that during a join too, since
+    /// the join holds nothing back that would start.
+    #[test]
+    fn joining_is_not_said_where_nothing_would_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::new_work(&mut host, support::joining());
+            let first = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
+            let started =
+                json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
+            support::write(&host, "v1.UnitStarted", started).await;
+            let mut waits = support::no_bolt(&id(0xc2), "waits");
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
+            support::made(&host, &id(0xa2), &[], &[waits]).await;
+            let yes = Answering::Approve;
+            let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let text = answer.unwrap().text();
+            assert!(text.contains("No unit starts yet."), "{text}");
+            assert!(!keys.told().contains("a cloud"), "{}", keys.told());
+        });
+    }
+
     /// A yes whose one unit waits for a unit that runs: no unit starts, and
-    /// the run is started, as work is left.
+    /// the resident is looked for, as work is left.
     #[test]
     fn a_yes_starts_no_unit_that_waits() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, path) = host_with_key(&kit);
-            let begun = begins(&mut host, false);
+            let looks = support::wakes(&mut host, true);
             let first = id(0xc1);
             support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
             let started =
@@ -976,7 +1026,42 @@ mod tests {
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
             assert_eq!(
                 answer.unwrap().text(),flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"));
-            assert_eq!(begun.take(), [5]);
+            assert_eq!(looks.get(), 1);
+        });
+    }
+
+    /// A yes whose one unit waits for a unit that came back: only a person takes that
+    /// one further, so no run comes, and neither a resident nor a run is waited for.
+    #[test]
+    fn a_yes_whose_unit_waits_for_one_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            let first = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
+            let refused = json!({
+                "work": {"type": "unit", "id": first},
+                "launch": launch_id("local", WorkType::Unit, &first, 1),
+                "at": support::NOW, "outcome": "refused", "words": "No policy.",
+                "branch": null, "revision": null, "head": null, "seq": 7,
+            });
+            support::write(&host, "v1.WorkAttemptFinished", refused).await;
+            let mut waits = support::no_bolt(&id(0xc2), "waits");
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
+            support::made(&host, &id(0xa2), &[], &[waits]).await;
+            let yes = Answering::Approve;
+            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written.unwrap();
+            assert_eq!((&written.run, looks.get()), (&None, 0));
+            let answer = written.returned(&host);
+            assert_eq!(
+                answer.text(),
+                flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n")
+            );
+            assert_eq!(
+                (&answer.json["starts"], &answer.json["not_begun"]),
+                (&json!(0), &Value::Null)
+            );
         });
     }
 
@@ -998,7 +1083,7 @@ mod tests {
                     support::holds_in_boom(&run, &held);
                 }
                 host.run = Box::new(run);
-                let _begun = begins(&mut host, false);
+                let _looks = support::wakes(&mut host, true);
                 let on = |n: u8, name: &str, rule: &str| {
                     let mut unit = support::no_bolt(&id(0xc0 + n), name);
                     unit["claims"] = json!([rule]);
@@ -1027,23 +1112,23 @@ mod tests {
         }
     }
 
-    /// A part sent back, one of two parts approved and a part dropped start
-    /// no run; the yes that approves the proposal starts one.
+    /// A part sent back, one of two parts approved and a proposal dropped look for no
+    /// resident; the yes that approves the proposal looks for one.
     #[test]
-    fn a_yes_starts_a_run_once_the_proposal_is_approved() {
+    fn a_yes_looks_for_the_resident_once_the_proposal_is_approved() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, path) = host_with_key(&kit);
-            let begun = begins(&mut host, false);
+            let looks = support::wakes(&mut host, true);
             of_two_parts(&host, Some(SAM)).await;
             for (given, part, runs) in [
-                (Answering::SendBack, SAM, &[][..]),
-                (Answering::Approve, ADA, &[]),
-                (Answering::Approve, SAM, &[5]),
+                (Answering::SendBack, SAM, 0),
+                (Answering::Approve, ADA, 0),
+                (Answering::Approve, SAM, 1),
             ] {
                 let answered =
                     answer(&mut host, given, None, Some(part), None, Some(&path), false).await;
                 answered.unwrap();
-                assert_eq!(*begun.borrow(), runs, "{given:?} {part}");
+                assert_eq!(looks.get(), runs, "{given:?} {part}");
             }
             support::made(
                 &host,
@@ -1055,30 +1140,50 @@ mod tests {
             let drop = Answering::Drop;
             let dropped = answer(&mut host, drop, None, None, None, Some(&path), false).await;
             assert!(dropped.unwrap().text().contains(&flat("is dropped")));
-            assert_eq!(begun.take(), [5]);
+            assert_eq!(looks.get(), 1);
         });
     }
 
-    /// A drop of the last part that waits approves the proposal by the other
-    /// part's yes: no run starts, and the text gives the command that starts
-    /// the work.
+    /// A drop of the last part that waits approves the proposal by the other part's yes:
+    /// the command starts no run, and holds no yes to watch one by. Its text ends with the
+    /// command that shows the resident's run, or that starts a resident.
     #[test]
     fn a_drop_that_approves_starts_no_run() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, _, path) = host_with_key(&kit);
-            let begun = begins(&mut host, false);
-            of_two_parts(&host, Some(SAM)).await;
-            let mut last = None;
-            for (given, part) in [(Answering::Approve, ADA), (Answering::Drop, SAM)] {
-                let answered = answer(&mut host, given, None, Some(part), None, Some(&path), false);
-                last = Some(answered.await.unwrap());
-            }
-            let last = last.unwrap();
-            assert_eq!(
-                last.text(),flat(&format!("Signed at 9:00 AM UTC: the part of {SAM} is dropped, and the proposal is approved.\nStart it and watch: rollway run --follow\n")));
-            assert_eq!(last.json["next"], json!(["rollway run --follow"]));
-            assert_eq!(begun.take(), [] as [i64; 0]);
-        });
+        for (answers, end, next) in [
+            (
+                false,
+                " Nothing started: no rollway host runs.\nStart it: rollway host\n",
+                "rollway host",
+            ),
+            (
+                true,
+                "\nSee it: rollway run --follow\n",
+                "rollway run --follow",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path) = host_with_key(&kit);
+                let looks = support::wakes(&mut host, answers);
+                of_two_parts(&host, Some(SAM)).await;
+                let (yes, drop) = (Answering::Approve, Answering::Drop);
+                let part = Some(ADA);
+                let first = answer(&mut host, yes, None, part, None, Some(&path), false).await;
+                assert!(first.is_ok(), "{first:?}");
+                assert_eq!(looks.get(), 0);
+                let part = Some(SAM);
+                let written =
+                    super::answer(&mut host, drop, None, part, None, Some(&path), false).await;
+                let written = written.unwrap();
+                assert_eq!(written.run, None);
+                let last = written.returned(&host);
+                assert_eq!(
+                    last.text(),
+                    flat(&format!("Signed at 9:00 AM UTC: the part of {SAM} is dropped, and the proposal is approved.{end}"))
+                );
+                assert_eq!(last.json["next"], json!([next]));
+                assert_eq!(looks.get(), 1);
+            });
+        }
     }
 
     /// On a drive with the cloud the yes starts nothing here, and says that
@@ -1087,7 +1192,7 @@ mod tests {
     fn a_yes_starts_nothing_beside_the_cloud() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, _, path) = host_with_key(&kit);
-            let begun = begins(&mut host, false);
+            let looks = support::wakes(&mut host, true);
             support::made(
                 &host,
                 &id(0xa1),
@@ -1100,14 +1205,14 @@ mod tests {
             let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!(written.run, None);
-            let answer = written.returned();
+            let answer = written.returned(&host);
             assert_eq!(
                 answer.text(),
                 flat("Approved, signed at 9:00 AM UTC. The cloud starts 1 unit.\n")
             );
             assert_eq!(answer.json["starts"], 1);
             assert_eq!(answer.json["next"], Value::Null);
-            assert!(begun.take().is_empty());
+            assert_eq!(looks.get(), 0);
         });
     }
 
@@ -1567,7 +1672,7 @@ mod tests {
             )
             .await
             .unwrap()
-            .returned();
+            .returned(&host);
             assert_eq!(second.json["state"], "approved");
             let told = flat(&keys.told());
             let opens = format!(

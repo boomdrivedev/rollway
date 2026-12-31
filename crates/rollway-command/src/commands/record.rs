@@ -149,6 +149,11 @@ impl Change {
         line
     }
 
+    /// Whether it is of no unit, and its text is its words alone.
+    fn is_of_no_unit(&self) -> bool {
+        matches!(self.change, What::Slow | What::WentOn)
+    }
+
     /// Its first word in plain text.
     fn word(&self) -> &str {
         match self.change {
@@ -156,6 +161,7 @@ impl Change {
             What::Stage | What::Wrote | What::Tasks | What::Done => {
                 self.stage.as_deref().unwrap_or("works")
             }
+            What::GoesOn => "goes on",
             What::MergeRequested => "merging",
             What::MergeCanceled => "taken back",
             What::UnderTest => "checks",
@@ -171,6 +177,7 @@ impl Change {
             What::NotEnded => "not ended",
             What::NotGiven => "not given",
             What::Slow => "slow",
+            What::WentOn => "went on",
             What::Amended => "amended",
             What::AmendmentWaits => "amendment waits",
             What::AmendmentRefused => "amendment refused",
@@ -315,8 +322,7 @@ impl Change {
     /// answers it. The look wraps it at its width, so a line past its first
     /// begins with any word.
     pub fn plain(&self) -> Page {
-        if self.change == What::Slow {
-            // It is of no unit.
+        if self.is_of_no_unit() {
             return pages::plain(self.words.as_deref().unwrap_or_default());
         }
         let mut command = self.answered_by().map(str::to_owned);
@@ -387,7 +393,7 @@ impl Change {
     pub fn lines(&self, page: &mut Page, time: &str) {
         let mut answers = "run: ";
         let (state, words) = match (self.change, self.says()) {
-            (What::Slow, _) => {
+            _ if self.is_of_no_unit() => {
                 page.push(Words::new(Weight::Plain, self.told()));
                 return;
             }
@@ -418,6 +424,7 @@ impl Change {
                 };
                 (State::Done, landed.trim_end().to_owned())
             }
+            (What::GoesOn, None) => (State::AtWork, behind(self.word(), &self.told())),
             (What::Amended, None) => (State::Done, behind(self.word(), &self.told())),
             (What::AmendmentWaits, None) => (State::Next, behind(self.word(), &self.told())),
             (_, None) => (State::Failed, behind(self.word(), &self.told())),
@@ -504,7 +511,7 @@ impl Scroll {
     /// The page of `change`, the next record.
     pub fn page(&mut self, change: &Change) -> Page {
         let mut page = Page::new();
-        if change.change == What::Slow {
+        if change.is_of_no_unit() {
             change.lines(&mut page, "");
             return page;
         }

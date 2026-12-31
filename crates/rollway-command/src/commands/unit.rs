@@ -112,6 +112,7 @@ pub(super) fn shown(host: &Host, known: &Known, found: &Found) -> Answer {
             approvals: &found.approvals,
             why_waits: known.why_waits(host, unit),
             is_for_planning: standing.waits_for_planning(unit),
+            is_for_join: known.waits_for_join(unit),
             rules_unread: known.rules_unread(unit),
         },
         &found.merges,
@@ -153,11 +154,13 @@ struct On<'a> {
     /// Whether flume was slow, so that `stands` can lack what it did not say.
     is_slow: bool,
     approvals: &'a [ApprovalColumns],
-    /// Why it waits for planning or for Boom before it starts, and what lets it go
-    /// on.
+    /// Why it waits for planning, for Boom or for the drive's join to a cloud before it
+    /// starts, and what lets it go on.
     why_waits: Option<String>,
     /// Whether it waits for planning.
     is_for_planning: bool,
+    /// Whether it waits for the join alone.
+    is_for_join: bool,
     /// Why Boom did not say which version of a rule of it is in force.
     rules_unread: Option<String>,
 }
@@ -172,14 +175,19 @@ impl On<'_> {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
         }
         if let Some(why) = &self.why_waits {
-            let says = if self.is_for_planning {
+            let says = if self.is_for_join {
+                why
+            } else if self.is_for_planning {
                 WAITS_FOR_PLANNING
             } else {
                 WAITS_FOR_BOOM
             };
             page.blank();
             page.push(Item::new(State::Next, says.replacen('w', "W", 1)).bold());
-            pages::add(page, Weight::Plain, 2, why);
+            // Of a join these words are the whole.
+            if !self.is_for_join {
+                pages::add(page, Weight::Plain, 2, why);
+            }
         }
         if let Some(stands) = self.stands {
             add_hold(page, "It", stands.hold.as_ref());
@@ -559,6 +567,7 @@ fn drawn(
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
     shown["waits_for_planning"] = json!(on.is_for_planning);
+    shown["waits_for_join"] = json!(on.is_for_join);
     shown["rules_unread"] = json!(on.rules_unread);
     // What is said of the merge of its bolt is none of the unit's own.
     let own = on.stands.filter(|_| unit.state == UnitState::Started);
@@ -695,6 +704,36 @@ mod tests {
         assert_eq!(json["beside"][1]["name"], "third");
         assert_eq!(json["merged_before"][0]["commit"], "a".repeat(40));
         assert_eq!(json["waits_for_it"][0]["id"], json!(id(0xc3)));
+    }
+
+    /// A queued unit that would have its turn says what it waits for, and one that waits
+    /// for another unit says nothing of the join.
+    #[test]
+    fn a_unit_that_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units = [
+                no_bolt(&id(0xc1), "tidy"),
+                support::unit(&id(0xc2), None, "next", &[&id(0xc1)]),
+            ];
+            approved(&host, id(0xa1), &[], &units).await;
+            for (new_work, says) in [
+                (support::joining(), "Waits for this drive to join a cloud"),
+                (
+                    support::not_known(),
+                    "Waits until it is known whether this drive is joining a cloud: \
+                     host.toml does not read",
+                ),
+            ] {
+                support::new_work(&mut host, new_work);
+                let shown = show(&mut host, Some("tidy"), false).await.unwrap();
+                assert_eq!(shown.text().matches(says).count(), 1, "{}", shown.text());
+                assert_eq!(shown.json["unit"]["waits_for_join"], true);
+                let shown = show(&mut host, Some("next"), false).await.unwrap();
+                assert!(!shown.text().contains("a cloud"), "{}", shown.text());
+                assert_eq!(shown.json["unit"]["waits_for_join"], false);
+            }
+        });
     }
 
     /// A unit that merged names none that merged after it, and a unit with

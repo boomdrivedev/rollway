@@ -1,0 +1,18 @@
+---
+source: crates/rollway-command/src/resident/start.rs
+expression: "heard(&runs, state)"
+---
+/bin/launchctl
+  bootout
+  gui/501/dev.boomdrive.rollway.host-by-command
+/bin/launchctl
+  bootstrap
+  gui/501
+  <state>/host.plist
+/bin/launchctl
+  bootout
+  user/501/dev.boomdrive.rollway.host-by-command
+/bin/launchctl
+  bootstrap
+  user/501
+  <state>/host.plist

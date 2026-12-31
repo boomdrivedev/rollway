@@ -37,6 +37,7 @@ use super::idle::Idle;
 use super::run::{Clones, LANDED};
 use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
+use crate::new_work;
 use crate::passed;
 use crate::store::drive_store::MergedBolt;
 use crate::store::tables::{ApprovalColumns, PassedOver};
@@ -94,6 +95,8 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         over: &over,
         is_slow: unanswered.is_any(),
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
+        held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
+        joins: new_work::of_drive(&standing.new_work, host.now()),
         is_cloud: host.store.syncing().is_some(),
         on_drive: &|command| next_command(host, command),
     });
@@ -108,8 +111,18 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     }
     let drive = has_no_cloud.then(|| host.store.drive().as_str());
     prioritized(&mut json, &*host.run, drive, &starts);
-    json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
+    json["run"] = idle.map_or(Value::Null, |idle| idle.json());
+    json["new_work"] = new_work_json(host, standing);
     Ok(Answer::new(page, json))
+}
+
+/// Whether new work may start in the drive of `host`, whose plan is `standing`, as JSON:
+/// null on a drive with the cloud, whose broker starts its work.
+pub(super) fn new_work_json(host: &Host, standing: &Standing) -> Value {
+    match host.store.syncing() {
+        Some(_) => Value::Null,
+        None => new_work::json(&standing.new_work),
+    }
 }
 
 /// Gives each unit of the plan `plan`, an answer's JSON, as `priority` the
@@ -248,6 +261,7 @@ fn as_json(
     let unit_json = |unit: &Unit, owner: &Value, said: &[Change]| {
         let mut json = unit_json(plan, unit, owner, said);
         json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
+        json["waits_for_join"] = json!(known.waits_for_join(unit));
         json["rules_unread"] = json!(known.rules_unread(unit));
         json
     };
@@ -474,7 +488,7 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
 #[cfg(test)]
 mod tests {
     use rollway_rules::act::WorkType;
-    use rollway_rules::launch_id;
+    use rollway_rules::{launch_id, NewWork};
     use serde_json::json;
     use weir_resident::kit::{self, Setup};
 
@@ -482,10 +496,13 @@ mod tests {
     use crate::background::Lines;
     use crate::commands::follow::world::{works, Step, World, FIX};
     use crate::commands::follow::{Change, Hold, What};
-    use crate::commands::printed;
-    use crate::commands::record::Asks;
+    use crate::commands::record::{Asks, Works};
+    use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::show::show;
+    use crate::commands::status::status;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::commands::{moment, printed};
+    use crate::resident::note::Note;
 
     /// A member, by their id.
     const ADA: &str = "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40";
@@ -546,6 +563,106 @@ mod tests {
         })
     }
 
+    /// The plan of three queued units, on a drive that joins a cloud: `tidy`, which waits
+    /// for nothing else, `next`, which waits for it, and `ruled`, a rule of which changed.
+    async fn three_queued(kit: &kit::Kit) -> Host {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        let (rule, _) = support::CLAIM.split_once('@').unwrap();
+        world.0.lock().unwrap().in_force = vec![format!("{rule}@222222222222")];
+        host.run = Box::new(world);
+        let mut units = [
+            no_bolt(&id(0xc1), "tidy"),
+            unit(&id(0xc2), None, "next", &[&id(0xc1)]),
+            no_bolt(&id(0xc3), "ruled"),
+        ];
+        for unit in &mut units[..2] {
+            unit["claims"] = json!([]);
+        }
+        units[2]["claims"] = json!([support::CLAIM]);
+        support::approved(&host, id(0xa1), &[], &units).await;
+        support::new_work(&mut host, support::joining());
+        host
+    }
+
+    /// Of three queued units the one with its turn waits for the join, and each other
+    /// says what it waits for first. Nothing of them waits for a run.
+    #[test]
+    fn one_unit_of_three_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = three_queued(&kit).await;
+            let says = "This drive is joining a cloud since 8:15 AM UTC. \
+                        What has started goes on, and nothing new starts here.";
+            let shown = plan(&mut host, false).await.unwrap();
+            let text = shown.text();
+            let first = format!("Your plan 3 to come {says}");
+            assert!(text.starts_with(&first), "{text}");
+            for line in [
+                "tidy waits for this drive to join a cloud",
+                "next after tidy",
+                "ruled waits for planning: a rule of it changed",
+            ] {
+                assert!(text.contains(line), "{line}: {text}");
+            }
+            assert_eq!(text.matches("join a cloud").count(), 1, "{text}");
+            assert!(!text.contains("Nothing runs on this drive"), "{text}");
+            assert!(!text.contains("waits on you"), "{text}");
+            assert_eq!(shown.json["run"]["with_turn"], 0);
+            let units = shown.json["repositories"][0]["no_bolt"].as_array();
+            let units = units.unwrap().iter();
+            let waits: Vec<_> = units.map(|unit| &unit["waits_for_join"]).collect();
+            assert_eq!(waits, [&json!(true), &json!(false), &json!(false)]);
+
+            let done = plan(&mut host, true).await.unwrap().text();
+            assert!(done.contains(says), "{done}");
+        });
+    }
+
+    /// Each of the four answers in the JSON of the plan and of the status, and the line
+    /// of each.
+    #[test]
+    fn the_answer_by_which_a_unit_waits_for_a_join() {
+        let of = |starts: bool, since: Value, why: Value| json!({"starts": starts, "joining_since_at": since, "why": why});
+        let cases = [
+            (NewWork::Starts, of(true, json!(null), json!(null)), None),
+            (
+                support::joining_since(support::JOINED_BEFORE),
+                of(false, json!(support::JOINED_BEFORE), json!(null)),
+                Some("This drive is joining a cloud since 8:15 AM UTC on 10 December. "),
+            ),
+            (
+                support::not_known(),
+                of(false, json!(null), json!("host.toml does not read")),
+                Some("What has started goes on, and nothing new starts here: it is not known"),
+            ),
+        ];
+        kit::run(Setup::default(), move |kit| async move {
+            let mut host = support::host(&kit, "");
+            for (new_work, expected, line) in cases {
+                let is_held = new_work != NewWork::Starts;
+                support::new_work(&mut host, new_work);
+                for shown in [
+                    plan(&mut host, false).await.unwrap(),
+                    status(&mut host).await.unwrap(),
+                ] {
+                    assert_eq!(shown.json["new_work"], expected);
+                    let text = shown.text();
+                    assert_eq!(text.contains("joining a cloud"), is_held, "{text}");
+                    assert!(line.is_none_or(|line| text.contains(line)), "{text}");
+                }
+            }
+            support::with_a_silent_cloud(&kit, &mut host);
+            support::new_work(&mut host, support::joining());
+            for shown in [
+                plan(&mut host, false).await.unwrap(),
+                status(&mut host).await.unwrap(),
+            ] {
+                assert_eq!(shown.json.get("new_work"), Some(&json!(null)));
+                assert!(!shown.text().contains("joining a cloud"));
+            }
+        });
+    }
+
     /// The repository's line holds the open bolts A and B in that order,
     /// though B's id comes first, A owned by a member as the drive's
     /// member for the repository, and a unit of it with no bolt is queued:
@@ -586,7 +703,7 @@ mod tests {
             assert_eq!(
                 answer.text(),
                 "Your plan 4 to come waits for you 1 waits on you \
-                 Nothing runs on this drive, and 3 units wait for it rollway run --follow \
+                 Nothing runs on this drive, and 3 units wait for it rollway host \
                  rollway next first next next third next next tidy up next \
                  next second after first One unit: rollway show <name>"
             );
@@ -645,6 +762,7 @@ mod tests {
                             "claims": [support::CLAIM],
                             "waits": [],
                             "waits_for_planning": false,
+                            "waits_for_join": false,
                             "rules_unread": null,
                             "asks": [],
                             "hold": null,
@@ -654,7 +772,7 @@ mod tests {
                     }],
                     "merged": [],
                         "no_bolt": [],
-                }], "passed_over": [], "run": idle([1, 0, 0])})
+                }], "passed_over": [], "run": idle([1, 0, 0]), "new_work": starts()})
             );
         });
     }
@@ -963,7 +1081,10 @@ mod tests {
             let mut host = support::host(&kit, "");
             let answer = plan(&mut host, false).await.unwrap();
             assert_eq!(answer.text(), "Your plan Nothing is left to do.");
-            let plan = json!({"repositories": [], "passed_over": [], "run": idle([0, 0, 0])});
+            let run = idle([0, 0, 0]);
+            let plan = json!({
+                "repositories": [], "passed_over": [], "run": run, "new_work": starts(),
+            });
             assert_eq!(answer.json, plan);
         });
     }
@@ -977,24 +1098,25 @@ mod tests {
         assert_eq!(warned.take(), "");
         let text = answer.text();
         let first = text.split_once(" on you ").map_or("", |(_, first)| first);
-        let said = first.split_once(" rollway run --follow");
+        let said = first.split_once(" rollway host");
         let said = said.filter(|_| first.starts_with("Nothing runs"));
         let said = said.map_or("", |(said, _)| said).to_owned();
         (said, answer.json["run"].clone())
+    }
+
+    /// The `new_work` of a plan whose drive joins no cloud.
+    fn starts() -> Value {
+        json!({"starts": true, "joining_since_at": null, "why": null})
     }
 
     /// The `run` of a plan that nothing runs, of `left`: how many units have
     /// their turn, how many have started, and how many bolts are to merge.
     fn idle(left: [usize; 3]) -> Value {
         let is_left = left.iter().sum::<usize>() > 0;
-        let next: &[&str] = if is_left {
-            &["rollway run --follow"]
-        } else {
-            &[]
-        };
+        let next: &[&str] = if is_left { &["rollway host"] } else { &[] };
         json!({
             "at_work": false, "since_at": null, "with_turn": left[0], "started": left[1],
-            "merges": left[2], "next": next,
+            "merges": left[2], "next": next, "resident": null,
         })
     }
 
@@ -1023,7 +1145,7 @@ mod tests {
                 let held = host.store.run().unwrap().take().await.unwrap();
                 let run = json!({
                     "at_work": true, "since_at": null, "with_turn": count, "started": 0,
-                    "merges": 0, "next": [],
+                    "merges": 0, "next": [], "resident": null,
                 });
                 assert_eq!(first(&mut host).await, (String::new(), run));
                 drop(held);
@@ -1040,6 +1162,68 @@ mod tests {
                 assert_eq!(first(&mut host).await, (String::new(), Value::Null));
             });
         }
+    }
+
+    /// Approved work with no run is not among what waits for the person where the
+    /// resident goes on with it.
+    #[test]
+    fn the_plan_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let nothing = "Nothing runs on this drive, and 1 unit waits for it";
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let answer = plan(&mut host, false).await.unwrap();
+                let text = answer.text();
+                assert_eq!(text.contains(nothing), !is_kept, "{text}");
+                assert_eq!(text.contains("rollway host"), !is_kept, "{text}");
+                let next: &[&str] = if is_kept { &[] } else { &["rollway host"] };
+                assert_eq!(answer.json["run"]["next"], json!(next));
+            }
+        });
+    }
+
+    /// The plan says below its counts why the resident starts no run, in both looks,
+    /// with no command and not among what waits for the person.
+    #[test]
+    fn the_plan_of_a_drive_whose_run_ends_soon() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let at = |hour, minute| {
+                let day = time::Date::from_calendar_date(2026, time::Month::December, 11);
+                day.unwrap().with_hms(hour, minute, 0).unwrap().assume_utc()
+            };
+            let note = Note::of(at(8, 51), "git is not there", Some(at(9, 1)));
+            Note::keep(&host.store.run().unwrap(), Some(&note)).unwrap();
+            let _resident = support::resident(&host).await;
+            let words = "Rollway's run ends at once since 8:51 AM UTC: git is not there. \
+                         The next try is at 9:01 AM UTC.";
+            for is_done in [false, true] {
+                let answer = plan(&mut host, is_done).await.unwrap();
+                let plain = support::plain(&answer.pages);
+                let begins = support::flat(&format!("Your plan 1 to come {words}"));
+                assert!(support::flat(&plain).starts_with(&begins), "{plain}");
+                assert!(!plain.contains("waits on you"), "{plain}");
+                assert!(!plain.contains("rollway run"), "{plain}");
+                let color = support::tagged(&answer.pages, 96);
+                assert!(
+                    support::flat(&color).contains(&support::flat(words)),
+                    "{color}"
+                );
+                let resident = json!({
+                    "since_at": "2026-12-11T08:51:00Z",
+                    "why": "git is not there",
+                    "next_at": "2026-12-11T09:01:00Z",
+                });
+                assert_eq!(answer.json["run"]["resident"], resident);
+                assert_eq!(answer.json["run"]["next"], json!([]));
+            }
+        });
     }
 
     /// A started unit, then its bolt's merge that is to come: of a manual
@@ -1091,6 +1275,31 @@ mod tests {
                 assert_eq!(first(&mut host).await, merge());
             });
         }
+    }
+
+    /// A bolt that came back once its unit had merged waits for a member's answer
+    /// and for no run.
+    #[test]
+    fn nothing_runs_a_bolt_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(World::default());
+            let (bolt, only) = (id(0xb1), id(0xc1));
+            let units = [unit(&only, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            starts_bolt(&host, 1, 1).await;
+            support::merges(&host, &only).await;
+            let merge = (nothing("1 bolt waits"), idle([0, 0, 1]));
+            assert_eq!(first(&mut host).await, merge);
+            let ended = json!({
+                "work": {"type": "bolt", "id": bolt}, "launch": launch_of_bolt(1, 1),
+                "outcome": "dropped", "words": null, "branch": null, "revision": null,
+                "head": null, "seq": 22, "at": AT,
+            });
+            support::write(&host, "v1.WorkAttemptFinished", ended).await;
+            let none = (String::new(), idle([0, 0, 0]));
+            assert_eq!(first(&mut host).await, none);
+        });
     }
 
     /// A unit whose approval does not count: a run would not start it, so the
@@ -1341,6 +1550,151 @@ mod tests {
             for lost in ["not recorded", "not read", "does not say"] {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
+        });
+    }
+
+    /// The moment at which a restart cut a stage off, and that stage as flume
+    /// then gives it.
+    const CUT_AT: i64 = 1_798_648_953;
+    const CUT_OFF: Step = Step::CutOff {
+        stage: "main.apply#1/1",
+        since: CUT_AT,
+        by: Some("computer_stopped"),
+    };
+
+    /// A unit whose stage a restart cut off, by `rollway plan` and `rollway
+    /// show`: at work while a follow has flume start it again, whatever that said
+    /// of an earlier question, and else waiting for the person, also beside a
+    /// single pass, which starts nothing again.
+    #[test]
+    fn a_unit_that_a_restart_cut_off() {
+        let said = |change: What, seconds: i64| {
+            let mut said = Change::of(support::ROLLWAY, "tidy", change).with_words("Its words.");
+            let at = time::OffsetDateTime::from_unix_timestamp(CUT_AT + seconds).unwrap();
+            said.shown.at = Some(moment(at));
+            said.answer().record.unwrap().line()
+        };
+        let over = || json!({"done": false, "next": []});
+        for (case, is_held, line, is_slow, goes_on) in [
+            ("a follow that said nothing yet", true, None, false, true),
+            ("no run", false, None, false, false),
+            ("a single pass", true, Some(over()), false, false),
+            (
+                "a follow that left it to the person",
+                true,
+                Some(said(What::Waits, 60)),
+                false,
+                false,
+            ),
+            (
+                "a follow that said an earlier wait",
+                true,
+                Some(said(What::Waits, -60)),
+                false,
+                true,
+            ),
+            (
+                "flume's line alone, after what the follow said",
+                true,
+                Some(said(What::GoesOn, 2)),
+                true,
+                true,
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                host.run = Box::new(world.clone());
+                let tidy = id(0xc1);
+                support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy")]).await;
+                let started = json!({
+                    "unit": tidy, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+                world.goes("chore--tidy", &[CUT_OFF]);
+                let folder = host.store.run().unwrap();
+                let lock = folder.take().await.unwrap().unwrap();
+                let lock = is_held.then_some(lock);
+                let mut lines = Lines::of(&folder);
+                lines.opens(&Works::default());
+                if let Some(line) = line {
+                    lines.write(&line);
+                }
+                if is_slow {
+                    world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+                }
+
+                let answer = plan(&mut host, false).await.unwrap();
+                let text = answer.text();
+                let asks = &answer.json["repositories"][0]["no_bolt"][0]["asks"];
+                let shown = show(&mut host, Some("tidy"), false).await.unwrap();
+                let shown_text = shown.text();
+                let stops = "An agent does not go on rollway show tidy";
+                let retry = "flume retry chore--tidy --stage main.apply#1/1";
+                assert_eq!(text.contains(stops), !goes_on, "{case}: {text}");
+                assert_eq!(shown_text.contains(retry), !goes_on, "{case}: {shown_text}");
+                assert_eq!(shown.json["unit"]["asks"], *asks, "{case}");
+                if goes_on {
+                    assert!(text.contains("tidy at work"), "{case}: {text}");
+                    assert_eq!(*asks, json!([]), "{case}");
+                } else {
+                    let command = asks[0]["command"].as_str().unwrap();
+                    assert!(command.starts_with(retry), "{case}: {command}");
+                }
+                drop(lock);
+            });
+        }
+    }
+
+    /// The live fix of a bolt that was sent back, whose stage a restart cut off
+    /// while a follow is at work: `rollway status` gives nothing that waits, and
+    /// the plan says that an agent mends the bolt.
+    #[test]
+    fn a_fix_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [unit(&first, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let merged = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+            let mended = json!({
+                "submission": {"read": {"found": {"submission": {
+                    "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+                }}}},
+                "fixes": [{"name": "the-bolt-1", "place": FIX, "ended": "live"}],
+            });
+            world.0.lock().unwrap().asked.push("bolt--the-bolt".into());
+            world.goes("bolt--the-bolt", &[Step::Is(mended)]);
+            world.goes(FIX, &[CUT_OFF]);
+            let folder = host.store.run().unwrap();
+            let lock = folder.take().await.unwrap().unwrap();
+            Lines::of(&folder).opens(&Works::default());
+
+            let answer = status(&mut host).await.unwrap();
+            assert_eq!(answer.json["waiting"], json!([]));
+            let text = answer.text();
+            assert!(text.contains("nothing came back"), "{text}");
+            assert!(!text.contains("flume retry"), "{text}");
+            let text = plan(&mut host, false).await.unwrap().text();
+            let line = "The goal of the-bolt came back, and an agent mends it";
+            assert!(text.contains(line), "{text}");
+            assert!(!text.contains("does not go on"), "{text}");
+
+            // With no run at work it waits for the person.
+            drop(lock);
+            let answer = status(&mut host).await.unwrap();
+            let command = answer.json["waiting"][0]["command"].as_str().unwrap();
+            let retry = format!("flume retry {FIX} --stage main.apply#1/1");
+            assert!(command.starts_with(&retry), "{command}");
         });
     }
 
@@ -1657,7 +2011,7 @@ mod tests {
             assert!(text.contains(&line), "{text}");
             // Beside the question, that nothing runs is the one thing that waits.
             let waits = "waits for you 2 wait on you \
-                         Nothing runs on this drive, and 2 units wait for it rollway run --follow \
+                         Nothing runs on this drive, and 2 units wait for it rollway host \
                          An agent asks a question rollway show sweep rollway";
             assert!(text.contains(waits), "{text}");
             assert!(!text.contains("rollway show tidy"), "{text}");

@@ -50,9 +50,10 @@ use crate::commands::now;
 use crate::sign::PublicKey;
 use crate::store::cloud::{self, Wait};
 use crate::store::drive_store::{keep_read, last_read};
+use crate::store::led::Handed;
 use crate::store::open::{call_labels, store_id, Accounts};
 use crate::store::STORE;
-use crate::timber::{Answer, Ask, HeldHead, Question};
+use crate::timber::{has_no_own_key, Answer, Ask, HandedOver, HeldHead, Question};
 
 /// The entry of the ledger that holds a store's head as a computer wrote it.
 const HEAD_WRITTEN: &str = "v1.HeadWritten";
@@ -146,6 +147,11 @@ pub trait Ledger: Send + Sync {
         None
     }
 
+    /// Why nothing of the ledger reads, or none where it does.
+    fn why(&self) -> Option<&str> {
+        None
+    }
+
     /// Whether this is a computer's own ledger, which takes the plain SSH key
     /// of its owner.
     fn is_own(&self) -> bool {
@@ -233,6 +239,34 @@ impl AsLastRead {
     }
 }
 
+/// One thing that a member is told, with the command that helps where one does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Line {
+    pub words: String,
+    /// The command to copy, which stands on a line of its own.
+    pub command: Option<&'static str>,
+}
+
+impl Line {
+    /// What a signed act that counts is told as where this computer has no key
+    /// of its own, with which timber would write the store's head.
+    pub fn no_own_key() -> Line {
+        Line {
+            words: "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet.".to_owned(),
+            command: Some("timber init --key <file>"),
+        }
+    }
+}
+
+impl From<String> for Line {
+    fn from(words: String) -> Line {
+        Line {
+            words,
+            command: None,
+        }
+    }
+}
+
 /// What a member is told of the drive's ledger, on a proposal's sheet and with
 /// an answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -268,12 +302,16 @@ pub struct NotForGood {
 
 impl NotForGood {
     /// What the member is told.
-    fn words(&self) -> String {
-        let why = self
-            .why
-            .as_deref()
-            .unwrap_or_default()
-            .trim_end_matches('.');
+    fn line(&self) -> Line {
+        let why = self.why.as_deref().unwrap_or_default();
+        if has_no_own_key(why) {
+            return Line::no_own_key();
+        }
+        Line::from(self.words(why.trim_end_matches('.')))
+    }
+
+    /// The same in words, with `why` as timber or Rollway gives it.
+    fn words(&self, why: &str) -> String {
         if !self.is_given_again {
             return format!(
                 "What you signed here counts only while your key stands, and is not for good yet: {why}."
@@ -300,13 +338,13 @@ impl Told {
         }
     }
 
-    /// Each thing that a member is told, in words.
-    pub fn lines(&self) -> Vec<String> {
+    /// Each thing that a member is told.
+    pub fn lines(&self) -> Vec<Line> {
         let old = self.as_last_read.as_ref().map(AsLastRead::words);
-        let not_for_good = self.not_for_good.as_ref();
-        let not_for_good = not_for_good.map(NotForGood::words);
+        let not_for_good = self.not_for_good.as_ref().map(NotForGood::line);
         let unread = self.unread.clone().into_iter();
-        unread.chain(old).chain(not_for_good).collect()
+        let words = unread.chain(old).map(Line::from);
+        words.chain(not_for_good).collect()
     }
 
     /// Puts what a member is told into the fields of `json`: nothing where
@@ -345,6 +383,10 @@ impl Ledger for Unread {
             self.0
         ))
     }
+
+    fn why(&self) -> Option<&str> {
+        Some(&self.0)
+    }
 }
 
 /// This computer's own ledger, where it does not read, with why. A plain SSH
@@ -369,6 +411,10 @@ impl Ledger for UnreadOwn {
 
     fn unread(&self) -> Option<String> {
         self.0.unread()
+    }
+
+    fn why(&self) -> Option<&str> {
+        self.0.why()
     }
 
     fn is_own(&self) -> bool {
@@ -567,6 +613,33 @@ impl Ledger for AsRead {
 /// A ledger as it was last read, and when.
 type LastRead = Arc<Mutex<Option<(Instant, Arc<dyn Ledger>)>>>;
 
+/// timber, with the last answer to the ask for the ledger, which a command hands to
+/// the resident.
+pub struct Heard {
+    timber: Arc<dyn Ask>,
+    said: Mutex<Option<Answer>>,
+}
+
+impl Heard {
+    fn said(&self) -> Option<Answer> {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+impl Ask for Heard {
+    fn ask(&self, question: Question) -> Answer {
+        let answer = self.timber.ask(question);
+        if question == Question::Ledger {
+            let mut said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+            *said = Some(answer.clone());
+        }
+        answer
+    }
+}
+
 /// Where a drive's ledger is read from.
 #[derive(Clone)]
 pub enum Source {
@@ -578,7 +651,7 @@ pub enum Source {
     Host {
         accounts: Option<Accounts>,
         /// timber, which alone opens the computer's own.
-        timber: Arc<dyn Ask>,
+        timber: Arc<Heard>,
         /// The last read, with when it was.
         read: LastRead,
     },
@@ -590,8 +663,53 @@ impl Source {
     pub fn host(accounts: Option<Accounts>, timber: Arc<dyn Ask>) -> Source {
         Source::Host {
             accounts,
-            timber,
+            timber: Arc::new(Heard {
+                timber,
+                said: Mutex::default(),
+            }),
             read: Arc::default(),
+        }
+    }
+
+    /// The same source, whose computer's own ledger is by `answer`, as
+    /// [`Source::handed`] says.
+    pub fn by_answer(&self, answer: Answer) -> Source {
+        match self {
+            Source::Given(_) => self.clone(),
+            Source::Host { accounts, .. } => {
+                Source::host(accounts.clone(), Arc::new(HandedOver(answer)))
+            }
+        }
+    }
+
+    /// What a command hands to the resident for `read`, which it read from this
+    /// source: timber's answer where it is the computer's own ledger, else what names
+    /// it, or why there was none to read.
+    pub fn hands(&self, read: &dyn Ledger) -> Handed {
+        let said = match self {
+            Source::Host { timber, .. } if read.is_own() => timber.said(),
+            _ => None,
+        };
+        match (said, read.why()) {
+            (Some(answer), _) => Handed::Own(answer),
+            (None, Some(why)) => Handed::Unread(why.to_owned()),
+            (None, None) => Handed::Account(read.named()),
+        }
+    }
+
+    /// Whether timber was asked for the computer's own ledger, and if so whether it
+    /// took the connection and said nothing.
+    pub fn met_silence(&self) -> Option<bool> {
+        match self {
+            Source::Given(_) => None,
+            Source::Host { timber, .. } => timber.said().map(|answer| answer.is_silence()),
+        }
+    }
+
+    /// Has the next read read the ledger anew, however short ago the last one was.
+    pub fn forgets(&self) {
+        if let Source::Host { read, .. } = self {
+            *read.lock().unwrap_or_else(PoisonError::into_inner) = None;
         }
     }
 
@@ -603,6 +721,15 @@ impl Source {
             Some(accounts) => Source::host(Some(accounts), timber),
             None => Source::Given(Arc::new(UnreadOwn::new(NO_FOLDER.to_owned()))),
         }
+    }
+
+    /// The same, where the computer's own is by `answer`, which another process
+    /// got from timber and handed over: its entries are judged from the first,
+    /// and it is held to the kept domain and to how far it was last taken, as
+    /// one that timber gives here
+    /// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+    pub fn handed(accounts: Option<Accounts>, answer: Answer) -> Source {
+        Source::of_accounts(accounts, Arc::new(HandedOver(answer)))
     }
 
     /// The ledger of a computer that has none.
@@ -1722,7 +1849,10 @@ pub(crate) mod tests {
             };
             let ledger = read_in(&folders, attached()).await;
             let told = Told::of(&ledger.unwrap_or_else(|why| panic!("{why}"))).lines();
-            assert!(told[0].contains("has no key for the cloud"), "{told:?}");
+            assert!(
+                told[0].words.contains("has no key for the cloud"),
+                "{told:?}"
+            );
             let new = Folders {
                 data: folders.data.join("new"),
                 state: folders.state.join("new"),
@@ -1764,6 +1894,12 @@ pub(crate) mod tests {
         let timber = Script::default();
         timber.ledger(answer);
         of_computer(data, &local(), &timber, &words())
+    }
+
+    /// What names the computer's own ledger that timber answers with `answer`.
+    pub(crate) fn named_of_own(data: &Path, answer: Answer) -> String {
+        let ledger = read_own(data, answer).unwrap_or_else(|why| panic!("{why}"));
+        ledger.named()
     }
 
     /// The size of each head of the store of the drive `local` in the
@@ -2072,6 +2208,98 @@ pub(crate) mod tests {
         assert_eq!(taken.size, 3);
         std::fs::remove_dir(&of_drive).unwrap();
         assert!(read_own(data.path(), later.given()).is_ok());
+    }
+
+    /// The ledger of the drive `local` by timber's `answer`, which another
+    /// process got and handed over, by what the data folder of `folders` keeps.
+    async fn handed(folders: &Folders, answer: Answer) -> Arc<dyn Ledger> {
+        let source = Source::handed(Some(no_accounts(folders)), answer);
+        let (drive, build) = (local(), build());
+        let read = source.read(folders, &drive, &build, Duration::ZERO, Wait::None);
+        read.await
+    }
+
+    /// The accounts of a computer that has none, beside `folders`.
+    fn no_accounts(folders: &Folders) -> Accounts {
+        crate::store::open::tests::accounts(&folders.state.join("accounts"))
+    }
+
+    /// An answer of timber's that was handed over is judged as one that timber
+    /// gave here: a ledger that goes on from what was last taken counts and is
+    /// kept, by its domain and how far it goes, and its name is that of the
+    /// read by timber itself.
+    #[test]
+    fn a_handed_answer_that_is_given() {
+        kit::run(Setup::default(), |kit| async move {
+            let folders = folders(&kit);
+            let (owner, second) = (plain(1), plain(2));
+            let log = Log::made(&owner);
+            let longer = log.clone().with_key(&second, &owner);
+            for (log, size) in [(&log, 1), (&longer, 2)] {
+                let ledger = handed(&folders, log.given()).await;
+                assert!(ledger.is_own());
+                assert!(ledger.holder(&owner.public_key()).unwrap().is_some());
+                let by_timber = read_own(&folders.data, log.given());
+                let by_timber = by_timber.unwrap_or_else(|why| panic!("{why}"));
+                assert_eq!(ledger.named(), by_timber.named());
+                let own = folders.data.join(DOMAINS).join(OWN);
+                let taken = last_taken(&own.join(LAST)).unwrap().unwrap();
+                assert_eq!((taken.domain, taken.size), (log.domain(), size));
+                let domain = std::fs::read_to_string(own.join(store_id(&local()))).unwrap();
+                assert_eq!(domain.trim(), log.domain());
+            }
+        });
+    }
+
+    /// A handed answer that gives no ledger says why, and one with an entry
+    /// that no owner signed is refused whole. Nothing is kept of any.
+    #[test]
+    fn a_handed_answer_that_is_absent_or_unread() {
+        kit::run(Setup::default(), |kit| async move {
+            let folders = folders(&kit);
+            let forged = Log::made(&plain(1)).with_machine(&plain(3), &plain(2));
+            let cases = [
+                (Answer::Absent(TIMBERS_ABSENT.to_owned()), NO_LEDGER),
+                (
+                    Answer::Unread("timber is gone".to_owned()),
+                    "timber is gone",
+                ),
+                (forged.given(), "entry `2`"),
+            ];
+            for (answer, says) in cases {
+                let ledger = handed(&folders, answer).await;
+                let refused = ledger.holder(&plain(1).public_key()).unwrap_err();
+                assert!(refused.contains(says), "{says}: {refused}");
+            }
+            assert!(!folders.data.join(DOMAINS).exists());
+        });
+    }
+
+    /// A handed ledger of another owner, and one that is shorter than what was
+    /// last taken, count for nothing and change nothing that is kept, nor does
+    /// one that is absent where one was taken.
+    #[test]
+    fn a_handed_answer_that_does_not_go_on_from_the_last() {
+        kit::run(Setup::default(), |kit| async move {
+            let folders = folders(&kit);
+            let (owner, other) = (plain(1), plain(2));
+            let shorter = Log::made(&owner);
+            let whole = shorter.clone().with_key(&other, &owner);
+            let last = folders.data.join(DOMAINS).join(OWN).join(LAST);
+            assert!(handed(&folders, whole.given()).await.is_own());
+            let kept = std::fs::read(&last).unwrap();
+            let cases = [
+                (Log::made(&other).given(), "another ledger stands"),
+                (shorter.given(), "was cut: it has 1 entries"),
+                (Answer::Absent(TIMBERS_ABSENT.to_owned()), "is lost"),
+            ];
+            for (answer, says) in cases {
+                let ledger = handed(&folders, answer).await;
+                let refused = ledger.holder(&owner.public_key()).unwrap_err();
+                assert!(refused.contains(says), "{says}: {refused}");
+                assert_eq!(std::fs::read(&last).unwrap(), kept);
+            }
+        });
     }
 
     /// Where Rollway took no ledger of this computer before, timber's `absent`

@@ -28,6 +28,9 @@ weir-instance.workspace = true
 # LiveStore's schema, which the generated events derive their LiveStore
 # event from and the store's tables and materializers are written in.
 livestore-schema.workspace = true
+# The query that weir's watch of an open store follows, by which `rollway host`
+# hears of an event.
+livestore.workspace = true
 # The store's opening through weir, and the host's attachment to the cloud
 # whose host.toml names the drives and lists the stores of each that sync;
 # and the reading of the version that Rollway's installer wrote.
@@ -43,6 +46,9 @@ weir-terminal.workspace = true
 # public history can hold, and of flume's words for the end of a launch, so that
 # neither holds a path of the computer or a secret.
 weir-words.workspace = true
+# The copy of a store in memory, which a command reads in place of the store
+# that `rollway host` holds open; and a row that a test writes past a log.
+rusqlite.workspace = true
 # The runtime of each read and each write, and the tasks that a store's
 # opening runs on and their stop.
 tokio.workspace = true
@@ -64,8 +70,13 @@ toml.workspace = true
 # `local-offset` gives the host's clock, on which an approval says when it
 # was signed.
 time = { workspace = true, features = ["formatting", "local-offset"] }
-# The session of its own of a run that a yes starts in the background.
+# The session of its own of the resident that a command starts.
 rustix.workspace = true
+# The home of the user, by which a command knows whether the service manager may run
+# the resident.
+nix.workspace = true
+# The name of the socket of flume's resident.
+sha1.workspace = true
 # The random bytes of each id that a proposal gives.
 getrandom.workspace = true
 # The file of an ask's brief, which flume reads as its launch's parameters.
@@ -83,8 +94,6 @@ weir-resident = { workspace = true, features = ["kit"] }
 # An event built from its name and arguments alone, as a commit of another
 # version gives it.
 livestore-schema = { workspace = true, features = ["testing"] }
-# A row that a test writes into a store's tables past its log.
-rusqlite.workspace = true
 # The rules' generator of act sequences, and proptest, which runs the
 # store's property over them: the plan that the tables give is the plan
 # that the rules alone give (a-rule-over-every-input-is-one-property-test).

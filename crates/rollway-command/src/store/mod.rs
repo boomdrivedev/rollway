@@ -7,14 +7,20 @@
 //! `materialize` the store's LiveStore schema, whose materializers judge
 //! each event in the store's order, `open` the store's opening for a
 //! drive, `drive_store` the store as a command holds it for one read or one
-//! write, and `acts` the signed acts of its log, each checked.
+//! write, `held` what a read takes of a store, `led` the lines between
+//! `rollway host`, which holds the store, and a command, `through` a command's
+//! end of them, and `acts` the signed acts of its log, each checked.
 
 pub mod acts;
 pub mod cloud;
 pub mod drive_store;
+pub mod held;
+pub mod led;
 pub mod materialize;
 pub mod open;
+pub mod reach;
 pub mod tables;
+pub(crate) mod through;
 
 pub use drive_store::DriveStore;
 
@@ -24,7 +30,6 @@ use std::sync::LazyLock;
 use livestore_schema::{Event as _, SqlValue};
 use serde_json::Value;
 use weir_resident::check::{Fields, Spoken};
-use weir_resident::store::OpenStore;
 
 use crate::events::{self, v1};
 
@@ -213,17 +218,15 @@ impl Search<'_> {
     }
 }
 
-/// The rows that `sql` reads from the tables of the open store `store` with
-/// `binds`, each as a JSON object: the query that the write and the read
-/// give the reader of the standing.
-pub fn query(store: &OpenStore, sql: &str, binds: &[SqlValue]) -> Result<Vec<Value>, String> {
-    let tables = store
-        .tables()
-        .ok_or_else(|| format!("{} is shut", store.id()))?;
-    tables
-        .rows(sql, binds)
-        .map(|rows| rows.into_iter().map(Value::Object).collect())
-        .map_err(|error| format!("{} does not read its tables: {error}", store.id()))
+/// The rows that `sql` reads from the tables of `store` with `binds`, each as
+/// a JSON object: the query that the write and the read give the reader of the
+/// standing.
+pub fn query(
+    store: &(impl held::Held + ?Sized),
+    sql: &str,
+    binds: &[SqlValue],
+) -> Result<Vec<Value>, String> {
+    store.tables(sql, binds)
 }
 
 #[cfg(test)]

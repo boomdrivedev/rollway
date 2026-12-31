@@ -1,7 +1,10 @@
 //! The command line as a program with a build's name of its own, which the
 //! library's tests start in place of `rollway`, whose own is another at
 //! each commit. It counts each member's act by the tests' own ledger, or, where
-//! [`OWNER`] holds a key's OpenSSH line, by a computer's own ledger of that key.
+//! [`OWNER`] holds a key's OpenSSH line, by a computer's own ledger of that key. Where
+//! [`TIMBER`] is set, it counts as `rollway` itself does, by the ledger that timber
+//! gives. Its commands take a resident as it is and start none, so that no test leaves a
+//! process, unless [`RESIDENT`] is set, which has them do as those of `rollway`.
 
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -15,6 +18,13 @@ mod members;
 
 /// The variable that names the owner's key.
 const OWNER: &str = "ROLLWAY_TESTS_OWNER";
+
+/// The variable that has the program ask timber.
+const TIMBER: &str = "ROLLWAY_TESTS_TIMBER";
+
+/// The variable that has the program's commands start the resident, and have an older one
+/// end.
+const RESIDENT: &str = "ROLLWAY_TESTS_RESIDENT";
 
 /// A computer's own ledger, which holds its owner's key alone.
 struct Own(PublicKey);
@@ -44,9 +54,13 @@ fn main() -> ExitCode {
         tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
         built_by: "rustc 0.0.0 for a-test",
     };
+    let keeps_a_resident = std::env::var_os(RESIDENT).is_some();
+    if std::env::var_os(TIMBER).is_some() {
+        return rollway_command::main(build, keeps_a_resident);
+    }
     let ledger: Arc<dyn Ledger> = match std::env::var(OWNER) {
         Ok(line) => Arc::new(Own(PublicKey::from_openssh(&line).expect("a key's line"))),
         Err(_) => Arc::new(members::Members),
     };
-    rollway_command::main_by_ledger(build, ledger)
+    rollway_command::main_by_ledger(build, keeps_a_resident, ledger)
 }

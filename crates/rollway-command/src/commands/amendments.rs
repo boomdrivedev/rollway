@@ -37,6 +37,7 @@ use crate::boom;
 use crate::events::v1::{UnitAmendment, WorkAttemptAmended};
 use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
+use crate::new_work;
 use crate::planning::find::same_rule;
 use crate::planning::started::started;
 use crate::planning::walk::awaited;
@@ -398,7 +399,7 @@ pub(super) type Unread = BTreeMap<String, String>;
 #[derive(Clone, Debug, Default)]
 pub(super) struct Known {
     /// The plan with the amendments of ended tries for which planning has not
-    /// answered, and with the versions in force.
+    /// answered, with the versions in force, and with whether new work may start.
     pub(super) standing: Standing,
     pub(super) unread: Unread,
 }
@@ -409,15 +410,22 @@ impl Known {
         Standing {
             newest: self.standing.newest.clone(),
             stands_for: self.standing.stands_for.clone(),
+            new_work: self.standing.new_work.clone(),
             ..standing.with_amended(&self.standing.amended)
         }
     }
 
-    /// Why `unit` waits for planning or for Boom before it starts, or none where it
-    /// waits for neither.
+    /// Why `unit` waits for planning, for Boom or for the drive's join to a cloud before
+    /// it starts, or none where it waits for none of them.
     pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
         let for_planning = waits_for_planning(host, &self.standing, unit);
-        for_planning.or_else(|| waits_for_boom(&self.standing, &self.unread, unit))
+        let why = for_planning.or_else(|| waits_for_boom(&self.standing, &self.unread, unit));
+        why.or_else(|| new_work::why_waits(&self.standing, unit))
+    }
+
+    /// Whether `unit` would have its turn but for the drive's join to a cloud.
+    pub(super) fn waits_for_join(&self, unit: &Unit) -> bool {
+        new_work::why_waits(&self.standing, unit).is_some()
     }
 
     /// Why Boom did not say which version is in force of a rule of the queued
@@ -476,8 +484,8 @@ pub(super) fn with_newest_in(
 
 /// `standing`, the plan of the host's store, as a command knows it that knows
 /// nothing of the drive's places yet. The rules then start no unit that waits for
-/// planning, and none on a version of which Boom does not say whether it is in
-/// force. flume and Boom are asked with the store shut.
+/// planning, none on a version of which Boom does not say whether it is in
+/// force, and none while the drive joins a cloud. flume and Boom are asked with the store shut.
 pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Refused> {
     let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
     let refused = refused_before((&host.store, &*host.run), &mut clones, &mut bolts);
@@ -488,6 +496,7 @@ pub(super) async fn known(host: &Host, standing: &Standing) -> Result<Known, Ref
     let in_force = boom::in_force(&*host.run, &named_to_start(standing), drive.as_str());
     let mut standing = Standing {
         newest: Some(in_force.newest),
+        new_work: host.new_work(),
         ..standing.with_amended(&standing.amended_tries(&written, &refused))
     };
     if in_force.silent.is_none() {
@@ -1107,10 +1116,10 @@ mod tests {
     use std::io;
     use std::os::unix::process::ExitStatusExt;
     use std::process::ExitStatus;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use rollway_rules::Newest;
+    use rollway_rules::{NewWork, Newest};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
     use weir_resident::kit::{self, Kit, Scripted, Setup};
@@ -1118,8 +1127,8 @@ mod tests {
     use super::*;
     use crate::commands::ask::{ask, Asked, Asking};
     use crate::commands::back;
-    use crate::commands::follow::world::screen;
-    use crate::commands::follow::{follow, passed, Told, What};
+    use crate::commands::follow::world::{follows, screen};
+    use crate::commands::follow::{passed, Told, What};
     use crate::commands::idle::Idle;
     use crate::commands::plan::plan;
     use crate::commands::run::{pass, run, scripts::plan_now, scripts::says_yes};
@@ -2567,6 +2576,7 @@ mod tests {
             drive: host.store.drive().clone(),
             run: Box::new(programs.clone()),
             ids: Box::new(|| Ok(id(0xee))),
+            new_work: Arc::new(|_| NewWork::Starts),
             refused: Box::new(move |_| Ok(read.clone())),
         };
         let taken = ask(&mut asking, &asked);
@@ -3376,7 +3386,7 @@ mod tests {
                 accepted.state().not_accepted.clear();
                 tokio::time::sleep(Duration::from_secs(100)).await;
             });
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             let told = told.lock().unwrap();
             let said = told
                 .iter()

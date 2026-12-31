@@ -17,6 +17,7 @@ use super::super::follow::{Change, SLOW_WORK};
 use super::super::unit::word_for;
 use super::super::{PLAN, STATUS};
 use super::{left_in, line, units_of, with_no_bolt};
+use crate::new_work;
 use crate::pages;
 use crate::passed;
 use crate::sheet::{asked_of, first_two, short, start_of, title_of, with_no_empty_line};
@@ -44,6 +45,10 @@ pub(super) struct Given<'a> {
     pub(super) is_slow: bool,
     /// That nothing runs the approved work, where that is so.
     pub(super) idle: Option<String>,
+    /// Why the resident starts no run now, as sentences, where that is so.
+    pub(super) held_back: Option<String>,
+    /// That the drive is joining a cloud, or that nobody knows it, where that is so.
+    pub(super) joins: Option<String>,
     /// Whether the drive's work runs through the cloud.
     pub(super) is_cloud: bool,
     /// A command of Rollway's on the drive that the plan is of.
@@ -58,6 +63,8 @@ pub(super) struct Glance {
     to_come: usize,
     came_back: usize,
     is_slow: bool,
+    joins: Option<String>,
+    held_back: Option<String>,
     /// What waits for the person: its words and the command that answers it.
     waits: Vec<(String, String)>,
     repositories: Vec<Repository>,
@@ -244,6 +251,7 @@ impl Given<'_> {
         let plan = self.plan();
         let title = title(unit);
         let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
+        let for_the_join = new_work::why_waits(self.standing, unit);
         Some(match unit.state {
             UnitState::Merged | UnitState::Dropped => return None,
             UnitState::Started => {
@@ -297,6 +305,9 @@ impl Given<'_> {
             }
             UnitState::Queued if is_for_boom(self.standing, unit) => {
                 Line::new(State::Next, &title, WAITS_FOR_BOOM)
+            }
+            UnitState::Queued if for_the_join.is_some() => {
+                Line::next(&title, &for_the_join.unwrap_or_default())
             }
             UnitState::Queued => match after(plan, unit) {
                 Some(after) => Line::new(State::Next, &title, after),
@@ -512,7 +523,7 @@ impl Glance {
             });
         }
         let idle = given.idle.iter();
-        let idle = idle.map(|words| (words.clone(), (given.on_drive)(super::super::FOLLOW)));
+        let idle = idle.map(|words| (words.clone(), super::super::RESIDENT.to_owned()));
         let of = |state: UnitState| plan.units.iter().filter(|unit| unit.state == state).count();
         Glance {
             done: of(UnitState::Merged),
@@ -520,6 +531,8 @@ impl Glance {
             to_come: of(UnitState::Queued),
             came_back: of(UnitState::CameBack),
             is_slow: given.is_slow,
+            joins: given.joins.clone(),
+            held_back: given.held_back.clone(),
             waits: idle
                 .chain(given.proposals())
                 .chain(waits.yeses)
@@ -554,13 +567,19 @@ impl Glance {
         }
     }
 
-    /// A page with the first line, and below it, where flume is slow, that it
-    /// is.
+    /// A page with the first line, and below it that the drive joins a cloud, that flume
+    /// is slow and why the resident starts no run, each where it is so.
     fn begun(&self) -> Page {
         let mut page = Page::new();
         page.push(self.first());
+        if let Some(words) = &self.joins {
+            page.push(Words::new(Weight::Plain, words));
+        }
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
+        if let Some(words) = &self.held_back {
+            page.push(Words::new(Weight::Plain, words));
         }
         page
     }

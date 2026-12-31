@@ -39,12 +39,12 @@ Before the key is asked to sign, the command SHALL print the proposal's sheet, w
 
 #### Scenario: A yes that starts work
 
-- **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing
+- **WHEN** a member approves a proposal whose one part holds a unit that waits for nothing, while the resident runs
 - **THEN** the words told before the signature hold the sheet, which asks whether to build the unit, and the answer, with no terminal, ends with `rollway run --follow`
 
 ### Requirement: The member reads which earlier units start with the yes
 
-Where a yes approves the proposal, starts the drive's run, and that run also starts units that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `This also starts <n> units that you approved before:`, or `1 unit`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
+Where a yes approves the proposal while no run is at work, and the run that takes it up also starts units that the plan held before and that the proposal does not name, a line right above the sheet's question SHALL say `This also starts <n> units that you approved before:`, or `1 unit`, with the title of each. The JSON's `from_before` SHALL give each by its unit, its repository and its name.
 
 #### Scenario: Two units from before
 
@@ -76,12 +76,17 @@ After the signature, the command SHALL give the time of day of the answer, in th
 
 ### Requirement: An answer that approves names the command that follows the work
 
-Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` as the command to run next, after `See it:`, or after `Start it:` where the run did not start. A drop of the last part that waited approves a proposal whose other parts have a yes. It starts no run, so its text SHALL give that command as the one that starts the work.
+Where an answer approves the proposal on a drive with no cloud and the command returns, it SHALL give `rollway run --follow` after `See it:`. Where something is due and no resident answers, it SHALL say that nothing started and give `rollway host` after `Start it:`. A drop of the last part that waited approves a proposal whose other parts have a yes, and its text SHALL say the same.
 
 #### Scenario: A drop of the last part
 
-- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, and another then drops the other part
-- **THEN** no run is started, and the second answer says that the proposal is approved and ends with `Start it and watch: rollway run --follow`
+- **WHEN** a member approves one part of a proposal of two on a drive with no cloud, another then drops the other part, and no resident runs or can be started
+- **THEN** the second answer says that the proposal is approved and that nothing started, and ends with `Start it: rollway host`
+
+#### Scenario: A drop of the last part while the resident runs
+
+- **WHEN** the same is done while `rollway host` runs
+- **THEN** the resident starts the run, and the second answer says that the proposal is approved and ends with `See it: rollway run --follow`
 
 ### Requirement: A yes that drops a bolt gives the command that gives its place up
 
@@ -453,3 +458,12 @@ An answer command SHALL answer the part that `--part` names by its owner's membe
 
 - **WHEN** a member approves a proposal of member A's part and a part of no owner, with `--part none`
 - **THEN** the store holds one `v1.ProposalPartAnswered` whose `owner` is null
+
+### Requirement: A yes says that its work waits for the drive's join to a cloud
+
+While a drive joins a cloud, a yes SHALL be taken as at any other time. Where a unit would start with it but for the join, the words before the key signs and the answer SHALL each say `Nothing new starts yet: this drive is joining a cloud`, with since when. Neither SHALL count a unit as one that starts now, nor name one as started from before.
+
+#### Scenario: A proposal approved during a join
+
+- **WHEN** a member approves a proposal of one unit on a drive that is joining a cloud, whose plan holds an approved unit that never started
+- **THEN** the yes is written, the words before the signature and the answer say that nothing new starts yet and since when, and neither says that a unit starts
