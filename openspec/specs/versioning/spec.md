@@ -8,8 +8,8 @@ names a version (no-file-of-a-tree-carries-a-version;
 a-version-is-timbers-name-for-a-landing-and-beta-and-stable-share-it).
 `.github/workflows/` holds timber's one workflow and the two of sluice's
 pool, and the workflow `timber` publishes each landing. The gate checks each commit's message.
-While nobody uses Rollway, a merge checks format, lint, types and specs,
-and the tests, `nix:test` among them, run by hand.
+A merge into a bolt checks format, lint, types and specs, and a merge into
+main runs the tests too, `nix:test` among them.
 
 ## Requirements
 
@@ -227,3 +227,17 @@ The one step of `.github/workflows/timber.yml` SHALL name `boomdrivedev/timber-a
 
 - **WHEN** the case reads the tree's policy with workflows that hold no `timber.yml`
 - **THEN** it reports a line naming `[signers.main]` and `.github/workflows/timber.yml`
+
+### Requirement: Main requires the fast tests
+
+`.config/sluice.toml` SHALL require `#check-fast`, the tag of each project's tests, of `main`, and its `[place]` SHALL put it on `hosts` alone, so a bolt reaches main only once its fast tests passed. A case of `nix:test` SHALL name the table and the tag of each break, and SHALL ask nothing of `bolt/*` for it (`a-check-runs-at-the-gates-that-require-it@6b0f8a630062`).
+
+#### Scenario: The gate's tests as they land
+
+- **WHEN** `nix:test` reads the tree's `.config/sluice.toml`, whose `bolt/*` requires no `#check-fast`
+- **THEN** `main` requires `#check-fast`, `[place]` puts it on `hosts` alone, and the case reports nothing
+
+#### Scenario: A gate that lets a bolt onto main without its tests
+
+- **WHEN** the case reads, each in place of the tree's gate, one whose `main` requires no `#check-fast`, and one whose `[place]` puts `#check-fast` on `forge`
+- **THEN** it reports a line for each, naming `[branches.main]` or `[place]`, and `#check-fast`

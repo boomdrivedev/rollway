@@ -474,14 +474,16 @@ host.
 ## Working here
 
 ```sh
-sluice exec main                                      # the gate's checks
-sluice exec main -- moon run <project>:test           # one project's tests, by hand
+sluice exec main                                      # main's checks, the tests among them
+sluice exec main -- moon run <project>:test           # one project's tests
 ```
 
-While nobody uses Rollway, a merge checks format, lint, types and specs,
-and the tests run by hand. The gate requires `check-static`,
-`check-openspec`, the program's three archives and the two modules', of a
-bolt as of main. The modules' tasks alone run cases of a test.
+A merge into a bolt checks format, lint, types and specs, and a merge into
+main runs the tests too, so a bolt reaches main only once they passed. The
+gate requires `check-static`, `check-openspec`, the program's three archives
+and the two modules', of a bolt as of main, and `check-fast`, which holds the
+tests, of main alone. In a merge into a bolt the modules' tasks alone run
+cases of a test, so run the tests of what you touched before it.
 `check-openspec` runs plugin-openspec's program of that name over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny
