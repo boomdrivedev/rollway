@@ -1,21 +1,21 @@
-//! The run of a drive as a process of its own: started in the background as
-//! an approval starts it, with a stand-in `flume` that takes each place to
-//! main by the steps that a test lets go
-//! (logic-is-tested-as-units-and-few-tests-run-the-binary). A [`Runs`] ends
-//! each `rollway` that a test started, also where the test fails.
+//! The run of a drive as a process of its own, which the resident of
+//! [`crate::resident`] starts, and the windows that show it, with a stand-in `flume`
+//! that takes each place to main by the steps that a test lets go
+//! (logic-is-tested-as-units-and-few-tests-run-the-binary).
 
+use std::fs::File;
+use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use rollway_command::background::{Folder, Line, Reader};
 use rollway_command::drive::local;
-use rustix::process::{getpid, getsid, kill_process, kill_process_group, Pid, Signal};
+use rustix::process::{kill_process, kill_process_group, Pid, Signal};
 use serde_json::{json, Value};
 
-use crate::binary::{
-    approve, approved_plan, example, printed, program, rollway, scratch, stand_in, write, ROLLWAY,
-};
+use crate::binary::{approved_plan, printed, program, rollway, scratch, stand_in};
+use crate::resident::{lives, Resident};
 
 /// The stand-in `flume`: it keeps each call's arguments in `asked`, and its
 /// store in `records`, a record a line. A place lands once `lands--<name>`
@@ -112,14 +112,6 @@ pub struct Runs {
     pub home: tempfile::TempDir,
 }
 
-impl Drop for Runs {
-    fn drop(&mut self) {
-        for pid in self.pids().into_iter().filter(|pid| is_alive(*pid)) {
-            let _ = kill_process(pid, Signal::KILL);
-        }
-    }
-}
-
 impl Runs {
     pub fn new() -> Runs {
         let runs = Runs::of_no_plan();
@@ -133,14 +125,6 @@ impl Runs {
         std::fs::create_dir_all(runs.bin("")).unwrap();
         stand_in(&runs.bin(""), "flume", FLUME);
         stand_in(&runs.bin(""), "git", GIT);
-        // It says its process's number, which the program then keeps.
-        let (pids, program) = (runs.bin("pids"), program());
-        let script = format!(
-            "#!/bin/sh\necho $$ >> '{}'\nexec '{}' \"$@\"\n",
-            pids.display(),
-            program.display()
-        );
-        stand_in(&runs.bin(""), "rollway", &script);
         runs
     }
 
@@ -169,40 +153,6 @@ impl Runs {
             .env_remove("ROLLWAY_DRIVE")
             .env_remove("WEIR_RESIDENT_OWNER");
         command
-    }
-
-    /// Starts the run for the yes `yes` from a program that then ends, and
-    /// gives its process, once it has left that program's session.
-    fn begin(&self, yes: i64) -> Pid {
-        let before = self.pids().len();
-        let state = self.home.path().join("state/rollway");
-        let mut begins = self.command(&example("begins"));
-        begins.arg(self.bin("rollway")).arg("local").arg(state);
-        // The window that it starts in.
-        begins
-            .env("FLUME_PLACE", self.home.path())
-            .env("FLUME_RECIPIENT", "a-window")
-            .env("HERDR_PANE_ID", "w1:p1");
-        std::os::unix::process::CommandExt::process_group(&mut begins, 0);
-        let mut begins = begins.arg(yes.to_string()).spawn().unwrap();
-        let group = Pid::from_child(&begins);
-        assert!(begins.wait().unwrap().success());
-        until("the run is in a session of its own", || {
-            let run = *self.pids().get(before)?;
-            // One that has ended already was in its own.
-            let session = getsid(Some(run)).ok();
-            session.is_none_or(|session| session == run).then_some(run)
-        });
-        // None of the group is left, or it is ended here.
-        let _ = kill_process_group(group, Signal::KILL);
-        self.pids()[before]
-    }
-
-    /// The process of each `rollway` that was started through the script.
-    fn pids(&self) -> Vec<Pid> {
-        let pids = std::fs::read_to_string(self.bin("pids")).unwrap_or_default();
-        let pids = pids.lines().filter_map(|pid| pid.parse().ok());
-        pids.filter_map(Pid::from_raw).collect()
     }
 
     /// The names of the places that `flume` was asked to launch.
@@ -250,12 +200,6 @@ impl Runs {
     }
 }
 
-/// Whether the process `pid` is a run in the background still, which leads a
-/// session. `ps` runs as root, which a sandbox refuses.
-fn is_alive(pid: Pid) -> bool {
-    getsid(Some(pid)) == Ok(pid)
-}
-
 /// Waits until `found` gives something, for a minute.
 pub fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     let start = Instant::now();
@@ -268,46 +212,78 @@ pub fn until<T>(what: &str, mut found: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// Writes a second proposal, of the unit `second`, and its yes.
-fn second_yes(home: &Path) {
-    let (proposal, unit) = ("a2".repeat(16), "c2".repeat(16));
-    let at = "2026-12-10T09:00:00Z";
-    let made = json!({
-        "proposal": proposal,
-        "repositories": [ROLLWAY],
-        "place": null,
-        "point": 0,
-        "reasons": [{"why": "asked", "link": null}],
-        "bolts": [],
-        "units": [{
-            "does": "add",
-            "id": unit,
-            "repository": ROLLWAY,
-            "bolt": null,
-            "name": "second",
-            "kind": "chore",
-            "words": "The second unit.",
-            "points": 1,
-            "claims": [],
-            "waits": [],
-        }],
-        "at": at,
-    });
-    write(home, &[("v1.ProposalMade", made)]);
-    approve(home, &proposal);
+/// A window that runs `rollway run --follow` in a process group of its own. It ends
+/// with the test, also where the test fails.
+struct Window {
+    process: Child,
+    said: PathBuf,
 }
 
-/// The program that started the run has ended, and its process group is
-/// killed: the run is in another session, takes the unit and its bolt to
-/// main, and ends. flume gets nothing of the window, and the drive as the
-/// recipient of each place.
+impl Drop for Window {
+    fn drop(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+impl Window {
+    /// Opens one whose lines go to the file `name`, and waits until it shows the run.
+    fn opens(runs: &Runs, name: &str) -> Window {
+        let said = runs.home.path().join(name);
+        let mut command = runs.command(&program());
+        let command = command
+            .args(["run", "--follow"])
+            .stdin(Stdio::null())
+            .stdout(File::create(&said).unwrap())
+            .process_group(0);
+        let window = Window {
+            process: command.spawn().unwrap(),
+            said,
+        };
+        until("the window shows the run", || {
+            window.says().contains("first").then_some(())
+        });
+        window
+    }
+
+    fn says(&self) -> String {
+        std::fs::read_to_string(&self.said).unwrap()
+    }
+}
+
+/// A window whose process group is killed, and one that gets a Ctrl-C and says that the
+/// work goes on: the resident and its run live on by the same process IDs, and take the
+/// unit and its bolt to main with one launch of each. flume gets nothing of the window in
+/// which the resident was started, and the drive as the recipient of each place.
 #[test]
 fn a_closed_window_ends_no_run() {
     let runs = Runs::new();
-    let run = runs.begin(2);
-    runs.first_works();
-    assert_eq!(getsid(Some(run)).unwrap(), run);
-    assert_ne!(getsid(Some(getpid())).unwrap(), run);
+    let mut command = runs.command(&program());
+    command
+        .env("FLUME_PLACE", runs.home.path())
+        .env("FLUME_RECIPIENT", "a-window")
+        .env("HERDR_PANE_ID", "w1:p1");
+    let mut resident = Resident::starts_by(&runs, command);
+    let run = resident.runs_one(&runs, None);
+
+    let mut closed = Window::opens(&runs, "closed");
+    let mut stopped = Window::opens(&runs, "stopped");
+    kill_process_group(Pid::from_child(&closed.process), Signal::KILL).unwrap();
+    assert!(!closed.process.wait().unwrap().success());
+    // It hears a Ctrl-C from the wait after its first lines on.
+    std::thread::sleep(Duration::from_secs(2));
+    kill_process(Pid::from_child(&stopped.process), Signal::INT).unwrap();
+    let ended = stopped.process.wait().unwrap();
+    let said = stopped.says();
+    assert!(ended.success(), "{ended}: {said}");
+    assert!(
+        said.contains("stopped watching: the work goes on"),
+        "{said}"
+    );
+
+    assert!(resident.process.try_wait().unwrap().is_none());
+    assert_eq!(resident.records.runs(), [run]);
+    assert!(lives(run) && runs.folder().is_held());
     runs.lands("first");
     assert_eq!(runs.ended(), json!({"done": true}));
     assert_eq!(runs.merged(), "the-bolt");
@@ -316,17 +292,19 @@ fn a_closed_window_ends_no_run() {
     assert_eq!(window, "", "flume has the variables of the window");
     let recipients = std::fs::read_to_string(runs.bin("recipients")).unwrap();
     assert_eq!(recipients, "local\nlocal\n");
-    until("the process ends", || (!is_alive(run)).then_some(()));
+    until("the run's process ends", || (!lives(run)).then_some(()));
+    assert!(resident.process.try_wait().unwrap().is_none());
 }
 
-/// A run killed while its unit works frees the lock, the plan says so, and
-/// the next run goes on with what flume holds.
+/// The resident and its run are killed while the unit works: the lock is free, the plan
+/// says so, and the next resident goes on with what flume holds.
 #[test]
 fn a_killed_run_loses_nothing() {
     let runs = Runs::new();
-    let run = runs.begin(2);
-    runs.first_works();
-    assert!(runs.folder().is_held());
+    let mut resident = Resident::starts(&runs);
+    let run = resident.runs_one(&runs, None);
+    // The resident first, so that it starts no other.
+    resident.ends(Signal::KILL);
     kill_process(run, Signal::KILL).unwrap();
     until("the lock is free", || {
         (!runs.folder().is_held()).then_some(())
@@ -340,42 +318,10 @@ fn a_killed_run_loses_nothing() {
         .split_once("Nothing runs on this drive since ")
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.contains("and 1 unit waits for it"), "{text}");
-    assert!(line.contains("rollway run --follow"), "{text}");
 
     runs.lands("first");
-    let mut again = runs.command(&runs.bin("rollway"));
-    let again = again.args(["run", "--follow"]).output().unwrap();
-    assert_eq!(again.status.code(), Some(0), "{again:?}");
-    let said = String::from_utf8(again.stdout).unwrap();
-    assert!(
-        said.ends_with("done: nothing of the plan is left to run\n"),
-        "{said}"
-    );
+    let _next = Resident::starts(&runs);
+    assert_eq!(runs.ended(), json!({"done": true}));
     assert_eq!(runs.merged(), "the-bolt");
     assert_eq!(runs.launched(), ["the-bolt", "first"]);
-}
-
-/// A second yes while the first unit works: the run at work has its unit
-/// launched within one look, and the run that was started for it ends.
-#[test]
-fn a_second_yes_is_the_same_runs() {
-    let runs = Runs::new();
-    let first = runs.begin(2);
-    runs.first_works();
-    second_yes(runs.home.path());
-    let start = Instant::now();
-    let second = runs.begin(4);
-    until("the second unit is launched", || {
-        (runs.launched().len() == 3).then_some(())
-    });
-    // One look, and a pass on a computer that does more than this.
-    let took = start.elapsed();
-    assert!(took < Duration::from_secs(20), "{took:?}");
-    until("the second run ends", || (!is_alive(second)).then_some(()));
-    assert!(is_alive(first));
-    for name in ["first", "second"] {
-        runs.lands(name);
-    }
-    assert_eq!(runs.ended(), json!({"done": true}));
-    assert_eq!(runs.launched(), ["the-bolt", "first", "second"]);
 }

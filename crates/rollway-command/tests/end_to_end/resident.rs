@@ -24,7 +24,7 @@ use crate::members::key;
 const ENDS_WITHIN: Duration = Duration::from_secs(12);
 
 /// The runs that a resident of a scratch folder has started, by their records.
-struct Records(PathBuf);
+pub struct Records(PathBuf);
 
 impl Records {
     fn of(runs: &Runs) -> Records {
@@ -32,7 +32,7 @@ impl Records {
     }
 
     /// The process of each run that has a record. It leads its process group.
-    fn runs(&self) -> Vec<Pid> {
+    pub fn runs(&self) -> Vec<Pid> {
         let files = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
         let is_run = |file: &std::fs::DirEntry| {
             let record = std::fs::read_to_string(file.path()).unwrap_or_default();
@@ -47,9 +47,9 @@ impl Records {
 
 /// A resident that a test started. It ends with the test, and its runs with it, also
 /// where the test fails.
-struct Resident {
-    process: Child,
-    records: Records,
+pub struct Resident {
+    pub process: Child,
+    pub records: Records,
 }
 
 impl Drop for Resident {
@@ -63,7 +63,7 @@ impl Drop for Resident {
     }
 }
 
-fn lives(process: Pid) -> bool {
+pub fn lives(process: Pid) -> bool {
     test_kill_process(process).is_ok()
 }
 
@@ -77,12 +77,12 @@ fn logged(runs: &Runs) -> String {
 }
 
 impl Resident {
-    fn starts(runs: &Runs) -> Resident {
+    pub fn starts(runs: &Runs) -> Resident {
         Resident::starts_by(runs, runs.command(&program()))
     }
 
     /// The same, which `command` starts.
-    fn starts_by(runs: &Runs, mut command: Command) -> Resident {
+    pub fn starts_by(runs: &Runs, mut command: Command) -> Resident {
         let mut options = std::fs::OpenOptions::new();
         let log = options.create(true).append(true).open(log(runs)).unwrap();
         let command = command.arg("host").stdin(Stdio::null()).stderr(log);
@@ -94,7 +94,7 @@ impl Resident {
 
     /// Waits until its one run is at work, other than `before`, and gives the run's
     /// process.
-    fn runs_one(&self, runs: &Runs, before: Option<Pid>) -> Pid {
+    pub fn runs_one(&self, runs: &Runs, before: Option<Pid>) -> Pid {
         let run = until("the resident's run is at work", || {
             let started = self.records.runs();
             let mut started = started.into_iter().filter(|run| Some(*run) != before);
@@ -106,7 +106,7 @@ impl Resident {
     }
 
     /// Sends it `signal`, and gives its end and how long that took.
-    fn ends(&mut self, signal: Signal) -> (ExitStatus, Duration) {
+    pub fn ends(&mut self, signal: Signal) -> (ExitStatus, Duration) {
         let start = Instant::now();
         kill_process(Pid::from_child(&self.process), signal).unwrap();
         let ended = until("the resident ends", || self.process.try_wait().unwrap());
