@@ -8,6 +8,7 @@
 
 pub mod asks;
 pub mod drive;
+pub mod ending;
 pub mod lead;
 pub mod lock;
 pub mod log;
@@ -16,6 +17,8 @@ pub mod note;
 
 use std::collections::BTreeMap;
 use std::fs::DirBuilder;
+use std::future::Future;
+use std::io::Write;
 use std::os::unix::fs::DirBuilderExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -39,6 +42,7 @@ use crate::store::led;
 use crate::version::Build;
 use asks::Asked;
 use drive::{Hosting, Stores, EVERY};
+use ending::Own;
 use lead::Leads;
 use log::Log;
 use news::Socket;
@@ -75,6 +79,9 @@ pub struct Host {
     pub program: PathBuf,
     /// The version that Rollway's installer wrote, or none.
     pub version: Option<String>,
+    /// Whether the computer's service keeps the resident, which then starts the next one
+    /// each time it ends.
+    pub managed: bool,
     /// What this program names its build by, which its hello gives.
     pub build: Build,
     /// The socket of flume's resident.
@@ -91,51 +98,73 @@ impl Host {
     }
 
     async fn until_a_signal(self) -> Result<(), String> {
+        let mut signals = Signals::new()?;
+        let log = || -> Box<dyn Write + Send> { Box::new(std::io::stderr()) };
+        self.until(signals.next(), log).await
+    }
+
+    /// Runs the resident until `signal` gives the number of one, or until it gives way
+    /// to an asker, and writes its lines to `log`.
+    async fn until(
+        self,
+        signal: impl Future<Output = i32>,
+        log: impl Fn() -> Box<dyn Write + Send>,
+    ) -> Result<(), String> {
         let state = self.state.clone();
         let mut folder = DirBuilder::new();
         let made = folder.recursive(true).mode(0o700).create(&state);
         made.map_err(|error| format!("{}: {error}", state.display()))?;
-        let mut signals = Signals::new()?;
         let _lock = lock::take(&state).await?;
         let version = self.version.as_deref().unwrap_or_default();
-        let log = Box::new(std::io::stderr());
-        let run = Run::start(&state, NAME, version, tasks::Clock::system(), log)
+        let run = Run::start(&state, NAME, version, tasks::Clock::system(), log())
             .map_err(|error| error.to_string())?;
+        let own = Own::of(run, self.managed);
         let tasks = Tasks::new();
-        let (why, failed) = match self.hosting(&tasks).await {
-            Err(why) => (Why::Error(why.clone()), Some(why)),
+        let why = match self.hosting(&tasks, own.clone(), log()).await {
+            Err(why) => Why::Error(why),
             Ok(hosting) => {
                 let id = std::process::id();
                 hosting.log.line(&format!("starts as process {id}"));
                 let quit = tasks.token().child_token();
                 let mut keeps = tasks.spawn(|_| hosting.serves(quit));
                 tokio::select! {
-                    number = signals.next() => (Why::Signal(number), None),
-                    ended = &mut keeps => {
-                        let why = match ended {
-                            Ok(()) => "the task of the drives ended".to_owned(),
-                            Err(error) => format!("the task of the drives failed: {error}"),
-                        };
-                        (Why::Error(why.clone()), Some(why))
-                    }
+                    number = signal => Why::Signal(number),
+                    why = own.ending.comes() => why,
+                    ended = &mut keeps => Why::Error(match ended {
+                        Ok(()) => "the task of the drives ended".to_owned(),
+                        Err(error) => format!("the task of the drives failed: {error}"),
+                    }),
                 }
             }
         };
-        let stop = run.stop(why, &tasks, STOP_WITHIN).await;
-        if let Err(error) = stop.line {
-            eprintln!("{NAME}: {error}");
+        // An asker that was told that the resident ends for it is right.
+        let why = own.ending.set(why);
+        let failed = match &why {
+            Why::Error(words) => Err(words.clone()),
+            _ => Ok(()),
+        };
+        if let Some(run) = own.takes() {
+            let stop = run.stop(why, &tasks, STOP_WITHIN).await;
+            if let Err(error) = stop.line {
+                eprintln!("{NAME}: {error}");
+            }
+            if let Err(running) = stop.tasks {
+                eprintln!("{NAME}: {running}");
+            }
         }
-        if let Err(running) = stop.tasks {
-            eprintln!("{NAME}: {running}");
-        }
-        failed.map_or(Ok(()), Err)
+        failed
     }
 
     /// Takes the resident's children, and with them ends each run that a killed
     /// resident left, whose lock is then free. Then it listens on its socket, before
     /// a store is opened: with none, each command would wait for a store that nobody
-    /// serves.
-    async fn hosting(self, tasks: &Tasks) -> Result<Hosting, String> {
+    /// serves. The resident's run is `own`, and its lines go to `log`.
+    async fn hosting(
+        self,
+        tasks: &Tasks,
+        own: Own,
+        log: Box<dyn Write + Send>,
+    ) -> Result<Hosting, String> {
         let children = Children::own(&self.state, tasks, BLOCKING).await;
         let children = children.map_err(|error| error.to_string())?;
         let clock: Clock = Arc::new(OffsetDateTime::now_utc);
@@ -147,7 +176,11 @@ impl Host {
             build: self.build.built_by.to_owned(),
             protocol: led::PROTOCOL,
         };
-        let serving = Serving::new(about, tasks).asks(Asked(leads.clone()));
+        let asked = Asked {
+            leads: leads.clone(),
+            own,
+        };
+        let serving = Serving::new(about, tasks).asks(asked);
         let listens = serving.listen(&led::socket(&self.state)).await;
         listens.map_err(|error| error.to_string())?;
         Ok(Hosting {
@@ -161,7 +194,7 @@ impl Host {
             runs: Arc::new(children),
             program: self.program,
             tasks: tasks.clone(),
-            log: Arc::new(Log::new(Box::new(std::io::stderr()), clock.clone())),
+            log: Arc::new(Log::new(log, clock.clone())),
             clock,
         })
     }
@@ -278,15 +311,19 @@ impl Hosting {
 
 #[cfg(test)]
 mod tests {
+    use std::future::pending;
+
     use rollway_rules::NewWork;
+    use serde_json::json;
     use weir_resident::kit::{self, Kit, Setup};
 
+    use super::asks::tests::Talk;
     use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
     use super::news::tests::{Flume, Mood};
     use super::*;
     use crate::commands::follow::world::World;
     use crate::commands::support::{self, approved, id, no_bolt};
-    use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
+    use crate::store::open::tests::{accounts, attach, build, BUILT, ROLLWAYS};
     use crate::store::DriveStore;
     use crate::timber::script::Silent;
     use crate::timber::{Answer, Ask, OnHost, Question};
@@ -574,6 +611,60 @@ mod tests {
             assert!(leads.each()[0].store().await.is_some());
             assert!(flume.is_called());
             comes("the drive gets its run", async || !runs.drives().is_empty()).await;
+        });
+    }
+
+    /// flume and timber each took the resident's call and say nothing, and a newer
+    /// client asks it to give way: it ends in time, with its line and its lock free.
+    #[test]
+    fn give_way_while_flume_and_timber_say_nothing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (runs, kept) = (failing(&kit), Kept::default());
+            let flume = Flume::of(&kit);
+            flume.is(Mood::Silent);
+            has_work(&hosting(&kit, &runs, &kept).await, "local").await;
+            lists(&kit, &["local"]);
+            let mut timber = Silent::new();
+            let (stores, of_timber) = (super::drive::tests::stores(&kit), timber.state());
+            let silent = move |drive: &DriveId, halt: &weir_bounded::Halt| {
+                stores(drive, halt).by_timber(Arc::new(StillAsked {
+                    timber: OnHost::socket_alone(Some(&of_timber), halt),
+                    until: weir_bounded::Halt::default(),
+                    halt: halt.clone(),
+                }))
+            };
+            // A short path, which a socket needs.
+            let state = tempfile::tempdir().unwrap();
+            let host = Host {
+                state: state.path().to_path_buf(),
+                configuration: config(&kit),
+                stores: Arc::new(silent),
+                new_work: Arc::new(|_| NewWork::Starts),
+                program: PathBuf::from("rollway"),
+                version: Some("1.0.0".to_owned()),
+                managed: false,
+                build: Build {
+                    tree: BUILT.0,
+                    built_by: BUILT.1,
+                },
+                flume: flume.socket(),
+            };
+            tokio::time::resume();
+            let log = kept.clone();
+            let log = move || -> Box<dyn Write + Send> { Box::new(log.clone()) };
+            let runs = kit.tasks().spawn(|_| host.until(pending(), log));
+            comes("flume is called", async || flume.is_called()).await;
+            comes("timber is called", async || timber.is_called()).await;
+
+            let mut talk = Talk::to(&led::socket(state.path())).await;
+            let start = std::time::Instant::now();
+            let ask = json!({"ask": "give_way", "version": "1.1.0", "managed": false});
+            let answer = talk.ask(ask).await;
+            assert_eq!(answer, json!({"gives_way": {"managed": false}}));
+            assert_eq!(runs.await.unwrap(), Ok(()));
+            assert!(start.elapsed() < STOP_WITHIN, "{:?}", start.elapsed());
+            assert_eq!(kept.lines().pop().unwrap(), "ends: 1.1.0 takes over");
+            assert!(!lock::is_running(state.path()));
         });
     }
 

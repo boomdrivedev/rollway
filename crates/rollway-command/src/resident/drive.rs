@@ -816,7 +816,10 @@ pub(crate) mod tests {
             protocol: led::PROTOCOL,
         };
         let serving = Serving::new(about, kit.tasks());
-        let serving = serving.asks(crate::resident::asks::Asked(leads.clone()));
+        let serving = serving.asks(crate::resident::asks::Asked {
+            leads: leads.clone(),
+            own: crate::resident::ending::Own::none(),
+        });
         // A short path, which a socket needs.
         let folder = tempfile::tempdir().unwrap();
         serving.listen(&led::socket(folder.path())).await.unwrap();

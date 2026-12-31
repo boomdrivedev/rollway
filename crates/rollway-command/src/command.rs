@@ -879,6 +879,7 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
             }
         }),
         version: version::installed(&program).map(|version| version.to_string()),
+        managed: false,
         build,
         program,
         flume: Arc::new(|| {
