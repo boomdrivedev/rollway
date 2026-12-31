@@ -53,7 +53,9 @@ use std::time::Duration;
 
 use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, BoltPlace, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{
+    held_back, waits_for_approval, BoltPlace, BoltStage, Due, NewWork, Unit, UnitState,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -77,6 +79,7 @@ use super::{
 use crate::background::{Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
+use crate::new_work;
 use crate::pages;
 use crate::sheet::title_of;
 use crate::store::drive_store::Reading;
@@ -90,9 +93,10 @@ const LATE: Duration = Duration::from_secs(10);
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
 
-/// How long after a pass the next one is made where an amendment waits, or a unit
-/// waits for Boom: what they wait for, such as an accept in Boom or an answer of it,
-/// is in no store that a look reads.
+/// How long after a pass the next one is made where an amendment waits, a unit
+/// waits for Boom, or the drive is joining a cloud: what they wait for, such as an
+/// accept in Boom, an answer of it or the end of the join, is in no store that a look
+/// reads.
 const AGAIN: Duration = Duration::from_secs(60);
 
 /// That flume is slow while nothing waits for it.
@@ -1672,7 +1676,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         let is_unanswered = has_unanswered_launch(&made);
         let has_waiting = is_unanswered
             || amendments.any(|each| each.answer == Became::Waits)
-            || made.plan.waits_for_boom();
+            || made.plan.waits_for_boom()
+            || made.plan.new_work != NewWork::Starts;
         let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, host);
@@ -2379,7 +2384,8 @@ pub(super) fn changed(host: &Host, unit: &Followed, told: &mut Told, place: &Pla
 }
 
 /// The answer once nothing of the plan runs: that nothing is left, or,
-/// refused, each unit that is and why it does not run.
+/// refused, each unit that is and why it does not run. Where only the drive's join to a
+/// cloud holds them back, no person is to do anything, and the words say that.
 fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let standing = &made.plan.standing;
     let ended = made.pass.unrecorded.iter();
@@ -2390,6 +2396,8 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let back = back::units(host, standing).into_iter();
     let back = back.chain(back::bolts(host, standing));
     left.splice(0..0, back.map(|(_, change)| left_of(&change)));
+    let for_the_join = wait_for_the_join(made);
+    let mut held = Vec::new();
     // A started unit whose launch flume does not have waits as a queued one
     // does, since only its launch makes a place.
     let is_unlaunched = |unit: &Unit| {
@@ -2423,6 +2431,13 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 format!("it waits for {}", waits.join(", "))
             }
         };
+        if let Some(is_itself) = for_the_join.get(&unit.id) {
+            held.push(if *is_itself {
+                unit.name.clone()
+            } else {
+                format!("{}: {why}", unit.name)
+            });
+        }
         left.push(format!("{}: {why}", unit.name));
     }
     let mut of_bolt = |change: &Change| left.push(left_of(change));
@@ -2442,6 +2457,19 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let waits = waiting.any(|proposal| proposal.waits());
         return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
+    let now = host.now();
+    if let Some(why) = new_work::held(&made.plan.new_work, now).filter(|_| held.len() == left.len())
+    {
+        let once = match made.plan.new_work {
+            NewWork::Unknown { .. } => "that is known",
+            _ => "the join is given up",
+        };
+        return Err(Refused::Words(format!(
+            "{why}, so this waits:\n  {}\nonce {once}, {}",
+            held.join("\n  "),
+            goes_on(host, "go on with: ")
+        )));
+    }
     Err(Refused::Words(format!(
         "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, {}",
         left.join("\n  "),
@@ -2449,11 +2477,47 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     )))
 }
 
+/// Each unit of the pass `made` that only the drive's join to a cloud holds back, by its
+/// id: with true one that would have its turn, and with false one that waits for nothing
+/// but units that wait so.
+fn wait_for_the_join(made: &Made) -> BTreeMap<String, bool> {
+    let standing = &made.plan.standing;
+    let held = held_back(standing).into_iter();
+    let mut wait: BTreeMap<String, bool> = held.map(|unit| (unit.id.clone(), true)).collect();
+    let is_open = |unit: &Unit| {
+        let bolt = unit.bolt.as_deref();
+        let bolt = bolt.and_then(|bolt| standing.plan.bolt(bolt));
+        bolt.is_none_or(|bolt| bolt.is_open() && !bolt.came_back)
+    };
+    loop {
+        let units = standing.plan.units.iter().filter(|unit| {
+            let mut left = unit.waits.iter().filter(|id| {
+                let waited = standing.plan.unit(id);
+                waited.is_none_or(|waited| !standing.plan.base_holds(unit, waited))
+            });
+            unit.state == UnitState::Queued
+                && !wait.contains_key(&unit.id)
+                && is_open(unit)
+                && !standing.waits_for_planning(unit)
+                && standing.not_known(unit).is_empty()
+                && unit.waits.iter().any(|id| wait.contains_key(id))
+                && left.all(|id| wait.contains_key(id))
+        });
+        let more: Vec<String> = units.map(|unit| unit.id.clone()).collect();
+        if more.is_empty() {
+            return wait;
+        }
+        wait.extend(more.into_iter().map(|id| (id, false)));
+    }
+}
+
 /// Whether each thing that the follow of the pass `made` left waits for an event of
 /// Rollway's store alone: a unit or a bolt that came back, a unit that waits for
 /// planning, one whose bolt landed without it, a manual bolt that waits for an
 /// approval, and each unit that waits for one of these. What waits for an answer of
-/// flume or of Boom, or whose end is not recorded, can go on without one.
+/// flume or of Boom, or whose end is not recorded, can go on without one. A unit that
+/// the drive's join to a cloud holds back counts as one that waits for the store, since
+/// the run's end says too that new work was held back.
 fn waits_for_the_store(made: &Made, bolts: &Bolts) -> bool {
     let (standing, pass) = (&made.plan.standing, &made.pass);
     let is_open = |change: &Change| {
@@ -2468,9 +2532,11 @@ fn waits_for_the_store(made: &Made, bolts: &Bolts) -> bool {
         || pass.bolts.iter().any(|(_, _, change)| is_open(change))
         || !made.plan.due(&made.places).is_empty();
     let units = || standing.plan.units.iter();
+    let held = held_back(standing);
     let is_refused = |unit: &Unit| {
         let mut refused = pass.not_started.iter();
         !standing.waits_for_planning(unit)
+            && !held.iter().any(|each| each.id == unit.id)
             && refused.any(|(each, why)| each.unit == unit.id && why != LANDED)
     };
     let can_go_on = |place: &BoltPlace| {
@@ -3607,7 +3673,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use rollway_rules::act::WorkType;
-    use rollway_rules::launch_id;
+    use rollway_rules::{launch_id, NewWork};
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
@@ -5421,6 +5487,130 @@ mod tests {
             Err(Refused::Words(words)) => words,
             outcome => panic!("{outcome:?}"),
         }
+    }
+
+    /// The unit `tidy` at work, launched while new work might start, and `later`, which
+    /// is approved since; and what the drive then says of new work, which a test can
+    /// change.
+    async fn one_at_work(host: &mut Host, world: &World, then: NewWork) -> Arc<Mutex<NewWork>> {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[works(1)]);
+        run::run(host, None).await.unwrap();
+        approved(host, id(0xa2), &[], &[no_bolt(&id(0xc2), "later")]).await;
+        support::new_work(host, then)
+    }
+
+    #[test]
+    fn joining_takes_a_bolt_at_work_to_its_landing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[works(1), works(1), Step::Lands(A)]);
+            world.goes(
+                "bolt--the-bolt",
+                &[queued("1", json!("under_test")), Step::Lands(C)],
+            );
+            run::run(&mut host, None).await.unwrap();
+            support::new_work(&mut host, support::joining());
+            let (said, outcome) = followed(&mut host).await;
+            assert!(
+                said.contains("landed    first  on the bolt, aaaaaaa\n"),
+                "{said}"
+            );
+            assert!(said.contains("Sluice is asked to merge it"), "{said}");
+            assert!(said.ends_with("on main, ccccccc\n"), "{said}");
+            done(outcome);
+        });
+    }
+
+    /// While a unit is at work, a follow asks again each minute, and it starts what
+    /// waited within a minute of the end of the join, or of the answer that was not
+    /// known, with nothing written to the store.
+    #[test]
+    fn joining_that_is_given_up_while_a_unit_runs() {
+        for held in [support::joining(), support::not_known()] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                let says = one_at_work(&mut host, &world, held).await;
+                let seen = world.clone();
+                let ends = async move {
+                    tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+                    assert_eq!(seen.launched(), ["chore--tidy"]);
+                    *says.lock().unwrap() = NewWork::Starts;
+                    // A minute, and the time to the next look.
+                    tokio::time::sleep(AGAIN + LATE).await;
+                    assert_eq!(seen.launched(), ["chore--tidy", "chore--later"]);
+                    seen.goes("chore--tidy", &[Step::Lands(A)]);
+                    seen.goes("chore--later", &[Step::Lands(B)]);
+                };
+                let ((said, outcome), ()) = tokio::join!(followed(&mut host), ends);
+                assert_eq!(said.matches("not started").count(), 1, "{said}");
+                done(outcome);
+            });
+        }
+    }
+
+    /// Only the join is left: the follow names it with its time, and the unit that
+    /// waits for it with the one that waits for that unit, and asks nothing of a person
+    /// but the command that starts a run once the join is given up.
+    #[test]
+    fn joining_alone_is_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            let bolt = id(0xb1);
+            let units = [
+                unit(&id(0xc3), Some(&bolt), "first", &[]),
+                unit(&id(0xc4), Some(&bolt), "second", &[&id(0xc3)]),
+            ];
+            approved(&host, id(0xa3), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let (_, outcome) = followed(&mut host).await;
+            assert_eq!(crate::commands::printed(&outcome, false).exit, 1);
+            assert_eq!(
+                left(outcome),
+                "this drive is joining a cloud since 8:15 AM UTC, so this waits:\n  \
+                 later\n  first\n  second: it waits for first\n\
+                 once the join is given up, go on with: rollway run --follow"
+            );
+            assert_eq!(world.launched(), ["chore--tidy"]);
+        });
+    }
+
+    #[test]
+    fn joining_that_is_not_known_is_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::not_known()).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            assert_eq!(
+                left(followed(&mut host).await.1),
+                "it is not known whether this drive is joining a cloud: host.toml does not read, \
+                 so this waits:\n  later\n\
+                 once that is known, go on with: rollway run --follow"
+            );
+        });
+    }
+
+    /// What waits for a person is left too, so the words of any other end stand, with
+    /// the held unit among what is left.
+    #[test]
+    fn joining_beside_a_unit_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            world.goes("chore--tidy", &[works(1), Step::Drops]);
+            let words = left(followed(&mut host).await.1);
+            assert!(
+                words.starts_with("only a person can take the plan further"),
+                "{words}"
+            );
+            assert!(words.contains("rollway retry tidy"), "{words}");
+            assert!(
+                words.contains("later: waits for this drive to join a cloud"),
+                "{words}"
+            );
+        });
     }
 
     /// What the file of the last run says of its end, which is the store as it
