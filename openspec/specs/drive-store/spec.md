@@ -449,7 +449,7 @@ Rollway SHALL give a head as `store_head` on timber's socket where the process s
 
 ### Requirement: A head that timber did not take is told once
 
-Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL say it, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where a head in the ledger covers each signed act by then, where nobody signed what no head covers, or where the drive counts by an account's ledger.
+Any other refusal, an answer that does not read, no timber and one that is too old SHALL be kept with why. The next command that prints text to a terminal SHALL tell the person, and none after it SHALL say the same words again until timber took a head. It SHALL say nothing where a head in the ledger covers each signed act by then, where nobody signed what no head covers, or where the drive counts by an account's ledger.
 
 #### Scenario: An answer that went astray
 
@@ -468,7 +468,7 @@ Any other refusal, an answer that does not read, no timber and one that is too o
 
 ### Requirement: An act that is not for good yet says so
 
-Where an act that a member signed counts by the computer's own ledger and no head in the ledger covers it, `rollway show` of its proposal or of a unit that it is about, and `rollway status`, SHALL say in their first lines that it counts and is not for good yet (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation@efe950d61624`), and their JSON SHALL hold `not_for_good` with `why`, the reason that timber gave last, or null. The lines SHALL hold that reason too.
+Where a member's signed act counts by the computer's own ledger and no head in the ledger covers it, `rollway show` of its proposal or of a unit that it is about, and `rollway status`, SHALL say in their first lines that it counts and is not for good yet (`an-act-counts-for-good-once-its-head-is-in-the-ledger-before-any-revocation@efe950d61624`), and their JSON SHALL hold `not_for_good` with `why`, timber's last reason, or null. The lines SHALL hold it too. The next requirement is an exception.
 
 #### Scenario: A yes before its head
 
@@ -479,6 +479,34 @@ Where an act that a member signed counts by the computer's own ledger and no hea
 
 - **WHEN** no head covers an event that nobody signed, and one covers each signed act
 - **THEN** `rollway status` says nothing of it, and its JSON holds no `not_for_good`
+
+### Requirement: A computer with no key of its own is said in one line
+
+Where timber did not take the last head as this computer has no key of its own in the ledger, the lines on an act that is not for good yet, and the notice of a terminal, SHALL be "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet." and, on a line of its own, `timber init --key <file>`. They SHALL hold none of timber's words, which `why` keeps whole. Words that Rollway does not know SHALL be no such case.
+
+#### Scenario: A host's key that the ledger does not know
+
+- **WHEN** a member approves a proposal of the drive `local`, timber refuses the head as "the host's key SHA256:abc stands for no machine of the domain", and the member runs `rollway status`
+- **THEN** its first line says that what they signed counts and that the computer has no key of its own yet, `timber init --key <file>` stands below it, and `not_for_good.why` in its JSON holds timber's sentence whole
+
+#### Scenario: A signer with no key
+
+- **WHEN** timber refuses the head as "the host's signer has no key to sign it"
+- **THEN** `rollway show` of the proposal says the same line and command
+
+#### Scenario: A refusal in other words
+
+- **WHEN** timber does not take the head, as "it is busy"
+- **THEN** `rollway status` says that the act is not for good yet, with that reason
+
+### Requirement: The status takes the place of a terminal's notice
+
+In front of `rollway status` a terminal SHALL say no notice of a head that timber did not take, since the status says it in its first lines. The notice SHALL then count as told.
+
+#### Scenario: The status, and then another command
+
+- **WHEN** timber did not take the head of a signed act, and the person runs `rollway status` in a terminal and then `rollway plan`
+- **THEN** the status says it once, and no notice stands in front of either
 
 ### Requirement: An act in another store than the ledger's says what it waits for
 

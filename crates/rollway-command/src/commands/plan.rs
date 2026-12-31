@@ -486,11 +486,12 @@ mod tests {
     use crate::background::Lines;
     use crate::commands::follow::world::{works, Step, World, FIX};
     use crate::commands::follow::{Change, Hold, What};
-    use crate::commands::printed;
-    use crate::commands::record::Asks;
+    use crate::commands::record::{Asks, Works};
     use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::show::show;
+    use crate::commands::status::status;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
+    use crate::commands::{moment, printed};
     use crate::resident::note::Note;
 
     /// A member, by their id.
@@ -1404,6 +1405,151 @@ mod tests {
             for lost in ["not recorded", "not read", "does not say"] {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
+        });
+    }
+
+    /// The moment at which a restart cut a stage off, and that stage as flume
+    /// then gives it.
+    const CUT_AT: i64 = 1_798_648_953;
+    const CUT_OFF: Step = Step::CutOff {
+        stage: "main.apply#1/1",
+        since: CUT_AT,
+        by: Some("computer_stopped"),
+    };
+
+    /// A unit whose stage a restart cut off, by `rollway plan` and `rollway
+    /// show`: at work while a follow has flume start it again, whatever that said
+    /// of an earlier question, and else waiting for the person, also beside a
+    /// single pass, which starts nothing again.
+    #[test]
+    fn a_unit_that_a_restart_cut_off() {
+        let said = |change: What, seconds: i64| {
+            let mut said = Change::of(support::ROLLWAY, "tidy", change).with_words("Its words.");
+            let at = time::OffsetDateTime::from_unix_timestamp(CUT_AT + seconds).unwrap();
+            said.shown.at = Some(moment(at));
+            said.answer().record.unwrap().line()
+        };
+        let over = || json!({"done": false, "next": []});
+        for (case, is_held, line, is_slow, goes_on) in [
+            ("a follow that said nothing yet", true, None, false, true),
+            ("no run", false, None, false, false),
+            ("a single pass", true, Some(over()), false, false),
+            (
+                "a follow that left it to the person",
+                true,
+                Some(said(What::Waits, 60)),
+                false,
+                false,
+            ),
+            (
+                "a follow that said an earlier wait",
+                true,
+                Some(said(What::Waits, -60)),
+                false,
+                true,
+            ),
+            (
+                "flume's line alone, after what the follow said",
+                true,
+                Some(said(What::GoesOn, 2)),
+                true,
+                true,
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let world = World::default();
+                host.run = Box::new(world.clone());
+                let tidy = id(0xc1);
+                support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy")]).await;
+                let started = json!({
+                    "unit": tidy, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
+                });
+                support::write(&host, "v1.UnitStarted", started).await;
+                world.goes("chore--tidy", &[CUT_OFF]);
+                let folder = host.store.run().unwrap();
+                let lock = folder.take().await.unwrap().unwrap();
+                let lock = is_held.then_some(lock);
+                let mut lines = Lines::of(&folder);
+                lines.opens(&Works::default());
+                if let Some(line) = line {
+                    lines.write(&line);
+                }
+                if is_slow {
+                    world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
+                }
+
+                let answer = plan(&mut host, false).await.unwrap();
+                let text = answer.text();
+                let asks = &answer.json["repositories"][0]["no_bolt"][0]["asks"];
+                let shown = show(&mut host, Some("tidy"), false).await.unwrap();
+                let shown_text = shown.text();
+                let stops = "An agent does not go on rollway show tidy";
+                let retry = "flume retry chore--tidy --stage main.apply#1/1";
+                assert_eq!(text.contains(stops), !goes_on, "{case}: {text}");
+                assert_eq!(shown_text.contains(retry), !goes_on, "{case}: {shown_text}");
+                assert_eq!(shown.json["unit"]["asks"], *asks, "{case}");
+                if goes_on {
+                    assert!(text.contains("tidy at work"), "{case}: {text}");
+                    assert_eq!(*asks, json!([]), "{case}");
+                } else {
+                    let command = asks[0]["command"].as_str().unwrap();
+                    assert!(command.starts_with(retry), "{case}: {command}");
+                }
+                drop(lock);
+            });
+        }
+    }
+
+    /// The live fix of a bolt that was sent back, whose stage a restart cut off
+    /// while a follow is at work: `rollway status` gives nothing that waits, and
+    /// the plan says that an agent mends the bolt.
+    #[test]
+    fn a_fix_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [unit(&first, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let merged = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+            let mended = json!({
+                "submission": {"read": {"found": {"submission": {
+                    "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+                }}}},
+                "fixes": [{"name": "the-bolt-1", "place": FIX, "ended": "live"}],
+            });
+            world.0.lock().unwrap().asked.push("bolt--the-bolt".into());
+            world.goes("bolt--the-bolt", &[Step::Is(mended)]);
+            world.goes(FIX, &[CUT_OFF]);
+            let folder = host.store.run().unwrap();
+            let lock = folder.take().await.unwrap().unwrap();
+            Lines::of(&folder).opens(&Works::default());
+
+            let answer = status(&mut host).await.unwrap();
+            assert_eq!(answer.json["waiting"], json!([]));
+            let text = answer.text();
+            assert!(text.contains("nothing came back"), "{text}");
+            assert!(!text.contains("flume retry"), "{text}");
+            let text = plan(&mut host, false).await.unwrap().text();
+            let line = "The goal of the-bolt came back, and an agent mends it";
+            assert!(text.contains(line), "{text}");
+            assert!(!text.contains("does not go on"), "{text}");
+
+            // With no run at work it waits for the person.
+            drop(lock);
+            let answer = status(&mut host).await.unwrap();
+            let command = answer.json["waiting"][0]["command"].as_str().unwrap();
+            let retry = format!("flume retry {FIX} --stage main.apply#1/1");
+            assert!(command.starts_with(&retry), "{command}");
         });
     }
 

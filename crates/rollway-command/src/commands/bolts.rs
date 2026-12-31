@@ -41,7 +41,9 @@ use weir_bounded::{Halt, TRY_FOR};
 use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
-use super::follow::{changes, flume_command, waits, Change, Followed, Hold, Told, What, SILENT};
+use super::follow::{
+    as_going_on, changes, flume_command, waits, Change, Followed, Hold, Told, What, SILENT,
+};
 use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
@@ -1467,6 +1469,44 @@ impl Unanswered {
         Some(stands)
     }
 
+    /// Whether a follow is at work on the drive. A single pass holds the lock too,
+    /// and has no stage started again.
+    fn is_followed(&self) -> bool {
+        let folder = self.folder.as_ref();
+        folder.is_some_and(|folder| folder.is_held() && folder.is_amid_a_run())
+    }
+
+    /// Whether `place`, that of `unit`, goes on by itself: a stop cut its stage
+    /// off, and the follow at work has flume start that again. It does not once
+    /// that follow said that this very question waits for the person
+    /// (each-wait-names-whom-or-what-it-waits-on).
+    fn goes_on(&mut self, unit: &Followed, place: &Place) -> bool {
+        let Some(question) = place.cut_off() else {
+            return false;
+        };
+        let (repository, name) = (&unit.repository, &unit.name);
+        self.is_followed() && !self.known().waits_since(repository, name, question.since)
+    }
+
+    /// `place`, that of `unit`, as a person reads it: one that goes on by
+    /// itself waits for nobody.
+    fn as_read(&mut self, unit: &Followed, place: Place) -> Place {
+        if self.goes_on(unit, &place) {
+            as_going_on(place)
+        } else {
+            place
+        }
+    }
+
+    /// Whether `unit`, of whose place flume gives the line `line` alone, goes
+    /// on by itself: the follow at work said so last, and the line, which does
+    /// not say what cut a stage off, names no hold and no question since.
+    fn still_goes_on(&mut self, unit: &Followed, line: &flume::Line) -> bool {
+        let is_another = line.is_held() || line.is_question();
+        let (repository, name) = (&unit.repository, &unit.name);
+        !is_another && self.is_followed() && self.known().goes_on(repository, name)
+    }
+
     /// Whether flume was slow with a read.
     pub(super) fn is_any(&self) -> bool {
         self.line || self.status
@@ -1534,7 +1574,8 @@ pub(super) fn drops_place(
 /// The place's one line says whether it can wait for a person. Its whole
 /// status, which gives the words, is asked only then. Where flume does not
 /// give them in time, and the line says that the place waits, the last words
-/// known of it stand, or else the line's own.
+/// known of it stand, or else the line's own. A place whose stage a stop cut
+/// off is at work while a follow has flume start that again.
 fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> Option<Stands> {
     let reads = Some(unit.flume("status", ""));
     if unanswered.line {
@@ -1557,10 +1598,11 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
     if !unanswered.status {
         match flume::status(run, folder, place) {
             Ok(Some(place)) => {
+                let place = unanswered.as_read(unit, place);
                 return Some(Stands {
                     said: waits(unit, &place).into_iter().collect(),
                     ..Stands::of(unit, &place)
-                })
+                });
             }
             Ok(None) => return Some(Stands::default()),
             Err(why) if flume::is_slow(&why) => unanswered.status = true,
@@ -1569,6 +1611,9 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
     }
     if !line.waits() {
         return None;
+    }
+    if unanswered.still_goes_on(unit, &line) {
+        return Some(Stands::default());
     }
     let last = unanswered.last(&unit.repository, &unit.name, reads.clone());
     let last = last.filter(|last| last.hold.is_some() == line.is_held());
@@ -1640,6 +1685,7 @@ pub(super) fn merge_stands(
             return Some(Stands::unsaid(change));
         }
     };
+    let place = unanswered.as_read(&unit, place);
     let mut stands = Stands::of(&unit, &place);
     stands.said = changes(&mut Told::default(), &unit, &place, &[], (host.clock)());
     for fix in place.fixes.iter().filter(|fix| fix.ended == "live") {

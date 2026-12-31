@@ -161,6 +161,7 @@ impl Change {
             What::Stage | What::Wrote | What::Tasks | What::Done => {
                 self.stage.as_deref().unwrap_or("works")
             }
+            What::GoesOn => "goes on",
             What::MergeRequested => "merging",
             What::MergeCanceled => "taken back",
             What::UnderTest => "checks",
@@ -423,6 +424,7 @@ impl Change {
                 };
                 (State::Done, landed.trim_end().to_owned())
             }
+            (What::GoesOn, None) => (State::AtWork, behind(self.word(), &self.told())),
             (What::Amended, None) => (State::Done, behind(self.word(), &self.told())),
             (What::AmendmentWaits, None) => (State::Next, behind(self.word(), &self.told())),
             (_, None) => (State::Failed, behind(self.word(), &self.told())),

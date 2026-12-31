@@ -358,10 +358,15 @@ what you sign and by one head a day at most of the rest. So a change of
 events that nobody signed, since the last head, leaves no trace in the
 ledger. `rollway show` and `rollway status` say where an act that you
 signed is not for good yet, and why where timber did not take the last
-head, and with `--json` `not_for_good` holds `why`. A terminal says once
-why timber did not take the head of what you signed. A store that was begun anew or put back from an earlier
-backup is another one to the ledger, and no new act in it counts for
-good until the store that the ledger knows is back from a later backup.
+head, and with `--json` `not_for_good` holds `why`. Where the reason is
+that this computer has no key of its own yet, they say so in one line,
+with `timber init --key <file>` below it, and `why` alone holds timber's
+words. A terminal says once, in front of a command, that timber did not
+take the head of what you signed; `rollway status` says it in its own
+first lines instead. A store that was begun anew or put back from an
+earlier backup is another one to the ledger, and no new act in it counts
+for good until the store that the ledger knows is back from a later
+backup.
 
 On a drive with the cloud, a command that signs with a key that the
 account's ledger holds for no member is refused before the touch, with
@@ -495,14 +500,16 @@ host.
 ## Working here
 
 ```sh
-sluice exec main                                      # the gate's checks
-sluice exec main -- moon run <project>:test           # one project's tests, by hand
+sluice exec main                                      # main's checks, the tests among them
+sluice exec main -- moon run <project>:test           # one project's tests
 ```
 
-While nobody uses Rollway, a merge checks format, lint, types and specs,
-and the tests run by hand. The gate requires `check-static`,
-`check-openspec`, the program's three archives and the two modules', of a
-bolt as of main. The modules' tasks alone run cases of a test.
+A merge into a bolt checks format, lint, types and specs, and a merge into
+main runs the tests too, so a bolt reaches main only once they passed. The
+gate requires `check-static`, `check-openspec`, the program's three archives
+and the two modules', of a bolt as of main, and `check-fast`, which holds the
+tests, of main alone. In a merge into a bolt the modules' tasks alone run
+cases of a test, so run the tests of what you touched before it.
 `check-openspec` runs plugin-openspec's program of that name over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny

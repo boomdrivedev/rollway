@@ -22,6 +22,11 @@
 //! comes from flume's store, the clone and Rollway's store, so one stopped at
 //! any point and started again starts no unit twice.
 //!
+//! A stage that a restart of the computer or a sign-out cut off waits for no
+//! person: the follow has flume start it again ([`Reads::start_again`]) and says
+//! once that the work goes on. Only where flume keeps refusing that, or the
+//! question stands for 30 minutes, does the place wait for the person, with why.
+//!
 //! One follow of a drive makes passes at a time, under the drive's lock
 //! ([`crate::background`]), whoever started it: a person, the service
 //! manager, or a yes, which starts it in the background. It writes what it
@@ -46,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
+use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
 use rollway_rules::{waits_for_approval, BoltPlace, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
@@ -59,7 +65,7 @@ use super::amendments::Became;
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts, OfMerge};
 use super::idle::Idle;
-use super::places::{Endings, Found, Reads};
+use super::places::{self, Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
 use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
@@ -70,7 +76,7 @@ use super::{
 };
 use crate::background::{Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
+use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
 use crate::sheet::title_of;
 use crate::store::drive_store::Reading;
@@ -372,6 +378,9 @@ pub enum What {
     Tasks,
     /// Its agent delivered its stage.
     Done,
+    /// A restart of the computer or a sign-out cut its stage off, and the run
+    /// has flume start that again by itself.
+    GoesOn,
     /// The merge of a bolt was asked for.
     MergeRequested,
     /// The ask for the merge of a bolt was taken back.
@@ -695,6 +704,9 @@ pub struct Told {
     doing: Option<Doing>,
     queued: Option<(String, Queued)>,
     waits: Option<Change>,
+    /// The stage that a stop cut off of which it was last said that it goes
+    /// on.
+    goes_on: Option<CutOffStage>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
     /// The launch after which it was last said that the unit or the bolt came
@@ -1309,6 +1321,37 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
         drop_command: unit.drop_command.clone().filter(|_| is_of_its_merge),
         ..unit.change(What::Waits).with_words(words)
     }
+}
+
+/// The record that the stage `question` of `unit`, which a stop cut off, goes
+/// on by itself.
+fn goes_on(unit: &Followed, question: &CutOffStage) -> Change {
+    let words = match question.by {
+        CutOff::ComputerStopped => "the computer was restarted while its agent worked",
+        CutOff::UserSignedOut => "you signed out while its agent worked",
+    };
+    Change {
+        stage: Some(stage_name(&question.stage).to_owned()),
+        ..unit.change(What::GoesOn).with_words(words)
+    }
+}
+
+/// `place`, whose stage a stop cut off, as a person reads it while the run has
+/// flume start that stage again: it waits for no person, and no agent works
+/// there.
+pub(super) fn as_going_on(mut place: Place) -> Place {
+    (place.waiting_on, place.agent) = (None, None);
+    place
+}
+
+/// `place`, whose stage a stop cut off, once that stage is left to the person,
+/// with `why` flume did not start it behind the words of its question.
+fn as_left(mut place: Place, why: &str) -> Place {
+    if let Some(waiting) = &mut place.waiting_on {
+        let words = waiting.words.as_deref().unwrap_or(&waiting.why);
+        waiting.words = Some(format!("{words} {why}"));
+    }
+    place
 }
 
 /// Follows the plan of the host's drive to its end, as the drive's one run,
@@ -2249,7 +2292,8 @@ async fn look(
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
 /// changed. It gives the place, with whether nobody asked for its merge, or
 /// none where flume gives no place of it, or none yet. `of` is what the store
-/// holds of the merge of a bolt.
+/// holds of the merge of a bolt. A stage that a stop cut off is asked for
+/// again, and the look waits for no answer to that.
 async fn read(
     host: &Host,
     name: &str,
@@ -2259,6 +2303,7 @@ async fn read(
     reads: &mut Reads,
     looked: &mut Looked,
 ) -> Option<(Place, bool)> {
+    reads.hear(name).await;
     let place = match reads.look(name, unit).await {
         Found::Place { place, is_late } => {
             looked.is_whole &= !is_late;
@@ -2301,8 +2346,23 @@ async fn read(
             return None;
         }
     };
+    let drive = host.store.drive().as_str();
+    let again = reads.start_again(name, unit, drive, &place);
     let shown = as_told((*place).clone(), is_unasked);
+    let shown = match &again {
+        None => shown,
+        Some(places::Again {
+            left: Some(why), ..
+        }) => as_left(shown, why),
+        Some(_) => as_going_on(shown),
+    };
     looked.said.extend(changed(host, unit, told, &shown));
+    if let Some(places::Again { question, .. }) = again {
+        if told.goes_on.as_ref() != Some(&question) {
+            looked.said.push(goes_on(unit, &question));
+            told.goes_on = Some(question);
+        }
+    }
     Some((*place, is_unasked))
 }
 
@@ -2513,10 +2573,28 @@ pub(crate) mod world {
         Fixes(Value),
         /// flume gives no answer to this look in time.
         Slow,
+        /// The session `stage` of the place, which stood as at the look before,
+        /// was lost at the moment `since`, in seconds, because of what `by`
+        /// names, where flume names it. It stands until a retry names the key
+        /// of its question.
+        CutOff {
+            stage: &'static str,
+            since: i64,
+            by: Option<&'static str>,
+        },
         /// Before the merge of a bolt's place is asked for, flume refuses
         /// the look with these words, or gives a place that waits on
         /// nothing.
         Unasked(Option<&'static str>),
+    }
+
+    /// The question of a place whose stage was lost.
+    struct Question {
+        place: String,
+        key: String,
+        stage: &'static str,
+        since: i64,
+        is_answered: bool,
     }
 
     #[derive(Default)]
@@ -2611,6 +2689,21 @@ pub(crate) mod world {
         comes: Option<(usize, Vec<String>)>,
         /// Why flume drops no place, or none where it does.
         pub(crate) keeps: Option<&'static str>,
+        /// How each place stood when its status last came from a step.
+        stood: BTreeMap<String, Value>,
+        /// The question of each lost stage that a look found.
+        questions: Vec<Question>,
+        /// The key of each retry that flume took by the key of a question.
+        pub(in crate::commands) taken: Vec<String>,
+        /// When each such retry was asked for, taken or not.
+        pub(in crate::commands) retried: Vec<Instant>,
+        /// The words in which flume refuses the next such retries, in order.
+        pub(in crate::commands) refuses: Vec<&'static str>,
+        /// How many of the next such retries flume takes with an answer that
+        /// never comes.
+        pub(in crate::commands) unheard: usize,
+        /// How many looks still show a question whose retry flume took.
+        pub(in crate::commands) still_asks: usize,
     }
 
     /// The folder on the host of the places that `flume list` gives.
@@ -2662,6 +2755,17 @@ pub(crate) mod world {
                 Some(place_of(launch))
             });
             names.collect()
+        }
+
+        /// The place and the key that each `flume retry --answers` named, in
+        /// order.
+        pub(in crate::commands) fn answered(&self) -> Vec<(String, String)> {
+            let retries = self.calls("retry").into_iter();
+            let named = retries.filter_map(|call| {
+                let at = call.iter().position(|each| each == "--answers")?;
+                Some((call[1].clone(), call[at + 1].clone()))
+            });
+            named.collect()
         }
 
         /// The calls of `flume <act>`.
@@ -2874,6 +2978,96 @@ pub(crate) mod world {
             self.requests[at].clone()
         }
 
+        /// The status of `place` while its next step is a lost stage whose
+        /// question no retry answered, or none. An answered one is over.
+        fn cut_off(&mut self, place: &str) -> Option<Value> {
+            let steps = self.steps.get_mut(place)?;
+            let Some(&Step::CutOff { stage, since, by }) = steps.first() else {
+                return None;
+            };
+            let key = format!("wait/lost/{stage}/{since}");
+            let mut questions = self.questions.iter();
+            match questions.find(|each| each.place == place && each.key == key) {
+                Some(question) if question.is_answered && self.still_asks == 0 => {
+                    steps.remove(0);
+                    return None;
+                }
+                Some(question) if question.is_answered => self.still_asks -= 1,
+                Some(_) => {}
+                None => self.questions.push(Question {
+                    place: place.to_owned(),
+                    key,
+                    stage,
+                    since,
+                    is_answered: false,
+                }),
+            }
+            let mut status = self.stood.get(place).cloned().unwrap_or(json!({}));
+            let mut stages = status["stages"].as_array().cloned().unwrap_or_default();
+            match stages.iter_mut().find(|each| each["name"] == stage) {
+                Some(lost) => lost["state"] = json!("lost"),
+                None => stages.push(json!({"name": stage, "state": "lost", "starts": 1})),
+            }
+            status["current"] = json!(stage);
+            status["stages"] = json!(stages);
+            status["store_id"] = json!(self.id_now(place));
+            status["waiting_on"] = json!({
+                "act": "retry", "stage": stage, "why": "lost", "since": since,
+                "words": "The computer restarted while the agent was at work.",
+            });
+            if let Some(by) = by {
+                status["waiting_on"]["cut_off_by"] = json!(by);
+            }
+            Some(status)
+        }
+
+        /// The places of flume's store that a question was asked of, each with
+        /// its questions.
+        fn asked_of(&self) -> Vec<Value> {
+            let mut places: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+            for (number, question) in self.questions.iter().enumerate() {
+                let asked_at = OffsetDateTime::from_unix_timestamp(question.since).unwrap();
+                let answer = question.is_answered.then(|| json!({"act": "retry"}));
+                places.entry(&question.place).or_default().push(json!({
+                    "key": question.key,
+                    "id": format!("question-{number}"),
+                    "stage": question.stage,
+                    "asked_at": moment(asked_at),
+                    "answer": answer,
+                }));
+            }
+            let places = places.into_iter();
+            let places = places.map(
+                |(place, questions)| json!({"id": self.id_now(place), "questions": questions}),
+            );
+            places.collect()
+        }
+
+        /// What flume does of the retry of `place` that names the question
+        /// `key`: it takes one.
+        fn takes_answer(&mut self, place: &str, key: &str) -> Result<Value, String> {
+            if !self.refuses.is_empty() {
+                return Err(self.refuses.remove(0).into());
+            }
+            let mut questions = self.questions.iter_mut();
+            let question = questions.find(|each| each.place == place && each.key == key);
+            let question =
+                question.ok_or_else(|| format!("the place {place} holds no question {key}"))?;
+            if question.is_answered {
+                return Err(format!(
+                    "the question {key} of the place {place} was answered and takes no more moves: \
+                     it was retried"
+                ));
+            }
+            question.is_answered = true;
+            self.taken.push(key.to_owned());
+            if self.unheard > 0 {
+                self.unheard -= 1;
+                return Err(STOPPED.into());
+            }
+            Ok(json!({"acted": {"act": "retry"}}))
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
@@ -3032,6 +3226,9 @@ pub(crate) mod world {
                             {"waiting_on": waits, "submission": {"read": "none"}},
                         ]}}));
                     }
+                    if let Some(status) = self.cut_off(&place) {
+                        return Ok(json!({"status": {"places": [status]}}));
+                    }
                     let steps = self.steps.entry(place.clone()).or_default();
                     let step = match steps.len() {
                         0 => Step::Is(json!({})),
@@ -3041,8 +3238,9 @@ pub(crate) mod world {
                     match step {
                         Step::Is(status) => {
                             if let Some(head) = status["head"].as_str() {
-                                self.heads.insert(place, head.to_owned());
+                                self.heads.insert(place.clone(), head.to_owned());
                             }
+                            self.stood.insert(place, status.clone());
                             Ok(json!({"status": {"places": [status]}}))
                         }
                         Step::Fixes(status) => {
@@ -3060,6 +3258,7 @@ pub(crate) mod world {
                         }
                         Step::Slow => Err(STOPPED.into()),
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
+                        Step::CutOff { .. } => unreachable!("its question stands"),
                         Step::Lands(_) | Step::Drops | Step::Done => {
                             let (outcome, commit) = match step {
                                 Step::Lands(commit) => ("landed", Some(commit)),
@@ -3074,6 +3273,9 @@ pub(crate) mod world {
                     }
                 }
                 "retry" => {
+                    if let Some(key) = after("--answers") {
+                        return self.takes_answer(&arguments[1], &key);
+                    }
                     self.submits(&arguments[1]);
                     Ok(json!({"acted": {}}))
                 }
@@ -3081,6 +3283,9 @@ pub(crate) mod world {
                     let mut store = json!({"store": "flume_local", "drive": "local"});
                     if self.merges {
                         store["merge_requests"] = json!(self.requests);
+                    }
+                    if !self.questions.is_empty() {
+                        store["places"] = json!(self.asked_of());
                     }
                     Ok(json!({"stores": [store], "closed": []}))
                 }
@@ -3128,6 +3333,9 @@ pub(crate) mod world {
     thread_local! {
         /// How long after its call the answer to a read of a place comes.
         static LATE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+        /// The same of the retry of a lost stage.
+        static RETRY_LATE: std::cell::Cell<Duration> =
+            const { std::cell::Cell::new(Duration::ZERO) };
     }
 
     /// Each read of a place on this thread's clock answers `late` after its
@@ -3138,6 +3346,16 @@ pub(crate) mod world {
 
     pub(crate) fn late() -> Duration {
         LATE.get()
+    }
+
+    /// Each retry of a lost stage on this thread's clock answers `late` after
+    /// flume took it from now on.
+    pub(in crate::commands) fn retries_after(late: Duration) {
+        RETRY_LATE.set(late);
+    }
+
+    pub(in crate::commands) fn retry_late() -> Duration {
+        RETRY_LATE.get()
     }
 
     /// The id of the place named `place` in flume's store.
@@ -3224,6 +3442,9 @@ pub(crate) mod world {
                 },
                 other => panic!("{other} was asked"),
             };
+            if arguments.iter().any(|each| each == "--answers") {
+                state.retried.push(Instant::now());
+            }
             state.calls.push(arguments);
             let is_stopped = answer.as_ref().is_err_and(|why| why == STOPPED);
             let (code, answer) = answer.map_or_else(refused, |answer| (0, answer));
@@ -3383,14 +3604,15 @@ pub(crate) mod world {
 #[cfg(test)]
 mod tests {
     use std::future::pending;
+    use std::sync::{Arc, Mutex};
 
     use rollway_rules::act::WorkType;
     use rollway_rules::launch_id;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        answers_after, at, begins_anew, between, queued, screen, support_now, terminal, ticks,
-        under_test, withdrawn, words_of, works, Step, World, FIX,
+        answers_after, at, begins_anew, between, queued, retries_after, screen, support_now,
+        terminal, ticks, under_test, withdrawn, words_of, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -3667,6 +3889,439 @@ mod tests {
                  landed    asks  on main, bbbbbbb\n"
             );
             done(outcome);
+        });
+    }
+
+    /// The session of the stage that a restart cuts off, and the moment.
+    const CUT: &str = "main.apply#1/1";
+    const CUT_AT: i64 = 1_798_648_953;
+
+    /// The key of the question of that stage, lost at `since`, as flume makes it.
+    fn key(since: i64) -> String {
+        format!("wait/lost/main.apply#1/1/{since}")
+    }
+
+    /// That stage works in its start number `starts`, on a branch at `head`.
+    fn applies(starts: u32, head: &str) -> Step {
+        Step::Is(at(&[(CUT, "begun", starts, None)], "claude", head))
+    }
+
+    /// A restart of the computer cut that stage off at `since`.
+    fn restarted(since: i64) -> Step {
+        let by = Some("computer_stopped");
+        Step::CutOff {
+            stage: CUT,
+            since,
+            by,
+        }
+    }
+
+    /// `line` as often as `said` holds it.
+    fn count_of(said: &str, line: &str) -> usize {
+        said.lines().filter(|each| each.starts_with(line)).count()
+    }
+
+    /// A stage that a restart cut off before its first commit, and one that a
+    /// sign-out cut off after it: flume is asked once for the retry of each, by
+    /// the key of its question, and the person for nothing.
+    #[test]
+    fn a_stage_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let units = [no_bolt(&id(0xc1), "first"), no_bolt(&id(0xc2), "second")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let before = support::logged(&kit).await.len();
+            world.0.lock().unwrap().branch = vec![(C, "feat: the dough")];
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--first", &steps);
+            let signed_out = Step::CutOff {
+                stage: CUT,
+                since: CUT_AT + 1,
+                by: Some("user_signed_out"),
+            };
+            let steps = [applies(1, C), signed_out, applies(2, C), Step::Lands(B)];
+            world.goes("chore--second", &steps);
+
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follow(&mut host, None, &mut screen).await;
+            let asked = world.answered();
+            let of = |place: &str, since: i64| (place.to_owned(), key(since));
+            assert_eq!(
+                asked,
+                [of("chore--first", CUT_AT), of("chore--second", CUT_AT + 1)],
+                "the retries that were asked for"
+            );
+            assert_eq!(
+                records(&told.lock().unwrap()),
+                "started   first  from main\n\
+                 started   second  from main\n\
+                 apply     first  a Claude writes, with your words\n\
+                 apply     second  a Claude writes, with your words\n\
+                 apply     second  wrote: feat: the dough\n\
+                 goes on   first  the computer was restarted while its agent worked\n\
+                 goes on   second  you signed out while its agent worked\n\
+                 apply     first  a Claude goes on\n\
+                 apply     second  a Claude goes on\n\
+                 landed    first  on main, aaaaaaa\n\
+                 landed    second  on main, bbbbbbb\n"
+            );
+            done(outcome);
+            let logged = support::logged(&kit).await.split_off(before);
+            assert_eq!(
+                logged,
+                [
+                    "v1.WorkAttemptStarted",
+                    "v1.WorkAttemptStarted",
+                    "v1.UnitMerged",
+                    "v1.UnitMerged"
+                ]
+            );
+        });
+    }
+
+    /// flume took a retry and no run read its answer: the follow ended before
+    /// it came, or it never came and flume still shows the question for a
+    /// while. Asked again by the same key, flume starts nothing twice.
+    #[test]
+    fn a_retry_whose_answer_no_run_read() {
+        for is_stopped in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                if is_stopped {
+                    retries_after(Duration::from_secs(240));
+                    let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+                    follow(&mut host, None, &mut screen).await.unwrap();
+                    retries_after(Duration::ZERO);
+                } else {
+                    let mut state = world.0.lock().unwrap();
+                    (state.unheard, state.still_asks) = (1, 8);
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let asked = world.answered();
+                let taken = world.0.lock().unwrap().taken.clone();
+                assert_eq!(taken, [key(CUT_AT)], "the retries that were asked for");
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                assert_eq!(asked.len(), if is_stopped { 1 } else { 2 }, "{asked:?}");
+                let said = records(&told.lock().unwrap());
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                    "{said}"
+                );
+                done(outcome);
+            });
+        }
+    }
+
+    /// A second restart asks a question of its own, however soon it comes, and
+    /// that gets a retry of its own.
+    #[test]
+    fn two_restarts_within_ten_minutes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                restarted(CUT_AT + 600),
+                applies(3, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--tidy", &steps);
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follow(&mut host, None, &mut screen).await;
+            let asked = world.answered().into_iter().map(|(_, key)| key);
+            let asked: Vec<String> = asked.collect();
+            assert_eq!(
+                asked,
+                [key(CUT_AT), key(CUT_AT + 600)],
+                "the retries that were asked for"
+            );
+            let said = records(&told.lock().unwrap());
+            assert_eq!(count_of(&said, "goes on   tidy"), 2, "{said}");
+            assert_eq!(count_of(&said, "waits"), 0, "{said}");
+            assert!(
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                "{said}"
+            );
+            done(outcome);
+        });
+    }
+
+    /// What no restart cut off gets no retry from Rollway, and neither does what
+    /// somebody holds: an agent that asks, one that was lost for no reason that
+    /// flume names or for one that Rollway does not know. A single pass asks for
+    /// no retry of any.
+    #[test]
+    fn what_no_restart_cut_off() {
+        let lost = |by: Option<&'static str>| Step::CutOff {
+            stage: CUT,
+            since: CUT_AT,
+            by,
+        };
+        let asks = json!({
+            "current": CUT,
+            "stages": [{"name": CUT, "state": "stopped", "starts": 1}],
+            "waiting_on": {
+                "act": "retry", "stage": CUT, "why": "answer", "words": "Which color?",
+                "since": CUT_AT,
+            },
+        });
+        let mut held = at(&[(CUT, "begun", 1, None)], "claude", "base");
+        held["holds"] = json!([{
+            "on": "waiting", "by": "example/planner", "words": "Not before Monday.",
+        }]);
+        let retry = "flume retry chore--tidy --stage main.apply#1/1";
+        let clone = "--repository /clones/rollway";
+        let is_lost = format!(
+            "waits     tidy  The computer restarted while the agent was at work.: {retry} {clone}\n"
+        );
+        let cases = [
+            (
+                applies(1, "base"),
+                Step::Is(asks),
+                format!(
+                    "waits     tidy  asks you: \"Which color?\": \
+                     {retry} --words \"<your answer>\" {clone}\n"
+                ),
+            ),
+            (applies(1, "base"), lost(None), is_lost.clone()),
+            (applies(1, "base"), lost(Some("power_lost")), is_lost),
+            (
+                Step::Is(held),
+                restarted(CUT_AT),
+                "held      tidy  by example/planner, until it is started again: Not before Monday. \
+                 before the hold: The computer restarted while the agent was at work.\n"
+                    .to_owned(),
+            ),
+        ];
+        for (before, stops, line) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                world.goes("chore--tidy", &[before, stops]);
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(120)));
+                follow(&mut host, None, &mut screen).await.unwrap();
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    said,
+                    format!(
+                        "started   tidy  from main\n\
+                         apply     tidy  a Claude writes, with your words\n{line}"
+                    )
+                );
+                assert_eq!(world.answered(), [], "{line}");
+            });
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[restarted(CUT_AT)]);
+            for _ in 0..3 {
+                run::run(&mut host, None).await.unwrap();
+                let place = flume::status(&world, "/clones/rollway".as_ref(), "chore--tidy");
+                assert!(place.unwrap().unwrap().waiting_on.is_some());
+            }
+            assert_eq!(world.answered(), []);
+        });
+    }
+
+    /// A restart that cuts off a stage in the place of a bolt whose merge was
+    /// asked for, or the stage of its live fix: flume is asked once for its
+    /// retry, the bolt lands, and the ask for its merge stays what it was.
+    #[test]
+    fn a_bolt_and_a_fix_that_a_restart_cut_off() {
+        for is_fix in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                world.goes("change--first", &[Step::Lands(A)]);
+                let tested = |id: &str| queued(id, json!("under_test"));
+                let (place, merges) = if is_fix {
+                    let live = Step::Is(mended("live", None));
+                    let steps = [
+                        Step::Fixes(mended("live", None)),
+                        live.clone(),
+                        live.clone(),
+                        live.clone(),
+                        live,
+                        Step::Is(mended("landed", Some("unsubmitted"))),
+                        tested("4"),
+                        Step::Lands(C),
+                    ];
+                    world.goes("bolt--the-bolt", &steps);
+                    let steps = [
+                        applies(1, "base"),
+                        restarted(CUT_AT),
+                        applies(2, "base"),
+                        Step::Lands(B),
+                    ];
+                    world.goes(FIX, &steps);
+                    (FIX, 2)
+                } else {
+                    let steps = [tested("1"), restarted(CUT_AT), tested("1"), Step::Lands(C)];
+                    world.goes("bolt--the-bolt", &steps);
+                    ("bolt--the-bolt", 1)
+                };
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    world.answered(),
+                    [(place.to_owned(), key(CUT_AT))],
+                    "{said}"
+                );
+                let line = "goes on   The goal of the-bolt  \
+                            the computer was restarted while its agent worked";
+                assert_eq!(count_of(&said, line), 1, "{said}");
+                assert_eq!(count_of(&said, "goes on"), 1, "{said}");
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
+                    "{said}"
+                );
+                done(outcome);
+                let retries = world.calls("retry").into_iter();
+                let asks = retries.filter(|call| call.contains(&"--submission".to_owned()));
+                assert_eq!(asks.count(), merges, "the asks for the merge");
+            });
+        }
+    }
+
+    /// A retry that flume does not take at once. One refusal is said to nobody.
+    /// After two in a row, or 30 minutes with no answer, the work waits for the
+    /// person, once and with why, and the asks go on by the same key, at least
+    /// 30 seconds apart.
+    #[test]
+    fn a_retry_that_flume_refuses() {
+        const BUSY: &str = "the host opens no terminal now";
+        let waits = |why: &str| {
+            format!(
+                "waits     tidy  The computer restarted while the agent was at work. {why}: \
+                 flume retry chore--tidy --stage main.apply#1/1 --repository /clones/rollway\n"
+            )
+        };
+        let refused = waits(&format!("Flume did not start it again: {BUSY}"));
+        let silent = waits("Flume gave no answer to the retry for 30 minutes");
+        for (refusals, is_silent, wait) in [
+            (1, false, String::new()),
+            (2, false, refused),
+            (0, true, silent),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; refusals];
+                    if is_silent {
+                        state.stops = vec![("retry", 1..usize::MAX)];
+                    }
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(45 * 60)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let goes_on = "started   tidy  from main\n\
+                     apply     tidy  a Claude writes, with your words\n\
+                     goes on   tidy  the computer was restarted while its agent worked\n";
+                let lands = "apply     tidy  a Claude goes on\n\
+                     landed    tidy  on main, aaaaaaa\n";
+                let lands = if is_silent { "" } else { lands };
+                let said = records(&told.lock().unwrap());
+                assert_eq!(said, format!("{goes_on}{wait}{lands}"));
+                let asked = world.answered();
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                let at = world.0.lock().unwrap().retried.clone();
+                if is_silent {
+                    assert!(at.len() > 2, "{at:?}");
+                } else {
+                    assert_eq!(at.len(), refusals + 1);
+                    done(outcome);
+                }
+                let apart = at.windows(2).map(|two| two[1] - two[0]).min();
+                assert!(apart >= Some(Duration::from_secs(30)), "{apart:?}");
+            });
+        }
+    }
+
+    /// A retry that flume answers after four minutes holds back no other unit,
+    /// whose landing is said long before, and no second ask is made meanwhile.
+    /// The live line counts the unit among nothing that asks.
+    #[test]
+    fn a_slow_retry_beside_another_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            ticks(&mut host);
+            let units = [no_bolt(&id(0xc1), "slow"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--slow", &steps);
+            world.goes(
+                "chore--tidy",
+                &[
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    Step::Lands(B),
+                ],
+            );
+            world.0.lock().unwrap().still_asks = 20;
+            let late = Duration::from_secs(240);
+            retries_after(late);
+            let (mut screen, shown) = terminal(pending());
+            let said: Arc<Mutex<Vec<(Instant, String)>>> = Arc::default();
+            let kept = Arc::clone(&said);
+            screen.say = Box::new(move |answer| {
+                let said = (Instant::now(), record(answer));
+                kept.lock().unwrap().push(said);
+            });
+            let outcome = follow(&mut host, None, &mut screen).await;
+            retries_after(Duration::ZERO);
+            done(outcome);
+            drop(screen);
+            let said = said.lock().unwrap();
+            let when = |line: &str| {
+                let mut lines = said.iter().filter(|(_, text)| text.starts_with(line));
+                let at = lines.next().unwrap_or_else(|| panic!("{line}: {said:?}")).0;
+                assert!(lines.next().is_none(), "{line}: {said:?}");
+                at
+            };
+            let retried = world.0.lock().unwrap().retried.clone();
+            assert_eq!(retried.len(), 1, "{retried:?}");
+            assert!(when("landed    tidy") > retried[0]);
+            assert!(when("landed    tidy") < retried[0] + late, "{said:?}");
+            assert!(when("goes on   slow") < retried[0] + late, "{said:?}");
+            when("landed    slow");
+            let shown = shown.lock().unwrap();
+            assert!(!shown.is_empty());
+            let mut lines = shown.iter().flatten();
+            assert!(lines.all(|line| !line.contains("asks you")), "{shown:?}");
         });
     }
 
@@ -5817,6 +6472,16 @@ mod tests {
                 },
                 "code      Bake the rye  done, 1 commit in 3 min 40 s",
                 "  <green>✓</> done, 1 commit in 3 min 40 s",
+            ),
+            (
+                of(What::GoesOn).with_words("the computer was restarted while its agent worked"),
+                "goes on   Bake the rye  the computer was restarted while its agent worked",
+                "  <cyan>▶</> goes on: the computer was restarted while its agent worked",
+            ),
+            (
+                of(What::GoesOn).with_words("you signed out while its agent worked"),
+                "goes on   Bake the rye  you signed out while its agent worked",
+                "  <cyan>▶</> goes on: you signed out while its agent worked",
             ),
             (
                 of(What::MergeRequested),

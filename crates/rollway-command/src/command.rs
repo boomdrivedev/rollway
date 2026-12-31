@@ -598,12 +598,20 @@ fn giving(store: DriveStore) -> DriveStore {
 }
 
 /// Tells the person at `host` once why the ledger lacks a head that covers
-/// what they signed. A program that reads the answer finds it in the JSON.
-async fn tell_not_taken(host: &Host) {
-    if let Some(words) = crate::heads::untold(&host.store).await {
-        let words = Words::new(Weight::Bold, crate::sheet::shown(&words));
-        (host.warn)(&crate::pages::one(words));
+/// what they signed. A program that reads the answer finds it in the JSON. In
+/// front of `rollway status`, `is_status`, it says nothing and counts as told,
+/// since the status says it in its own first lines.
+pub(crate) async fn tell_not_taken(host: &Host, is_status: bool) {
+    let untold = crate::heads::untold(&host.store).await;
+    let Some(line) = untold.filter(|_| !is_status) else {
+        return;
+    };
+    let words = Words::new(Weight::Bold, crate::sheet::shown(&line.words));
+    let mut page = crate::pages::one(words);
+    if let Some(command) = line.command {
+        page.push(crate::pages::command("", command));
     }
+    (host.warn)(&page);
 }
 
 /// The one screen of this process, which prints each page and holds the live
@@ -884,7 +892,7 @@ async fn dispatch(host: &mut Host, terminal: &Terminal, json: bool, command: Com
         host.store = host.store.clone().at_once();
     }
     if !json && std::io::stdout().is_terminal() {
-        tell_not_taken(host).await;
+        tell_not_taken(host, matches!(command, Command::Status)).await;
     }
     let outcome = dispatched(host, terminal, json, command).await;
     commands::as_read(&host.store, outcome)

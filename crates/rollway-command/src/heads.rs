@@ -35,10 +35,11 @@ use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_resident::store::DriveId;
 
+use crate::ledger::Line;
 use crate::store::drive_store::{NotYet, ToGive};
 use crate::store::open::store_id;
 use crate::store::DriveStore;
-use crate::timber::{Give, Taken};
+use crate::timber::{has_no_own_key, Give, Taken};
 
 /// How old the ledger's last head of a store is at most, before a write that
 /// holds no signed act gives another.
@@ -221,21 +222,22 @@ pub async fn give(
 /// events that nobody signed. The store and the ledger say first that an act
 /// waits still, since timber can have taken a head whose answer went astray,
 /// and the drive can count by an account's ledger since.
-pub async fn untold(store: &DriveStore) -> Option<String> {
+pub async fn untold(store: &DriveStore) -> Option<Line> {
     let folder = store.heads().ok()?;
     let last = folder.last()?;
     if folder.is_told(&last.why) {
         return None;
     }
     let not_yet = store.reading(|reading| reading.acts_not_yet(|_| true));
-    let words = match not_yet.await.ok()? {
-        Some(NotYet::Owed) => format!(
+    let line = match not_yet.await.ok()? {
+        Some(NotYet::Owed) if has_no_own_key(&last.why) => Line::no_own_key(),
+        Some(NotYet::Owed) => Line::from(format!(
             "What you sign on this drive counts, and is not for good yet, as timber did not write it into this computer's ledger of keys: {}. Rollway gives it again after its next write.",
             last.why.trim_end_matches('.')
-        ),
-        Some(NotYet::Another) => format!(
+        )),
+        Some(NotYet::Another) => Line::from(format!(
             "What you sign on this drive counts only while your key stands, and is not for good yet: {ANOTHER}."
-        ),
+        )),
         None => {
             // The computer's own ledger that does not read now can lack the
             // head still, and an account's holds none of this computer.
@@ -248,7 +250,7 @@ pub async fn untold(store: &DriveStore) -> Option<String> {
     };
     // One that is not kept is told again, and hides nothing.
     let _ = std::fs::write(folder.told(), &last.why);
-    Some(words)
+    Some(line)
 }
 
 #[cfg(test)]
@@ -261,8 +263,9 @@ mod tests {
     use weir_tree::{chain_of, Document, TreeHash};
 
     use super::*;
+    use crate::command::tell_not_taken;
     use crate::commands::support::{self, id, no_bolt, AT, NOW, ROLLWAY};
-    use crate::commands::{show, status, Host};
+    use crate::commands::{plain_look, show, status, Host};
     use crate::events::Event;
     use crate::ledger::own::{plain, Log};
     use crate::store::drive_store::Gives;
@@ -503,7 +506,9 @@ mod tests {
 
     /// What the next command in a terminal tells the person.
     async fn tells(kit: &Kit, timber: &Timber) -> Option<String> {
-        untold(&store(kit, timber)).await
+        let line = untold(&store(kit, timber)).await?;
+        assert_eq!(line.command, None);
+        Some(line.words)
     }
 
     /// Why timber did not take a head is told once, however often it says the
@@ -916,5 +921,87 @@ mod tests {
             let given = status::status(&mut host(&kit, &timber)).await.unwrap();
             assert!(!says(&given.text()), "{}", given.text());
         });
+    }
+
+    /// timber's real words on a head where the computer has no key of its own:
+    /// the ledger lacks the key that it has, or there is none to sign with.
+    const NO_KEY: [&str; 2] = [
+        "the head of rollway_local is not in the ledger: the host's key SHA256:abc stands for no machine of the domain; an owner adds it with timber init --key <owner key>",
+        "the head of rollway_local is not in the ledger: the host's signer has no key to sign it: the signer (host key) holds no identity deneb: no key of this computer's own; an owner makes it and adds it with timber init --key <owner key>",
+    ];
+
+    /// Where the computer has no key of its own, the status, the proposal and
+    /// its unit say in one line that the yes counts and what the missing key
+    /// means, with the command below it. timber's words are in the JSON alone.
+    #[test]
+    fn a_yes_on_a_computer_with_no_key_of_its_own() {
+        for why in NO_KEY {
+            kit::run(Setup::default(), |kit| async move {
+                let timber = Timber::new();
+                says_yes(&kit, &timber, 1).await;
+                timber.says(Taken::Refused {
+                    why: why.to_owned(),
+                    last: None,
+                });
+                gives(&kit, &timber).await;
+                let mut host = host(&kit, &timber);
+                let status = status::status(&mut host).await.unwrap();
+                let proposal = show::show(&mut host, Some(&id(0xa1)), false).await;
+                let unit = show::show(&mut host, Some(&id(0xc1)), false).await;
+                for said in [status, proposal.unwrap(), unit.unwrap()] {
+                    let text = said.pages[0].render(&plain_look());
+                    let (words, command) = text.trim_end().rsplit_once('\n').unwrap();
+                    let line = "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet.";
+                    assert!(support::flat(words).ends_with(line), "{text}");
+                    assert_eq!(command.trim(), "timber init --key <file>", "{text}");
+                    let text = said.text();
+                    for timbers in ["SHA256", "the host's", "owner key", "not for good"] {
+                        assert!(!text.contains(timbers), "{text}");
+                    }
+                    assert_eq!(said.json["not_for_good"], json!({"why": why}));
+                }
+            });
+        }
+    }
+
+    /// What a terminal says in front of a command, by whether that is the
+    /// status.
+    async fn warned(kit: &Kit, timber: &Timber, is_status: bool) -> String {
+        let said = Arc::new(Mutex::new(String::new()));
+        let mut host = host(kit, timber);
+        let hears = Arc::clone(&said);
+        host.warn = Box::new(move |page| {
+            hears.lock().unwrap().push_str(&page.render(&plain_look()));
+        });
+        tell_not_taken(&host, is_status).await;
+        let said = said.lock().unwrap().clone();
+        said
+    }
+
+    /// The notice of a terminal says the same line and command, once. In front
+    /// of the status, which says it itself, it is left out and counts as told.
+    #[test]
+    fn the_notice_of_a_computer_with_no_key_of_its_own() {
+        for is_status in [false, true] {
+            kit::run(Setup::default(), |kit| async move {
+                let timber = Timber::new();
+                says_yes(&kit, &timber, 1).await;
+                timber.says(Taken::Refused {
+                    why: NO_KEY[0].to_owned(),
+                    last: None,
+                });
+                gives(&kit, &timber).await;
+                let said = warned(&kit, &timber, is_status).await;
+                let line = Line::no_own_key();
+                if is_status {
+                    assert_eq!(said, "");
+                } else {
+                    let (words, command) = said.trim_end().rsplit_once('\n').unwrap();
+                    assert_eq!(support::flat(words), line.words);
+                    assert_eq!(Some(command.trim()), line.command);
+                }
+                assert_eq!(warned(&kit, &timber, false).await, "");
+            });
+        }
     }
 }
