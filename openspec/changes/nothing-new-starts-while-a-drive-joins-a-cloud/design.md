@@ -33,7 +33,7 @@ flowchart LR
 
 **Goals:** one rule decides what the join holds back, for the resident and for a run by hand. Work that has started always reaches its landing. A join that ends needs nothing of Rollway.
 
-**Non-Goals:** the mark, the command that begins or gives up a join, and Weir's pin with the seam's suite, which the unit `rollway-asks-weir-whether-a-drive-is-joining` holds. A drive with the cloud: its broker starts its work, and nothing here is asked there.
+**Non-Goals:** the mark, the command that begins or gives up a join, and Weir's pin with the seam's suite. The unit `a-drives-owner-begins-its-join-to-a-cloud-and-can-give-it-up` of `boomdrivedev/boomdrive` holds the command, and `rollway-asks-weir-whether-a-drive-is-joining` the pin and the suite. A drive with the cloud: its broker starts its work, and nothing here is asked there.
 
 ## Decisions
 

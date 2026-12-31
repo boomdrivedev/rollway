@@ -49,14 +49,12 @@ None.
 | Part | What stays meanwhile | Who holds it |
 |---|---|---|
 | The mark on the drive in the computer's own `host.toml`, the functions that write it and take it out, and Weir's answer | Nothing marks a drive | Weir's change `a-computer-knows-that-a-drive-is-joining-a-cloud`, built on its branch at 3dfd20a and not landed on 2026-12-31 |
-| The body of `answer` in `crates/rollway-command/src/new_work.rs`, which asks Weir, with the pin of that Weir and the seam's suite | It says that new work may start | The unit `rollway-asks-weir-whether-a-drive-is-joining`, in the proposal `01a2ca9e61786f6959ef3f892735fb10` of the drive `local` |
-| The command that begins a join and gives it up | No drive joins | No unit. By the answer to this unit's question nobody has it, and no accepted claim names it |
+| The body of `answer` in `crates/rollway-command/src/new_work.rs`, which asks Weir, with the pin of that Weir and the seam's suite | It says that new work may start | The unit `rollway-asks-weir-whether-a-drive-is-joining` of `boomdrivedev/rollway`, planned in Boomdrive Later, by the answer of Boomdrive's planner on 2026-12-31. It is proposed in the drive `local` once Weir's change and this one are on `main` |
+| The command that begins a join and gives it up | No drive joins | The unit `a-drives-owner-begins-its-join-to-a-cloud-and-can-give-it-up` of `boomdrivedev/boomdrive`, planned and not yet built, by the answer of that repository's planner on 2026-12-31 |
 
-Only the second part is Rollway's own part of `rollway-has-a-resident-rollway-host@809eca224870`. Until it lands, nobody reads point 3 as done. The rule holds for it once the plan has the unit, by a member's yes to that proposal. No agent gives that yes, and this change lands after it.
+Only the second part is Rollway's own part of `rollway-has-a-resident-rollway-host@809eca224870`. Until it lands, nobody reads point 3 as done. Nothing of this bolt waits for it.
 
-The unit is in the bolt of this change, since a unit waits only for units of its own bolt or for work that has landed. So the bolt reaches `main` after it, and it needs Weir's change on Weir's `main` first, unless the member moves it on the sheet.
-
-The third part is not Rollway's: the join is the drive's, for every tool. Whoever holds it is named here before this change lands, or a person's word that it is left out.
+The third part is not Rollway's: the join is the drive's, for every tool. Its command writes the mark through Weir.
 
 ## Impact
 
