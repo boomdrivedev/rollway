@@ -502,6 +502,28 @@ fn run_for(
     run
 }
 
+/// The program `program` as the run of `drive` that the resident `rollway host`
+/// starts as its child, in the run's folder `folder`. It leaves out the same
+/// variables of this process, `variables`, as [`run_for`] does, and its places
+/// belong to the drive too. The child call that starts it sets what its output
+/// goes to, and names the resident as its owner.
+pub fn run_for_host(
+    program: &Path,
+    drive: &DriveId,
+    folder: &Folder,
+    variables: impl Iterator<Item = OsString>,
+) -> Command {
+    let mut run = apart(program, drive, folder.path(), variables);
+    run.args([
+        "run",
+        "--follow",
+        "--recipient",
+        drive.as_str(),
+        "--for-host",
+    ]);
+    run
+}
+
 /// The program `program` on `drive`, to run in `folder` apart from the command
 /// that starts it, as [`run_for`] says; the caller gives its command.
 fn apart(
@@ -567,7 +589,9 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::commands::follow::What;
+    use crate::commands::follow::world::{self, World};
+    use crate::commands::follow::{follow_for_host, What};
+    use crate::commands::support;
     use crate::drive::local;
 
     fn folder(kit: &Kit) -> Folder {
@@ -693,6 +717,62 @@ mod tests {
         let mut removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
         removed.sort_unstable();
         assert_eq!(variables, removed);
+    }
+
+    /// The run that the resident starts: its arguments, its folder, and that it
+    /// takes neither the variables of a window nor the owner.
+    #[test]
+    fn the_program_for_the_host() {
+        let folder = Folder::of(Path::new("/state/rollway"), &local());
+        let window = ["FLUME_PLACE", "FLUME_RECIPIENT", "HERDR_PANE_ID", "TMUX"];
+        let names = window.iter().chain(&["HOME", "PATH"]).map(OsString::from);
+        let run = run_for_host(Path::new("/bin/rollway"), &local(), &folder, names);
+        assert_eq!(run.get_program(), "/bin/rollway");
+        let arguments: Vec<_> = run.get_args().collect();
+        let expected = [
+            "--drive",
+            "local",
+            "run",
+            "--follow",
+            "--recipient",
+            "local",
+            "--for-host",
+        ];
+        assert_eq!(arguments, expected);
+        let runs = Path::new("/state/rollway/runs/rollway_local");
+        assert_eq!(run.get_current_dir(), Some(runs));
+        let variables: Vec<_> = run.get_envs().collect();
+        let removed = window.iter().chain(&["WEIR_RESIDENT_OWNER"]);
+        let removed: Vec<_> = removed.map(|name| (name.as_ref(), None)).collect();
+        assert_eq!(variables, removed);
+    }
+
+    /// A run for the host tries a lock that is held for a second, and ends with no
+    /// pass and no line. Once it is free, it makes its passes under it.
+    #[test]
+    fn a_run_for_the_host_beside_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let folder = folder(&kit);
+            let held = folder.take().await.unwrap().unwrap();
+            let start = Instant::now();
+            let (mut screen, told) = world::screen(std::future::pending());
+            let ended = follow_for_host(&mut host, Some("local"), &mut screen).await;
+            let ended = ended.unwrap();
+            assert_eq!(ended.json, json!({"done": false}));
+            assert!(start.elapsed() >= TAKES_FOR);
+            assert!(world.calls("launches").is_empty(), "it made a pass");
+            assert!(!folder.lines().exists());
+
+            drop(held);
+            let ended = follow_for_host(&mut host, Some("local"), &mut screen).await;
+            assert_eq!(ended.unwrap().json, json!({"done": true}));
+            assert_eq!(world.calls("launches").len(), 1);
+            assert!(told.lock().unwrap().is_empty());
+            assert!(!folder.is_held());
+        });
     }
 
     /// The process that gives a head gets the command of the drive, and leads

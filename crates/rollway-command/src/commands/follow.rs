@@ -1361,6 +1361,21 @@ pub async fn follow_for(
     }
 }
 
+/// Follows the plan as the child of `rollway host`: under the drive's lock, or not
+/// at all where another run holds it, whose work this would do.
+pub async fn follow_for_host(
+    host: &mut Host,
+    recipient: Option<&str>,
+    screen: &mut Screen,
+) -> Outcome {
+    has_no_cloud(host)?;
+    let folder = host.store.run().map_err(Refused::Words)?;
+    match folder.take().await.map_err(Refused::Words)? {
+        Some(lock) => run_under(lock, &folder, host, recipient, screen).await,
+        None => Ok(Answer::new(Page::new(), json!({"done": false}))),
+    }
+}
+
 /// Makes the drive's passes while `lock` is held, with each line in the file
 /// of `folder` too, and the last value before the lock is free.
 async fn run_under(
@@ -2378,7 +2393,7 @@ fn stopped(host: &Host) -> Answer {
 /// A flume of the tests that goes on as its places do: it keeps its
 /// launches, and gives each place's status by the steps that a test names.
 #[cfg(test)]
-pub(super) mod world {
+pub(crate) mod world {
     use std::io;
     use std::ops::Range;
     use std::os::unix::process::ExitStatusExt as _;
@@ -2393,11 +2408,11 @@ pub(super) mod world {
     use crate::commands::support::{self, record, ROLLWAY};
 
     /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
-    pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
+    pub(crate) const FIX: &str = "/places/fix--the-bolt-1";
 
     /// What the next look at a place finds.
     #[derive(Clone)]
-    pub(in crate::commands) enum Step {
+    pub(crate) enum Step {
         /// The place stands so.
         Is(Value),
         /// It landed at this commit.
@@ -2419,97 +2434,97 @@ pub(super) mod world {
     }
 
     #[derive(Default)]
-    pub(in crate::commands) struct State {
+    pub(crate) struct State {
         /// flume's records, whose numbers go up from 1.
-        pub(in crate::commands) records: Vec<Value>,
+        pub(crate) records: Vec<Value>,
         /// The bolts' places whose merge was asked for. One that was not
         /// says so, and goes by its steps from the ask on.
-        pub(in crate::commands) asked: Vec<String>,
+        pub(crate) asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
         /// The steps of the bolt `the-bolt` once it was withdrawn.
-        pub(in crate::commands) withdrawn: Vec<Step>,
+        pub(crate) withdrawn: Vec<Step>,
         /// The commit at which the bolt `the-bolt` lands before its
         /// submission is withdrawn, or none.
-        pub(in crate::commands) landed: Option<&'static str>,
+        pub(crate) landed: Option<&'static str>,
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
-        pub(in crate::commands) again: Vec<Step>,
+        pub(crate) again: Vec<Step>,
         /// Each call's words, but Boom's.
-        pub(in crate::commands) calls: Vec<Vec<String>>,
+        pub(crate) calls: Vec<Vec<String>>,
         /// The versions that Boom holds before [`support::CLAIM`], the one in
         /// force of each name first.
-        pub(in crate::commands) in_force: Vec<String>,
+        pub(crate) in_force: Vec<String>,
         /// Whether Boom does not run.
-        pub(in crate::commands) is_boom_away: bool,
+        pub(crate) is_boom_away: bool,
         /// The repository that flume gives of a launch, or none.
-        pub(in crate::commands) no_repository: bool,
+        pub(crate) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
-        pub(in crate::commands) nobody: bool,
+        pub(crate) nobody: bool,
         /// Whether flume takes no priority.
-        pub(in crate::commands) no_priority: bool,
+        pub(crate) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
-        pub(in crate::commands) unlocked: bool,
+        pub(crate) unlocked: bool,
         /// A unit's kind that no lock records.
-        pub(in crate::commands) unlocked_kind: Option<&'static str>,
+        pub(crate) unlocked_kind: Option<&'static str>,
         /// A kind that flume does not know.
-        pub(in crate::commands) unknown: Option<&'static str>,
+        pub(crate) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
         /// number from 1.
-        pub(in crate::commands) slow: Option<usize>,
+        pub(crate) slow: Option<usize>,
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
-        pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        pub(crate) stops: Vec<(&'static str, Range<usize>)>,
         /// The calls that flume's host does not answer, as in `stops`, and the
         /// words that flume says so in.
-        pub(in crate::commands) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
+        pub(crate) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
         /// Whether flume knows `flume merge`, and so says the id of each
         /// place's launch and keeps the requests to merge the bolt `the-bolt`.
-        pub(in crate::commands) merges: bool,
+        pub(crate) merges: bool,
         /// The id of the launch of each bolt's place, by the place's name.
         ids: BTreeMap<String, String>,
         /// The requests to merge, as flume's store gives them.
-        pub(in crate::commands) requests: Vec<Value>,
+        pub(crate) requests: Vec<Value>,
         /// Why flume rejects the next request to merge, or none.
-        pub(in crate::commands) rejects: Option<&'static str>,
+        pub(crate) rejects: Option<&'static str>,
         /// Where the branch of the bolt `the-bolt` stands, where that is not
         /// its newest landing.
-        pub(in crate::commands) head: Option<&'static str>,
+        pub(crate) head: Option<&'static str>,
         /// The newest take of `main` into that branch, as its status gives
         /// it, or null.
-        pub(in crate::commands) take: Value,
+        pub(crate) take: Value,
         /// The commit at which a take of `main` lands on that branch just
         /// before the next request to merge it, or none.
-        pub(in crate::commands) moves: Option<&'static str>,
+        pub(crate) moves: Option<&'static str>,
         /// The landings that a head lacks, each as the head and the landing:
         /// any other head holds each landing.
-        pub(in crate::commands) lacks: Vec<(&'static str, &'static str)>,
+        pub(crate) lacks: Vec<(&'static str, &'static str)>,
         /// Whether flume cannot read that branch.
-        pub(in crate::commands) no_head: bool,
+        pub(crate) no_head: bool,
         /// How many asks to cancel a request flume answers with no new
         /// status, as the merge queue is not done with it.
-        pub(in crate::commands) pending: usize,
+        pub(crate) pending: usize,
         /// How long flume takes for a place's whole status, and for its one
         /// line, where it takes any time. A call with a shorter limit is
         /// stopped.
-        pub(in crate::commands) takes: Option<Duration>,
-        pub(in crate::commands) line_takes: Option<Duration>,
+        pub(crate) takes: Option<Duration>,
+        pub(crate) line_takes: Option<Duration>,
         /// The status of each place whose line was given and whose status was
         /// not since.
         lined: BTreeMap<String, Value>,
         /// The head of the branch of each place, where its status gave one.
-        pub(in crate::commands) heads: BTreeMap<String, String>,
+        pub(crate) heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
-        pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
+        pub(crate) branch: Vec<(&'static str, &'static str)>,
         /// The checks that sluice says failed any submission, as it gives
         /// them.
-        pub(in crate::commands) failed: Value,
+        pub(crate) failed: Value,
         /// A launch that flume takes by itself, as one whose answer never came,
         /// and the number from 1 of the read of the records that gives it first.
         comes: Option<(usize, Vec<String>)>,
         /// Why flume drops no place, or none where it does.
-        pub(in crate::commands) keeps: Option<&'static str>,
+        pub(crate) keeps: Option<&'static str>,
     }
 
     /// The folder on the host of the places that `flume list` gives.
@@ -2519,11 +2534,7 @@ pub(super) mod world {
     const STOPPED: &str = "stopped at its limit";
 
     /// The commits of `branch` up to `head` and past each of `not`.
-    pub(in crate::commands) fn between(
-        branch: &[(&str, &str)],
-        not: &[&str],
-        head: &str,
-    ) -> Vec<Commit> {
+    pub(crate) fn between(branch: &[(&str, &str)], not: &[&str], head: &str) -> Vec<Commit> {
         let at = |hash: &str| branch.iter().position(|each| each.0 == hash);
         let from = not.iter().filter_map(|hash| at(hash)).max();
         let from = from.map_or(0, |at| at + 1);
@@ -2537,18 +2548,18 @@ pub(super) mod world {
     }
 
     #[derive(Clone, Default)]
-    pub(in crate::commands) struct World(pub(in crate::commands) Arc<Mutex<State>>);
+    pub(crate) struct World(pub(crate) Arc<Mutex<State>>);
 
     impl World {
         /// The place `place`, `<kind>--<name>`, goes by `steps`.
-        pub(in crate::commands) fn goes(&self, place: &str, steps: &[Step]) {
+        pub(crate) fn goes(&self, place: &str, steps: &[Step]) {
             let mut state = self.0.lock().unwrap();
             state.steps.insert(place.to_owned(), steps.to_vec());
         }
 
         /// The launch `id` of the unit `name`, which flume never answered,
         /// makes its place all the same, by the read `at` of the records.
-        pub(in crate::commands) fn makes(&self, name: &str, id: &str, at: usize) {
+        pub(crate) fn makes(&self, name: &str, id: &str, at: usize) {
             let base = "bolt/the-bolt";
             let asked = [
                 "launch", "--kind", "change", "--name", name, "--base", base, "--id", id,
@@ -2558,7 +2569,7 @@ pub(super) mod world {
         }
 
         /// The names of the launches that flume took, in order.
-        pub(in crate::commands) fn launched(&self) -> Vec<String> {
+        pub(crate) fn launched(&self) -> Vec<String> {
             let state = self.0.lock().unwrap();
             let names = state.records.iter().filter_map(|each| {
                 let launch = each.get("launch")?;
@@ -2568,7 +2579,7 @@ pub(super) mod world {
         }
 
         /// The calls of `flume <act>`.
-        pub(in crate::commands) fn calls(&self, act: &str) -> Vec<Vec<String>> {
+        pub(crate) fn calls(&self, act: &str) -> Vec<Vec<String>> {
             let state = self.0.lock().unwrap();
             let calls = state.calls.iter();
             calls.filter(|call| call[0] == act).cloned().collect()
@@ -2581,12 +2592,7 @@ pub(super) mod world {
     }
 
     impl State {
-        pub(in crate::commands) fn end(
-            &mut self,
-            place: &str,
-            outcome: &str,
-            commit: Option<&str>,
-        ) {
+        pub(crate) fn end(&mut self, place: &str, outcome: &str, commit: Option<&str>) {
             let number = self.records.len() + 1;
             let id = self.id_now(place);
             self.records
@@ -2609,7 +2615,7 @@ pub(super) mod world {
 
         /// `main` is taken into the bolt's branch, which then stands at
         /// `head`.
-        pub(in crate::commands) fn takes_main(&mut self, head: &'static str) {
+        pub(crate) fn takes_main(&mut self, head: &'static str) {
             self.head = Some(head);
             self.take = json!({"number": 1, "state": "landed", "commit": head});
         }
@@ -3040,11 +3046,11 @@ pub(super) mod world {
 
     /// Each read of a place on this thread's clock answers `late` after its
     /// call from now on.
-    pub(in crate::commands) fn answers_after(late: Duration) {
+    pub(crate) fn answers_after(late: Duration) {
         LATE.set(late);
     }
 
-    pub(in crate::commands) fn late() -> Duration {
+    pub(crate) fn late() -> Duration {
         LATE.get()
     }
 
@@ -3150,7 +3156,7 @@ pub(super) mod world {
     /// its start's number and the head at its end, the last of which is the
     /// current one, of `program`; and whose branch, cut from `main`, is at
     /// `head`.
-    pub(in crate::commands) fn at(
+    pub(crate) fn at(
         stages: &[(&str, &str, u32, Option<&str>)],
         program: &str,
         head: &str,
@@ -3168,7 +3174,7 @@ pub(super) mod world {
     }
 
     /// A place whose stage `code` works in its start number `starts`.
-    pub(in crate::commands) fn works(starts: u32) -> Step {
+    pub(crate) fn works(starts: u32) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "begun", "starts": starts}],
@@ -3179,7 +3185,7 @@ pub(super) mod world {
 
     /// The host of a test over a flume that `merges`, whose plan has the bolt
     /// `the-bolt` with `first` landed and its merge under test.
-    pub(in crate::commands) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
+    pub(crate) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
         let mut host = support::host(kit, "");
         let world = World::default();
         world.0.lock().unwrap().merges = merges;
@@ -3199,7 +3205,7 @@ pub(super) mod world {
 
     /// The status of the bolt `the-bolt` once its first submission was
     /// withdrawn.
-    pub(in crate::commands) fn withdrawn() -> Step {
+    pub(crate) fn withdrawn() -> Step {
         Step::Is(json!({
             "submission": {
                 "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
@@ -3210,7 +3216,7 @@ pub(super) mod world {
     }
 
     /// A place whose submission `id` stands at `state`.
-    pub(in crate::commands) fn queued(id: &str, state: Value) -> Step {
+    pub(crate) fn queued(id: &str, state: Value) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "delivered", "starts": 1}],
@@ -3220,7 +3226,7 @@ pub(super) mod world {
 
     /// A screen that keeps what it is told, and that a person stops once
     /// `stop` ends.
-    pub(in crate::commands) fn screen(
+    pub(crate) fn screen(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Answer>>>) {
         let told: Arc<Mutex<Vec<Answer>>> = Arc::default();
@@ -3236,13 +3242,13 @@ pub(super) mod world {
     }
 
     /// The moment at which the tests' looks begin.
-    pub(in crate::commands) fn support_now() -> OffsetDateTime {
+    pub(crate) fn support_now() -> OffsetDateTime {
         OffsetDateTime::parse(support::NOW, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
     /// `line` in words, with its time as whole seconds and its note after a
     /// bar.
-    pub(in crate::commands) fn words_of(line: &Live) -> String {
+    pub(crate) fn words_of(line: &Live) -> String {
         let note = line.note.map(|note| format!(" | {note}"));
         format!(
             "{} {}s{}{}",
@@ -3255,7 +3261,7 @@ pub(super) mod world {
 
     /// A screen that keeps each record and each last line that it is given,
     /// none where a line is taken away, and a line drawn again as one.
-    pub(in crate::commands) fn terminal(
+    pub(crate) fn terminal(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Option<String>>>>) {
         let shown: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
@@ -3277,12 +3283,12 @@ pub(super) mod world {
 
     /// Takes the stores of `kit` away, as a person does who begins a drive's
     /// data anew. The folder of its run stays.
-    pub(in crate::commands) fn begins_anew(kit: &weir_resident::kit::Kit) {
+    pub(crate) fn begins_anew(kit: &weir_resident::kit::Kit) {
         std::fs::remove_dir_all(kit.data().join("stores")).unwrap();
     }
 
     /// Moves the clock of `host` with the kit's.
-    pub(in crate::commands) fn ticks(host: &mut Host) {
+    pub(crate) fn ticks(host: &mut Host) {
         let start = Instant::now();
         host.clock = Box::new(move || support_now() + start.elapsed());
     }

@@ -449,6 +449,19 @@ pub(crate) fn last_value(outcome: &Outcome, named: Option<&DriveId>) -> Value {
     }
 }
 
+/// Why `outcome` is refused, on one line with its end, or nothing where it is not:
+/// what a run says to the resident that started it.
+pub(crate) fn refusal_line(outcome: &Outcome) -> String {
+    let value = last_value(outcome, None);
+    let words = value["error"]["message"].as_str().unwrap_or_default();
+    let words: Vec<&str> = words.split_whitespace().collect();
+    if words.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", words.join(" "))
+    }
+}
+
 /// The refusal of a run whose `error` object is `error`: the rules', or in
 /// words.
 fn refused_of(error: &Value) -> Refused {

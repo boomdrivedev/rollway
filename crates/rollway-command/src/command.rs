@@ -213,6 +213,10 @@ enum Command {
         /// background
         #[arg(long, hide = true, requires = "follow")]
         for_yes: Option<i64>,
+        /// The run that `rollway host` starts as its child: where another run is
+        /// at work it ends at once, and it prints nothing but why it is refused
+        #[arg(long, hide = true, requires = "follow", conflicts_with = "for_yes")]
+        for_host: bool,
     },
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
@@ -402,6 +406,7 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
     if is_background {
         background::leaves_the_terminal();
     }
+    let is_for_host = matches!(cli.command, Command::Run { for_host: true, .. });
     let terminal = terminal();
     let (named, outcome) = run(
         build,
@@ -409,13 +414,17 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
         offset,
         &terminal,
         cli.drive.as_deref(),
-        cli.json,
+        cli.json || is_for_host,
         cli.command,
     );
     let printed = printed_on(&outcome, cli.json, named.as_ref());
     if is_background {
         // A run's last words are in the drive's file, and a head that was not
         // taken is in the drive's folder of them.
+        return ExitCode::from(printed.exit);
+    }
+    if is_for_host {
+        let _ = std::io::stderr().write_all(commands::refusal_line(&outcome).as_bytes());
         return ExitCode::from(printed.exit);
     }
     match printed.stdout {
@@ -980,6 +989,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             priority,
             follow: true,
             for_yes: Some(yes),
+            ..
         } => {
             host.priority = priority;
             commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await
@@ -988,7 +998,18 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             recipient,
             priority,
             follow: true,
+            for_host: true,
+            ..
+        } => {
+            host.priority = priority;
+            commands::follow::follow_for_host(host, recipient.as_deref(), &mut unseen()).await
+        }
+        Command::Run {
+            recipient,
+            priority,
+            follow: true,
             for_yes: None,
+            for_host: false,
         } => {
             host.priority = priority;
             let mut screen = screen(terminal, host.offset, json);
@@ -1375,6 +1396,37 @@ mod tests {
         let help = run.render_long_help().to_string();
         assert!(
             help.contains("--follow") && !help.contains("for-yes"),
+            "{help}"
+        );
+    }
+
+    /// `--for-host` goes with `--follow`, never with `--for-yes`, and no help names
+    /// it.
+    #[test]
+    fn a_run_for_the_host_is_hidden() {
+        assert!(parses(&["run", "--follow", "--for-host"]));
+        assert!(parses(&[
+            "--drive",
+            "local",
+            "run",
+            "--follow",
+            "--recipient",
+            "local",
+            "--for-host"
+        ]));
+        assert!(!parses(&["run", "--for-host"]));
+        assert!(!parses(&[
+            "run",
+            "--follow",
+            "--for-host",
+            "--for-yes",
+            "9"
+        ]));
+        let mut command = Cli::command();
+        let run = command.find_subcommand_mut("run").unwrap();
+        let help = run.render_long_help().to_string();
+        assert!(
+            help.contains("--follow") && !help.contains("for-host"),
             "{help}"
         );
     }
