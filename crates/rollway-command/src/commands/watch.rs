@@ -660,6 +660,41 @@ mod tests {
         }
     }
 
+    /// A window that is opened while a run keeps its lines waits for them, as it
+    /// does beside a single pass, and then prints them.
+    #[test]
+    fn a_window_beside_kept_lines() {
+        kit::run(Setup::default(), |kit| async move {
+            let ((runs, _), (mut beside, _)) = (host(&kit), host(&kit));
+            let mut first = Run::of(&runs, 9).await;
+            first.says("first", What::Started);
+            first.fails();
+            let folder = runs.store.run().unwrap();
+            let held = folder.take().await.unwrap().unwrap();
+            let mut run = Run {
+                lines: Lines::kept(&folder),
+                _held: held,
+            };
+            run.reads(9);
+            run.says("first", What::Landed);
+            let (mut screen, told) = screen(pending());
+            let runs = async {
+                seconds(5).await;
+                assert_eq!(text(&told), "");
+                run.lines.now(&Now::default());
+                seconds(3).await;
+                run.says("second", What::Landed);
+                run.ends();
+            };
+            let (outcome, ()) = tokio::join!(follow(&mut beside, None, &mut screen), runs);
+            assert_eq!(outcome.unwrap().text(), flat(DONE));
+            assert_eq!(
+                text(&told),
+                "started   first\nlanded    first\nlanded    second\n"
+            );
+        });
+    }
+
     /// A record of a change that this Rollway does not know: as text the
     /// landing after it stands alone, and as JSON both stand as they are.
     #[test]

@@ -68,7 +68,7 @@ use super::{
     last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
     FOLLOW, WAITING,
 };
-use crate::background::{Folder, Lines, Lock, Read, Settled, Yes};
+use crate::background::{Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
@@ -1323,7 +1323,7 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
             Beside::Watched(answer) => return Ok(answer),
         },
     };
-    run_under(lock, &folder, host, recipient, screen).await
+    run_under(lock, Lines::of(&folder), host, recipient, screen).await
 }
 
 /// Follows the plan for the yes of the number `yes`, in the background: once
@@ -1342,7 +1342,7 @@ pub async fn follow_for(
         // The lock before the file: with nothing at work a run begins,
         // whatever an earlier one wrote. One with nothing to do just ends.
         if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return run_under(lock, &folder, host, recipient, screen).await;
+            return run_under(lock, Lines::of(&folder), host, recipient, screen).await;
         }
         if own.is_none() {
             // A store that does not read now is read at the next look.
@@ -1371,21 +1371,21 @@ pub async fn follow_for_host(
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
     match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => run_under(lock, &folder, host, recipient, screen).await,
+        Some(lock) => run_under(lock, Lines::kept(&folder), host, recipient, screen).await,
         None => Ok(Answer::new(Page::new(), json!({"done": false}))),
     }
 }
 
-/// Makes the drive's passes while `lock` is held, with each line in the file
-/// of `folder` too, and the last value before the lock is free.
+/// Makes the drive's passes while `lock` is held, with each line in the run's file
+/// by `lines` too, and the last value before the lock is free.
 async fn run_under(
     lock: Lock,
-    folder: &Folder,
+    lines: Lines,
     host: &mut Host,
     recipient: Option<&str>,
     screen: &mut Screen,
 ) -> Outcome {
-    screen.lines = Some(Lines::of(folder));
+    screen.lines = Some(lines);
     let outcome = passes(host, recipient, screen).await;
     if let Some(mut lines) = screen.lines.take() {
         lines.ends(last_value(&outcome, host.store.named()));
@@ -1450,7 +1450,7 @@ impl StoreRead {
         screen: &mut Screen,
         told: &mut BTreeMap<String, Told>,
     ) -> bool {
-        if let Some(lines) = &screen.lines {
+        if let Some(lines) = &mut screen.lines {
             lines.is_at_work();
         }
         match StoreRead::read(host).await {
@@ -4846,6 +4846,40 @@ mod tests {
             let words = left(followed(&mut host).await.1);
             assert!(words.contains(amendments::WAITS_FOR_BOOM), "{words}");
             assert!(!is_settled(&host).await);
+        });
+    }
+
+    /// Ten runs that the resident starts and that each end at once with the same
+    /// words leave the lines of one. The eleventh ends with others, and adds its own.
+    #[test]
+    fn ten_runs_with_the_same_end_and_their_kept_lines() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let mut first = None;
+            for run in 1..=11 {
+                if run == 11 {
+                    let (rule, _) = support::CLAIM.split_once('@').unwrap();
+                    let mut world = world.0.lock().unwrap();
+                    world.is_boom_away = false;
+                    world.in_force = vec![format!("{rule}@222222222222")];
+                }
+                let (mut screen, _) = screen(pending());
+                left(follow_for_host(&mut host, None, &mut screen).await);
+                let file = lines(&host, |_| true);
+                let ends = |line: &&Line| matches!(line, Line::Last(_));
+                assert!(ends(&file.last().unwrap()));
+                let first = first.get_or_insert_with(|| file.clone());
+                if run < 11 {
+                    assert_eq!(&file, first, "{run}");
+                } else {
+                    assert!(file.starts_with(first) && file.len() > first.len());
+                    assert_eq!(file.iter().filter(ends).count(), 2);
+                }
+            }
         });
     }
 

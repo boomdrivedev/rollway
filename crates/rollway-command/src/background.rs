@@ -43,6 +43,9 @@ const TAKES_FOR: Duration = Duration::from_secs(1);
 /// How often it tries.
 const TRIES_EVERY: Duration = Duration::from_millis(100);
 
+/// How long a run that the resident starts keeps its lines before it writes them.
+const KEPT_FOR: Duration = Duration::from_secs(30);
+
 /// The folder of a drive's run, which is made at need.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Folder(PathBuf);
@@ -399,6 +402,14 @@ pub struct Lines {
     /// What the places do, as it was written last.
     now: Option<Now>,
     settled: Option<Settled>,
+    /// The lines that are not written yet, or none where each is written at once.
+    kept: Option<Kept>,
+}
+
+/// Lines that a run keeps until it has more to say than the last run said.
+struct Kept {
+    lines: Vec<Value>,
+    until: Instant,
 }
 
 impl Lines {
@@ -409,6 +420,40 @@ impl Lines {
             is_torn: false,
             now: None,
             settled: None,
+            kept: None,
+        }
+    }
+
+    /// The lines of a run that the resident starts. They are kept, and written in
+    /// their order once an agent works, a yes is read that the file does not name,
+    /// [`KEPT_FOR`] is over, or the run ends in another way than the last one in the
+    /// file. So a run that ends at once as that one did leaves the file as it was.
+    pub fn kept(folder: &Folder) -> Lines {
+        let kept = Kept {
+            lines: Vec::new(),
+            until: Instant::now() + KEPT_FOR,
+        };
+        Lines {
+            kept: Some(kept),
+            ..Lines::of(folder)
+        }
+    }
+
+    /// Writes the lines that were kept, and keeps none from now on.
+    fn writes_kept(&mut self) {
+        let kept = self.kept.take();
+        for line in kept.into_iter().flat_map(|kept| kept.lines) {
+            self.put(&line);
+        }
+    }
+
+    fn writes_overdue(&mut self) {
+        if self
+            .kept
+            .as_ref()
+            .is_some_and(|kept| Instant::now() >= kept.until)
+        {
+            self.writes_kept();
         }
     }
 
@@ -426,17 +471,25 @@ impl Lines {
         if self.file.is_none() {
             let last = self.folder.last_read();
             if last.is_none_or(|last| last.store != read.store || last.yes < read.yes) {
-                if let Ok(file) = self.fresh(&value) {
-                    self.file = Some(file);
-                    return;
+                let mut kept = self.kept.iter().flat_map(|kept| &kept.lines);
+                let is_first = !kept.any(|line| line.get("read").is_some());
+                if is_first {
+                    if let Ok(file) = self.fresh(&value) {
+                        // What it kept before is of the time before this yes.
+                        self.kept = None;
+                        self.file = Some(file);
+                        return;
+                    }
                 }
+                self.writes_kept();
             }
         }
         self.write(&value);
     }
 
     /// Says that the run is at work still, by its lock.
-    pub fn is_at_work(&self) {
+    pub fn is_at_work(&mut self) {
+        self.writes_overdue();
         // It opens the file beside the holder's, whose lock that leaves.
         if let Ok(lock) = File::open(self.folder.lock()) {
             is_in_use(&lock);
@@ -448,6 +501,7 @@ impl Lines {
         if self.now.as_ref() == Some(now) {
             return;
         }
+        self.writes_kept();
         self.write(&json!(Does::from(now)));
         self.now = Some(now.clone());
     }
@@ -464,11 +518,28 @@ impl Lines {
         if let Some(settled) = &self.settled {
             value["shown"] = json!({ "settled": settled });
         }
+        self.writes_overdue();
+        if self.kept.is_some() {
+            if Reader::of(&self.folder).new_lines().pop() == Some(Line::Last(value.clone())) {
+                self.kept = None;
+                return;
+            }
+            self.writes_kept();
+        }
         self.write(&value);
     }
 
     /// Writes `value`, a record or a last value.
     pub fn write(&mut self, value: &Value) {
+        self.writes_overdue();
+        match &mut self.kept {
+            Some(kept) => kept.lines.push(value.clone()),
+            None => self.put(value),
+        }
+    }
+
+    /// Writes `value` at the file's end.
+    fn put(&mut self, value: &Value) {
         if self.file.is_none() {
             self.file = self.opened().ok();
         }
@@ -1030,6 +1101,95 @@ mod tests {
             Lines::of(&folder).read(&anew);
             assert_eq!(text(&folder).lines().count(), 1);
             assert_eq!(folder.last_read(), Some(anew));
+        });
+    }
+
+    /// A run for the host whose lines are kept, beside the file of one that ended:
+    /// `then` is what comes once it has read the store and said something. Gives the
+    /// lines that the file gained.
+    async fn gained(kit: &Kit, then: impl AsyncFnOnce(&mut Lines)) -> Vec<Line> {
+        let folder = folder(kit);
+        let _held = folder.take().await.unwrap();
+        let mut last = Lines::of(&folder);
+        last.read(&read(9));
+        last.ends(json!({"done": true}));
+        let mut reader = Reader::of(&folder);
+        reader.new_lines();
+        let mut lines = Lines::kept(&folder);
+        lines.read(&read(9));
+        lines.write(&landed("first").answer().json);
+        assert_eq!(reader.new_lines(), []);
+        then(&mut lines).await;
+        reader.new_lines()
+    }
+
+    /// What comes before the lines that a test adds.
+    fn said_before() -> [Line; 2] {
+        let record = landed("first");
+        let value = record.answer().json;
+        [Line::Read(read(9)), Line::Record(Box::new(record), value)]
+    }
+
+    /// Each moment that writes the lines writes them all, in their order, and the
+    /// lines after it at once.
+    #[test]
+    fn kept_lines_are_written_at_the_first_reason() {
+        kit::run(Setup::default(), |kit| async move {
+            let before = said_before();
+            let now = Now {
+                asks_you: 1,
+                ..Now::default()
+            };
+            let works = gained(&kit, async |lines| lines.now(&now)).await;
+            assert_eq!(works, [&before[..], &[Line::Now(now.clone())]].concat());
+
+            let yes = gained(&kit, async |lines| lines.read(&read(12))).await;
+            assert_eq!(yes, [&before[..], &[Line::Read(read(12))]].concat());
+
+            let failed = json!({"error": {"message": "why"}});
+            let ends = gained(&kit, async |lines| lines.ends(failed.clone())).await;
+            assert_eq!(ends, [&before[..], &[Line::Last(failed)]].concat());
+
+            let late = gained(&kit, async |lines| {
+                tokio::time::sleep(KEPT_FOR - Duration::from_secs(1)).await;
+                lines.is_at_work();
+                assert!(lines.kept.is_some());
+                tokio::time::sleep(Duration::from_secs(1)).await;
+                lines.is_at_work();
+            });
+            assert_eq!(late.await, before);
+        });
+    }
+
+    /// The same end leaves the file alone, and so does a run that died with its
+    /// lines kept. One that settled further on in the store has another end.
+    #[test]
+    fn kept_lines_of_the_same_end_are_not_written() {
+        kit::run(Setup::default(), |kit| async move {
+            let done = || json!({"done": true});
+            assert_eq!(gained(&kit, async |lines| lines.ends(done())).await, []);
+            assert_eq!(gained(&kit, async |_| ()).await, []);
+            let settled = gained(&kit, async |lines| {
+                lines.settles(Settled {
+                    count: 14,
+                    store: "first".into(),
+                });
+                lines.ends(done());
+            });
+            assert_eq!(settled.await.len(), 3);
+        });
+    }
+
+    /// A yes that no run has read begins a new file at once.
+    #[test]
+    fn kept_lines_begin_a_file_with_a_new_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let folder = folder(&kit);
+            let _held = folder.take().await.unwrap();
+            Lines::of(&folder).read(&read(9));
+            Lines::kept(&folder).read(&read(12));
+            assert_eq!(text(&folder).lines().count(), 1);
+            assert_eq!(folder.last_read(), Some(read(12)));
         });
     }
 }
