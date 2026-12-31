@@ -473,8 +473,11 @@ fn a_newer_command_takes_over() {
 /// The program that gives the passphrase of the tests' key.
 const GIVES: &str = "#!/bin/sh\ncase \"$1\" in *passphrase*) echo only-for-this-test ;; esac\n";
 
-/// None runs, and each command that only reads starts none. A member's yes, signed by a
-/// stand-in for a security key, starts one, and its unit has one launch.
+/// What a read says where none runs.
+const NONE_RUNS: &str = "No rollway host runs. The next command that changes something starts one.";
+
+/// None runs, and each command that only reads says so and starts none. A member's yes,
+/// signed by a stand-in for a security key, starts one, and its unit has one launch.
 #[test]
 fn a_first_yes_starts_the_resident() {
     let of = Versions::of(Runs::of_no_plan());
@@ -486,9 +489,15 @@ fn a_first_yes_starts_the_resident() {
     names_the_key(&of.runs, &file);
 
     for read in [&["proposals"][..], &["show"], &["plan"], &["status"]] {
-        of.says(NEW, read, "");
+        let (answer, said) = of.says(NEW, read, "");
+        assert!(!answer.trim().is_empty(), "{read:?} has no answer");
+        assert_eq!(said.matches(NONE_RUNS).count(), 1, "{read:?}: {said}");
         assert_eq!(of.resident(), None, "{read:?}: {}", of.logged());
     }
+    let (plan, said) = of.says(NEW, &["--json", "plan"], "");
+    assert_eq!(said, "", "it says nothing beside JSON");
+    let plan: Value = serde_json::from_str(&plan).unwrap();
+    assert_eq!(plan["run"].get("resident"), Some(&Value::Null), "{plan}");
     assert!(!of.state().join("host.log").exists(), "a read started one");
 
     let (answer, said) = of.says(NEW, &["--json", "approve", &proposal], "");
@@ -498,6 +507,8 @@ fn a_first_yes_starts_the_resident() {
     let (version, resident) = of.answers();
     assert_eq!((version.as_str(), Some(resident)), (NEW, of.resident()));
     assert_eq!(getsid(Some(resident)).unwrap(), resident);
+    let (_, said) = of.says(NEW, &["plan"], "");
+    assert!(!said.contains(NONE_RUNS), "{said}");
     of.runs.first_works();
     of.ends_the_plan();
 }
