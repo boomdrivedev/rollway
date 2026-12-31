@@ -5,7 +5,8 @@ that a member accepts in Boom into bolts and units, and keeps the plan
 alone, in its own store for each drive. It runs on each host as a
 command line and as a resident, `rollway host`, which holds each drive's
 store and serves it to the commands, and goes on with the plan of each
-drive that has no cloud, and in the cloud as its store's copy and the
+drive that has no cloud, and which a command starts where no service of the
+computer does, and in the cloud as its store's copy and the
 page's rules, and never in a repository's CI. The workspace holds four crates:
 `rollway`, the program alone, which names the tree it was built from
 (`crates/rollway`); `rollway-command`, the library that holds the command

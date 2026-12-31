@@ -227,7 +227,9 @@ enum Command {
     /// Keep running, and go on with the approved work of each drive of this
     /// computer that no cloud leads: once a minute it starts the run of each
     /// drive that has something due and no run. The computer's service starts
-    /// it at your sign-in, and a signal ends it
+    /// it at your sign-in, and where no service does, the first command that
+    /// changes something, whose resident ends again once it is idle. A newer
+    /// command has an older one end, and a signal ends each
     Host {
         /// For a service that starts `rollway host` again each time it ends: this one
         /// then takes the place of one that a command started, does not end for having
