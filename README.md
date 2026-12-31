@@ -44,7 +44,7 @@ takes the first drive that one of these gives:
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back, also where flume is too old for the launch or no lock records the kind. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
 | `rollway run --follow` | Passes until nothing of the plan is left to run, with what changes of each unit: in a terminal with color under the unit's title, with the time of day, else each change begins with one word of what happened and wraps at the width; `--json` gives one on each line. Where a run is at work already, it shows that run's lines and makes no pass |
-| `rollway host` | The computer's resident, which the computer's service starts and nobody else has to: once a minute it looks at each drive of the computer with no cloud, and starts the run of each that has something due and no run. It takes no `--drive`, and a signal ends it with the runs that it started |
+| `rollway host` | The computer's resident, which the computer's service starts and nobody else has to: it holds the store of each drive of the computer and serves it to the commands on `host.sock`. It looks at each drive with no cloud at once at an answer and at the end of a unit, and each minute still, and starts the run of each that has something due and no run. It takes no `--drive`, and a signal ends it with the runs that it started |
 | `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@9`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote, proposes it, and writes an amendment for each unit that has started and that a changed rule left behind. `walk` and `propose` are those of the versions before it |
 
 **The rules.** `rollway-rules` judges each act against the plan, its
@@ -168,18 +168,21 @@ command that answers it. A question that an agent asks a role reads
 `asks <role>`, and does not count among what waits for you.
 
 A drive has one run at a time. A run at work takes up a later approval at its
-next look, within about 10 seconds. While it works, `rollway run --follow`
-only watches it, and `rollway run` says that a run is at work and makes no
-pass. A run that was ended, by a restart of the computer for example, loses
-nothing. The run's lock and its lines are in `runs/rollway_<drive>/` in
-Rollway's state folder.
+next look, within about 10 seconds, and sooner beside the resident, which tells
+the run of it at once. While it works, `rollway run --follow` only watches it,
+and `rollway run` says that a run is at work and makes no pass. A run that was
+ended, by a restart of the computer for example, loses nothing. The run's lock and
+its lines are in `runs/rollway_<drive>/` in Rollway's state folder.
 
 **The resident.** `rollway host` goes on with the plan after a restart: it
 starts the run of each drive that has something due, and that run goes on from
 where the last one was. Its lines begin with one such as
 `Nothing ran on this drive since 3:51 PM. Rollway went on with 2 units by itself.`
-The resident serves no socket yet, and hears of news at its look of each
-minute. A yes starts its own run at once, as it does with no resident.
+The resident holds the store of each drive and serves it on `host.sock` in
+Rollway's state folder: a command reads and writes through it, and opens the store
+by itself where no resident runs. It looks at a drive at once at an answer and at
+the end of a unit, and each minute still. A yes starts its own run at once, as it
+does with no resident.
 
 While the resident runs, no command says that nothing runs. One whose work did
 not start, or whose run was ended, says that Rollway starts it or goes on with it
