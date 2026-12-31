@@ -20,6 +20,7 @@ mod properties;
 mod reach;
 mod readings;
 mod rest;
+mod shows;
 mod signed;
 mod since;
 mod starts;
