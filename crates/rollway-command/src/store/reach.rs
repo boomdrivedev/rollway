@@ -89,6 +89,8 @@ struct Done {
     /// The connection to it, until it ends.
     leaves: Option<Connection>,
     has_started: bool,
+    /// Whether it asks no resident to end, an older one either.
+    asks_none: bool,
     /// When the wait for the next one is over.
     end: Option<Instant>,
 }
@@ -125,6 +127,36 @@ impl Way {
             }
         };
         *self.gone.get_or_init(|| goes).await
+    }
+
+    /// Whether a resident answers now, on a command's state folder `state`. Where none
+    /// does, one is started by the rules of the way, which a person was told of already,
+    /// so this tells no line. It asks none to end and leaves no connection open.
+    pub async fn wakes(&self, state: Option<&Path>) -> bool {
+        if self.is_answered(state).await {
+            return true;
+        }
+        let Some(reaching) = &self.reaching else {
+            return false;
+        };
+        let quiet = Reaching {
+            tells: None,
+            ..reaching.clone()
+        };
+        let mut done = Done {
+            asks_none: true,
+            ..Done::default()
+        };
+        Box::pin(quiet.goes_on(&self.socket, &mut done)).await;
+        self.is_answered(state).await
+    }
+
+    /// Whether a resident answers, or holds its lock where the socket does not say.
+    async fn is_answered(&self, state: Option<&Path>) -> bool {
+        match Connection::to(&self.socket).await {
+            Ok(by) => by.is_some(),
+            Err(_) => state.is_some_and(lock::is_running),
+        }
     }
 }
 
@@ -191,7 +223,7 @@ impl Reaching {
             let was_brought_back = answered.as_deref().is_some_and(|of| self.was_asked(of));
             let is_older = answered
                 .as_deref()
-                .is_some_and(|of| self.reach(Some(of)) == Reach::TakeOver);
+                .is_some_and(|of| !done.asks_none && self.reach(Some(of)) == Reach::TakeOver);
             let last_kept_by = lock::last_kept_by(&self.state);
             let step = next(&Facts {
                 answers: answers.as_ref().map(|_| Answers { is_older }),
@@ -261,6 +293,7 @@ impl Reaching {
             gone: Some(pid),
             leaves: Some(by),
             has_started: false,
+            asks_none: false,
             end: Some(end),
         };
         true
@@ -774,6 +807,139 @@ mod tests {
             let told = computer.goes(NEW, Part::Changes, starts.clone()).await;
             assert!(begun.elapsed() >= HANDS_OVER_WITHIN);
             assert_eq!((told.as_str(), starts.starts()), (WAITS, 0));
+        });
+    }
+
+    /// Whether a resident answers after the write of a command whose way is `way`. No
+    /// connection is left open, which would hold the test's clock still.
+    async fn wakes(kit: &Kit, way: Way) -> bool {
+        let store = stores(kit)(&local(), &Default::default()).by_way(way);
+        let wakes = store.wakes().await;
+        let begun = Instant::now();
+        tokio::time::sleep(LOOKS_EVERY).await;
+        assert!(begun.elapsed() >= LOOKS_EVERY);
+        wakes
+    }
+
+    /// One that answers is used as it is, whatever its version.
+    #[test]
+    fn wakes_none_beside_one_that_answers() {
+        for version in [OLD, NEW, "0.10.0"] {
+            kit::run(Setup::default(), move |kit| async move {
+                let computer = Computer::that_ran(&[version]);
+                let resident = computer.runs((version, 7), Keeper::Nobody, Does::GivesWay);
+                let starts = computer.starter(NEW);
+                let (way, told) = computer.command(NEW, Part::Changes, starts.clone());
+                assert!(wakes(&kit, way).await);
+                assert_eq!((resident.asks(), resident.connections()), (vec![], 1));
+                assert_eq!(starts.starts(), 0);
+                assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+            });
+        }
+    }
+
+    /// The one that came up for the first look ended since, as one does for being idle
+    /// while a key waits: one more is started, and an older one that another starts at
+    /// that moment is asked nothing.
+    #[test]
+    fn wakes_one_more_after_the_first_ended() {
+        for version in [NEW, OLD] {
+            kit::run(Setup::default(), move |kit| async move {
+                let computer = Computer::that_ran(&[]);
+                let state = computer.state().to_path_buf();
+                let seen: Arc<Mutex<Vec<Seen>>> = Arc::default();
+                let kept = seen.clone();
+                let starts = Made::new(move || {
+                    let mut kept = kept.lock().unwrap();
+                    let of = if kept.is_empty() { NEW } else { version };
+                    let one =
+                        StandIn::starts(&state, (of, 9), Keeper::Nobody, Does::GivesWay, None);
+                    kept.push(one.frees_its_lock());
+                    Ok(())
+                });
+                let (way, told) = computer.command(NEW, Part::Changes, starts.clone());
+                way.goes().await;
+                let mut by = Connection::to(way.socket()).await.unwrap().unwrap();
+                assert!(by.gives_way("1.0.0", false).await.is_ok());
+                drop(by);
+                tokio::time::sleep(Duration::from_secs(15 * 60)).await;
+                assert_eq!(starts.starts(), 1);
+
+                assert!(wakes(&kit, way).await);
+                assert_eq!(starts.starts(), 2);
+                assert_eq!(seen.lock().unwrap()[1].asks(), Vec::<Value>::new());
+                assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+            });
+        }
+    }
+
+    /// One that let its socket go and holds its lock still counts as none, and the next
+    /// one is started once the lock is free.
+    #[test]
+    fn wakes_the_next_of_one_that_is_about_to_end() {
+        kit::run(Setup::default(), |kit| async move {
+            let computer = Computer::that_ran(&[NEW]);
+            let held = held_by(computer.state(), 5, Keeper::Nobody, None);
+            let ends = Duration::from_secs(2);
+            tokio::spawn(async move {
+                tokio::time::sleep(ends).await;
+                lets_go(&held);
+            });
+            let starts = computer.starter(NEW);
+            let (way, _) = computer.command(NEW, Part::Changes, starts.clone());
+            let begun = Instant::now();
+            assert!(wakes(&kit, way).await);
+            assert!(begun.elapsed() >= ends);
+            assert_eq!(starts.starts(), 1);
+        });
+    }
+
+    /// A starter that refuses at the first look and after the write is told of once.
+    #[test]
+    fn wakes_none_where_the_service_manager_refuses() {
+        kit::run(Setup::default(), |kit| async move {
+            let computer = Computer::that_ran(&[]);
+            let starts = Made::new(|| {
+                Err(Refused {
+                    by: "launchd",
+                    why: "Bootstrap failed: 1: Operation not permitted".to_owned(),
+                })
+            });
+            let (way, told) = computer.command(NEW, Part::Changes, starts.clone());
+            way.goes().await;
+            assert!(!wakes(&kit, way).await);
+            assert_eq!(starts.starts(), 2);
+            insta::assert_snapshot!("launchd-refused", told.lock().unwrap().join("\n"));
+        });
+    }
+
+    /// None is started beside a service that is stopped, by a version that is too old,
+    /// and by a command that takes the resident as it is or has no way to one.
+    #[test]
+    fn wakes_none_where_it_may_start_none() {
+        kit::run(Setup::default(), |kit| async move {
+            let computer = Computer::that_ran(&[NEW]);
+            let starts = computer.starter(NEW);
+            let (too_old, _) = computer.command(OLD, Part::Changes, starts.clone());
+            let as_it_is = Way::as_it_is(led::socket(computer.state()));
+            for way in [too_old, as_it_is.clone()] {
+                assert!(!wakes(&kit, way).await);
+            }
+            assert!(!stores(&kit)(&local(), &Default::default()).wakes().await);
+
+            computer.has_run_one_of(Keeper::Service);
+            let (way, told) = computer.command(NEW, Part::Changes, starts.clone());
+            let begun = Instant::now();
+            assert!(!wakes(&kit, way).await);
+            assert!(
+                begun.elapsed() < Duration::from_secs(1),
+                "it waits for none"
+            );
+            assert_eq!(*told.lock().unwrap(), Vec::<String>::new());
+            assert_eq!(starts.starts(), 0);
+
+            let _resident = computer.runs((NEW, 7), Keeper::Service, Does::Refuses);
+            assert!(wakes(&kit, as_it_is).await);
         });
     }
 

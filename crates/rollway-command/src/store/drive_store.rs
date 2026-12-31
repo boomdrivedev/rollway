@@ -1693,6 +1693,16 @@ impl DriveStore {
         Ok(Folder::of(&folders.state, &self.drive))
     }
 
+    /// Whether a resident answers after a write of this command, whose way was gone
+    /// before its first read: one can have ended since, while a key waited, and then
+    /// another is started where the command may start one.
+    pub async fn wakes(&self) -> bool {
+        match &self.way {
+            Some(way) => way.wakes(self.state()).await,
+            None => false,
+        }
+    }
+
     /// The store's drive.
     pub fn drive(&self) -> &DriveId {
         &self.drive
