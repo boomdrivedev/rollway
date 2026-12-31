@@ -148,6 +148,16 @@ impl Folder {
             .next()
     }
 
+    /// How far the last run in the file had read the store where it ended with
+    /// nothing left but what waits for the store alone, or none for any other end,
+    /// and where a run has begun since.
+    pub fn settled(&self) -> Option<Settled> {
+        match Reader::of(self).new_lines().pop()? {
+            Line::Last(value) => Settled::deserialize(&value["shown"]["settled"]).ok(),
+            _ => None,
+        }
+    }
+
     /// Whether the run that holds the lock has read the yes `yes`. Where
     /// nothing holds it, no run has, whatever the file says.
     pub fn is_reading(&self, yes: &Yes) -> bool {
@@ -196,6 +206,14 @@ impl Read {
             store: self.store.clone(),
         }
     }
+}
+
+/// The state of Rollway's store in which nothing of the plan goes on before a new
+/// event: how many events its log holds, and the store, by the first of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    pub count: u64,
+    pub store: String,
 }
 
 /// What an agent does, as a line holds it.
@@ -380,6 +398,7 @@ pub struct Lines {
     is_torn: bool,
     /// What the places do, as it was written last.
     now: Option<Now>,
+    settled: Option<Settled>,
 }
 
 impl Lines {
@@ -389,6 +408,7 @@ impl Lines {
             file: None,
             is_torn: false,
             now: None,
+            settled: None,
         }
     }
 
@@ -432,7 +452,22 @@ impl Lines {
         self.now = Some(now.clone());
     }
 
-    /// Writes `value`, a record or the run's last value.
+    /// Has the run's last value say, beside itself, that what is left waits for the
+    /// store alone.
+    pub fn settles(&mut self, settled: Settled) {
+        self.settled = Some(settled);
+    }
+
+    /// Writes the run's last value, `value`. Its field `shown` is no part of it, and
+    /// no window prints it.
+    pub fn ends(&mut self, mut value: Value) {
+        if let Some(settled) = &self.settled {
+            value["shown"] = json!({ "settled": settled });
+        }
+        self.write(&value);
+    }
+
+    /// Writes `value`, a record or a last value.
     pub fn write(&mut self, value: &Value) {
         if self.file.is_none() {
             self.file = self.opened().ok();

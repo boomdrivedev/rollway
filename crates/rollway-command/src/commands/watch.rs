@@ -107,7 +107,7 @@ pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
             free_since = Instant::now();
         } else if window.has_begun {
             if let Some(Line::Last(value)) = &window.last {
-                return outcome_of(host, value);
+                return outcome_of(host, &with_no_shown(value));
             }
             if was_dead && is_still {
                 return Err(dead(host));
@@ -437,7 +437,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::background::{Lines, Read};
+    use crate::background::{Lines, Read, Settled};
     use crate::commands::follow::follow;
     use crate::commands::follow::slow_words;
     use crate::commands::follow::world::{
@@ -709,6 +709,27 @@ mod tests {
             );
             assert_eq!(told.lock().unwrap()[0].json, landed.answer().json);
             assert!(landed.answer().json.get("shown").is_none());
+        });
+    }
+
+    /// What a run says of its end beside its last value is the file's alone.
+    #[test]
+    fn a_window_prints_nothing_of_a_settled_end() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, _) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
+            let settled = Settled {
+                count: 12,
+                store: Read::default().store,
+            };
+            run.lines.settles(settled.clone());
+            run.lines.ends(json!({"done": true}));
+            drop(run);
+            assert_eq!(host.store.run().unwrap().settled(), Some(settled));
+            let (_, outcome) = watched(&host, Since::LastYes).await;
+            let printed = printed(&outcome, true);
+            assert!(!printed.stdout().contains("shown"), "{}", printed.stdout());
+            assert_eq!(outcome.unwrap().json, json!({"done": true}));
         });
     }
 

@@ -47,7 +47,7 @@ use std::pin::Pin;
 use std::time::Duration;
 
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{waits_for_approval, BoltPlace, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -62,13 +62,13 @@ use super::idle::Idle;
 use super::places::{Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
-use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade};
+use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
 use super::watch::{self, Beside};
 use super::{
     last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
     FOLLOW, WAITING,
 };
-use crate::background::{Folder, Lines, Lock, Read, Yes};
+use crate::background::{Folder, Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
@@ -1387,8 +1387,9 @@ async fn run_under(
 ) -> Outcome {
     screen.lines = Some(Lines::of(folder));
     let outcome = passes(host, recipient, screen).await;
-    screen.keeps(&last_value(&outcome, host.store.named()));
-    screen.lines = None;
+    if let Some(mut lines) = screen.lines.take() {
+        lines.ends(last_value(&outcome, host.store.named()));
+    }
     drop(lock);
     outcome
 }
@@ -1426,6 +1427,17 @@ impl StoreRead {
         StoreRead {
             count: read.count,
             store: read.store,
+        }
+    }
+
+    /// Has the run's file say beside its last value that nothing of the plan goes on
+    /// before the store holds another event than those that the run knows.
+    fn settles(&self, screen: &mut Screen) {
+        if let Some(lines) = &mut screen.lines {
+            lines.settles(Settled {
+                count: self.count,
+                store: self.store.clone(),
+            });
         }
     }
 
@@ -1624,7 +1636,11 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 let count = looked_again.len();
                 looked_again.extend(unsettled);
                 if looked_again.len() == count {
-                    return over(host, &made, &bolts);
+                    let outcome = over(host, &made, &bolts);
+                    if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
+                        store.settles(screen);
+                    }
+                    return outcome;
                 }
                 if screen.stopped_within(SOON, &|| None).await {
                     return Ok(stopped(host));
@@ -2341,6 +2357,46 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         left.join("\n  "),
         next_command(host, FOLLOW)
     )))
+}
+
+/// Whether each thing that the follow of the pass `made` left waits for an event of
+/// Rollway's store alone: a unit or a bolt that came back, a unit that waits for
+/// planning, one whose bolt landed without it, a manual bolt that waits for an
+/// approval, and each unit that waits for one of these. What waits for an answer of
+/// flume or of Boom, or whose end is not recorded, can go on without one.
+fn waits_for_the_store(made: &Made, bolts: &Bolts) -> bool {
+    let (standing, pass) = (&made.plan.standing, &made.pass);
+    let is_open = |change: &Change| {
+        matches!(
+            change.change,
+            What::NotRead | What::NotEnded | What::NotRecorded
+        )
+    };
+    let needs_an_answer = !pass.unrecorded.is_empty()
+        || !made.not_dropped.is_empty()
+        || !bolts.refused.is_empty()
+        || pass.bolts.iter().any(|(_, _, change)| is_open(change))
+        || !made.plan.due(&made.places).is_empty();
+    let units = || standing.plan.units.iter();
+    let is_refused = |unit: &Unit| {
+        let mut refused = pass.not_started.iter();
+        !standing.waits_for_planning(unit)
+            && refused.any(|(each, why)| each.unit == unit.id && why != LANDED)
+    };
+    let can_go_on = |place: &BoltPlace| {
+        let bolt = standing.plan.bolt(&place.bolt);
+        bolt.is_some_and(|bolt| match place.stage {
+            BoltStage::BranchCreated => {
+                place.head_commit.is_none() && waits_for_approval(&standing.plan, bolt, place)
+            }
+            BoltStage::MergeRequested | BoltStage::MergeFailed => !bolt.came_back,
+            BoltStage::Merged | BoltStage::Dropped => false,
+        })
+    };
+    !needs_an_answer
+        && !made.plan.waits_for_boom()
+        && !units().any(|unit| unit.state == UnitState::Started || is_refused(unit))
+        && !made.places.iter().any(can_go_on)
 }
 
 /// What is left of the unit of `change`, with the commands that answer it.
@@ -4682,6 +4738,117 @@ mod tests {
         }
     }
 
+    /// What the file of the last run says of its end, which is the store as it
+    /// stands where it says anything.
+    async fn is_settled(host: &Host) -> bool {
+        let folder = host.store.run().unwrap();
+        let Some(settled) = folder.settled() else {
+            return false;
+        };
+        assert_eq!(settled.count, count(host).await);
+        let first = host.store.reading(|reading| reading.first()).await.unwrap();
+        assert_eq!(settled.store, first);
+        true
+    }
+
+    async fn is_manual(host: &Host) {
+        let (by, at) = (support::PLACE, support::AT);
+        let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": by, "at": at});
+        support::write(host, "v1.BoltPolicySet", policy).await;
+    }
+
+    #[test]
+    fn a_done_plan_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            assert!(!is_settled(&host).await);
+            done(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// A manual bolt with no approval, and one whose approval is of an older head:
+    /// each waits for an approval alone.
+    #[test]
+    fn a_manual_bolt_is_settled_with_no_approval_of_its_head() {
+        for has_an_older in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                two_units(&host).await;
+                is_manual(&host).await;
+                if has_an_older {
+                    let yes = json!({
+                        "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
+                    });
+                    let yes = support::approval_of(&host, yes, &support::a_key()).await;
+                    support::write(&host, "v1.BoltApproved", yes).await;
+                }
+                world.goes("change--first", &[Step::Lands(A)]);
+                world.goes("change--second", &[Step::Lands(B)]);
+                let words = left(followed(&mut host).await.1);
+                assert!(words.contains("--artifact"), "{words}");
+                assert!(is_settled(&host).await, "{has_an_older}");
+            });
+        }
+    }
+
+    /// A unit that came back, with one that waits for it.
+    #[test]
+    fn a_unit_that_came_back_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("rollway retry first"), "{words}");
+            assert!(words.contains("second: it waits for first"), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    #[test]
+    fn a_unit_that_waits_for_planning_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            let (rule, _) = support::CLAIM.split_once('@').unwrap();
+            world.0.lock().unwrap().in_force = vec![format!("{rule}@222222222222")];
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_PLANNING), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// flume can still take the launch of a started unit that it holds none of.
+    #[test]
+    fn a_started_unit_with_no_launch_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+            left(followed(&mut host).await.1);
+            assert!(!is_settled(&host).await);
+        });
+    }
+
+    #[test]
+    fn a_boom_that_does_not_answer_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_BOOM), "{words}");
+            assert!(!is_settled(&host).await);
+        });
+    }
+
     /// A unit whose work was there already has merged, and says so in one
     /// line; the follow goes on with the other and ends done.
     #[test]
@@ -6531,7 +6698,11 @@ mod tests {
                 assert_eq!(rest(&kept), rest(&printed));
                 let file = lines(&host, |_| true);
                 assert!(matches!(&file[0], Line::Read(read) if read.yes == 2));
-                assert_eq!(file.last(), Some(&Line::Last(answer.json)));
+                let Some(Line::Last(mut last)) = file.last().cloned() else {
+                    panic!("{file:?}");
+                };
+                last.as_object_mut().unwrap().remove("shown");
+                assert_eq!(last, answer.json);
                 let does = |line: &Line| matches!(line, Line::Now(now) if !now.doing.is_empty());
                 assert_eq!(file.iter().filter(|line| does(line)).count(), 1);
             });
