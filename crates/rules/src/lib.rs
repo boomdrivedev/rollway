@@ -39,6 +39,7 @@ mod json;
 mod judge;
 mod missing;
 pub mod owners;
+pub mod pace;
 mod parts;
 pub mod plan;
 pub mod proposal;
