@@ -34,7 +34,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 ## 5. The program
 
 - [x] 5.1 In `crates/rollway-command/tests/end_to_end/resident.rs`, the tests that stand hold with the socket, and one new test starts the program: `rollway host` runs, `rollway plan` and a write go through its socket while it holds the store, SIGTERM ends it within 12 seconds with a caller subscribed and a silent Flume on the socket, and `rollway plan` then answers by itself. A test ends each process that it started also where it fails. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end resident::` passes.
-- [ ] 5.2 The tests that start a run in the background hold beside the change. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end background::` passes.
+- [x] 5.2 The tests that start a run in the background hold beside the change. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end background::` passes.
 - [ ] 5.3 The commands of the follow and of the background run hold beside the change. Done when `sluice exec main -- moon run command:test-files -- --lib commands::follow` passes.
 - [ ] 5.4 The library keeps to its lints. Done when `sluice exec main -- moon run command:lint` passes.
 - [ ] 5.5 Each crate that the library now names is under a license of the list (`a-tools-dependencies-leave-its-license-free@2803a3e46579`), and `Cargo.lock` gains no package. Done when `sluice exec main -- moon run root:licenses` passes and `git diff bolt/your-plan-outlives-a-restart -- Cargo.lock` adds no `[[package]]`.
