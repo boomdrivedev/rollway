@@ -1241,6 +1241,39 @@ pub(crate) mod tests {
         });
     }
 
+    /// A yes that is written between two residents of a drive is taken up by the first
+    /// look of the next one.
+    #[test]
+    fn a_yes_between_two_residents() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            let units = [no_bolt(&id(0xc1), "tidy")];
+            support::made(&host(&kit, &world), &id(0xa1), &[], &units).await;
+            world.goes("chore--tidy", &[Step::Lands(A)]);
+            let runs = Runs::of(&kit, &world);
+            let quit = CancellationToken::new();
+            let first = keeps(&kit, &runs, &quit).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            quit.cancel();
+            first.await.unwrap();
+            assert_eq!(runs.drives(), Vec::<String>::new());
+
+            let command = host(&kit, &world);
+            let yes = support::yes_of(&command, &id(0xa1), &support::a_key()).await;
+            support::write(&command, "v1.ProposalAnswered", yes).await;
+
+            let quit = CancellationToken::new();
+            let second = keeps(&kit, &runs, &quit).await;
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            assert_eq!(runs.drives(), ["local"]);
+            tokio::time::sleep(EVERY * 2).await;
+            assert_eq!(runs.drives(), ["local"]);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            quit.cancel();
+            second.await.unwrap();
+        });
+    }
+
     /// Ten looks at a manual bolt that nobody approved, at a unit that came back and
     /// at a plan that is done: no process, and one opening of the store.
     #[test]
