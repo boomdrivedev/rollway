@@ -278,9 +278,8 @@ mod tests {
             let runs = Runs::of(&kit, &world);
             let own = keeps(&kit, &runs, false).await;
             minutes(1).await;
-            let socket = runs.socket.lock().unwrap();
-            let socket = socket.as_ref().map(|folder| led::socket(folder.path()));
-            let socket = socket.unwrap();
+            let of = |folder: &tempfile::TempDir| led::socket(folder.path());
+            let socket = runs.socket.lock().unwrap().as_ref().map(of).unwrap();
             // A wait for a line would let the paused clock jump past its bound.
             tokio::time::resume();
             let mut hears = Talk::to(&socket).await;

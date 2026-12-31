@@ -7,6 +7,7 @@
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tokio::sync::watch;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use weir_resident::run::{Ask, Run, Why};
@@ -20,6 +21,8 @@ pub struct Ending {
     now: Arc<Mutex<Now>>,
     /// Cancelled once there is a reason.
     is_set: CancellationToken,
+    /// Tells each ask that stays open that the resident is else idle.
+    is_there: watch::Sender<()>,
 }
 
 struct Now {
@@ -48,6 +51,7 @@ impl Default for Ending {
                 last: Instant::now(),
             })),
             is_set: CancellationToken::new(),
+            is_there: watch::Sender::new(()),
         }
     }
 }
@@ -96,11 +100,29 @@ impl Ending {
         self.now().last = Instant::now();
     }
 
+    /// Changes each time that the resident would rest but for the asks in progress. weir
+    /// reads nothing of a connection while an ask is answered, so an answer that stays
+    /// open then writes a line, which alone shows whether its caller went.
+    pub fn who_is_there(&self) -> watch::Receiver<()> {
+        self.is_there.subscribe()
+    }
+
     /// Has the resident end for being idle for `limit` where no ask is in progress and
-    /// `may`, given how long ago something last happened, says so.
+    /// `may`, given how long ago something last happened, says so. Where an ask is, and
+    /// alone holds it, this asks who is there.
     pub fn rests(&self, limit: Duration, may: impl FnOnce(Duration) -> bool) {
         let mut now = self.now();
-        if now.why.is_some() || now.asks > 0 || !may(now.last.elapsed()) {
+        if now.why.is_some() {
+            return;
+        }
+        if now.asks > 0 {
+            drop(now);
+            if may(limit) {
+                self.is_there.send_replace(());
+            }
+            return;
+        }
+        if !may(now.last.elapsed()) {
             return;
         }
         now.why = Some(Why::Idle(limit));
