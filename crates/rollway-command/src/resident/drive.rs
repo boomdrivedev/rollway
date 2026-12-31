@@ -95,6 +95,18 @@ enum Look {
     Due(Yes),
 }
 
+/// What came of a look, by which the next one is made.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Looked {
+    /// It started no run.
+    Alone,
+    /// It started a run, which ended.
+    Ran,
+    /// It started a run, which ended with a newer yes in the store than at its start,
+    /// and something due.
+    Outlived,
+}
+
 /// Where a store stood as a look read it: its log's last number, and what names the
 /// ledger that its tables count by.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -165,6 +177,13 @@ impl Known {
             self.is_well();
         }
         self.waits_until().is_none()
+    }
+
+    /// Whether the store's newest yes `yes` was written since the last start, or is of a
+    /// store that was begun anew since.
+    fn is_newer(&self, yes: &Yes) -> bool {
+        let last = self.yes.as_ref();
+        last.is_none_or(|last| last.store != yes.store || last.number < yes.number)
     }
 
     /// Until when no run is started, or none where one can start now.
@@ -301,8 +320,10 @@ impl Hosting {
             let note = if files.is_empty() {
                 unread_since = None;
                 lead.keeps().await;
-                if self.looks(drive, &mut known).await {
-                    next = Instant::now() + EVERY;
+                match self.looks(drive, &mut known).await {
+                    Looked::Alone => {}
+                    Looked::Ran => next = Instant::now() + EVERY,
+                    Looked::Outlived => next = Instant::now(),
                 }
                 known.held_back.clone()
             } else {
@@ -327,23 +348,22 @@ impl Hosting {
     }
 
     /// Looks once at `drive`, and runs it to the end of the run where something is due
-    /// and no wait stands. Gives whether a run was started.
-    async fn looks(&self, drive: &DriveId, known: &mut Known) -> bool {
+    /// and no wait stands.
+    async fn looks(&self, drive: &DriveId, known: &mut Known) -> Looked {
         match self.look(drive, known).await {
             Some(Look::Due(yes)) if known.can_start(&yes) => {
                 // A file can have changed since the reading of the last minute.
                 if !self.listed().await.1.is_empty() || self.tasks.token().is_cancelled() {
-                    return false;
+                    return Looked::Alone;
                 }
                 known.yes = Some(yes);
-                self.run(drive, known).await;
-                true
+                self.run(drive, known).await
             }
             Some(Look::Rests) => {
                 self.rests(drive, known);
-                false
+                Looked::Alone
             }
-            _ => false,
+            _ => Looked::Alone,
         }
     }
 
@@ -465,8 +485,10 @@ impl Hosting {
     }
 
     /// Runs `drive` as a child of the resident until the run ends, and counts how it
-    /// ended.
-    async fn run(&self, drive: &DriveId, known: &mut Known) {
+    /// ended. A yes that was written after the run's last read of the store outlives it:
+    /// the look after the run took the event as heard, so nothing else tells of it before
+    /// the next minute.
+    async fn run(&self, drive: &DriveId, known: &mut Known) -> Looked {
         let (begun, begun_at) = (Instant::now(), (self.clock)());
         let at_work = Stands {
             runs: true,
@@ -477,12 +499,16 @@ impl Hosting {
         self.own.ending.happens();
         let (end, end_at) = (Instant::now(), (self.clock)());
         if self.tasks.token().is_cancelled() {
-            return;
+            return Looked::Ran;
         }
         let stood = end - begun;
         match self.look(drive, known).await {
             Some(Look::Rests) => self.rests(drive, known),
             Some(Look::Held) => {}
+            Some(Look::Due(yes)) if known.is_newer(&yes) => {
+                known.is_well();
+                return Looked::Outlived;
+            }
             // It found the lock held by another, which is over by now.
             Some(Look::Due(_)) if ended.is_ok() && stood < SOON => {}
             looked => {
@@ -498,6 +524,7 @@ impl Hosting {
                 self.log.fails(&of_run(drive), &why);
             }
         }
+        Looked::Ran
     }
 
     /// Runs the drive's run to its end, or says how it failed.
@@ -1222,6 +1249,48 @@ pub(crate) mod tests {
                 assert!(after <= 60, "{seconds:?}");
             }
         });
+    }
+
+    /// A yes that is written after its run's last read of the store has the next run
+    /// start at once, however soon the run ended. A run that ends soon and leaves the
+    /// same yes has the next one wait its minute.
+    #[test]
+    fn a_yes_that_outlived_a_run() {
+        for (stands, writes) in [(1, true), (20, true), (1, false)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let world = World::default();
+                says_yes(&host(&kit, &world), &world, "tidy").await;
+                let clock = tokio::runtime::Handle::current();
+                let runs = Runs::of(&kit, &world).doing(move |runs, drive| {
+                    if runs.drives().len() > 1 {
+                        return runs.follows(drive);
+                    }
+                    if writes {
+                        let ended = runs.follows(drive)?;
+                        assert_eq!(how_it_ended(&ended), None);
+                        runs.on(drive, async |host| {
+                            says_yes(&host, &runs.world, "later").await;
+                        });
+                    }
+                    clock.block_on(tokio::time::advance(Duration::from_secs(stands)));
+                    Ok(of_status(0, ""))
+                });
+                let kept = kept_for(&kit, &runs, 5).await;
+                let seconds = runs.seconds();
+                let [0, next] = seconds[..] else {
+                    panic!("{seconds:?}");
+                };
+                let waited = next - stands;
+                if writes {
+                    assert!(waited <= 5, "{seconds:?}");
+                    assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+                } else {
+                    assert!((55..=60).contains(&waited), "{seconds:?}");
+                    assert_eq!(world.launched(), ["chore--tidy"]);
+                }
+                assert_eq!(kept.lines(), Vec::<String>::new());
+            });
+        }
     }
 
     #[test]
