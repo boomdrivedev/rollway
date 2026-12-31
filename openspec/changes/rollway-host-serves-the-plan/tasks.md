@@ -37,7 +37,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 - [x] 5.2 The tests that start a run in the background hold beside the change. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end background::` passes.
 - [x] 5.3 The commands of the follow and of the background run hold beside the change. Done when `sluice exec main -- moon run command:test-files -- --lib commands::follow` passes.
 - [x] 5.4 The library keeps to its lints. Done when `sluice exec main -- moon run command:lint` passes.
-- [ ] 5.5 Each crate that the library now names is under a license of the list (`a-tools-dependencies-leave-its-license-free@2803a3e46579`), and `Cargo.lock` gains no package. Done when `sluice exec main -- moon run root:licenses` passes and `git diff bolt/your-plan-outlives-a-restart -- Cargo.lock` adds no `[[package]]`.
+- [x] 5.5 Each crate that the library now names is under a license of the list (`a-tools-dependencies-leave-its-license-free@2803a3e46579`), and `Cargo.lock` gains no package. Done when `sluice exec main -- moon run root:licenses` passes and `git diff bolt/your-plan-outlives-a-restart -- Cargo.lock` adds no `[[package]]`.
 
 ## 6. What a reader is told
 
