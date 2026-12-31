@@ -593,6 +593,15 @@ impl Kept {
     }
 }
 
+/// What the resident gives of a store.
+enum Asked {
+    Copied(Box<Through>),
+    /// The store itself, which this command opens, until the connection ends.
+    Borrowed(Connection),
+    /// No resident answers, or it does not hold the store.
+    Unserved,
+}
+
 /// A copy of the store that the resident holds, with the connection that gave it.
 struct Through {
     copied: Copied,
@@ -629,6 +638,9 @@ pub(crate) struct Holding {
     ledger: Arc<dyn Ledger>,
     tasks: TaskTracker,
     stop: CancellationToken,
+    /// The connection by which the resident lends the store, whose end gives it back,
+    /// so it goes only once the store is shut.
+    _borrowed: Option<Connection>,
 }
 
 impl Holding {
@@ -1766,14 +1778,22 @@ impl DriveStore {
     async fn opened_by_its_ledger(&self) -> Result<Kept, String> {
         let mut read = self.ledger().await;
         let started = Instant::now();
+        let mut borrowed = None;
         loop {
-            if let Some(socket) = &self.socket {
-                if let Some(through) = self.copied(socket, &mut read).await? {
-                    return Ok(Kept::Copied(Box::new(through)));
+            if let (Some(socket), None) = (&self.socket, &borrowed) {
+                match self.asked(socket, &mut read).await? {
+                    Asked::Copied(through) => return Ok(Kept::Copied(through)),
+                    Asked::Borrowed(by) => borrowed = Some(by),
+                    Asked::Unserved => {}
                 }
             }
             match self.opened_with(read.clone(), None).await {
-                Ok(holding) => return Ok(Kept::Open(holding)),
+                Ok(holding) => {
+                    return Ok(Kept::Open(Holding {
+                        _borrowed: borrowed,
+                        ..holding
+                    }))
+                }
                 Err(Unopened::Held(_)) if started.elapsed() < self.held_for => {
                     tokio::time::sleep(LOOKS_EVERY).await;
                 }
@@ -1782,22 +1802,35 @@ impl DriveStore {
         }
     }
 
-    /// The copy that the resident on `socket` gives of the store, its members' acts
-    /// counted by the ledger `read`; none where no resident answers there, or where it
-    /// does not hold the store. Where the resident's tables count by another ledger
+    /// What the resident on `socket` gives of the store. One of another build filled its
+    /// tables by that build, and one of another protocol speaks other lines, so it lends
+    /// the store, and this command opens it by itself and reads none of those tables
+    /// (every-copy-of-a-stores-tables-names-the-build-that-filled-them).
+    async fn asked(&self, socket: &Path, read: &mut Arc<dyn Ledger>) -> Result<Asked, String> {
+        let Some(mut by) = Connection::to(socket).await? else {
+            return Ok(Asked::Unserved);
+        };
+        if self.is_of_our_build(&by) {
+            let copied = self.copied(by, read).await?;
+            return Ok(copied.map_or(Asked::Unserved, |through| Asked::Copied(Box::new(through))));
+        }
+        match by.borrows(&self.id()).await {
+            Ok(Answered::Given(())) => Ok(Asked::Borrowed(by)),
+            Ok(Answered::Unserved) | Err(Broken::Ended) => Ok(Asked::Unserved),
+            Ok(Answered::Refused(refusal)) => Err(refusal.why),
+            Err(Broken::Silent(why)) => Err(why),
+        }
+    }
+
+    /// The copy that the resident at the end of `by` gives of the store, its members'
+    /// acts counted by the ledger `read`; none where it does not hold the store. Where the resident's tables count by another ledger
     /// than the one that this command holds to the copy's own tree, it reads the
     /// ledger again and asks again, [`OPENINGS`] times in all.
     async fn copied(
         &self,
-        socket: &Path,
+        mut by: Connection,
         read: &mut Arc<dyn Ledger>,
     ) -> Result<Option<Through>, String> {
-        let Some(mut by) = Connection::to(socket).await? else {
-            return Ok(None);
-        };
-        if !self.is_of_our_build(&by) {
-            return Ok(None);
-        }
         for opening in 0..OPENINGS {
             if opening > 0 {
                 self.ledger.forgets();
@@ -1986,6 +2019,7 @@ impl DriveStore {
                     ledger,
                     tasks,
                     stop,
+                    _borrowed: None,
                 };
                 let behind = self.behind();
                 let read = holding.reads(self, behind.as_ref());

@@ -149,6 +149,19 @@ impl Connection {
         Ok(Answered::Given((head, copied)))
     }
 
+    /// Has the resident shut the store `id` until this connection ends.
+    pub(super) async fn borrows(&mut self, id: &str) -> Result<Answered<()>, Broken> {
+        let ask = Ask::Lend {
+            store: id.to_owned(),
+        };
+        Ok(match self.asks(&ask, Duration::ZERO).await? {
+            Answered::Given(Line::Lent {}) => Answered::Given(()),
+            Answered::Given(_) => return Err(Broken::Ended),
+            Answered::Unserved => Answered::Unserved,
+            Answered::Refused(refusal) => Answered::Refused(refusal),
+        })
+    }
+
     /// Commits `events` to the store `id` as one, where its last event is still the one
     /// of the number `last`. Where no answer comes, they may be written.
     pub(super) async fn commits(
@@ -255,11 +268,12 @@ mod tests {
     use crate::commands::support::{self, approved, id, no_bolt};
     use crate::drive::local;
     use crate::ledger::own::{plain, Log};
-    use crate::resident::asks::tests::{stores, Served, Talk};
+    use crate::resident::asks::tests::{is_back, stores, Served, Talk};
     use crate::resident::drive::Stores;
     use crate::resident::lead::Lead;
     use crate::store::drive_store::{DriveStore, Reached, WriteError};
-    use crate::store::open::tests::{attach, ROLLWAYS};
+    use crate::store::open::tests::{attach, BUILT, ROLLWAYS};
+    use crate::store::open::Build;
     use crate::timber::script::Script;
 
     /// The id of the store of the drive `local`.
@@ -356,7 +370,7 @@ mod tests {
         kit::run(Setup::default(), |kit| async move {
             has_work(&kit).await;
             tokio::time::resume();
-            let (revision, built_by) = crate::store::open::tests::BUILT;
+            let (revision, built_by) = BUILT;
             let hello = json!({"hello": {
                 "version": "", "revision": revision, "build": built_by,
                 "protocol": PROTOCOL, "stores": 1, "pid": 1,
@@ -826,6 +840,61 @@ mod tests {
             );
             assert_eq!(relay.heard(), 1);
             relay.lead.ends().await;
+        });
+    }
+
+    /// The kit's store of the drive `local`, as a command of another build has it, which
+    /// refuses at once where another process holds it.
+    fn store_of_another_build(kit: &Kit) -> DriveStore {
+        let folders = (kit.data().to_path_buf(), kit.state().to_path_buf());
+        let build = Build::new(&"a".repeat(40), BUILT.1);
+        DriveStore::new(Some(folders.0), Some(folders.1), local(), None, build)
+            .by_ledger(Arc::new(crate::ledger::given::Given::members()))
+            .waiting(Duration::ZERO, Duration::from_secs(5))
+    }
+
+    /// A read and a write of another build each borrow the store, and the resident then
+    /// serves it again to a command of its own build, which reads what was written. It
+    /// leads on: its socket is the same, and so is the lead.
+    #[test]
+    fn a_read_and_a_write_of_another_build() {
+        kit::run(Setup::default(), |kit| async move {
+            has_work(&kit).await;
+            let served = Served::of(&kit).await;
+            let lead = served.leads(&kit, &local(), stores(&kit)).await;
+            let another = store_of_another_build(&kit).through(&served.socket);
+            let own = store(&kit).through(&served.socket);
+
+            assert_eq!(count(&another).await, Ok(2));
+            is_back(&lead).await;
+            assert_eq!(count(&own).await, Ok(2));
+
+            let made = proposal(1);
+            assert_eq!(another.write(&made).await.unwrap(), Reached::Store);
+            is_back(&lead).await;
+            assert_eq!(times(&own, &made).await, 1);
+            assert_eq!(count(&own).await, Ok(3));
+            let refused = count(&store(&kit)).await.unwrap_err();
+            assert!(refused.starts_with("another process holds"), "{refused}");
+            lead.ends().await;
+        });
+    }
+
+    /// A resident of the command's own build that speaks another protocol lends the
+    /// store too, and holds it again after.
+    #[test]
+    fn a_protocol_of_another_build() {
+        kit::run(Setup::default(), |kit| async move {
+            has_work(&kit).await;
+            for protocol in [PROTOCOL - 1, PROTOCOL + 1] {
+                let served = Served::by(&kit, BUILT, protocol).await;
+                let lead = served.leads(&kit, &local(), stores(&kit)).await;
+                let own = store(&kit).through(&served.socket);
+                assert_eq!(count(&own).await, Ok(2));
+                is_back(&lead).await;
+                lead.ends().await;
+                tokio::time::pause();
+            }
         });
     }
 }

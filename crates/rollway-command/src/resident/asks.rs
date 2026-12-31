@@ -550,7 +550,7 @@ pub(crate) mod tests {
     }
 
     /// Returns once the lead holds its store.
-    async fn is_back(lead: &Lead) {
+    pub(crate) async fn is_back(lead: &Lead) {
         let back = async {
             while lead.store().await.is_none() {
                 tokio::time::sleep(Duration::from_millis(20)).await;
