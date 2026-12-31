@@ -715,7 +715,7 @@ mod tests {
                 (
                     Answering::Approve,
                     "Nothing runs on this drive, and 1 unit waits for it. \
-                     Start it: rollway run --follow\n",
+                     Start it: rollway host\n",
                 ),
             ] {
                 // The yes is refused, and what nothing runs is said still.

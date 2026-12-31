@@ -530,7 +530,7 @@ impl Glance {
             });
         }
         let idle = given.idle.iter();
-        let idle = idle.map(|words| (words.clone(), (given.on_drive)(super::super::FOLLOW)));
+        let idle = idle.map(|words| (words.clone(), super::super::RESIDENT.to_owned()));
         let of = |state: UnitState| plan.units.iter().filter(|unit| unit.state == state).count();
         Glance {
             done: of(UnitState::Merged),

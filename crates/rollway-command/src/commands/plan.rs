@@ -113,7 +113,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     }
     let drive = has_no_cloud.then(|| host.store.drive().as_str());
     prioritized(&mut json, &*host.run, drive, &starts);
-    json["run"] = idle.map_or(Value::Null, |idle| idle.json(host));
+    json["run"] = idle.map_or(Value::Null, |idle| idle.json());
     json["new_work"] = new_work_json(host, standing);
     Ok(Answer::new(page, json))
 }

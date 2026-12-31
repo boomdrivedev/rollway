@@ -68,7 +68,7 @@ pub async fn proposals(host: &mut Host, all: bool) -> Outcome {
     answer.json = json!({
         "proposals": listed,
         "passed_over": section.json,
-        "run": idle.map(|idle| idle.json(host)),
+        "run": idle.map(|idle| idle.json()),
     });
     Ok(answer)
 }
