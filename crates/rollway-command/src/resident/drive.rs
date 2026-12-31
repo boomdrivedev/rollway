@@ -18,6 +18,7 @@ use std::time::Duration;
 
 use rollway_rules::for_a_run;
 use rollway_rules::pace::{next_start, Ended as Stood, SOON};
+use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::{sleep_until, Instant};
 use tokio_util::sync::CancellationToken;
@@ -27,7 +28,9 @@ use weir_resident::store::DriveId;
 use weir_resident::tasks::Tasks;
 
 use super::log::Log;
+use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
+use crate::store::drive_store::Clock;
 use crate::store::DriveStore;
 
 /// How long after one look the next one comes.
@@ -52,6 +55,9 @@ pub struct Hosting {
     pub program: PathBuf,
     pub tasks: Tasks,
     pub log: Arc<Log>,
+    /// The system's clock, for each moment that a person reads. Weir's own stands
+    /// still while the computer sleeps, as the waits here do.
+    pub clock: Clock,
 }
 
 /// What a look found.
@@ -106,6 +112,10 @@ struct Known {
     starts_from: Option<Instant>,
     /// The store's newest yes at the last start.
     yes: Option<Yes>,
+    /// Why no run is started, since when, and when one is; none while runs go well.
+    held_back: Option<Note>,
+    /// The note that the commands read, where this resident has kept one or none.
+    noted: Option<Option<Note>>,
 }
 
 impl Known {
@@ -113,6 +123,7 @@ impl Known {
     fn is_well(&mut self) {
         self.ends.clear();
         self.starts_from = None;
+        self.held_back = None;
     }
 
     /// Whether a run can start now for what is due with the newest yes `yes`.
@@ -120,7 +131,12 @@ impl Known {
         if self.yes.as_ref().is_some_and(|last| last != yes) {
             self.is_well();
         }
-        self.starts_from.is_none_or(|from| Instant::now() >= from)
+        self.waits_until().is_none()
+    }
+
+    /// Until when no run is started, or none where one can start now.
+    fn waits_until(&self) -> Option<Instant> {
+        self.starts_from.filter(|from| *from > Instant::now())
     }
 
     /// Counts a run that stood for `stood` until `ended` and left something due, with
@@ -138,6 +154,21 @@ impl Known {
             self.starts_from = Some(ended + wait);
         }
     }
+
+    /// Notes that the last run ended soon for the reason `why`: `begun` is its start,
+    /// and `ended` its end.
+    fn notes(&mut self, begun: OffsetDateTime, ended: OffsetDateTime, why: &str) {
+        let wait = next_start(&self.ends);
+        if wait.is_zero() {
+            return;
+        }
+        let mut note = Note::of(begun, why, Some(ended + wait));
+        // Since the first of them, which the note before this one names.
+        if let Some(first) = self.held_back.take().filter(|_| self.ends.len() > 1) {
+            note.since_at = first.since_at;
+        }
+        self.held_back = Some(note);
+    }
 }
 
 impl Hosting {
@@ -153,14 +184,22 @@ impl Hosting {
         quit: CancellationToken,
     ) {
         let mut known = Known::default();
+        let mut unread_since = None;
         loop {
             let mut next = Instant::now() + EVERY;
-            let each_reads = unread.borrow_and_update().is_empty();
-            if each_reads && self.looks(&drive, &mut known).await {
-                next = Instant::now() + EVERY;
-            }
-            let from = known.starts_from.filter(|from| *from > Instant::now());
-            let next = from.map_or(next, |from| from.min(next));
+            let files = unread.borrow_and_update().join("; ");
+            let note = if files.is_empty() {
+                unread_since = None;
+                if self.looks(&drive, &mut known).await {
+                    next = Instant::now() + EVERY;
+                }
+                known.held_back.clone()
+            } else {
+                let since = *unread_since.get_or_insert_with(|| (self.clock)());
+                Some(Note::of(since, &files, None))
+            };
+            self.note(&drive, &mut known, note).await;
+            let next = known.waits_until().map_or(next, |from| from.min(next));
             tokio::select! {
                 biased;
                 () = quit.cancelled() => return,
@@ -189,6 +228,30 @@ impl Hosting {
             }
             _ => false,
         }
+    }
+
+    /// Keeps `note` for the commands that read `drive`, where it is another than the
+    /// last. A drive that the resident does not run, or that has no store, gets none.
+    async fn note(&self, drive: &DriveId, known: &mut Known, note: Option<Note>) {
+        if self.tasks.token().is_cancelled() || known.noted.as_ref() == Some(&note) {
+            return;
+        }
+        let (stores, of, new) = (self.stores.clone(), drive.clone(), note.clone());
+        let kept = self.tasks.core_caught(move |halt| {
+            let store = stores(&of, halt);
+            if store.syncing().is_some() || !store.is_there() {
+                return Ok(false);
+            }
+            let kept = Note::keep(&store.run()?, new.as_ref());
+            kept.map(|()| true).map_err(|error| error.to_string())
+        });
+        let kept = kept.await.unwrap_or_else(|why| Err(why.to_string()));
+        if kept == Ok(true) {
+            known.noted = Some(note);
+        }
+        let failures: Vec<String> = kept.err().into_iter().collect();
+        let what = format!("{}: its note for the commands", of_drive(drive));
+        self.log.fails(&what, &failures);
     }
 
     /// Takes it that nothing is due on `drive`.
@@ -226,9 +289,9 @@ impl Hosting {
     /// Runs `drive` as a child of the resident until the run ends, and counts how it
     /// ended.
     async fn run(&self, drive: &DriveId, known: &mut Known) {
-        let begun = Instant::now();
+        let (begun, begun_at) = (Instant::now(), (self.clock)());
         let ended = self.child(drive).await;
-        let end = Instant::now();
+        let (end, end_at) = (Instant::now(), (self.clock)());
         if self.tasks.token().is_cancelled() {
             return;
         }
@@ -244,7 +307,10 @@ impl Hosting {
                     _ => None,
                 };
                 known.ended(stood, end, yes);
-                let why: Vec<String> = ended.err().into_iter().collect();
+                let why = ended.err();
+                let words = why.as_deref().unwrap_or("Rollway's store does not read");
+                known.notes(begun_at, end_at, words);
+                let why: Vec<String> = why.into_iter().collect();
                 self.log.fails(&of_run(drive), &why);
             }
         }
@@ -442,14 +508,17 @@ pub(crate) mod tests {
             Runs {
                 world: world.clone(),
                 stores: stores(kit),
-                does: Arc::new(|runs, drive| {
-                    Ok(runs.on(drive, async |mut host| {
-                        let (mut screen, _) = screen(pending());
-                        ended(&follow_for_host(&mut host, None, &mut screen).await)
-                    }))
-                }),
+                does: Arc::new(Runs::follows),
                 starts: Arc::default(),
             }
+        }
+
+        /// Follows the plan of `drive` as a run for the host does.
+        pub(crate) fn follows(&self, drive: &DriveId) -> io::Result<Ended> {
+            Ok(self.on(drive, async |mut host| {
+                let (mut screen, _) = screen(pending());
+                ended(&follow_for_host(&mut host, None, &mut screen).await)
+            }))
         }
 
         /// The same runs, each of which does what `does` does.
@@ -474,7 +543,10 @@ pub(crate) mod tests {
             let store = (self.stores)(drive, &Halt::default());
             let mut host = support::host_of(store, "");
             host.run = Box::new(self.world.clone());
-            runtime.block_on(act(host))
+            // One that never ends fails at once, on its own clock.
+            let day = Duration::from_secs(86_400);
+            let acts = async { tokio::time::timeout(day, act(host)).await };
+            runtime.block_on(acts).expect("it ends within a day")
         }
 
         /// The drive of each run that was started.
@@ -544,16 +616,15 @@ pub(crate) mod tests {
     /// children and `kept` as its log.
     pub(crate) fn hosting(kit: &Kit, runs: &Runs, kept: &Kept) -> Hosting {
         let clock = kit.clock();
+        let clock: Clock = Arc::new(move || clock.now());
         Hosting {
             configuration: kit.state().join("config"),
             stores: stores(kit),
             runs: Arc::new(runs.clone()),
             program: PathBuf::from("rollway"),
             tasks: kit.tasks().clone(),
-            log: Arc::new(Log::new(
-                Box::new(kept.clone()),
-                Arc::new(move || clock.now()),
-            )),
+            log: Arc::new(Log::new(Box::new(kept.clone()), clock.clone())),
+            clock,
         }
     }
 

@@ -7,6 +7,7 @@
 pub mod drive;
 pub mod lock;
 pub mod log;
+pub mod note;
 
 use std::collections::BTreeMap;
 
