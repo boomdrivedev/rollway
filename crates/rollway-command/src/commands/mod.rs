@@ -38,6 +38,8 @@ pub mod approval;
 pub mod ask;
 pub mod back;
 mod bolts;
+#[cfg(test)]
+mod both_ways;
 pub mod follow;
 mod idle;
 mod known;
