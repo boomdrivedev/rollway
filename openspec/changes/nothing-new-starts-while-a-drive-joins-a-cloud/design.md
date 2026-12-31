@@ -33,7 +33,7 @@ flowchart LR
 
 **Goals:** one rule decides what the join holds back, for the resident and for a run by hand. Work that has started always reaches its landing. A join that ends needs nothing of Rollway.
 
-**Non-Goals:** the mark, the command that begins or gives up a join, and Weir's pin. A drive with the cloud: its broker starts its work, and nothing here is asked there.
+**Non-Goals:** the mark, the command that begins or gives up a join, and Weir's pin with the seam's suite, which the unit `rollway-asks-weir-whether-a-drive-is-joining` holds. A drive with the cloud: its broker starts its work, and nothing here is asked there.
 
 ## Decisions
 
@@ -132,7 +132,7 @@ The time is drawn by `idle.rs`'s `when`, the time of day with its day where that
 
 ## Risks / Trade-offs
 
-- [The seam says yes until Weir is connected, so a join that somebody made by hand would hold nothing back] → The cloud takes no join today, and the proposal names the unit that is missing.
-- [Weir's answer can come in another form than `NewWork`] → `answer` alone translates it.
+- [The seam says yes until Weir is connected, so a join that somebody made by hand would hold nothing back] → The cloud takes no join today, and the unit `rollway-asks-weir-whether-a-drive-is-joining` connects Weir (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`).
+- [Weir's answer can come in another form than `NewWork`] → `answer` alone translates it. Weir's branch has one answer that `NewWork` lacks: a drive that joins since a time that does not read. That unit adds it.
 - [A computer with no `rollway host`: after a join is given up, nothing looks] → The plan then says that nothing runs, with the command that starts it, as after any end of a run there.
 - [A mark that nobody takes out holds the drive for good] → The ruling: an act alone ends it. The status and the plan say since when, on each read.

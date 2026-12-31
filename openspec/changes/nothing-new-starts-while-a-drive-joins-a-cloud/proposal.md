@@ -20,7 +20,7 @@ None.
 
 ### Modified Capabilities
 
-- `unit-runs`: what is due, and what a pass and a follow do, while a drive joins a cloud.
+- `unit-runs`: what is due, and what a pass and a follow do, while a drive joins a cloud: which bolts and units start, which ask for a merge stands, and what a follow says at its end.
 - `resident`: what the resident starts and looks at while a drive joins, and after a join that is given up.
 - `background-runs`: what a run's file says at its end where new work waited for a join.
 - `unit-starts`: the refusal of a start by hand.
@@ -41,18 +41,22 @@ None.
 - `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`: the resident asks the question off its runtime's threads, under the halt of its stop.
 - `a-recorded-time-is-rfc-3339-in-a-field-named-at@3033ec0a79ec`: the JSON gives the time as `joining_since_at`, in RFC 3339 in UTC.
 - `every-tool-prints-an-error-in-one-json-form@964c1dff6018`: the two refusals take that form.
-- `a-fake-is-proved-by-its-seams-suite-alone@14e02851c8d2`: the tests' stand-in is a plain value that a test gives, with no logic and no test of its own. The suite of the seam comes with its first real profile, in the unit that connects Weir's answer.
+- `a-fake-is-proved-by-its-seams-suite-alone@14e02851c8d2`: the tests' stand-in is a plain value that a test gives, with no logic and no test of its own. The suite of the seam comes with its first real profile, in the unit `rollway-asks-weir-whether-a-drive-is-joining`.
 - `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: the next section.
 
 ## What this leaves out
 
 | Part | What stays meanwhile | Who holds it |
 |---|---|---|
-| The mark on the drive in the computer's own `host.toml`, the function that writes it and takes it out, and Weir's answer | Nothing marks a drive | Weir's change `a-computer-knows-that-a-drive-is-joining-a-cloud`, which is at work |
-| The one line in `crates/rollway-command/src/new_work.rs` that asks Weir, with the pin of that Weir and the seam's suite | The line says that new work may start | No unit yet. The plan needs one before this bolt reaches `main` |
-| The command that begins a join and gives it up | No drive joins | Nobody yet, as the answer to this unit's question says |
+| The mark on the drive in the computer's own `host.toml`, the functions that write it and take it out, and Weir's answer | Nothing marks a drive | Weir's change `a-computer-knows-that-a-drive-is-joining-a-cloud`, built on its branch at 3dfd20a and not landed on 2026-12-31 |
+| The body of `answer` in `crates/rollway-command/src/new_work.rs`, which asks Weir, with the pin of that Weir and the seam's suite | It says that new work may start | The unit `rollway-asks-weir-whether-a-drive-is-joining`, in the proposal `01a2ca9e61786f6959ef3f892735fb10` of the drive `local` |
+| The command that begins a join and gives it up | No drive joins | No unit. By the answer to this unit's question nobody has it, and no accepted claim names it |
 
-Only the second part is Rollway's own part of `rollway-has-a-resident-rollway-host@809eca224870`. Until it lands, nobody reads point 3 as done.
+Only the second part is Rollway's own part of `rollway-has-a-resident-rollway-host@809eca224870`. Until it lands, nobody reads point 3 as done. The rule holds for it once the plan has the unit, by a member's yes to that proposal. No agent gives that yes, and this change lands after it.
+
+The unit is in the bolt of this change, since a unit waits only for units of its own bolt or for work that has landed. So the bolt reaches `main` after it, and it needs Weir's change on Weir's `main` first, unless the member moves it on the sheet.
+
+The third part is not Rollway's: the join is the drive's, for every tool. Whoever holds it is named here before this change lands, or a person's word that it is left out.
 
 ## Impact
 
