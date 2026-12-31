@@ -38,8 +38,8 @@ use super::propose::{self, Read};
 use super::starts::Starts;
 use super::watch::Written;
 use super::{
-    bolt_named, lands, last_digits, moment, next_command, signing, waits_for_cloud, Answer, Host,
-    Outcome, Refused, PLAN,
+    bolt_named, lands, last_digits, moment, next_command, no_secret, signing, waits_for_cloud,
+    Answer, Host, Outcome, Refused, PLAN,
 };
 use crate::events::v1;
 use crate::new_work;
@@ -114,6 +114,7 @@ pub async fn start(
             "the words are empty: say what the unit does".to_owned(),
         ));
     }
+    no_secret("/words", words)?;
     if *session == Session::Person {
         if let Some(why) = new_work::refusal(&host.new_work()) {
             return Err(Refused::Words(why));
@@ -743,17 +744,23 @@ mod tests {
         });
     }
 
-    /// Words that the store refuses at the commit are refused before the key
-    /// is told anything or signs.
+    /// Words that hold a secret are refused by their place before the key is
+    /// told anything or signs, and before an agent's place proposes them.
     #[test]
     fn words_that_the_store_refuses() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world, keys) = host(&kit);
             let words = support::with_a_secret();
             let starting = starting(&kit, "chore", &words);
-            let refused = started(&kit, &world, &mut host, &starting).await;
-            let said = flat(&printed(&refused, false).stderr);
-            assert!(said.contains("secret") && !said.contains(&words), "{said}");
+            let agent = Session::Place(Some(PLACE.to_owned()));
+            let (mut screen, _) = screen(async {});
+            let proposed = start(&mut host, &agent, &starting, &mut screen).await;
+            let started = started(&kit, &world, &mut host, &starting).await;
+            for refused in [proposed, started] {
+                let said = flat(&printed(&refused, false).stderr);
+                assert!(said.contains("`/words`, on line 1: a token"), "{said}");
+                support::repeats_no_secret(&said);
+            }
             assert_eq!((keys.signatures(), &*keys.told()), (0, ""));
             assert_eq!(support::logged(&kit).await, Vec::<String>::new());
             assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());

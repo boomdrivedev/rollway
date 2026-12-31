@@ -56,6 +56,16 @@ pub(crate) fn with_a_secret() -> String {
     format!("Use the token ghp_{}", "a1B2".repeat(9))
 }
 
+/// That `said` holds no eight letters in a row of the secret of
+/// [`with_a_secret`].
+pub(crate) fn repeats_no_secret(said: &str) {
+    let words = with_a_secret();
+    let secret = words.rsplit(' ').next().unwrap();
+    for at in 0..=secret.len() - 8 {
+        assert!(!said.contains(&secret[at..at + 8]), "{said}");
+    }
+}
+
 /// Words that name a file and a folder of a computer by their whole paths.
 pub(crate) const WITH_PATHS: &str = "Fix /Users/ada/notes.md, and read /home/ada/plans/ first.";
 

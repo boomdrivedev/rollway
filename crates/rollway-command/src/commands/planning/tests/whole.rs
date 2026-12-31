@@ -544,6 +544,16 @@ fn each_refusal() {
         }
         let refused = run.refuses(&kit, &json!({"units": []})).await;
         assert!(refused.contains("the file does not read"), "{refused}");
+        for (at, field) in [
+            ("outcome", "`/work/units/2/outcome`"),
+            ("points", "`/work/units/2/points`"),
+        ] {
+            let mut plan = four_ways();
+            plan["work"]["units"][2][at] = json!(support::with_a_secret());
+            let refused = run.refuses(&kit, &plan).await;
+            assert!(refused.contains(field), "{refused}");
+            support::repeats_no_secret(&refused);
+        }
 
         // A reason takes the last one back, and 400 characters are not over.
         let mut plan = four_ways();

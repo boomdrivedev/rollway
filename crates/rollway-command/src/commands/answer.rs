@@ -52,8 +52,8 @@ use super::signing;
 use super::starts::Starts;
 use super::watch::{self, Follows, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused,
-    PROPOSALS,
+    moment, next_command, no_secret, one_waiting, time_of_day, waits_for_cloud, Answer, Host,
+    Refused, PROPOSALS,
 };
 use crate::events::{v1, Event};
 use crate::flume;
@@ -333,6 +333,7 @@ pub async fn answer(
     key: Option<&Path>,
     full: bool,
 ) -> Result<Written, Refused> {
+    no_secret("/notes", notes.unwrap_or_default())?;
     if answering == Answering::Approve {
         if let Some(idle) = Idle::read(host).await? {
             idle.tell(host);
@@ -793,16 +794,16 @@ mod tests {
         });
     }
 
-    /// Notes that the store refuses at the commit, and notes past their
-    /// length, are refused before the key is told anything or signs, for each
-    /// answer.
+    /// Notes that hold a secret, and notes past their length, are refused
+    /// before the key is told anything or signs, for each answer. The first are
+    /// refused by their place.
     #[test]
     fn notes_that_the_store_refuses() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             waiting(&host).await;
             let cases = [
-                (support::with_a_secret(), "secret"),
+                (support::with_a_secret(), "`/notes`, on line 1: a token"),
                 ("a ".repeat(4001), "/notes"),
             ];
             for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
@@ -812,6 +813,7 @@ mod tests {
                         answer(&mut host, given, None, None, Some(notes), key, false).await;
                     let said = flat(&crate::commands::printed(&refused, false).stderr);
                     assert!(said.contains(why) && !said.contains(notes), "{said}");
+                    support::repeats_no_secret(&said);
                     let asked = (keys.signatures(), &*keys.told());
                     assert_eq!(asked, (0, ""), "{given:?} {why}");
                 }

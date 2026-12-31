@@ -76,6 +76,42 @@ The module SHALL give `made_act`, which makes an act's arguments and the text th
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
 
+### Requirement: The module refuses to make an act that holds a secret
+
+The module's `made_act` SHALL refuse, before any other look at the act's own fields, a text of them that holds what looks like a key or a password, by weir's forms alone (`a-capability-is-built-once-in-the-context-responsible-for-it`). In a field that holds an identifier or a name of a repository, a long run of mixed characters SHALL be none.
+
+#### Scenario: Another refusal
+
+- **WHEN** `made_act` is given a standing that does not read
+- **THEN** the `Error` has no `secret`
+
+### Requirement: The module's refusal for a secret names its place
+
+The `Error` of that refusal SHALL say "This looks like a key or a password, so it isn't kept. Take it out and send again.", and it alone SHALL have `secret`: `field`, the JSON Pointer in the act's own fields, `line`, from 1, `from` and `to`, the letters of the field's text that hold it, as JavaScript's `slice` counts them, and `form`, the form's name. No part of the value SHALL stand in the `Error` (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A secret in the notes of an answer
+
+- **WHEN** a JavaScript host gives `made_act` an answer whose notes hold, on their second line and behind letters of two UTF-16 units, a made-up token, a mixed run or a private key
+- **THEN** it throws an `Error` whose `secret` names `/notes`, line 2 and the form, `slice` of the notes by `from` and `to` is the secret, and no eight letters of the secret stand in the `Error`
+
+### Requirement: The module looks for a secret in what is about to be sent
+
+The module SHALL give `secret_in`, which takes any JSON text and gives the place of the first secret in it, in the form of `made_act`'s `secret`, or undefined. It SHALL pass over an event's `signature`. The page can ask it of words that no `made_act` takes, and the cloud of an event that it is asked to store and does not hold.
+
+#### Scenario: A signed event
+
+- **WHEN** a JavaScript host gives `secret_in` each event of the published example of a signed answer
+- **THEN** it gives undefined
+
+### Requirement: What a store holds already is never refused for a secret
+
+No reading and no judging of the rules SHALL look for a secret, so that an event of a store's log reads and counts as it did.
+
+#### Scenario: An old answer whose notes hold a secret
+
+- **WHEN** the module's `judge` is given a yes whose notes hold a made-up token
+- **THEN** it takes the yes, with the answers that it gives for other notes
+
 ### Requirement: The module gives what a yes starts
 
 The module SHALL give `starts`, which takes an elaboration as its card shows it and the accepts of intents that count. It SHALL give the text that is hashed, its digest, and each intent of the elaboration that no accept holds with that digest. A text with one of `questions` and `answers` and not the other, or with no intent, SHALL be refused.

@@ -24,6 +24,7 @@ use crate::judge::{verdict, verdict_at};
 use crate::owners::{intent_owners, BoomEntry, ClaimIntents, ProposalOwner};
 use crate::plan::Standing;
 use crate::proposal::{PartStanding, Proposal, ProposalState, Proposed, ProposedUnit};
+use crate::secret::{self, Found};
 use crate::signed::{self, Log, Maker};
 use crate::since::{since_made, SinceMade};
 use crate::starts::{Accepted, Started};
@@ -511,16 +512,35 @@ pub fn unit_brief_json(
     Ok(unit_brief_with(&standing, &written, held, drive, serves))
 }
 
+/// Why [`made_act_json`] makes no act.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Unmade {
+    /// The act's own fields hold a secret, so no key signs them: where.
+    Secret(Found),
+    /// Any other reason, in words.
+    Words(String),
+}
+
+impl From<String> for Unmade {
+    fn from(words: String) -> Unmade {
+        Unmade::Words(words)
+    }
+}
+
 /// Makes the signed act whose name is `act`, such as `ProposalPartAnswered`
 /// or `ElaborationAnswered`, over the standing whose text is `standing`: `own`
 /// is the text of the act's own fields, and `maker` that of `{ "drive",
 /// "read_up_to": { "number", "head" }, "signers_last_act" }`. It gives the
 /// text of `{ "args", "signed" }`: the event's arguments with a null
-/// `signature`, and the text whose UTF-8 bytes the member signs; or the
-/// words that say why there is none.
-pub fn made_act_json(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, String> {
-    let standing = read_standing(standing)?;
+/// `signature`, and the text whose UTF-8 bytes the member signs; or why there
+/// is none. The look for a secret in `own` comes first, since a later refusal
+/// can repeat a value.
+pub fn made_act_json(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, Unmade> {
     let own = serde_json::from_str(own).map_err(|error| unread("the act's fields", &error))?;
+    if let Some(found) = secret::first_in(&own) {
+        return Err(Unmade::Secret(found));
+    }
+    let standing = read_standing(standing)?;
     let maker: Maker =
         serde_json::from_str(maker).map_err(|error| unread("what its maker read", &error))?;
     let args = signed::made(&standing, act, own, &maker)?;

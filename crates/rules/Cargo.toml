@@ -27,6 +27,8 @@ sha2.workspace = true
 # The check of a member's signature and the key that made it, weir's own
 # (weir-sign-signs-and-checks-a-persons-act-in-its-callers-namespace).
 weir-sign.workspace = true
+# The forms of a secret, which no new words hold.
+weir-words.workspace = true
 # The check of each event against its version, which the generated events
 # call.
 weir-instance.workspace = true
@@ -42,6 +44,8 @@ proptest = { workspace = true, optional = true }
 # The WebAssembly module's bindings for a JavaScript host.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 wasm-bindgen.workspace = true
+# The place of a secret on the `Error` that refuses it.
+js-sys.workspace = true
 # The random bytes that ssh-key's curves name, which a check never asks for:
 # getrandom 0.2 builds for a browser only with its feature `js`.
 getrandom_02 = { package = "getrandom", version = "0.2.17", features = ["js"] }

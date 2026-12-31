@@ -370,6 +370,85 @@ test("the module makes the published yes, gives the bytes that its member signs,
   expect(error.message).toContain('signed for the drive "local"');
 });
 
+describe("the module looks for a secret before a member's key signs", () => {
+  // Made up as the test runs, so that no file of the tree holds a secret's form.
+  const letters = (length) =>
+    Array.from({ length }, (_, at) =>
+      at % 3 === 0
+        ? String.fromCharCode(97 + (at % 26))
+        : at % 3 === 1
+          ? String.fromCharCode(65 + (at % 26))
+          : String(at % 10),
+    ).join("");
+  const line = (word) => `-----${word} PRIVATE ${"KEY"}-----`;
+  const secrets = {
+    "a token with a known opening": `ghp_${letters(36)}`,
+    "a long run of mixed characters": letters(40),
+    "a private key": `${line("BEGIN")}\nbm90IGEga2V5\n${line("END")}`,
+  };
+  const { steps } = JSON.parse(readFileSync(join(tests, "signed", "published.json"), "utf8"));
+  const { drive, read_up_to, signers_last_act, ...yes } = steps.at(-1).args;
+  const { proposal, owner, answer, changes, units, at } = yes;
+  const maker = JSON.stringify({ drive, read_up_to, signers_last_act });
+  const standing = JSON.stringify(
+    steps
+      .slice(0, -1)
+      .reduce(
+        (before, step) =>
+          JSON.parse(rules.judge(JSON.stringify(before), JSON.stringify(step))).taken,
+        { plan: { bolts: [], units: [], lines: {} }, proposals: [] },
+      ),
+  );
+  const make = (notes, given = standing) => {
+    const own = JSON.stringify({ proposal, owner, answer, changes, units, notes, at });
+    return rules.made_act(given, "ProposalPartAnswered", own, maker);
+  };
+
+  for (const [form, secret] of Object.entries(secrets)) {
+    test(form, () => {
+      const notes = `Für 🛒:\nuse ${secret} there`;
+      const error = thrown(() => make(notes));
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe(
+        "This looks like a key or a password, so it isn't kept. Take it out and send again.",
+      );
+      const { field, line, from, to, form: named } = error.secret;
+      expect({ field, line, form: named }).toEqual({ field: "/notes", line: 2, form });
+      expect(notes.slice(from, to)).toBe(secret);
+      const said = `${error.message}${JSON.stringify(error.secret)}`;
+      for (let start = 0; start + 8 <= secret.length; start++) {
+        expect(said).not.toContain(secret.slice(start, start + 8));
+      }
+      expect(JSON.parse(rules.secret_in(JSON.stringify({ notes })))).toEqual(error.secret);
+    });
+  }
+
+  test("another refusal has no place, and words with no secret are made as before", () => {
+    const error = thrown(() => make("Yes.", "{}"));
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toHaveProperty("secret");
+    expect(JSON.parse(make("Read /home/ada/plans first.")).args.notes).toBe(
+      "Read /home/ada/plans first.",
+    );
+  });
+
+  test("a signed event with no secret has none, for its signature is no secret", () => {
+    for (const step of steps) {
+      expect(rules.secret_in(JSON.stringify(step))).toBeUndefined();
+    }
+  });
+
+  test("an event of the log is judged as before, whatever its notes hold", () => {
+    const { act, standing: before } = read("the-first-of-two-yeses.json");
+    const judged = (notes) =>
+      JSON.parse(
+        rules.judge(text(before), JSON.stringify({ ...act, args: { ...act.args, notes } })),
+      );
+    const verdict = judged(secrets["a token with a known opening"]);
+    expect(verdict.taken.proposals[0].answers).toEqual(judged("Yes.").taken.proposals[0].answers);
+  });
+});
+
 test("the module gives what each yes starts, and the intents whose accept it waits for", () => {
   const table = JSON.parse(readFileSync(join(tests, "starts", "cases.json"), "utf8"));
   const startsOf = (started, accepts) =>

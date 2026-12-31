@@ -435,7 +435,7 @@ Without `--json`, the reason is text on standard error.
 | `kind` | What it means |
 |---|---|
 | `refused` | Rollway's rules do not take the act on the plan as it stands |
-| `invalid_input` | something that the command was given does not read, or is not of its form, such as a draft, a brief or an id |
+| `invalid_input` | something that the command was given does not read, or is not of its form, such as a draft, a brief or an id, or holds what looks like a key or a password |
 | `not_found` | nothing has the name or the id that the command was given |
 | `ambiguous` | more than one thing has the name that the command was given, or a choice between several is missing |
 | `conflict` | the answers of a planning run contradict each other or the plan, and the run committed each clash |
@@ -444,7 +444,10 @@ Without `--json`, the reason is text on standard error.
 `rule` and `offer` come with `refused` alone, and `offer` is an empty list
 where the rules offer nothing. `clashes`, `written` and `committed` come
 with `conflict` alone: each clash, what the run wrote before it, and the
-file that it committed. A later version can add a kind or a member, so a
+file that it committed. `secret` comes with words that look like a key or a
+password, which Rollway refuses before a key signs them or the store keeps
+them: the `field`, the `line`, `from` and `to`, the letters that hold it, and
+the name of its `form`, with no part of the value. A later version can add a kind or a member, so a
 reader takes a `kind` that it does not know as an error of no known kind,
 and passes over a member that it does not know.
 
@@ -496,6 +499,24 @@ size with its bindings for a JavaScript host:
 - `rollway-brief-wasm.tar.gz`, the composition and the reading of a
   planning run's brief, with the function that says which accepted rules
   wait for a plan: the same four files, named `rollway_brief`.
+
+Before a member's key signs, the rules' `made_act` refuses an act whose own
+fields hold what looks like a key or a password, and its `Error` has the
+same `secret`, so that a page can mark the letters:
+
+```js
+try {
+  return JSON.parse(rules.made_act(standing, act, own, maker));
+} catch (error) {
+  if (!error.secret) throw error;
+  const { field, from, to } = error.secret; // "/notes", 14, 54
+  mark(field, from, to);
+  say(error.message);
+}
+```
+
+`secret_in` gives that place for any other JSON text that somebody is about
+to send, or undefined. What a store holds already is never refused for it.
 
 The page and the cloud take each from a version, by the file's hash. The
 checks of a merge build each module once, on one of GitHub's machines,

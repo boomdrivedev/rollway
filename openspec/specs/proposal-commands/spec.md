@@ -51,6 +51,15 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 - **WHEN** each case of the draft's table of cases, a standing and a draft, is read
 - **THEN** each answer, the proposal that it makes or the refusal's words, equals its snapshot
 
+### Requirement: A draft that holds a secret is refused by its place
+
+Before it reads the draft as one, `rollway propose` SHALL refuse a draft that holds in any text or key what looks like a key or a password, by the look of the rules' module, with nothing written. The refusal SHALL be the one that the command line gives of any such words, with the JSON Pointer in the draft as its field.
+
+#### Scenario: A secret in each kind of field
+
+- **WHEN** an agent proposes a draft with a made-up token in a unit's words, in a bolt's goal, in a reason, as a unit's name, as a kind, or as the name of a field that no draft has
+- **THEN** each is refused naming its field and its line, no eight letters of the token stand in the text or the JSON, and the store holds no event
+
 ### Requirement: A draft names a new bolt in five words at most
 
 Rollway SHALL refuse a draft that makes a new bolt under a name of more than five words, the words that its hyphens part, naming the bolt, its repository and the count, with nothing written. A bolt that the plan or the waiting proposal holds SHALL be found by its name, however long.

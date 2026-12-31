@@ -7,6 +7,9 @@
 
 use wasm_bindgen::prelude::*;
 
+use crate::secret;
+use crate::Unmade;
+
 /// Judges the act whose JSON text is `act`, an event as the log holds it,
 /// against the standing whose JSON text is `standing`, the plan and its
 /// proposals, and gives the verdict's JSON text. Beside its `taken`, a removal
@@ -356,10 +359,37 @@ pub fn unit_brief(
 /// "signers_last_act" }`. It gives the JSON text of `{ "args", "signed" }`:
 /// the event's arguments with a null `signature`, and the text whose UTF-8
 /// bytes the member's key signs. Throws an `Error` whose words say why where
-/// there is none.
+/// there is none. Where a text of `own` holds what looks like a key or a
+/// password, that `Error` alone has `secret`, the place and no part of the
+/// value: `field`, the JSON Pointer in `own`, `line`, counted from 1, `from`
+/// and `to`, between which the field's text holds it as `slice` counts, and
+/// `form`, the form's name. Its message is then what a page shows a person.
 #[wasm_bindgen]
-pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, JsError> {
-    crate::made_act_json(standing, act, own, maker).map_err(|words| JsError::new(&words))
+pub fn made_act(standing: &str, act: &str, own: &str, maker: &str) -> Result<String, JsValue> {
+    crate::made_act_json(standing, act, own, maker).map_err(|unmade| match unmade {
+        Unmade::Words(words) => JsError::new(&words).into(),
+        Unmade::Secret(found) => {
+            let error = JsValue::from(JsError::new(secret::WORDS));
+            if let Ok(place) = js_sys::JSON::parse(&found.json().to_string()) {
+                // An `Error` just made takes a property.
+                let _ = js_sys::Reflect::set(&error, &JsValue::from_str("secret"), &place);
+            }
+            error
+        }
+    })
+}
+
+/// Looks for what looks like a key or a password in `text`, the JSON text of
+/// whatever somebody is about to send: the words of a field, an event, or
+/// what `starts` takes. It gives the JSON text of its place, as the `secret`
+/// of `made_act`'s `Error` is, or undefined where there is none. The cloud
+/// asks it of an event that it is asked to store and does not hold yet, and
+/// never of one that it folds: `judge_event` looks for none, so what a store
+/// holds already stays. Throws an `Error` whose words say why where the text
+/// cannot be read.
+#[wasm_bindgen]
+pub fn secret_in(text: &str) -> Result<Option<String>, JsError> {
+    secret::secret_in_json(text).map_err(|words| JsError::new(&words))
 }
 
 /// Checks the signed act whose JSON text is `act`, an event as the log holds

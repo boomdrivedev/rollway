@@ -247,6 +247,29 @@ mod tests {
         check(&spoken(), &fields(), None, "a", None, name, &args)
     }
 
+    /// What a field of an identifier or a name holds is no secret to the rules'
+    /// own look either, which the page and the cloud run before the store does.
+    #[test]
+    fn the_rules_take_no_identifier_for_a_secret() {
+        let run = "aB3".repeat(14);
+        let fields = fields();
+        let held = fields.identifiers.iter().chain(fields.repository_names);
+        let refused = held.filter(|(_, at)| {
+            let parts = at.trim_start_matches('/').rsplit('/');
+            let args = parts.fold(json!(run), |within, part| match part {
+                "*" => json!([within]),
+                part => json!({ part: within }),
+            });
+            rollway_rules::secret::first_in(&args).is_some()
+        });
+        let refused: BTreeSet<_> = refused
+            .map(|(_, at)| at.rsplit('/').find(|part| *part != "*"))
+            .collect();
+        assert_eq!(refused, BTreeSet::new());
+        let words = json!({ "words": run });
+        assert!(rollway_rules::secret::first_in(&words).is_some());
+    }
+
     /// A path stands in each field whose words somebody wrote, and in none
     /// that flume wrote; a secret stands in neither.
     #[test]

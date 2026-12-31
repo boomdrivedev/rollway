@@ -52,6 +52,7 @@ pub mod reach;
 mod reasons;
 pub mod records;
 pub mod rest;
+pub mod secret;
 pub mod shows;
 pub mod signed;
 pub mod since;
@@ -78,7 +79,7 @@ pub use due::{
 pub use json::{
     check_act_json, due_json, elaboration_launch_json, judge_at_json, judge_event_json, judge_json,
     made_act_json, milestones_json, owners_json, part_standings_json, proposed_json,
-    since_made_json, starts_json, unit_brief_json,
+    since_made_json, starts_json, unit_brief_json, Unmade,
 };
 pub use judge::{judge, judge_at, verdict};
 pub use milestones::{
