@@ -175,19 +175,32 @@ impl Idle {
     /// ends at once, with the next try, or which file is to read first. None where no
     /// resident runs, a run is at work or the drive's runs go well.
     pub(super) fn held_back(&self, host: &Host) -> Option<String> {
-        let note = self.resident.as_ref()?;
-        let why = note.why.as_deref()?.trim_end_matches('.');
-        let time = |at: &Option<String>| {
-            let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
-            Some(when(at, (host.clock)(), host.offset))
-        };
-        Some(match (time(&note.since_at), time(&note.next_at)) {
-            (Some(since), Some(next)) => format!(
-                "Rollway's run ends at once since {since}: {why}. The next try is at {next}."
-            ),
-            _ => format!("Rollway starts nothing until this file reads: {why}."),
-        })
+        words_of(self.resident.as_ref()?, host)
     }
+}
+
+/// [`Idle::held_back`] of the drive of `host`, for a command that does not read the plan.
+pub(super) fn held_back(host: &Host) -> Option<String> {
+    let folder = host.store.run().ok()?;
+    if folder.is_held() || !is_kept(host) {
+        return None;
+    }
+    words_of(&Note::read(&folder)?, host)
+}
+
+/// What `note` says, or none where it says nothing.
+fn words_of(note: &Note, host: &Host) -> Option<String> {
+    let why = note.why.as_deref()?.trim_end_matches('.');
+    let time = |at: &Option<String>| {
+        let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
+        Some(when(at, (host.clock)(), host.offset))
+    };
+    Some(match (time(&note.since_at), time(&note.next_at)) {
+        (Some(since), Some(next)) => {
+            format!("Rollway's run ends at once since {since}: {why}. The next try is at {next}.")
+        }
+        _ => format!("Rollway starts nothing until this file reads: {why}."),
+    })
 }
 
 /// The time of day of `at` on a clock at `offset`, with its day where that

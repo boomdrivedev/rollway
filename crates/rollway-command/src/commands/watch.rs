@@ -18,6 +18,7 @@ use tokio::time::Instant;
 use weir_terminal::Page;
 
 use super::follow::{not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW};
+use super::idle;
 use super::record::Now;
 use super::run::AT_WORK;
 use super::{is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, RESIDENT};
@@ -96,6 +97,13 @@ pub(super) async fn beside(
 /// last words, or until the person stops watching. A run that died before
 /// its last value is refused.
 pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
+    let seen = seen(host, since, screen).await?;
+    seen.ok_or_else(|| dead(host))
+}
+
+/// The same, or none where no run has read the yes of `since` for
+/// [`BEGINS_WITHIN`] after anything last held the lock.
+async fn seen(host: &Host, since: Since, screen: &mut Screen) -> Result<Option<Answer>, Refused> {
     let folder = host.store.run().map_err(Refused::Words)?;
     let mut reader = Reader::of(&folder);
     let mut window = Window::new(since);
@@ -112,18 +120,18 @@ pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
             free_since = Instant::now();
         } else if window.has_begun {
             if let Some(Line::Last(value)) = &window.last {
-                return outcome_of(host, &with_no_shown(value));
+                return outcome_of(host, &with_no_shown(value)).map(Some);
             }
             if was_dead && is_still {
                 return Err(dead(host));
             }
         } else if free_since.elapsed() >= BEGINS_WITHIN {
-            return Err(dead(host));
+            return Ok(None);
         }
         was_dead = !is_held && window.has_begun;
         let line = || Some(window.line((host.clock)()));
         if screen.stopped_within(LOOKS_EVERY, &line).await {
-            return Ok(stopped(host));
+            return Ok(Some(stopped(host)));
         }
     }
 }
@@ -302,7 +310,7 @@ impl Written {
             return Ok(self.returned(host));
         };
         let Some(screen) = window else {
-            return Ok(self.proved(host, &yes).await?.returned(host));
+            return self.proved(host, &yes).await;
         };
         let outcome = self.watched(host, screen).await;
         let json = last_value(&outcome, host.store.named());
@@ -317,36 +325,51 @@ impl Written {
 
     /// This approval once a run has read its yes, `yes`, or,
     /// where none has within [`BEGINS_WITHIN`], with the words that say so.
-    async fn proved(mut self, host: &Host, yes: &Yes) -> Result<Written, Refused> {
+    async fn proved(self, host: &Host, yes: &Yes) -> Outcome {
         let folder = host.store.run().map_err(Refused::Words)?;
         let mut reader = Reader::of(&folder);
         let start = Instant::now();
         loop {
             let is_read = |line: &Line| matches!(line, Line::Read(read) if read.has(yes));
             if reader.new_lines().iter().any(is_read) {
-                return Ok(self);
+                return Ok(self.returned(host));
             }
             if start.elapsed() >= BEGINS_WITHIN {
-                break;
+                return Ok(self.that_no_run_read(host));
             }
             tokio::time::sleep(PROVES_EVERY).await;
         }
+    }
+
+    /// This approval once no run read its yes in time, with why the resident starts
+    /// none where it says so. The command that it ends with shows the run at work, which
+    /// reads the yes at a later look, or the resident's next one; where neither is there
+    /// it starts a resident.
+    fn that_no_run_read(mut self, host: &Host) -> Answer {
         self.is_unread();
-        // A run at work can still be seen, and reads the yes at a later look.
-        if !folder.is_held() && !is_kept(host) {
-            self.ends_with(host, Ends::Start);
+        if let Some(why) = idle::held_back(host) {
+            self.answer.then(pages::plain(&why));
         }
-        Ok(self)
+        let is_at_work = host.store.run().is_ok_and(|folder| folder.is_held());
+        let ends = if is_at_work || is_kept(host) {
+            Ends::See
+        } else {
+            Ends::Start
+        };
+        self.ends_with(host, ends);
+        self.returned(host)
     }
 
     /// Goes on with the lines of the run that takes it up, on `screen`, and
-    /// ends as the run ends. With no run it returns.
+    /// ends as the run ends, or with the words that no run has read the yes in time.
+    /// With no run it returns.
     pub(super) async fn watched(self, host: &Host, screen: &mut Screen) -> Outcome {
-        let Some(yes) = self.run else {
+        let Some(yes) = self.run.clone() else {
             return Ok(self.returned(host));
         };
         screen.says(&self.answer);
-        watch(host, Since::Yes(yes), screen).await
+        let seen = seen(host, Since::Yes(yes), screen).await?;
+        Ok(seen.unwrap_or_else(|| self.that_no_run_read(host)))
     }
 }
 
@@ -506,13 +529,13 @@ fn again(change: &Change) -> Option<OffsetDateTime> {
     OffsetDateTime::parse(change.asks_again_at.as_deref()?, &Rfc3339).ok()
 }
 
-/// The refusal of a window whose run died, or never began.
+/// The refusal of a window whose run died.
 fn dead(host: &Host) -> Refused {
-    let follow = next_command(host, FOLLOW);
     let goes_on = if is_kept(host) {
+        let follow = next_command(host, FOLLOW);
         format!("Rollway goes on with it by itself within a minute. See it: {follow}")
     } else {
-        format!("go on with: {follow}")
+        format!("go on with: {RESIDENT}")
     };
     Refused::Words(format!("the run ended before its work was done; {goes_on}"))
 }
@@ -545,6 +568,7 @@ mod tests {
     use crate::commands::support::{self, approved, flat, id, made_bolt, no_bolt, records, unit};
     use crate::commands::{moment, printed};
     use crate::flume::OwnTask;
+    use crate::resident::note::Note;
 
     const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
     const DONE: &str = "done: nothing of the plan is left to run\n";
@@ -873,7 +897,7 @@ mod tests {
         assert_eq!(printed.exit, 1);
         assert_eq!(
             flat(&printed.stderr),
-            "rollway: refused: the run ended before its work was done; go on with: rollway run --follow"
+            "rollway: refused: the run ended before its work was done; go on with: rollway host"
         );
     }
 
@@ -1076,35 +1100,77 @@ mod tests {
         });
     }
 
-    /// A run that dies while a window watches it, and one that never began
-    /// after a yes.
+    /// A run that dies while a window watches it.
     #[test]
-    fn a_dead_run_and_one_that_never_began() {
+    fn a_run_that_dies_under_a_window() {
         kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            let (gives, _) = self::host(&kit);
-            let start = Instant::now();
-            let (said, outcome) = watched(&host, Since::Yes(numbered(9))).await;
-            assert_eq!(said, "");
-            is_dead(outcome);
-            let took = start.elapsed();
-            assert!(
-                took >= BEGINS_WITHIN && took < BEGINS_WITHIN * 2,
-                "{took:?}"
-            );
-
-            let mut run = Run::of(&gives, 9).await;
+            let (host, world) = host(&kit);
+            let mut run = Run::of(&host, 9).await;
             let dies = async {
                 seconds(5).await;
                 run.says("first", What::Started);
                 drop(run);
             };
-            let (mut screen, told) = screen(pending());
-            let (outcome, ()) = tokio::join!(follow(&mut host, None, &mut screen), dies);
+            let ((said, outcome), ()) = tokio::join!(watched(&host, Since::LastYes), dies);
             is_dead(outcome);
-            assert_eq!(text(&told), "started   first\n");
+            assert_eq!(said, "started   first\n");
             assert!(world.0.lock().unwrap().calls.is_empty());
         });
+    }
+
+    /// A yes that no run has read in time, in a window and in none, each with exit 0:
+    /// while the resident runs, with why it starts no run where it says so, and where it
+    /// ended meanwhile.
+    #[test]
+    fn a_yes_that_no_run_reads() {
+        let why = "the file /h/host.toml does not read: expected a value";
+        for (is_kept, note, end) in [
+            (true, None, "See it: rollway run --follow"),
+            (
+                true,
+                Some(why),
+                "Rollway starts nothing until this file reads: the file /h/host.toml does not \
+                 read: expected a value. See it: rollway run --follow",
+            ),
+            (false, Some(why), "Start it: rollway host"),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, _) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let since = (host.clock)();
+                let note = note.map(|why| Note::of(since, why, None));
+                Note::keep(&host.store.run().unwrap(), note.as_ref()).unwrap();
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                for has_window in [false, true] {
+                    let (mut window, told) = screen(pending());
+                    let start = Instant::now();
+                    let written = written(&host).await;
+                    let outcome = written
+                        .goes_on(&host, has_window.then_some(&mut window))
+                        .await;
+                    let took = start.elapsed();
+                    assert!(
+                        took >= BEGINS_WITHIN && took < BEGINS_WITHIN * 2,
+                        "{took:?}"
+                    );
+                    assert_eq!(printed(&outcome, false).exit, 0);
+                    let answer = outcome.unwrap();
+                    assert_eq!(answer.text(), format!("Yes, unread. {end}"));
+                    // A run can have started its work, so the count is not known.
+                    assert_eq!(answer.json.get("starts"), Some(&Value::Null));
+                    assert_eq!(
+                        answer.json["not_begun"],
+                        "no run has said yet that it read the approval"
+                    );
+                    let next = end.rsplit(": ").next();
+                    assert_eq!(answer.json["next"], json!([next]));
+                    assert_eq!(text(&told), if has_window { "Yes.\n" } else { "" });
+                }
+            });
+        }
     }
 
     /// A run that frees the lock only a while after its last value is no
@@ -1258,26 +1324,6 @@ mod tests {
                 "stopped watching: the work goes on. See it again: rollway run --follow"
             );
             assert!(host.store.run().unwrap().is_held());
-        });
-    }
-
-    /// The answer that no run has read ends with the command that starts the resident
-    /// where it ended meanwhile, and else with the one that shows its run.
-    #[test]
-    fn an_answer_that_no_run_has_read_while_the_resident_runs() {
-        kit::run(Setup::default(), |kit| async move {
-            let (host, _) = host(&kit);
-            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let start = "Start it: rollway host\n";
-            let itself = "See it: rollway run --follow\n";
-            for (is_kept, end) in [(false, start), (true, itself)] {
-                let _resident = match is_kept {
-                    true => Some(support::resident(&host).await),
-                    false => None,
-                };
-                let unread = written(&host).await.goes_on(&host, None).await.unwrap();
-                assert_eq!(unread.text(), flat(&format!("Yes, unread.\n{end}")));
-            }
         });
     }
 
