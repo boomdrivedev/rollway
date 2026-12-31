@@ -26,6 +26,7 @@ None.
 
 - `resident`: it leads and serves the stores, hears of news at once, and asks each other tool by its socket. The requirement that it hears of news at its looks alone goes.
 - `drive-store`: a command reads and writes through the resident, and opens the store only where none serves it.
+- `background-runs`: a run's file says at its end how far the run had read Flume's store too, and a later launch or end of the plan's work there ends what the run settled.
 
 ## Rules that the work keeps
 
@@ -33,6 +34,7 @@ None.
 - `each-resident-serves-its-stores-to-a-caller-on-the-host@826b5d406c94`: Weir's `Serving` gives the three calls on the resident's Unix socket.
 - `a-rollway-command-opens-its-store-only-to-read-or-write-it@6e38ed2cb39b`: a command goes through the resident, waits for the cloud as before, and opens the store alone only where none serves it.
 - `news-from-outside-wakes-a-tool-and-decides-nothing@7655cc680ce2`: news of Flume only makes a look or a pass, which reads the fact again.
+- `a-drive-joins-the-cloud-by-turning-on-its-sync@3e620b576a47`: each look asks whether new work may start in the drive and judges by the answer, so nothing new starts during a join, and its end starts what waited.
 - `a-reader-keeps-its-own-position@a8917cf2f18c`: the position in Flume's store is the one that Rollway's tables hold, written with the act that read it. What the resident remembers past it only saves a second look.
 - `no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`: Flume's news has a task of its own, Timber is asked at an opening alone with a bound, and the stop ends both waits.
 - `a-call-that-can-wait-never-holds-a-queue@86cf773b3995`: a drive's turn holds the read of its own store and its opening, and no wait on a tool or the cloud.
@@ -48,17 +50,17 @@ None.
 
 ## What this leaves out
 
-Each part is a unit of the bolt `your-plan-outlives-a-restart` already, as `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks:
+Each part has its unit already, as `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks. The first and the last are units of the bolt `your-plan-outlives-a-restart`:
 
 | Part of `rollway-has-a-resident-rollway-host@809eca224870` | Its unit |
 |---|---|
 | Point 1: the hand-over to a newer resident, and the start by a command on a bare install | `rollway-host-gives-way-to-a-newer-one` |
-| Point 3: nothing new starts while a drive joins a cloud | `nothing-new-starts-while-a-drive-joins-a-cloud` |
+| Point 3: Weir's answer whether a drive joins a cloud, which the bolt's `new_work.rs` stands in for with yes, new work may start | `rollway-asks-weir-whether-a-drive-is-joining`, as the archived change `nothing-new-starts-while-a-drive-joins-a-cloud` says |
 | Point 7: a yes starts no process of its own | `a-yes-starts-no-process-of-its-own` |
 
 ## Impact
 
-- `crates/rollway-command`: the resident's modules, the opening of a store in `store/drive_store.rs`, the ledger's source, and the wait of a follow.
+- `crates/rollway-command`: the resident's modules, the opening of a store in `store/drive_store.rs`, the ledger's source, the wait of a follow, and the last value of a run's file.
 - `crates/rules`: one function, which says whether a launch or an end of Flume is the plan's.
 - `rusqlite` and `sha1`, both in `Cargo.lock` already through other crates, become dependencies of the library.
 - `README.md`, `CLAUDE.md` and the skill `using-rollway` say what the resident does now.

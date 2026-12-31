@@ -2,12 +2,13 @@
 
 ## Context
 
-See `proposal.md` for the reason. Paths are those of `crates/rollway-command/src` unless they name another folder. What stands at 58bfddc5:
+See `proposal.md` for the reason. Paths are those of `crates/rollway-command/src` unless they name another folder. What stands on the bolt at 5d3fd5ff:
 
 - `store/drive_store.rs`: `DriveStore` opens the store for one read (`reading`, `reading_to_sign`, `read`) or one write (`write_all`) through `opened`, and shuts it. A read is a closure over `Reading`, which runs SQL on LiveStore's tables and log. Every command, `heads::give` and each run go through it.
 - `ledger.rs`: the materializers count each member's act by a `Ledger` that the opening is given. Another ledger makes the tables again at the next opening (`Ledger::named`).
 - `resident/drive.rs`: a look opens the store where the file of its log changed, and one task keeps one drive.
-- `commands/follow.rs`: a run looks again after 2 to 10 seconds.
+- `commands/follow.rs`: a run looks again after 2 to 10 seconds. While the drive joins a cloud, it makes a pass at least each minute, since the end of a join is in no store.
+- `new_work.rs`: `AskNewWork` answers `NewWork`, whether new work may start in a drive. It is a field of `Host` and of `Hosting`. A look reads the store again where the answer changed, and `Settled::held` says whether new work was held back at a run's end.
 
 Weir at the pin 0b7ebf94 is at `~/.cargo/git/checkouts/weir-*/0b7ebf9/crates/weir-resident/src`. `serve/mod.rs` has `Serving`, which gives the three calls, and the trait `Asks`, by which a tool answers asks of its own on the same socket. `serve/wire.rs` has their lines, and `serve/connection.rs` has `Connection`, which the caller uses too. `OpenStore`'s `commit_at`, `states` and `ending` are private to Weir, so a commit that names the last event goes through the socket.
 
@@ -111,7 +112,15 @@ A write through the resident reads a copy, judges it with the code of today, and
 
 `Hosting::keep` waits for the first of: the minute, the next start that a wait allows, the files that do not read, the watch of its store, and Flume's news.
 
-**Rollway's store.** `OpenStore::watch` over `SELECT max(number) FROM store_tree`, as `resident/drive.rs` of Millpond watches its triggers. Each event of a known name moves it. It is marked as seen before a look reads, so an event during the look brings one more. While a child runs, the task waits for its end, and the look after that end reads what came. `Found` is kept by the log's last number and the ledger's name in place of the file's `Stamp`, which goes.
+**Rollway's store.** `OpenStore::watch` over `SELECT max(number) FROM store_tree`, as `resident/drive.rs` of Millpond watches its triggers. Each event of a known name moves it. It is marked as seen before a look reads, so an event during the look brings one more. While a child runs, the task waits for its end, and the look after that end reads what came. `Found` is kept by the log's last number, the ledger's name and the answer on new work, in place of the file's `Stamp`, which goes.
+
+**New work.** Each look asks `Hosting::new_work` in `look_beside`, off the runtime's threads and under the halt, as `NewWork::Starts` for a drive with a cloud. It reads this computer's own files and no tool. The answer goes three ways:
+
+- `Known::hears` takes it before the store is read, also where the lead holds no store now, so a change of it ends the waits after runs that ended soon.
+- `found_in` compares it with the one of the last `Found`, and sets it as `standing.new_work` before `for_a_run` judges. The end of a join writes no event, so without the comparison the look would keep the old judgement and start no run.
+- A settled value counts only where its `held` is as the answer is now.
+
+Asked apart from the store, it can change between the two reads. The next look, a minute later at most, then compares again.
 
 **Flume's store.** `resident/news.rs` is one task for the whole resident:
 
@@ -124,7 +133,9 @@ A line has 60 seconds, as Flume's own clients give it, but the subscription, whi
 
 The name of the socket is `host-<key>.sock` in `$FLUME_USER_SCRATCH`, else in `flume-<uid>` of `/tmp` resolved. The key is the first 10 hex digits of the SHA-1 of the resolved path of Flume's state folder. The claim above gives it as Flume's contract, and Boomdrive forms it the same way (`crates/boomdrive/src/flume_host.rs`). It stands in `flume.rs`, with `sha1` at the lock's 0.11.
 
-**What was settled.** `Settled` gains `flume`, the last number of Flume's store that the run had read. A value without it counts as 0. A look passes over a settled value where a record after that number is the plan's. The new function `is_of_the_plan(standing, launches, record)` of `rollway-rules` says so: its `launch_id` is one that the plan's units, their tries, its bolts or the launches that a member took back name. A record with no launch ID is of other work. The numbers and IDs of the plan's records are kept with `Known`, so a look asks Flume nothing.
+**What was settled.** `Settled` gains `flume`, the last number of Flume's store that the run had read. A value without it counts as 0, and 0 is left out of the text, as `held` is where it is false, so such a value has the text that an earlier Rollway wrote. A look passes over a settled value where a record after that number is the plan's. The new function `is_of_the_plan(standing, launches, record)` of `rollway-rules` says so: its `launch_id` is one that the plan's units, their tries, its bolts or the launches that a member took back name. A record with no launch ID is of other work. The numbers and IDs of the plan's records are kept with `Known`, so a look asks Flume nothing.
+
+A settled value thus holds `count`, `store`, `held` and `flume`. A look starts no run where the first three are as they are now and no later record is the plan's. A later record starts one run during a join too: it takes further only what has started, and settles anew with `held` and the new number.
 
 **The run.** `Screen::stopped_within`, where `passes` waits for its next look, ends at news too, from a `News` that asks `{"ask":"news"}` for the drive. The next look comes 2 seconds (`SOON`) after the last at the earliest. The connection has a task of its own. Where it ends, it is tried again at each look of 10 seconds. Without it the waits are those of today.
 
@@ -144,6 +155,7 @@ It ends no resident, so it holds for an older command beside a newer resident to
 - `a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself@0474d94a45d6`, `who-signed-is-read-from-the-key@b2256fbe7d64`: decision 4.
 - `a-stores-copy-is-read-from-its-source-only-once-it-has-caught-up@7b369038d109`: decisions 3 and 5.
 - `a-store-syncs-with-its-object-while-host-toml-names-its-drive@7903314dfdbc`, `every-tool-takes-its-drive-through-weirs-one-reading-of-host-toml@8cda179f9303`: decision 1.
+- `a-drive-joins-the-cloud-by-turning-on-its-sync@3e620b576a47`: a look and a run each ask whether new work may start, in decision 6.
 - `an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated@a7a4a351f5bc`, `a-tool-holds-no-store-or-connection-while-it-waits-on-a-person@3af6b5408f44`: decision 5.
 - `residents-speak-json-lines-over-a-unix-socket@e206fd1f4f9f`: decision 3.
 - `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f`: `is_of_the_plan` in decision 6.

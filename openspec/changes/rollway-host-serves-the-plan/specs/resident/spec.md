@@ -87,6 +87,11 @@ Where a run settled that only a new event of Rollway's store takes the plan furt
 - **WHEN** a run settled, and Flume's store then gains ten launches that the plan does not name
 - **THEN** the resident starts no run
 
+#### Scenario: The end of a launch while the drive joins a cloud
+
+- **WHEN** a run settled while its drive joins a cloud, with one queued unit left, and Flume's store then gains the end of a launch that the plan names
+- **THEN** the resident starts one run, which starts nothing new
+
 ### Requirement: A run beside the resident hears of news at once
 
 While the resident serves its drive's store, a run that waits for its next look SHALL look again at an event of Rollway's store or a change that Flume tells, 2 seconds after its last look at the earliest. Without a resident, or where that connection ends, it SHALL look as often as before.
@@ -189,7 +194,7 @@ Where all that is left of a plan waits for an act on Rollway's store, such as an
 
 ### Requirement: A resident at rest starts no process
 
-Where nothing entered a drive's store since the last look, a look SHALL read the store no more and start no process, unless a start is due then or Flume's store holds a later launch or end of the plan's work. A drive that has no store on this computer SHALL get none.
+Where nothing entered a drive's store since the last look, and whether new work may start there is as it was, a look SHALL read the store no more and start no process, unless a start is due then or Flume's store holds a later launch or end of the plan's work. A drive that has no store on this computer SHALL get none.
 
 #### Scenario: Ten looks with nothing left
 
@@ -200,6 +205,11 @@ Where nothing entered a drive's store since the last look, a look SHALL read the
 
 - **WHEN** a listed drive has no store of Rollway here, and the resident looks
 - **THEN** no store and no folder of a run is made for it
+
+#### Scenario: Ten looks while a drive joins a cloud
+
+- **WHEN** a drive is joining a cloud, one queued unit is all that is left, and the resident looks ten times
+- **THEN** the store is opened once at most, and no process is started
 
 ## REMOVED Requirements
 
