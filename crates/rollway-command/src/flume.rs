@@ -1,7 +1,8 @@
 //! What Rollway asks flume, and the reading of flume's answers: the launches
 //! and ends of a drive's store past a number, the folder of a repository's
 //! clone, the kinds that can run there, the launch of a place and the end of
-//! one, the hand-over of an amendment, and a place's status:
+//! one, the hand-over of an amendment, the retry of a stage by the key of the
+//! question that its loss asked, and a place's status:
 //! its stages, the head of its branch, its tasks, what its agent does, and
 //! the hold or the role that its next move waits for.
 //! Each is the program `flume` of the
@@ -13,7 +14,8 @@
 //! Each call ends at its limit, so that a flume that hangs holds no pass for
 //! good (a-call-that-can-wait-never-holds-a-queue): a read, a done or an amendment at the
 //! family's limit for a try, a launch at [`LAUNCH_FOR`], the ask for a bolt's merge,
-//! or its cancel, at [`SUBMIT_FOR`], the drop of a place at [`DROP_FOR`], and a follow's read of a place, which holds
+//! or its cancel, at [`SUBMIT_FOR`], the drop of a place at [`DROP_FOR`], the retry of a stage at
+//! [`RETRY_FOR`], and a follow's read of a place, which holds
 //! nothing else back, at [`STATUS_FOR`]. A place is asked for by its one line
 //! ([`line`]) first, which costs flume a tenth of its whole status. [`is_slow`] knows the words of a read that got no
 //! answer within its limit. A launch that is stopped can leave a place that no
@@ -29,6 +31,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
 
+use rollway_rules::cut_off::{is_the_runs, CutOff, Wait};
 use rollway_rules::records::{Fact, Record};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -56,6 +59,10 @@ pub const SUBMIT_FOR: Duration = Duration::from_secs(5 * 60);
 /// The most that the drop of a place may take: flume can wait there for the
 /// merge queue to end the place's submission.
 pub const DROP_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// The most that the retry of a stage may take. flume opens a terminal and
+/// starts an agent for it, which takes as long as a submit at most.
+pub const RETRY_FOR: Duration = Duration::from_secs(5 * 60);
 
 /// The most that a read of one place may take where nothing waits for it: on
 /// a busy host flume's whole status of a place takes more than the family's
@@ -506,13 +513,17 @@ pub(crate) fn or_none<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
 /// A moment that flume gives as a number of seconds or in RFC 3339, or none
 /// for any other form.
 fn moment<'de, D: Deserializer<'de>>(given: D) -> Result<Option<OffsetDateTime>, D::Error> {
-    let given = Value::deserialize(given)?;
-    Ok(match given.as_str() {
+    Ok(moment_of(&Value::deserialize(given)?))
+}
+
+/// The same of `given`.
+fn moment_of(given: &Value) -> Option<OffsetDateTime> {
+    match given.as_str() {
         Some(text) => OffsetDateTime::parse(text, &Rfc3339).ok(),
         None => given
             .as_i64()
             .and_then(|seconds| OffsetDateTime::from_unix_timestamp(seconds).ok()),
-    })
+    }
 }
 
 /// A task of a place's change.
@@ -584,6 +595,28 @@ impl Place {
         Some(held.cleaned())
     }
 
+    /// The stage whose retry the place waits for and that Rollway's run asks
+    /// for itself, since a stop cut it off and nobody holds it; or none. It is
+    /// none too where flume does not say since when the place waits, as no
+    /// question can then be told from an earlier one of the same stage.
+    pub fn cut_off(&self) -> Option<CutOffStage> {
+        let waiting = self.waiting_on.as_ref()?;
+        let wait = Wait {
+            act: &waiting.act,
+            stage: waiting.stage.as_deref(),
+            cut_off_by: waiting.cut_off_by,
+            is_held: self.hold().is_some(),
+        };
+        if !is_the_runs(&wait) {
+            return None;
+        }
+        Some(CutOffStage {
+            stage: waiting.stage.clone()?,
+            since: waiting.since?,
+            by: waiting.cut_off_by?,
+        })
+    }
+
     /// The role that the agent of the place asks its question, or none where
     /// it asks nothing or names nobody.
     pub fn addressee(&self) -> Option<String> {
@@ -604,6 +637,16 @@ impl Place {
         let region = regions.find(|each| each.region == run && each.state == "working")?;
         region.since
     }
+}
+
+/// A stage that a stop of the computer cut off, by the question that the place
+/// then asks: its session, the moment since which it waits, and what cut it
+/// off.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CutOffStage {
+    pub stage: String,
+    pub since: OffsetDateTime,
+    pub by: CutOff,
 }
 
 impl Held {
@@ -786,6 +829,9 @@ pub struct Waiting {
     pub words: Option<String>,
     #[serde(deserialize_with = "moment")]
     pub since: Option<OffsetDateTime>,
+    /// What cut the stage off, where a restart or a sign-out did.
+    #[serde(deserialize_with = "or_none")]
+    pub cut_off_by: Option<CutOff>,
 }
 
 impl Waiting {
@@ -1128,6 +1174,61 @@ pub fn submit(run: &dyn Run, folder: &Path, place: &str) -> Result<(), String> {
         .args(["retry", place, "--submission", "--json", "--repository"])
         .arg(folder);
     asked(run, Call::new("flume retry", command, SUBMIT_FOR)).map(|_| ())
+}
+
+/// The key of the question that the place `store_id` of `drive` asks since
+/// `since` because it lost `stage`, as flume's store gives it, or none where the
+/// store holds no such question. flume alone makes the key.
+pub fn question(
+    run: &dyn Run,
+    halt: &Halt,
+    drive: &str,
+    store_id: &str,
+    stage: &str,
+    since: OffsetDateTime,
+) -> Result<Option<String>, Unlaunched> {
+    #[derive(Deserialize)]
+    struct Answer {
+        stores: Vec<Store>,
+    }
+    #[derive(Deserialize)]
+    struct Store {
+        drive: String,
+        #[serde(default)]
+        places: Vec<Value>,
+    }
+    let mut command = Command::new(FLUME);
+    command.args(["store", "--json"]);
+    let answer = answered(run, Call::new(STORE, command, TRY_FOR), halt)?;
+    let stores = read::<Answer>(STORE, answer)?.stores;
+    let store = stores.into_iter().find(|store| store.drive == drive);
+    let store = store.ok_or_else(|| format!("flume gives no open store of the drive {drive}"))?;
+    let mut places = store.places.iter();
+    let place = places.find(|place| place["id"] == store_id);
+    let questions = place.and_then(|place| place["questions"].as_array());
+    let is_it = |question: &&Value| {
+        let asked_at = moment_of(&question["asked_at"]).map(OffsetDateTime::unix_timestamp);
+        question["stage"] == stage && asked_at == Some(since.unix_timestamp())
+    };
+    let question = questions.into_iter().flatten().find(is_it);
+    Ok(question.and_then(|question| Some(question["key"].as_str()?.to_owned())))
+}
+
+/// Asks flume to start again the stage of the place `place` of the repository
+/// in `folder` that asked the question `key`. flume takes one such ask of a
+/// question, so the same one made again starts nothing twice.
+pub fn retry(
+    run: &dyn Run,
+    halt: &Halt,
+    folder: &Path,
+    place: &str,
+    key: &str,
+) -> Result<(), Unlaunched> {
+    let mut command = Command::new(FLUME);
+    command
+        .args(["retry", place, "--answers", key, "--json", "--repository"])
+        .arg(folder);
+    answered(run, Call::new("flume retry", command, RETRY_FOR), halt).map(|_| ())
 }
 
 /// A request to merge the branch of a base place, as flume's store holds it.
@@ -2357,8 +2458,41 @@ mod tests {
         }
     }
 
+    /// The key of the question of one place, one stage and one moment, among
+    /// those of another place, another stage and another moment; none without
+    /// it.
+    #[test]
+    fn the_question_of_a_wait() {
+        const STAGE: &str = "main.apply#1/1";
+        let since = OffsetDateTime::from_unix_timestamp(1_798_648_953).unwrap();
+        let question = |key: &str, stage: &str, asked_at: &str| json!({"key": key, "id": "7", "stage": stage, "asked_at": asked_at, "answer": null});
+        let at = "2026-12-30T16:42:33Z";
+        let others = [
+            question("another stage", "main.propose#1/1", at),
+            question("another moment", STAGE, "2026-12-30T16:52:33Z"),
+        ];
+        let right = question("the right one", STAGE, at);
+        for (own, expected) in [
+            ([&others[..], &[right]].concat(), Some("the right one")),
+            (others.to_vec(), None),
+        ] {
+            let store = json!({"stores": [
+                {"drive": "d2", "places": [
+                    {"id": PLACE, "questions": [question("another drive", STAGE, at)]},
+                ]},
+                {"drive": "d1", "places": [
+                    {"id": "another", "questions": [question("another place", STAGE, at)]},
+                    {"id": PLACE, "questions": own},
+                ]},
+            ]});
+            let run = answering(Answer::code(0).stdout(store.to_string()));
+            let key = super::question(&run, &Halt::default(), "d1", PLACE, STAGE, since);
+            assert_eq!(key.unwrap().as_deref(), expected);
+        }
+    }
+
     /// Each read has the family's limit, the launch an hour, and the ask for a
-    /// merge, its cancel and the drop of a place five minutes; and a read and a launch that are stopped at their
+    /// merge, its cancel, the drop of a place and the retry of a stage five minutes; and a read and a launch that are stopped at their
     /// limits each name the call and its limit.
     #[test]
     fn the_limit_of_each_call() {
@@ -2401,12 +2535,18 @@ mod tests {
             why.contains("flume drop") && why.contains("300s") && !is_slow(&why),
             "{why}"
         );
+        let (folder, halt) = (Path::new("/clones/rollway"), Halt::default());
+        let why = retry(&run, &halt, folder, "change--first", "the-key").unwrap_err();
+        assert!(
+            why.words.contains("flume retry") && why.words.contains("300s") && !why.is_refusal,
+            "{why:?}"
+        );
         let (hour, minutes) = (Duration::from_secs(3600), Duration::from_secs(300));
         assert_eq!(
             *run.0.lock().unwrap(),
             [
                 TRY_FOR, TRY_FOR, TRY_FOR, hour, minutes, minutes, TRY_FOR, TRY_FOR, TRY_FOR,
-                minutes
+                minutes, minutes
             ]
         );
     }
