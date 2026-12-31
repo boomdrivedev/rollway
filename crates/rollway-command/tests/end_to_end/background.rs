@@ -297,7 +297,7 @@ fn a_closed_window_ends_no_run() {
 }
 
 /// The resident and its run are killed while the unit works: the lock is free, the plan
-/// says so, and the next resident goes on with what flume holds.
+/// and a person's follow say so, and the next resident goes on with what flume holds.
 #[test]
 fn a_killed_run_loses_nothing() {
     let runs = Runs::new();
@@ -318,6 +318,14 @@ fn a_killed_run_loses_nothing() {
         .split_once("Nothing runs on this drive since ")
         .unwrap_or_else(|| panic!("{text}"));
     assert!(line.contains("and 1 unit waits for it"), "{text}");
+    assert!(line.contains("rollway host"), "{text}");
+    let mut follow = runs.command(&program());
+    let follow = follow.args(["run", "--follow"]).output().unwrap();
+    assert_eq!(follow.status.code(), Some(1), "{follow:?}");
+    let said = String::from_utf8(follow.stderr).unwrap();
+    let said = said.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(said.contains("Nothing runs on this drive since "), "{said}");
+    assert!(said.ends_with("Start it: rollway host"), "{said}");
 
     runs.lands("first");
     let _next = Resident::starts(&runs);
