@@ -57,5 +57,5 @@ The bolt holds `nothing-new-starts-while-a-drive-joins-a-cloud` at 5d3fd5ff, and
 - [x] 7.8 The rules' tests of both sides stand in `due.rs`, `a_record_is_of_the_plan_by_its_launch` and `new_work_alone_waits_for_a_join`. Done when `sluice exec main -- moon run rules:test-files -- --test rules due::` passes.
 - [x] 7.9 What the resident did before the merge holds after it. Done when `sluice exec main -- moon run command:test-files -- --lib resident::` passes.
 - [x] 7.10 The program holds with the bolt's work in it. Done when `sluice exec main -- moon run command:test-files -- --test end_to_end resident::` passes.
-- [ ] 7.11 The library keeps to its lints after the merge. Done when `sluice exec main -- moon run command:lint` passes.
+- [x] 7.11 The library keeps to its lints after the merge. Done when `sluice exec main -- moon run command:lint` passes.
 - [ ] 7.12 The rules keep to theirs. Done when `sluice exec main -- moon run rules:lint` passes.
