@@ -660,7 +660,7 @@ mod tests {
     /// What a relay does with a commit that it hears.
     enum Does {
         /// Has another command write this event first.
-        First(Event),
+        First(Box<Event>),
         /// Ends the resident and the connection: after the store took the commit, or
         /// with the commit never handed on.
         Ends { is_held: bool },
@@ -827,7 +827,7 @@ mod tests {
             let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
             let served = Served::of(&kit).await;
             let relay = Relay::of(&kit, &served, stores(&kit)).await;
-            relay.will([Does::First(yes.clone())]);
+            relay.will([Does::First(Box::new(yes.clone()))]);
 
             let command = store(&kit).through(&relay.socket);
             let mut second = yes.args();
@@ -858,13 +858,13 @@ mod tests {
             let relay = Relay::of(&kit, &served, stores(&kit)).await;
             let command = store(&kit).through(&relay.socket);
 
-            relay.will((1..32).map(|n| Does::First(proposal(n))));
+            relay.will((1..32).map(|n| Does::First(Box::new(proposal(n)))));
             let own = proposal(100);
             assert_eq!(command.write(&own).await.unwrap(), Reached::Store);
             assert_eq!(relay.heard(), 32);
             assert_eq!(times(&command, &own).await, 1);
 
-            relay.will((32..64).map(|n| Does::First(proposal(n))));
+            relay.will((32..64).map(|n| Does::First(Box::new(proposal(n)))));
             let refused = proposal(101);
             let why = failed(command.write(&refused).await);
             assert!(why.starts_with("others write rollway_local"), "{why}");

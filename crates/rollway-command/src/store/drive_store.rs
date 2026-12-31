@@ -570,7 +570,7 @@ type Opened<'a> = Pin<Box<dyn Future<Output = Result<Kept, String>> + Send + 'a>
 
 /// The store as one read or one write has it.
 enum Kept {
-    Open(Holding),
+    Open(Box<Holding>),
     Copied(Box<Through>),
 }
 
@@ -1803,10 +1803,10 @@ impl DriveStore {
             }
             match self.opened_with(read.clone(), None).await {
                 Ok(holding) => {
-                    return Ok(Kept::Open(Holding {
+                    return Ok(Kept::Open(Box::new(Holding {
                         _borrowed: borrowed,
                         ..holding
-                    }))
+                    })))
                 }
                 Err(Unopened::Held(_)) if started.elapsed() < self.held_for => {
                     tokio::time::sleep(LOOKS_EVERY).await;
@@ -2179,7 +2179,7 @@ impl DriveStore {
                 self.opened().await
             };
             let written = match kept.map_err(WriteError::Failed)? {
-                Kept::Open(holding) => self.commits(holding, events, &acts).await?,
+                Kept::Open(holding) => self.commits(*holding, events, &acts).await?,
                 Kept::Copied(through) => {
                     match Box::pin(self.commits_through(*through, events, &acts)).await? {
                         Some(written) => written,
@@ -2213,7 +2213,7 @@ impl DriveStore {
         }
         .await;
         match committed {
-            Ok(_) => Ok(Kept::Open(holding)),
+            Ok(_) => Ok(Kept::Open(Box::new(holding))),
             Err(refused) => {
                 holding.shut().await;
                 Err(refused)
