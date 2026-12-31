@@ -18,6 +18,7 @@ pub mod held;
 pub mod led;
 pub mod materialize;
 pub mod open;
+pub mod reach;
 pub mod tables;
 pub(crate) mod through;
 

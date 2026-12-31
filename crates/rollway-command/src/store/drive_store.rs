@@ -66,6 +66,7 @@ use super::cloud::{self, Wait, USUALLY_IN};
 use super::held::{Copied, Held};
 use super::led::{self, Source as Stands};
 use super::open::{self, Accounts, Build, Folders};
+use super::reach::{Arrived, Way};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use super::through::{Answered, Broken, Connection, News};
 use super::{fields, query, spoken, SPOKEN, STORE};
@@ -525,9 +526,9 @@ pub struct DriveStore {
     accounts: Option<Accounts>,
     /// The drive's ledger, by which a member's act counts.
     ledger: Source,
-    /// The resident's socket, or none for the resident itself, whose stores
+    /// The way to the resident, or none for the resident itself, whose stores
     /// these are, and for a test that opens each store by itself.
-    socket: Option<PathBuf>,
+    way: Option<Way>,
     /// The build that each opening names the store's tables by.
     build: Build,
     /// How long an opening tries again while another process holds the
@@ -597,8 +598,10 @@ enum Asked {
     Copied(Box<Through>),
     /// The store itself, which this command opens, until the connection ends.
     Borrowed(Connection),
-    /// No resident answers, or it does not hold the store.
+    /// The resident does not hold the store.
     Unserved,
+    /// No resident answers.
+    Nobody,
 }
 
 /// A copy of the store that the resident holds, with the connection that gave it.
@@ -1320,7 +1323,7 @@ impl DriveStore {
             named: None,
             accounts,
             ledger: Source::none(),
-            socket: None,
+            way: None,
             build,
             held_for: weir_bounded::TRY_FOR,
             push_for: PUSH_FOR,
@@ -1341,29 +1344,35 @@ impl DriveStore {
     /// `$XDG_DATA_HOME/rollway`, else `~/.local/share/rollway`, or its state
     /// folder, `$XDG_STATE_HOME/rollway`, else `~/.local/state/rollway`,
     /// synced through flume's accounts, `$XDG_CONFIG_HOME/flume/accounts`,
-    /// else `~/.config/flume/accounts`, and opened with the build `build`.
+    /// else `~/.config/flume/accounts`, and opened with the build `build`. It takes the
+    /// resident as it is, and starts none.
     pub fn of_host(taken: Taken, build: Build) -> DriveStore {
         let named = taken.named().cloned();
         let store = DriveStore::of_vars(taken.drive, build, |name| {
             std::env::var_os(name).map(PathBuf::from)
         });
-        let socket = store.state().map(led::socket);
-        DriveStore { socket, ..store }.naming(named)
+        let way = store.state().map(led::socket).map(Way::as_it_is);
+        DriveStore { way, ..store }.naming(named)
     }
 
     /// The news of the store, which `rollway host` tells while it holds it, or none
     /// where this knows of no resident's socket.
     pub fn news(&self) -> Option<News> {
-        let socket = self.socket.clone()?;
-        Some(News::of(socket, self.id()))
+        let socket = self.way.as_ref()?.socket();
+        Some(News::of(socket.to_path_buf(), self.id()))
     }
 
     /// The same store, read and written through the resident on `socket`, where one
     /// holds it: a test's own.
     #[cfg(test)]
     pub(crate) fn through(self, socket: &Path) -> DriveStore {
+        self.by_way(Way::as_it_is(socket.to_path_buf()))
+    }
+
+    /// The same store, whose first opening goes `way` to the resident.
+    pub fn by_way(self, way: Way) -> DriveStore {
         DriveStore {
-            socket: Some(socket.to_path_buf()),
+            way: Some(way),
             ..self
         }
     }
@@ -1785,21 +1794,33 @@ impl DriveStore {
     ///
     /// Where the resident holds the store, this gives a copy of it, and else opens
     /// it. While another process holds the store, it tries both again, each in turn,
-    /// for up to `held_for`, so that it finds a resident that starts meanwhile.
+    /// for up to `held_for`, so that it finds a resident that starts meanwhile. One that
+    /// came up for this command has a moment to open the store first.
     fn opened(&self) -> Opened<'_> {
         Box::pin(self.opened_by_its_ledger())
     }
 
     async fn opened_by_its_ledger(&self) -> Result<Kept, String> {
+        let arrived = match &self.way {
+            Some(way) => way.goes().await,
+            None => Arrived { opens_until: None },
+        };
         let mut read = self.ledger().await;
         let started = Instant::now();
         let mut borrowed = None;
         loop {
-            if let (Some(socket), None) = (&self.socket, &borrowed) {
-                match self.asked(socket, &mut read).await? {
+            if let (Some(way), None) = (&self.way, &borrowed) {
+                match self.asked(way.socket(), &mut read).await? {
                     Asked::Copied(through) => return Ok(Kept::Copied(through)),
                     Asked::Borrowed(by) => borrowed = Some(by),
-                    Asked::Unserved => {}
+                    Asked::Unserved => {
+                        let may_open = arrived.opens_until.is_some_and(|end| Instant::now() < end);
+                        if may_open && self.is_made() {
+                            tokio::time::sleep(LOOKS_EVERY).await;
+                            continue;
+                        }
+                    }
+                    Asked::Nobody => {}
                 }
             }
             match self.opened_with(read.clone(), None).await {
@@ -1823,7 +1844,7 @@ impl DriveStore {
     /// (every-copy-of-a-stores-tables-names-the-build-that-filled-them).
     async fn asked(&self, socket: &Path, read: &mut Arc<dyn Ledger>) -> Result<Asked, String> {
         let Some(mut by) = Connection::to(socket).await? else {
-            return Ok(Asked::Unserved);
+            return Ok(Asked::Nobody);
         };
         if self.is_of_our_build(&by) {
             let copied = self.copied(by, read).await?;

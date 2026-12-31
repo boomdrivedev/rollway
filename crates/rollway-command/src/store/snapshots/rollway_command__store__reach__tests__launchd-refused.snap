@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+No rollway host runs, and launchd did not start one: Bootstrap failed: 1: Operation not permitted. Start it: rollway host

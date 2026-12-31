@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+This rollway starts no rollway host: this tool gives no version, so it is older than 0.9.0, which has run as this resident: run 0.9.0 or newer, or remove <state>/resident/newest to run it on purpose
