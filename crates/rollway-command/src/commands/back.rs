@@ -51,7 +51,7 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, goes_on, is_kept, moment, next_command, signing, time_of_day,
+    bolt_named, bolts, goes_on, is_kept, moment, next_command, no_secret, signing, time_of_day,
     waits_for_cloud, Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
@@ -189,6 +189,7 @@ pub async fn retry(
     repository: Option<&str>,
     words: Option<&str>,
 ) -> Result<Written, Refused> {
+    no_secret("/words", words.unwrap_or_default())?;
     let read = host
         .store
         .reading(|reading| reading.judged().and_then(|()| reading.standing()));
@@ -813,6 +814,26 @@ mod tests {
             let shown = status(&mut host).await.unwrap().text();
             let line = "queued second waits for this drive to join a cloud";
             assert!(shown.contains(line), "{shown}");
+        });
+    }
+
+    /// Words for the next try that hold a secret are refused by their place, and
+    /// nothing is written.
+    #[test]
+    fn words_that_hold_a_secret() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, _) = three_units(&kit).await;
+            let _ = followed(&mut host).await;
+            let before = logged(&kit).await;
+            let agent = Session::Place(Some(support::PLACE.to_owned()));
+            let words = support::with_a_secret();
+            let given = Named::Unit("second");
+            let asked = retry(&mut host, &agent, given, None, Some(&words)).await;
+            let Err(Refused::Secret(found)) = asked else {
+                panic!("the words are taken");
+            };
+            assert_eq!((found.field.as_str(), found.line), ("/words", 1));
+            assert_eq!(logged(&kit).await, before);
         });
     }
 

@@ -485,6 +485,15 @@ Where a member's signed act counts by the computer's own ledger and no head in t
 - **WHEN** no head covers an event that nobody signed, and one covers each signed act
 - **THEN** `rollway status` says nothing of it, and its JSON holds no `not_for_good`
 
+### Requirement: The resident's log holds timber's words for a head not taken
+
+While timber's last answer to a head of a drive with no cloud is that it did not take it, the log of `rollway host` SHALL hold one line with the drive and timber's own words, once for each cause.
+
+#### Scenario: A refused head over many looks
+
+- **WHEN** timber refused a drive's head as "the host's signer has no key to sign it", and the resident looks at the drive ten times
+- **THEN** its log holds one line with those words
+
 ### Requirement: A computer with no key of its own is said in one line
 
 Where timber did not take the last head as this computer has no key of its own in the ledger, the lines on an act that is not for good yet, and the notice of a terminal, SHALL be "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet." and, on a line of its own, `timber init --key <file>`. They SHALL hold none of timber's words, which `why` keeps whole. Words that Rollway does not know SHALL be no such case.

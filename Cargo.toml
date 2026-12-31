@@ -77,6 +77,8 @@ weir-drive-id = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94d
 # The bindings of each of Rollway's WebAssembly modules for a JavaScript
 # host. The wasm-bindgen command that .prototools lists is this release.
 wasm-bindgen = "=0.2.127"
+# JavaScript's own JSON and Reflect, at the release that goes with that one.
+js-sys = "0.3.104"
 # The tree id that names the program's build, which the package `rollway`
 # alone takes in its build script. The crate needs no other package.
 weir-git-tree = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe857847322b3e70c6c20575d9bc6c3" }

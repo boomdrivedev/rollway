@@ -248,6 +248,8 @@ impl Known {
 /// What a look read beside the drive's store, and what was said of new work then.
 struct Beside {
     new_work: NewWork,
+    /// Why timber did not take the last head of the store, in its own words.
+    not_taken: Option<String>,
     read: Result<Aside, String>,
 }
 
@@ -435,7 +437,14 @@ impl Hosting {
             .tasks
             .core_caught(move |halt| look_beside(&stores(&of, halt), &new_work));
         let looked = match beside.await {
-            Ok(Beside { new_work, read }) => {
+            Ok(Beside {
+                new_work,
+                not_taken,
+                read,
+            }) => {
+                // A command says what this means for the person, in words of its own.
+                let what = format!("{}: timber did not take its head", of_drive(drive));
+                self.log.fails(&what, not_taken.as_slice());
                 // Also where the store is not read now.
                 known.hears(&new_work);
                 match read {
@@ -626,6 +635,12 @@ fn look_beside(store: &DriveStore, new_work: &AskNewWork) -> Beside {
             Some(_) => NewWork::Starts,
             None => new_work(store.drive()),
         },
+        // An account's ledger takes none of this computer's heads.
+        not_taken: match store.syncing() {
+            Some(_) => None,
+            None => store.heads().ok().and_then(|heads| heads.last()),
+        }
+        .map(|last| last.why),
         read: aside(store),
     }
 }
@@ -699,6 +714,7 @@ pub(crate) mod tests {
     use crate::commands::support::{self, approved, id, made_bolt, no_bolt, unit};
     use crate::commands::{refusal_line, Host, Outcome};
     use crate::drive::local;
+    use crate::heads::Last;
     use crate::ledger::given::Given;
     use crate::ledger::own::plain;
     use crate::store::led;
@@ -1287,6 +1303,25 @@ pub(crate) mod tests {
             says_yes(&host, &world, "tidy").await;
             followed(&mut host).await.unwrap();
             assert_eq!(ten_looks(&kit, &world).await, NOTHING);
+        });
+    }
+
+    /// Ten looks at a drive whose last head timber did not take, for want of a key of
+    /// this computer: one line, with timber's own words.
+    #[test]
+    fn ten_looks_after_a_head_that_timber_refused() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            let mut host = host(&kit, &world);
+            says_yes(&host, &world, "tidy").await;
+            followed(&mut host).await.unwrap();
+            let heads = host.store.heads().unwrap();
+            std::fs::create_dir_all(heads.path()).unwrap();
+            let why = "the host's signer has no key to sign it".to_owned();
+            heads.keep(Some(&Last { size: 1, why })).unwrap();
+            let line = "the drive local: timber did not take its head: the host's signer has no key to sign it";
+            let said = (Vec::new(), vec![line.to_owned()]);
+            assert_eq!(ten_looks(&kit, &world).await, said);
         });
     }
 

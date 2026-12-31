@@ -323,7 +323,7 @@ With `--json`, a command that gives no answer SHALL print one JSON object on sta
 
 ### Requirement: The kind of an error says what went wrong
 
-The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, `invalid_input` where something that the command was given does not read or is not of its form, `not_found` where nothing has the name or the id that it was given, `ambiguous` where several have it or a choice between several is missing, `conflict` where a planning run's answers clash, and `failed` for any other error.
+The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, `invalid_input` where something that the command was given does not read, is not of its form or holds a secret, `not_found` where nothing has the name or the id that it was given, `ambiguous` where several have it or a choice between several is missing, `conflict` where a planning run's answers clash, and `failed` for any other error.
 
 #### Scenario: Something given that does not read
 
@@ -753,6 +753,24 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 - **WHEN** a pass recorded that a bolt's place was dropped, and `rollway status` is run while flume does not run
 - **THEN** it gives the bolt in one line, that its place was dropped, and both commands
+
+### Requirement: Words that hold a secret are refused by their place
+
+Each command that takes words to keep, the notes of an answer, the words of `rollway start` and those of `rollway retry`, SHALL refuse words that hold what looks like a key or a password, by the look of the rules' module, before anything else, with no key asked and nothing written.
+
+#### Scenario: A retry whose words hold a secret
+
+- **WHEN** an agent with a place runs `rollway retry` on a unit that came back, with `--words` that hold a made-up token
+- **THEN** it is refused naming `/words` and line 1, and the store holds the events that it held before
+
+### Requirement: The refusal for a secret names its place and no part of it
+
+The refusal of words or a draft that hold a secret SHALL say "This looks like a key or a password, so it isn't kept. Take it out and send again.", and in text the field, the line and the form too. With `--json` its error SHALL be of kind `invalid_input` and have `secret` as the module's `made_act` gives it. No part of the value SHALL stand in either (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: Notes that hold a token
+
+- **WHEN** notes with a made-up token on their first line are refused, once in text and once with `--json`
+- **THEN** the text names `/notes`, line 1 and the form, and the JSON's `secret` holds `field`, `line`, `from`, `to` and `form`
 
 ### Requirement: rollway retry tries a unit again
 

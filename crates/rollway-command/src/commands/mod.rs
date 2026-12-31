@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rollway_rules::secret::{self, Found};
 use rollway_rules::{Bolt, Change, NewWork, Refusal, Rule, Standing};
 use serde::Deserialize as _;
 use serde_json::{json, Value};
@@ -213,6 +214,11 @@ pub enum Refused {
     /// Something that the command was given does not read, or is not of its
     /// form, in words: the kind `invalid_input`.
     InvalidInput(String),
+    /// What the command was given to keep holds what looks like a key or a
+    /// password, at this place: the kind `invalid_input`, with the place as
+    /// `secret` and no part of the value
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    Secret(Found),
     /// Nothing has the name or the id that the command was given: the kind
     /// `not_found`, with the commands that show what there is.
     NotFound { words: String, next: Vec<String> },
@@ -233,6 +239,16 @@ pub enum Refused {
         json: Value,
         exit: u8,
     },
+}
+
+/// Refuses `words`, which somebody gave a command to keep as `field`, where
+/// they hold what looks like a key or a password. Each command that takes such
+/// words calls it before anything else, since a later answer can repeat them.
+pub(crate) fn no_secret(field: &str, words: &str) -> Result<(), Refused> {
+    match secret::first_in_words(field, words) {
+        Some(found) => Err(Refused::Secret(found)),
+        None => Ok(()),
+    }
 }
 
 impl From<Refusal> for Refused {
@@ -423,6 +439,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
+        Refused::Secret(found) => format!("rollway: refused: {}\n", found.words()),
         Refused::Clashes { words, .. } | Refused::Goes { words, .. } => words.clone(),
     }
 }
@@ -431,7 +448,8 @@ fn text(refused: &Refused) -> String {
 /// (every-tool-prints-an-error-in-one-json-form): its `kind`, its `message`
 /// and `next`, the commands that help, each naming the drive `named` where it
 /// is Rollway's. The rules' refusal has its `rule` and its `offer` beside
-/// them, and clashing answers have what the run committed.
+/// them, clashing answers have what the run committed, and a refusal for a
+/// secret has its place as `secret`, in the shape that the rules' module gives.
 fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
     let (kind, message, next) = match refused {
         Refused::Rules(refusal) => {
@@ -444,6 +462,7 @@ fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
             )
         }
         Refused::InvalidInput(words) => ("invalid_input", words.as_str(), Vec::new()),
+        Refused::Secret(_) => ("invalid_input", secret::WORDS, Vec::new()),
         Refused::NotFound { words, next } => ("not_found", words.as_str(), next.clone()),
         Refused::Ambiguous { words, next } => ("ambiguous", words.as_str(), next.clone()),
         Refused::Words(words) => ("failed", words.as_str(), Vec::new()),
@@ -467,6 +486,7 @@ fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
             error["rule"] = json!(refusal.rule);
             error["offer"] = json!(refusal.offer);
         }
+        Refused::Secret(found) => error["secret"] = found.json(),
         Refused::Clashes { json, .. } => {
             for (member, value) in json.as_object().into_iter().flatten() {
                 error[member.as_str()] = value.clone();
@@ -960,7 +980,8 @@ mod tests {
 
     /// Each kind of error but `conflict`, by what a command refuses, with
     /// its text, which names no command that helps, and its JSON, of which
-    /// the rules' refusal alone has a rule and an offer.
+    /// the rules' refusal alone has a rule and an offer, and that for a secret
+    /// alone its place.
     #[test]
     fn each_error_has_its_kind() {
         for (refused, stderr, error) in [
@@ -979,6 +1000,22 @@ mod tests {
                 Refused::InvalidInput("the draft is not JSON".into()),
                 "rollway: refused: the draft is not JSON\n",
                 json!({"kind": "invalid_input", "message": "the draft is not JSON", "next": []}),
+            ),
+            (
+                Refused::Secret(secret::first_in_words("/notes", &support::with_a_secret()).unwrap()),
+                "rollway: refused: This looks like a key or a password, so it isn't kept. Take it out and send\n again. It is in `/notes`, on line 1: a token with a known opening\n",
+                json!({
+                    "kind": "invalid_input",
+                    "message": "This looks like a key or a password, so it isn't kept. Take it out and send again.",
+                    "next": [],
+                    "secret": {
+                        "field": "/notes",
+                        "line": 1,
+                        "from": 14,
+                        "to": 54,
+                        "form": "a token with a known opening",
+                    },
+                }),
             ),
             (
                 Refused::NotFound {

@@ -149,7 +149,7 @@ Where flume does not say whether such a kind lands, `rollway approve` SHALL take
 
 ### Requirement: An answer that the store would refuse is refused before the key is asked
 
-Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or are too long, the command SHALL be refused. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes are too long, the command SHALL be refused. Notes that hold a secret SHALL be refused by their place before the store is read. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
 
 #### Scenario: Notes that the store refuses
 
