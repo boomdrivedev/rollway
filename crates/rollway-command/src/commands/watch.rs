@@ -11,26 +11,32 @@
 
 use std::time::Duration;
 
+use rollway_rules::shows::{self, Facts, Step, BEGINS_WITHIN};
+use rollway_rules::{Bolt, NewWork, Unit};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use tokio::time::Instant;
 use weir_terminal::Page;
 
-use super::follow::{not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW};
+use super::follow::{
+    done, not_given, outcome_of, say, slow_line, Change, Live, Screen, What, SLOW,
+};
 use super::idle;
+use super::idle::Idle;
 use super::record::Now;
-use super::run::AT_WORK;
-use super::{is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, RESIDENT};
+use super::run::{has_no_cloud, AT_WORK};
+use super::{
+    is_kept, last_value, next_command, Answer, Host, Outcome, Refused, FOLLOW, PLAN, RESIDENT,
+    WAITING,
+};
 use crate::background::{Folder, Line, Lock, Reader, Yes};
+use crate::new_work;
 use crate::pages;
-use crate::store::drive_store::Reading;
+use crate::store::drive_store::{Left, Reading};
 
 /// How often a window reads the file.
 const LOOKS_EVERY: Duration = Duration::from_secs(1);
-
-/// How long a window waits for a run to read its yes while none is at work.
-const BEGINS_WITHIN: Duration = Duration::from_secs(30);
 
 /// How often a command with no window looks whether a run read its yes.
 const PROVES_EVERY: Duration = Duration::from_millis(100);
@@ -45,6 +51,10 @@ const NO_RESIDENT: &str = "no rollway host runs";
 
 /// The note of the last line of a window.
 const GOES_ON: &str = "Ctrl-C stops watching, the work goes on";
+
+/// Why a person's follow gives flume no recipient and no priority.
+const ONLY_SHOWS: &str =
+    "a follow only shows the work, whose places have the drive as their recipient and no priority";
 
 /// Where in the file a window begins.
 #[derive(Clone, Debug)]
@@ -75,7 +85,8 @@ pub(super) async fn beside(
     loop {
         if folder.is_amid_a_run() {
             if let Some(priority) = host.priority {
-                say(screen, &host.clock, &[not_given(priority, AT_WORK)]);
+                let priority = format!("priority {priority}");
+                say(screen, &host.clock, &[not_given(&priority, AT_WORK)]);
             }
             return watch(host, Since::LastYes, screen)
                 .await
@@ -90,6 +101,142 @@ pub(super) async fn beside(
         if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
             return Ok(Beside::Free(lock));
         }
+    }
+}
+
+/// Shows a person the work of the host's drive, as [`shows::next`] decides: the lines of
+/// the run at work, or of the one that the resident starts, or why none comes. It makes
+/// no pass, starts nothing, asks flume nothing and writes nothing. It opens the store at
+/// its start and once each time the lock was in use since, and holds none while it waits
+/// (a-rollway-command-opens-its-store-only-to-read-or-write-it).
+pub async fn follow(host: &Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
+    has_no_cloud(host)?;
+    let recipient = recipient.map(|recipient| format!("recipient {recipient}"));
+    let priority = host.priority.map(|priority| format!("priority {priority}"));
+    let given: Vec<String> = recipient.into_iter().chain(priority).collect();
+    if !given.is_empty() {
+        let change = not_given(&given.join(" and "), ONLY_SHOWS);
+        say(screen, &host.clock, &[change]);
+    }
+    let folder = host.store.run().map_err(Refused::Words)?;
+    let opened = Instant::now();
+    let mut free_since = opened;
+    let mut read: Option<(Option<OffsetDateTime>, Stands)> = None;
+    loop {
+        // The lock before the file, as in a window.
+        let is_held = folder.is_held();
+        let mut facts = Facts {
+            is_held,
+            is_amid_a_run: folder.is_amid_a_run(),
+            ..Facts::default()
+        };
+        let mut stands = None;
+        if is_held {
+            free_since = Instant::now();
+        } else {
+            // A run can begin and end between two looks, and its lock says so.
+            let last = folder.last_held();
+            if read.as_ref().is_none_or(|(held, _)| *held != last) {
+                if read.is_some() {
+                    free_since = Instant::now();
+                }
+                read = Some((last, Stands::read(host).await?));
+            }
+            stands = read.as_ref().map(|(_, stands)| stands);
+        }
+        if let Some(stands) = stands {
+            stands.tells(host, &folder, &mut facts);
+            facts.free_for = free_since.elapsed();
+        }
+        match (shows::next(&facts), stands) {
+            (Step::Show, _) => return watch(host, Since::LastYes, screen).await,
+            (Step::Wait, _) | (_, None) => {}
+            (step, Some(stands)) => return stands.ends(host, &folder, step),
+        }
+        let line = || Some(waiting(opened.elapsed()));
+        if screen.stopped_within(LOOKS_EVERY, &line).await {
+            return Ok(stopped(host));
+        }
+    }
+}
+
+/// How the plan stands by the store, as a person's follow last read it.
+struct Stands {
+    left: Left,
+    count: u64,
+    store: String,
+}
+
+impl Stands {
+    async fn read(host: &Host) -> Result<Stands, Refused> {
+        let new_work = host.new_work();
+        let read = |reading: &Reading<'_>| {
+            Ok(Stands {
+                left: reading.for_a_run(new_work)?,
+                count: reading.count()?,
+                store: reading.first()?,
+            })
+        };
+        host.store.reading(read).await.map_err(Refused::Words)
+    }
+
+    fn joins(&self) -> bool {
+        self.left.standing.new_work != NewWork::Starts
+    }
+
+    /// Adds to `facts` what a follow turns on while nothing holds the lock of `folder`.
+    fn tells(&self, host: &Host, folder: &Folder, facts: &mut Facts) {
+        let plan = &self.left.standing.plan;
+        let settled = folder.settled();
+        facts.is_settled = settled.is_some_and(|settled| {
+            settled.store == self.store
+                && settled.count == self.count
+                && settled.held == self.joins()
+        });
+        facts.is_left =
+            plan.units.iter().any(Unit::in_work) || plan.bolts.iter().any(Bolt::is_open);
+        facts.is_due = self.left.due.is_any();
+        facts.joins = self.joins();
+        facts.has_resident = is_kept(host);
+        facts.is_held_back = idle::held_back(host).is_some();
+    }
+
+    /// The last words of a follow that ends with `step`.
+    fn ends(&self, host: &Host, folder: &Folder, step: Step) -> Outcome {
+        let standing = &self.left.standing;
+        let words = match step {
+            Step::LastWords => {
+                if let Some(Line::Last(value)) = Reader::of(folder).new_lines().pop() {
+                    return outcome_of(host, &with_no_shown(&value));
+                }
+                // Another run has begun since, which the next follow shows.
+                format!("a run has just begun. See it: {}", next_command(host, FOLLOW))
+            }
+            Step::Show | Step::Wait | Step::Done => {
+                let waits = standing.proposals.iter().any(|proposal| proposal.waits());
+                return Ok(done(waits.then(|| next_command(host, WAITING))));
+            }
+            Step::Joins => {
+                new_work::not_yet(&standing.new_work, host.now()).unwrap_or_default()
+            }
+            Step::WaitsForThePerson => format!(
+                "nothing runs, and what is left waits for you. See it: {}",
+                next_command(host, PLAN)
+            ),
+            Step::NoneRuns => {
+                let idle = Idle::of(host, standing).and_then(|idle| idle.words(host));
+                let words =
+                    idle.unwrap_or_else(|| "Nothing runs on this drive, and work waits".to_owned());
+                format!("{words}. Start it: {RESIDENT}")
+            }
+            Step::HeldBack => idle::held_back(host).unwrap_or_default(),
+            Step::NotBegun => format!(
+                "no run has begun for {} seconds, though work is due; Rollway goes on with it by itself. See it: {}",
+                BEGINS_WITHIN.as_secs(),
+                next_command(host, FOLLOW)
+            ),
+        };
+        Err(Refused::Words(words))
     }
 }
 
@@ -559,11 +706,11 @@ mod tests {
 
     use super::*;
     use crate::background::{Lines, Read, Settled};
-    use crate::commands::follow::follow;
     use crate::commands::follow::slow_words;
     use crate::commands::follow::world::{
         begins_anew, screen, support_now, terminal, ticks, works, Step, World,
     };
+    use crate::commands::follow::{follow, follow_for_host};
     use crate::commands::record::{Doing, Now};
     use crate::commands::support::{self, approved, flat, id, made_bolt, no_bolt, records, unit};
     use crate::commands::{moment, printed};
@@ -814,6 +961,298 @@ mod tests {
                 text(&told),
                 "started   first\nlanded    first\nlanded    second\n"
             );
+        });
+    }
+
+    /// What a person's follow of `host` says and its outcome. Its made-up flume `world`
+    /// got no call and the store no event.
+    async fn a_follow(kit: &Kit, host: &Host, world: &World) -> (String, Outcome) {
+        let before = support::logged(kit).await;
+        let (mut screen, told) = screen(pending());
+        let day = Duration::from_secs(86_400);
+        let follow = super::follow(host, None, &mut screen);
+        let outcome = tokio::time::timeout(day, follow).await.unwrap();
+        assert_eq!(support::logged(kit).await, before);
+        assert!(world.0.lock().unwrap().calls.is_empty());
+        (text(&told), outcome)
+    }
+
+    /// The words of a follow that ends at once with exit 1.
+    async fn refused_at_once(kit: &Kit, host: &Host, world: &World) -> String {
+        let start = Instant::now();
+        let (said, outcome) = a_follow(kit, host, world).await;
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert_eq!((said.as_str(), printed(&outcome, false).exit), ("", 1));
+        match outcome {
+            Err(Refused::Words(words)) => words,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// The resident's run of the drive of `kit` over the flume `world`, `after` so many
+    /// seconds.
+    async fn residents_run(kit: &Kit, world: &World, after: u64) {
+        seconds(after).await;
+        let mut runs = support::host(kit, "");
+        runs.run = Box::new(world.clone());
+        let (mut quiet, _) = screen(pending());
+        let _ = follow_for_host(&mut runs, None, &mut quiet).await;
+    }
+
+    /// A person's follow that is started a moment before the resident's run begins, and
+    /// one beside a single pass of a minute, print that run's lines and end as it does.
+    #[test]
+    fn a_persons_follow_waits_for_the_residents_run() {
+        for passes_for in [None, Some(60)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, own) = host(&kit);
+                let world = World::default();
+                world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let _resident = support::resident(&host).await;
+                let folder = host.store.run().unwrap();
+                let pass = match passes_for {
+                    Some(_) => folder.take().await.unwrap(),
+                    None => None,
+                };
+                let work = async {
+                    seconds(passes_for.unwrap_or_default()).await;
+                    drop(pass);
+                    residents_run(&kit, &world, 3).await;
+                };
+                let (mut screen, told) = screen(pending());
+                let follow = super::follow(&host, None, &mut screen);
+                let (outcome, ()) = tokio::join!(follow, work);
+                assert_eq!(outcome.unwrap().text(), flat(DONE));
+                let said = text(&told);
+                assert!(said.starts_with("started   tidy  from main\n"), "{said}");
+                assert!(
+                    said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                    "{said}"
+                );
+                assert_eq!(world.launched(), ["chore--tidy"]);
+                assert!(own.0.lock().unwrap().calls.is_empty());
+            });
+        }
+    }
+
+    /// Ctrl-C ends a follow that shows a run, and one that waits, with exit 0. The run
+    /// goes on.
+    #[test]
+    fn a_persons_follow_that_is_stopped() {
+        for has_lines in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let folder = host.store.run().unwrap();
+                let _run = if has_lines {
+                    (Some(Run::of(&host, 9).await), None)
+                } else {
+                    (None, folder.take().await.unwrap())
+                };
+                let before = support::logged(&kit).await;
+                let (mut screen, shown) = terminal(seconds(3));
+                let printed = printed(&super::follow(&host, None, &mut screen).await, false);
+                assert_eq!(printed.exit, 0);
+                assert_eq!(
+                    flat(&printed.stdout()),
+                    "stopped watching: the work goes on. See it again: rollway run --follow"
+                );
+                let line = shown.lock().unwrap().iter().flatten().next().cloned();
+                let waits = format!("no agent works now, watched for 0s | {GOES_ON}");
+                assert_eq!(line, Some(waits));
+                assert!(folder.is_held());
+                assert_eq!(support::logged(&kit).await, before);
+                assert!(world.0.lock().unwrap().calls.is_empty());
+            });
+        }
+    }
+
+    /// A plan whose work has landed, with the last run's words and with none, and with a
+    /// resident and without one: nothing is left, with exit 0.
+    #[test]
+    fn a_persons_follow_with_nothing_left() {
+        for (has_run, is_kept) in [(true, true), (true, false), (false, true), (false, false)] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, own) = host(&kit);
+                if has_run {
+                    approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                    let world = World::default();
+                    world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+                    residents_run(&kit, &world, 0).await;
+                }
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let (said, outcome) = a_follow(&kit, &host, &own).await;
+                assert_eq!(said, "");
+                assert_eq!(printed(&outcome, false).exit, 0);
+                assert_eq!(outcome.unwrap().text(), flat(DONE));
+            });
+        }
+    }
+
+    /// The last run ended with a manual bolt that waits for its approval, and nothing was
+    /// written since: the follow gives that run's own words.
+    #[test]
+    fn a_persons_follow_of_a_bolt_that_waits_for_its_approval() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, own) = host(&kit);
+            let bolt = id(0xb1);
+            let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let by = support::PLACE;
+            let policy = json!({"bolt": bolt, "policy": "manual", "by": by, "at": support::AT});
+            support::write(&host, "v1.BoltPolicySet", policy).await;
+            let world = World::default();
+            world.goes("change--first", &[works(1), Step::Lands(A)]);
+            residents_run(&kit, &world, 0).await;
+            let words = refused_at_once(&kit, &host, &own).await;
+            let yes = format!("rollway approve --bolt the-bolt --artifact {A}");
+            assert!(flat(&words).contains(&yes), "{words}");
+        });
+    }
+
+    /// A unit that came back, and an event since the last run: what is left waits for the
+    /// person.
+    #[test]
+    fn a_persons_follow_of_a_unit_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, own) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let world = World::default();
+            world.goes("chore--tidy", &[works(1), Step::Drops]);
+            residents_run(&kit, &world, 0).await;
+            let units = [no_bolt(&id(0xc2), "later")];
+            support::made(&host, &id(0xa2), &[], &units).await;
+            let _resident = support::resident(&host).await;
+            assert_eq!(
+                refused_at_once(&kit, &host, &own).await,
+                "nothing runs, and what is left waits for you. See it: rollway plan"
+            );
+        });
+    }
+
+    /// A queued unit that waits for the drive's join alone, and no run since its yes.
+    #[test]
+    fn a_persons_follow_during_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, own) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            support::new_work(&mut host, support::joining());
+            let _resident = support::resident(&host).await;
+            assert_eq!(
+                refused_at_once(&kit, &host, &own).await,
+                "Nothing new starts yet: this drive is joining a cloud since 8:15 AM UTC."
+            );
+        });
+    }
+
+    /// Each run dies at once, and the resident waits for its next start: since when, why
+    /// and when the next try is.
+    #[test]
+    fn a_persons_follow_while_runs_end_soon() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, own) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let since = (host.clock)();
+            let next = since + time::Duration::minutes(5);
+            let note = Note::of(since, "flume does not run.", Some(next));
+            Note::keep(&host.store.run().unwrap(), Some(&note)).unwrap();
+            let _resident = support::resident(&host).await;
+            assert_eq!(
+                refused_at_once(&kit, &host, &own).await,
+                "Rollway's run ends at once since 9:00 AM UTC: flume does not run. \
+                 The next try is at 9:05 AM UTC."
+            );
+        });
+    }
+
+    /// Work that is due where no resident runs, once with no run ever and once after a
+    /// run that died: the follow starts none.
+    #[test]
+    fn a_persons_follow_with_no_resident() {
+        for ran in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, own) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                if ran {
+                    drop(Run::of(&host, 1).await);
+                    support::last_ran(&host, "2026-12-11T08:51:00Z");
+                }
+                let words = refused_at_once(&kit, &host, &own).await;
+                let (starts, ends) = (
+                    "Nothing runs on this drive",
+                    ", and 1 unit waits for it. Start it: rollway host",
+                );
+                let since = words
+                    .strip_prefix(starts)
+                    .and_then(|words| words.strip_suffix(ends));
+                let since = since.unwrap_or_else(|| panic!("{words}"));
+                assert_eq!(since.starts_with(" since 8:51 AM UTC"), ran, "{words}");
+                assert_eq!(since.is_empty(), !ran, "{words}");
+                assert!(!crate::resident::lock::is_running(
+                    host.store.state().unwrap()
+                ));
+            });
+        }
+    }
+
+    /// The resident runs and no run begins: the follow gives up 30 seconds after the
+    /// lock was last held, by a single pass here.
+    #[test]
+    fn a_persons_follow_that_no_run_begins_for() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, own) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let _resident = support::resident(&host).await;
+            let pass = host.store.run().unwrap().take().await.unwrap();
+            let start = Instant::now();
+            let ends = async {
+                seconds(20).await;
+                drop(pass);
+            };
+            let ((_, outcome), ()) = tokio::join!(a_follow(&kit, &host, &own), ends);
+            let took = start.elapsed();
+            let least = BEGINS_WITHIN + Duration::from_secs(19);
+            assert!(took >= least && took < least * 2, "{took:?}");
+            let printed = printed(&outcome, false);
+            assert_eq!(printed.exit, 1);
+            let end = "See it: rollway run --follow";
+            assert!(flat(&printed.stderr).ends_with(end), "{}", printed.stderr);
+        });
+    }
+
+    /// A recipient and a priority change nothing of a follow, which says so once in one
+    /// line and goes on with the run's lines.
+    #[test]
+    fn a_persons_follow_with_a_priority() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, own) = host(&kit);
+            host.priority = Some(5);
+            for (yes, recipient, what) in [
+                (9, None, "priority 5"),
+                (10, Some("role:me"), "recipient role:me and priority 5"),
+            ] {
+                let mut run = Run::of(&host, yes).await;
+                run.says("first", What::Landed);
+                let ends = async {
+                    seconds(3).await;
+                    run.ends();
+                };
+                let (mut screen, told) = screen(pending());
+                let follow = super::follow(&host, recipient, &mut screen);
+                let (outcome, ()) = tokio::join!(follow, ends);
+                assert_eq!(outcome.unwrap().text(), flat(DONE));
+                let said = text(&told);
+                let lines: Vec<&str> = said.lines().collect();
+                assert_eq!(lines.len(), 2, "{said}");
+                assert!(lines[0].contains(what), "{said}");
+                assert!(lines[0].contains("only shows the work"), "{said}");
+                assert_eq!(lines[1], "landed    first");
+                assert!(own.0.lock().unwrap().calls.is_empty());
+            }
         });
     }
 

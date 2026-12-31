@@ -651,10 +651,10 @@ impl Change {
     }
 }
 
-/// The record that launches go without the priority `priority` that the
-/// person named, because of `words`.
-pub(super) fn not_given(priority: i64, words: &str) -> Change {
-    Change::of("", &format!("priority {priority}"), What::NotGiven).with_words(words)
+/// The record that launches go without `what` the person named, such as `priority 5`,
+/// because of `words`.
+pub(super) fn not_given(what: &str, words: &str) -> Change {
+    Change::of("", what, What::NotGiven).with_words(words)
 }
 
 /// What the agents of a place were given.
@@ -2613,7 +2613,7 @@ fn left_of(change: &Change) -> String {
 
 /// The answer that nothing is left, with the command `next` where a proposal
 /// waits.
-fn done(next: Option<String>) -> Answer {
+pub(super) fn done(next: Option<String>) -> Answer {
     let done = "done: nothing of the plan is left to run";
     match next {
         None => Answer::new(pages::plain(done), json!({"done": true})),

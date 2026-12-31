@@ -215,9 +215,11 @@ pub fn ask(asking: &mut Asking, asked: &Asked) -> Result<(Answer, Followed), Ref
     }
     if let Some((priority, why)) = asked.priority.zip(place.no_priority) {
         let words = format!("flume refuses it, so the launch went without one: {why}");
-        answer
-            .pages
-            .extend(not_given(priority, &words).answer().pages);
+        answer.pages.extend(
+            not_given(&format!("priority {priority}"), &words)
+                .answer()
+                .pages,
+        );
         answer.json["priority_refused"] = json!(why);
     }
     if let Some(why) = unread {
