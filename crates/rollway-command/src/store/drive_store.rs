@@ -58,6 +58,7 @@ use tokio_util::task::TaskTracker;
 use weir_bounded::Halt;
 use weir_resident::check;
 use weir_resident::health::CaughtUp;
+use weir_resident::serve::wire::Code;
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWER, WHOLE_ANSWER};
@@ -476,6 +477,9 @@ const EVENT_LOG: &str = "eventlog.db";
 
 /// How long a look of the resident waits for another holder of the store.
 const HELD_FOR_A_LOOK: Duration = Duration::from_secs(5);
+
+/// How many times a write is judged where another write comes first each time.
+const JUDGINGS: usize = 32;
 
 /// Gives the moment, by which a write judges how old the ledger's last head is.
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
@@ -1756,15 +1760,14 @@ impl DriveStore {
     /// it. While another process holds the store, it tries both again, each in turn,
     /// for up to `held_for`, so that it finds a resident that starts meanwhile.
     fn opened(&self) -> Opened<'_> {
-        Box::pin(self.opened_by_its_ledger(true))
+        Box::pin(self.opened_by_its_ledger())
     }
 
-    /// The same, through the resident only where the command `asks` it.
-    async fn opened_by_its_ledger(&self, asks: bool) -> Result<Kept, String> {
+    async fn opened_by_its_ledger(&self) -> Result<Kept, String> {
         let mut read = self.ledger().await;
         let started = Instant::now();
         loop {
-            if let Some(socket) = self.socket.as_deref().filter(|_| asks) {
+            if let Some(socket) = &self.socket {
                 if let Some(through) = self.copied(socket, &mut read).await? {
                     return Ok(Kept::Copied(Box::new(through)));
                 }
@@ -1926,7 +1929,7 @@ impl DriveStore {
                 self.wait_for_push(&holding.store).await;
             }
             Kept::Copied(through) if Held::waiting(&through.copied) > 0 => {
-                self.settled(&mut through.by).await?;
+                self.settled(&mut through.by).await;
                 // The cloud can have put others before them.
                 kept = self.opened().await?;
             }
@@ -2121,37 +2124,146 @@ impl DriveStore {
         }
         let acts = acts_of(events)?;
         let is_signed = events.iter().any(has_signature);
-        let holding = Box::pin(self.opened_by_its_ledger(false)).await;
-        let Kept::Open(holding) = holding.map_err(WriteError::Failed)? else {
-            unreachable!("only an ask of the resident gives a copy");
-        };
-        if is_signed && self.behind().is_none() {
-            self.wait_for_push(&holding.store).await;
+        for _ in 0..JUDGINGS {
+            let kept = if is_signed {
+                self.opened_to_sign().await
+            } else {
+                self.opened().await
+            };
+            let written = match kept.map_err(WriteError::Failed)? {
+                Kept::Open(holding) => self.commits(holding, events, &acts).await?,
+                Kept::Copied(through) => {
+                    match Box::pin(self.commits_through(*through, events, &acts)).await? {
+                        Some(written) => written,
+                        // Another write came first, so it is judged again.
+                        None => continue,
+                    }
+                }
+            };
+            return Box::pin(self.reaches(written, events)).await;
         }
-        let store = &holding.store;
-        let mut is_written = false;
-        let written = async {
-            holding.reading(self).takes(events, &acts)?;
+        Err(WriteError::Failed(format!(
+            "others write {}: another write came first at each of {JUDGINGS} tries, so nothing is written. Run the command again",
+            self.id()
+        )))
+    }
+
+    /// Judges `events`, whose acts are `acts`, in the store that this command opened,
+    /// and commits them. A refused write shuts the store.
+    async fn commits(
+        &self,
+        holding: Holding,
+        events: &[Event],
+        acts: &[Option<Act>],
+    ) -> Result<Kept, WriteError> {
+        let committed = async {
+            holding.reading(self).takes(events, acts)?;
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
-            store
-                .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
-                .await
-                .map_err(|error| WriteError::Failed(error.to_string()))?;
-            is_written = true;
-            let reached = self.wait_for_push(store).await;
-            if is_signed {
-                let acts = holding.reading(self).acts();
-                has_counted(&acts.map_err(WriteError::Failed)?, events, self.named())?;
-            }
-            Ok(reached)
+            let inputs = inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?;
+            let committed = holding.store.commit(inputs).await;
+            committed.map_err(|error| WriteError::Failed(error.to_string()))
         }
         .await;
-        if is_written {
-            self.shut_written(Kept::Open(holding)).await;
-        } else {
-            holding.shut().await;
+        match committed {
+            Ok(_) => Ok(Kept::Open(holding)),
+            Err(refused) => {
+                holding.shut().await;
+                Err(refused)
+            }
         }
-        written
+    }
+
+    /// Judges `events`, whose acts are `acts`, on the copy of `through`, and has the
+    /// resident commit them where the copy's last event is still the store's: none
+    /// where it is not, or where the resident holds the store no more, and nothing is
+    /// written. A commit whose answer is lost is looked for and never sent again
+    /// (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated).
+    async fn commits_through(
+        &self,
+        mut through: Through,
+        events: &[Event],
+        acts: &[Option<Act>],
+    ) -> Result<Option<Kept>, WriteError> {
+        through.reading(self).takes(events, acts)?;
+        let last = through.copied.last();
+        let lost = match through.by.commits(&self.id(), events, last).await {
+            Ok(Answered::Given(())) => return Ok(Some(Kept::Copied(Box::new(through)))),
+            Ok(Answered::Unserved) => return Ok(None),
+            Ok(Answered::Refused(refusal)) => match refusal.code {
+                Code::Moved => return Ok(None),
+                Code::Unheld => refusal.why,
+                _ => return Err(WriteError::Failed(refusal.why)),
+            },
+            Err(Broken::Ended) => "rollway host ended before it answered".to_owned(),
+            Err(Broken::Silent(why)) => why,
+        };
+        // Its connection ends before the look.
+        drop(through);
+        let unknown = |why: &str| {
+            WriteError::Failed(format!(
+                "nobody knows yet whether the store took your {}: {why}. See how things stand with `{}` before you run the command again",
+                events[0].name(),
+                command_on(self.named(), "rollway show")
+            ))
+        };
+        let kept = self.opened().await;
+        let kept = kept.map_err(|why| unknown(&format!("{lost}, and then {why}")))?;
+        let held = {
+            let reading = kept.reading(self);
+            let each = events.iter().map(|event| reading.holds(event));
+            each.collect::<Result<Vec<bool>, String>>()
+        };
+        match held {
+            Ok(held) if held.iter().all(|is_held| *is_held) => Ok(Some(kept)),
+            held => {
+                kept.shut().await;
+                Err(unknown(&held.err().map_or_else(
+                    || lost.clone(),
+                    |why| format!("{lost}, and then {why}"),
+                )))
+            }
+        }
+    }
+
+    /// Waits for `events`, which the store took, to reach the cloud, holds that each
+    /// signed one of them counted, and lets the store go.
+    async fn reaches(&self, mut kept: Kept, events: &[Event]) -> Result<Reached, WriteError> {
+        let is_signed = events.iter().any(has_signature);
+        // The events stand, whatever the reads after them say.
+        let unseen = |why: String| {
+            WriteError::Failed(format!(
+                "the store took your {}, and did not read after it: {why}. See how things stand with `{}`",
+                events[0].name(),
+                command_on(self.named(), "rollway show")
+            ))
+        };
+        let reached = match &mut kept {
+            Kept::Open(holding) => self.wait_for_push(&holding.store).await,
+            Kept::Copied(through) => {
+                let settled = self.settled(&mut through.by).await;
+                if is_signed || settled.is_none() {
+                    // The copy is of before the write.
+                    drop(kept);
+                    kept = self.opened().await.map_err(unseen)?;
+                }
+                match (settled, &kept) {
+                    (Some(reached), _) => reached,
+                    (None, Kept::Open(holding)) => self.wait_for_push(&holding.store).await,
+                    (None, Kept::Copied(through)) if Held::waiting(&through.copied) == 0 => {
+                        Reached::Store
+                    }
+                    (None, Kept::Copied(_)) => Reached::Waits,
+                }
+            }
+        };
+        let counted = if is_signed {
+            let acts = kept.reading(self).acts().map_err(WriteError::Failed);
+            acts.and_then(|acts| has_counted(&acts, events, self.named()))
+        } else {
+            Ok(())
+        };
+        self.shut_written(kept).await;
+        counted.map(|()| reached)
     }
 
     /// Reads the plan and its proposals that the host's copy holds, and the
@@ -2192,9 +2304,8 @@ impl DriveStore {
     }
 
     /// The same as [`DriveStore::wait_for_push`], for a store that the resident at
-    /// the end of `by` holds. Where the connection ends, nothing says that an event
-    /// waits no more.
-    async fn settled(&self, by: &mut Connection) -> Result<Reached, String> {
+    /// the end of `by` holds; none where the resident does not say.
+    async fn settled(&self, by: &mut Connection) -> Option<Reached> {
         let push_for = match self.told_of_no_key() {
             Some(_) => Duration::ZERO,
             None => self.push_for,
@@ -2202,9 +2313,9 @@ impl DriveStore {
         let id = self.id();
         let settled = Box::pin(by.settles(&id, push_for));
         match self.telling_of(SENDS, settled).await {
-            Ok(Answered::Given(0)) => Ok(Reached::Store),
-            Ok(_) | Err(Broken::Ended) => Ok(Reached::Waits),
-            Err(Broken::Silent(why)) => Err(why),
+            Ok(Answered::Given(0)) => Some(Reached::Store),
+            Ok(Answered::Given(_)) => Some(Reached::Waits),
+            Ok(_) | Err(_) => None,
         }
     }
 

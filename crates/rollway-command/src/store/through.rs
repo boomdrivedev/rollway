@@ -12,10 +12,11 @@ use serde_json::Value;
 use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::UnixStream;
 use weir_bounded::span;
-use weir_resident::serve::wire::{self, CallerHello, Code, Hello, Refusal};
+use weir_resident::serve::wire::{self, CallerHello, Code, Hello, NewEvent, Refusal};
 
 use super::held::{Copied, Dump, Table};
 use super::led::{Ask, Handed, Head, Line, Made, PROTOCOL};
+use crate::events::Event;
 
 /// How long the resident has for each line, beside what the ask itself lets it wait.
 pub(super) const ANSWERS_WITHIN: Duration = Duration::from_secs(60);
@@ -148,6 +149,36 @@ impl Connection {
         Ok(Answered::Given((head, copied)))
     }
 
+    /// Commits `events` to the store `id` as one, where its last event is still the one
+    /// of the number `last`. Where no answer comes, they may be written.
+    pub(super) async fn commits(
+        &mut self,
+        id: &str,
+        events: &[Event],
+        last: u64,
+    ) -> Result<Answered<()>, Broken> {
+        let events = events.iter().map(|event| NewEvent {
+            name: event.name().to_owned(),
+            args: event.args(),
+        });
+        let ask = wire::Ask::Commit {
+            store: id.to_owned(),
+            events: events.collect(),
+            last: Some(last),
+        };
+        let ask = serde_json::to_value(ask).map_err(|_| Broken::Ended)?;
+        self.says(&ask).await?;
+        let line = self.hears(Duration::ZERO).await?;
+        match serde_json::from_value(line) {
+            Ok(wire::Line::Committed(_)) => Ok(Answered::Given(())),
+            Ok(wire::Line::Refused(refusal)) if refusal.code == Code::Unserved => {
+                Ok(Answered::Unserved)
+            }
+            Ok(wire::Line::Refused(refusal)) => Ok(Answered::Refused(refusal)),
+            _ => Err(Broken::Ended),
+        }
+    }
+
     /// How many events of the store `id` wait for the cloud, once none does or
     /// `within` passed.
     pub(super) async fn settles(
@@ -209,10 +240,15 @@ async fn heard(
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
+    use std::collections::VecDeque;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::{Arc, Mutex};
 
+    use rollway_rules::Rule;
     use serde_json::json;
     use tokio::net::UnixListener;
+    use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
@@ -221,7 +257,8 @@ mod tests {
     use crate::ledger::own::{plain, Log};
     use crate::resident::asks::tests::{stores, Served, Talk};
     use crate::resident::drive::Stores;
-    use crate::store::drive_store::DriveStore;
+    use crate::resident::lead::Lead;
+    use crate::store::drive_store::{DriveStore, Reached, WriteError};
     use crate::store::open::tests::{attach, ROLLWAYS};
     use crate::timber::script::Script;
 
@@ -457,6 +494,7 @@ mod tests {
                     said.push((read.map_err(|_| ()), behind.cause, behind.since));
                 }
                 if let Some(lead) = lead {
+                    assert!(lead.store().await.is_some());
                     lead.ends().await;
                 }
             }
@@ -464,6 +502,330 @@ mod tests {
             assert_eq!(through, said);
             let reads: Vec<_> = said.iter().map(|(read, ..)| *read).collect();
             assert_eq!(reads, [Ok(2), Ok(2), Err(())]);
+        });
+    }
+
+    /// What a relay does with a commit that it hears.
+    enum Does {
+        /// Has another command write this event first.
+        First(Event),
+        /// Ends the resident and the connection: after the store took the commit, or
+        /// with the commit never handed on.
+        Ends { is_held: bool },
+        /// Answers `unheld`, with the commit in the store or not.
+        Unheld { is_held: bool },
+    }
+
+    /// A resident's socket between a command and the resident, which does to each
+    /// commit what the test says, so that the test forces the order of events.
+    struct Relay {
+        socket: PathBuf,
+        does: Mutex<VecDeque<Does>>,
+        commits: AtomicUsize,
+        /// How many connections are open.
+        open: AtomicUsize,
+        /// Another command, which goes to the resident past the relay.
+        another: DriveStore,
+        lead: Arc<Lead>,
+        served: PathBuf,
+        _folder: tempfile::TempDir,
+    }
+
+    impl Relay {
+        async fn of(kit: &Kit, served: &Served, stores: Stores) -> Arc<Relay> {
+            let another = stores(&local(), &Default::default());
+            let lead = served.leads(kit, &local(), stores).await;
+            assert!(lead.store().await.is_some(), "the resident holds the store");
+            let folder = tempfile::tempdir().unwrap();
+            let socket = folder.path().join("host.sock");
+            let listener = UnixListener::bind(&socket).unwrap();
+            let relay = Arc::new(Relay {
+                socket,
+                does: Mutex::default(),
+                commits: AtomicUsize::new(0),
+                open: AtomicUsize::new(0),
+                another: another.through(&served.socket),
+                lead,
+                served: served.socket.clone(),
+                _folder: folder,
+            });
+            let relays = relay.clone();
+            kit.tasks().spawn(|stop| async move {
+                let all = async {
+                    loop {
+                        let (caller, _) = listener.accept().await.unwrap();
+                        relays.open.fetch_add(1, Ordering::SeqCst);
+                        let relays = relays.clone();
+                        tokio::spawn(async move {
+                            let _ = relays.passes(caller).await;
+                            relays.open.fetch_sub(1, Ordering::SeqCst);
+                        });
+                    }
+                };
+                tokio::select! {
+                    () = stop.cancelled() => {}
+                    () = all => {}
+                }
+            });
+            relay
+        }
+
+        fn will(&self, does: impl IntoIterator<Item = Does>) {
+            self.does.lock().unwrap().extend(does);
+        }
+
+        /// The commits that it heard since the last ask.
+        fn heard(&self) -> usize {
+            self.commits.swap(0, Ordering::SeqCst)
+        }
+
+        /// Hands on each line both ways until an end goes.
+        async fn passes(&self, caller: UnixStream) -> std::io::Result<()> {
+            let (from_caller, mut to_caller) = caller.into_split();
+            let (from_host, mut to_host) = UnixStream::connect(&self.served).await?.into_split();
+            let mut asks = BufReader::new(from_caller).lines();
+            let mut answers = BufReader::new(from_host).lines();
+            let unheld = json!({"refused": {"code": "unheld", "why": "it did not say so in time"}});
+            loop {
+                let line = tokio::select! {
+                    ask = asks.next_line() => match ask? {
+                        Some(ask) => ask,
+                        None => return Ok(()),
+                    },
+                    answer = answers.next_line() => match answer? {
+                        Some(answer) => {
+                            to_caller.write_all(format!("{answer}\n").as_bytes()).await?;
+                            continue;
+                        }
+                        None => return Ok(()),
+                    },
+                };
+                let mut does = None;
+                if line.contains(r#""op":"commit""#) {
+                    self.commits.fetch_add(1, Ordering::SeqCst);
+                    does = self.does.lock().unwrap().pop_front();
+                }
+                if let Some(Does::First(event)) = &does {
+                    self.another.write(event).await.unwrap();
+                }
+                let is_handed_on = !matches!(
+                    does,
+                    Some(Does::Ends { is_held: false } | Does::Unheld { is_held: false })
+                );
+                if is_handed_on {
+                    to_host.write_all(format!("{line}\n").as_bytes()).await?;
+                }
+                if let Some(Does::Ends { is_held } | Does::Unheld { is_held }) = does {
+                    if is_held {
+                        let answer = answers.next_line().await?.unwrap();
+                        assert!(answer.contains("committed"), "{answer}");
+                    }
+                }
+                match does {
+                    Some(Does::Ends { .. }) => {
+                        self.lead.ends().await;
+                        return Ok(());
+                    }
+                    Some(Does::Unheld { .. }) => {
+                        to_caller
+                            .write_all(format!("{unheld}\n").as_bytes())
+                            .await?;
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    /// The proposal numbered `n`, of one unit in a repository that no other covers.
+    fn proposal(n: u8) -> Event {
+        let mut unit = no_bolt(&id(n), &format!("later-{n}"));
+        unit["repository"] = json!(format!("boomdrivedev/later-{n}"));
+        let made = support::proposal_made(&format!("{:032x}", 0x1000 + u32::from(n)), &[], &[unit]);
+        Event::read("v1.ProposalMade", made).unwrap()
+    }
+
+    /// How often the log of `store` holds `event`.
+    async fn times(store: &DriveStore, event: &Event) -> usize {
+        let (name, own) = (event.name(), event.args());
+        let read = store.reading(|reading| {
+            let of_it = own["proposal"].as_str().unwrap_or_default();
+            reading.events(name, "proposal", of_it)
+        });
+        let written = read.await.unwrap();
+        written.iter().filter(|args| **args == own).count()
+    }
+
+    fn failed(written: Result<Reached, WriteError>) -> String {
+        match written {
+            Err(WriteError::Failed(why)) => why,
+            other => panic!("the write did not fail: {other:?}"),
+        }
+    }
+
+    /// Two answers to one proposal, each judged where it waits still: the one that
+    /// comes second is judged again, and refused by the rule on an answered proposal.
+    /// A refused act sends no commit.
+    #[test]
+    fn two_answers_written_through() {
+        kit::run(Setup::default(), |kit| async move {
+            let alone = support::host_of(store(&kit), "");
+            support::made(&alone, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let yes = support::yes_of(&alone, &id(0xa1), &support::a_key()).await;
+            let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+            let served = Served::of(&kit).await;
+            let relay = Relay::of(&kit, &served, stores(&kit)).await;
+            relay.will([Does::First(yes.clone())]);
+
+            let command = store(&kit).through(&relay.socket);
+            let mut second = yes.args();
+            second["notes"] = json!("As it is.");
+            let second = support::signed_by(&support::a_key(), second);
+            let second = Event::read("v1.ProposalAnswered", second).unwrap();
+            for commits in [1, 0] {
+                let refused = command.write(&second).await.unwrap_err();
+                let WriteError::Refused { event: 0, refusal } = refused else {
+                    panic!("{refused:?}");
+                };
+                assert_eq!(refusal.rule, Rule::ProposalNotWaiting, "{refusal:?}");
+                assert_eq!(relay.heard(), commits);
+            }
+            assert_eq!(times(&command, &yes).await, 1);
+            assert_eq!(times(&command, &second).await, 0);
+            relay.lead.ends().await;
+        });
+    }
+
+    /// A write that 31 others came before is written at the 32nd try, once. One that
+    /// 32 came before is refused and not written.
+    #[test]
+    fn others_come_first_as_one_is_written_through() {
+        kit::run(Setup::default(), |kit| async move {
+            has_work(&kit).await;
+            let served = Served::of(&kit).await;
+            let relay = Relay::of(&kit, &served, stores(&kit)).await;
+            let command = store(&kit).through(&relay.socket);
+
+            relay.will((1..32).map(|n| Does::First(proposal(n))));
+            let own = proposal(100);
+            assert_eq!(command.write(&own).await.unwrap(), Reached::Store);
+            assert_eq!(relay.heard(), 32);
+            assert_eq!(times(&command, &own).await, 1);
+
+            relay.will((32..64).map(|n| Does::First(proposal(n))));
+            let refused = proposal(101);
+            let why = failed(command.write(&refused).await);
+            assert!(why.starts_with("others write rollway_local"), "{why}");
+            assert_eq!(relay.heard(), 32);
+            assert_eq!(times(&command, &refused).await, 0);
+            relay.lead.ends().await;
+        });
+    }
+
+    /// Where the resident ends before its answer, or says that it does not know, the
+    /// command looks for its event: one that the store holds stands, and of another it
+    /// says that nobody knows. It sends neither again.
+    #[test]
+    fn an_answer_lost_as_one_is_written_through() {
+        let each = [true, false].map(|is_held| [Does::Ends { is_held }, Does::Unheld { is_held }]);
+        for does in each.into_iter().flatten() {
+            let (Does::Ends { is_held } | Does::Unheld { is_held }) = does else {
+                unreachable!();
+            };
+            kit::run(Setup::default(), move |kit| async move {
+                has_work(&kit).await;
+                let served = Served::of(&kit).await;
+                let relay = Relay::of(&kit, &served, stores(&kit)).await;
+                let command = store(&kit).through(&relay.socket);
+                relay.will([does]);
+                let own = proposal(1);
+                let written = command.write(&own).await;
+                if is_held {
+                    assert_eq!(written.unwrap(), Reached::Store);
+                } else {
+                    let why = failed(written);
+                    assert!(why.starts_with("nobody knows yet whether"), "{why}");
+                    assert!(why.contains("`rollway show`"), "{why}");
+                }
+                assert_eq!(relay.heard(), 1);
+                assert_eq!(times(&command, &own).await, usize::from(is_held));
+                relay.lead.ends().await;
+            });
+        }
+    }
+
+    /// While a key is asked for, no connection to the resident is open, and another
+    /// command writes. The signed act then counts.
+    #[test]
+    fn a_signed_act_written_through() {
+        kit::run(Setup::default(), |kit| async move {
+            let alone = support::host_of(store(&kit), "");
+            support::made(&alone, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let served = Served::of(&kit).await;
+            let relay = Relay::of(&kit, &served, stores(&kit)).await;
+            let command = store(&kit).through(&relay.socket);
+            let head = command.reading_to_sign(|reading| reading.head()).await;
+            assert!(head.is_ok());
+            let host = support::host_of(command.clone(), "");
+            let yes = support::yes_of(&host, &id(0xa1), &support::a_key()).await;
+            let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+            // The relay sees the end of a connection a moment after its caller.
+            while relay.open.load(Ordering::SeqCst) > 0 {
+                tokio::task::yield_now().await;
+            }
+            relay.another.write(&proposal(1)).await.unwrap();
+
+            assert_eq!(command.write(&yes).await.unwrap(), Reached::Store);
+            assert_eq!(answers(&command).await, (false, 0));
+            relay.lead.ends().await;
+        });
+    }
+
+    /// A yes that a change of its proposal reaches the cloud before: the store passes
+    /// it over, and the command says so.
+    #[test]
+    fn a_signed_act_that_the_cloud_passes_over_written_through() {
+        kit::run(Setup::default(), |kit| async move {
+            let (synced, cloud) = support::synced(&kit).await;
+            let alone = support::host_of(synced.clone(), "");
+            support::made(&alone, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            // The cloud and the resident each let the clock run.
+            tokio::time::pause();
+            let served = Served::of(&kit).await;
+            let of_lead = synced.clone();
+            let relay = Relay::of(&kit, &served, Arc::new(move |_, _| of_lead.clone())).await;
+            let command = synced.through(&relay.socket);
+            let host = support::host_of(command.clone(), "");
+            let yes = support::yes_of(&host, &id(0xa1), &support::a_key()).await;
+            let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+            let (read, _) = command.read().await.unwrap();
+            let points = json!({
+                "proposal": id(0xa1),
+                "number": 1,
+                "change": {"act": "points", "unit": id(0xc1), "points": 5},
+                "place": support::PLACE,
+                "signature": null,
+                "at": support::AT,
+            });
+            let points = support::as_made(&read, 1, "v1.ProposalChanged", points);
+
+            let pushes = cloud.pushes_of(TOKEN).len();
+            cloud.hold_pushes_of(TOKEN);
+            let first = async {
+                while cloud.pushes_of(TOKEN).len() == pushes {
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+                cloud.write("v1.ProposalChanged", points);
+                cloud.let_pushes_go(TOKEN);
+            };
+            let (written, ()) = tokio::join!(command.write(&yes), first);
+            let why = failed(written);
+            assert!(
+                why.starts_with("the store passed over your v1.ProposalAnswered"),
+                "{why}"
+            );
+            assert_eq!(relay.heard(), 1);
+            relay.lead.ends().await;
         });
     }
 }
