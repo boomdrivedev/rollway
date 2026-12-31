@@ -487,6 +487,7 @@ mod tests {
     use crate::commands::follow::{Change, Hold, What};
     use crate::commands::record::{Asks, Works};
     use crate::commands::show::show;
+    use crate::commands::status::status;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, OTHER, ROLLWAY};
     use crate::commands::{moment, printed};
 
@@ -1404,6 +1405,58 @@ mod tests {
                 drop(lock);
             });
         }
+    }
+
+    /// The live fix of a bolt that was sent back, whose stage a restart cut off
+    /// while a follow is at work: `rollway status` gives nothing that waits, and
+    /// the plan says that an agent mends the bolt.
+    #[test]
+    fn a_fix_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (bolt, first) = (id(0xb1), id(0xc1));
+            let units = [unit(&first, Some(&bolt), "first", &[])];
+            support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let started = json!({
+                "unit": first, "place": support::PLACE, "branch": "bolt/the-bolt", "at": AT, "seq": 20,
+            });
+            support::write(&host, "v1.UnitStarted", started).await;
+            let merged = json!({
+                "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40), "at": AT, "seq": 21,
+            });
+            support::write(&host, "v1.UnitMerged", merged).await;
+            let mended = json!({
+                "submission": {"read": {"found": {"submission": {
+                    "id": "3", "state": {"failed": {"words": "#3 failed on main."}},
+                }}}},
+                "fixes": [{"name": "the-bolt-1", "place": FIX, "ended": "live"}],
+            });
+            world.0.lock().unwrap().asked.push("bolt--the-bolt".into());
+            world.goes("bolt--the-bolt", &[Step::Is(mended)]);
+            world.goes(FIX, &[CUT_OFF]);
+            let folder = host.store.run().unwrap();
+            let lock = folder.take().await.unwrap().unwrap();
+            Lines::of(&folder).opens(&Works::default());
+
+            let answer = status(&mut host).await.unwrap();
+            assert_eq!(answer.json["waiting"], json!([]));
+            let text = answer.text();
+            assert!(text.contains("nothing came back"), "{text}");
+            assert!(!text.contains("flume retry"), "{text}");
+            let text = plan(&mut host, false).await.unwrap().text();
+            let line = "The goal of the-bolt came back, and an agent mends it";
+            assert!(text.contains(line), "{text}");
+            assert!(!text.contains("does not go on"), "{text}");
+
+            // With no run at work it waits for the person.
+            drop(lock);
+            let answer = status(&mut host).await.unwrap();
+            let command = answer.json["waiting"][0]["command"].as_str().unwrap();
+            let retry = format!("flume retry {FIX} --stage main.apply#1/1");
+            assert!(command.starts_with(&retry), "{command}");
+        });
     }
 
     /// A slow flume beside what the drive's run found before: a unit whose
