@@ -1909,7 +1909,7 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
     Refused::Words(format!(
         "{}, so what it did since is not recorded{nothing_starts}. What runs goes on.{held} {}",
         silence(),
-        goes_on(host, "Follow it again: ")
+        goes_on(host, "Go on with it: ")
     ))
 }
 
@@ -1926,7 +1926,7 @@ fn headless(host: &Host, overdue: &[&Change]) -> Refused {
         "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge{until}:\n  {}\n{}",
         SILENT.as_secs() / 60,
         left.join("\n  "),
-        goes_on(host, "Follow it again: ")
+        goes_on(host, "Go on with it: ")
     ))
 }
 
@@ -4821,7 +4821,7 @@ mod tests {
                 assert_eq!(minutes, 30);
                 assert!(said.contains(why), "{said}");
                 let words = left(outcome);
-                for part in [why, "for 30 minutes", "rollway run --follow"] {
+                for part in [why, "for 30 minutes", "rollway host"] {
                     assert!(words.contains(part), "{part}: {words}");
                 }
                 assert!(!words.contains("manual"), "{words}");
@@ -5601,7 +5601,7 @@ mod tests {
                 left(outcome),
                 "this drive is joining a cloud since 8:15 AM UTC, so this waits:\n  \
                  later\n  first\n  second: it waits for first\n\
-                 once the join is given up, go on with: rollway run --follow"
+                 once the join is given up, go on with: rollway host"
             );
             assert_eq!(world.launched(), ["chore--tidy"]);
         });
@@ -5617,7 +5617,7 @@ mod tests {
                 left(followed(&mut host).await.1),
                 "it is not known whether this drive is joining a cloud: host.toml does not read, \
                  so this waits:\n  later\n\
-                 once that is known, go on with: rollway run --follow"
+                 once that is known, go on with: rollway host"
             );
         });
     }
@@ -7676,7 +7676,7 @@ mod tests {
             let (said, outcome, _) = unanswered(&kit, never).await;
             assert_eq!(said, format!("not read  flume's store  {NOT_UP}\n"));
             let words = left(outcome);
-            assert!(words.contains("rollway run --follow"), "{words}");
+            assert!(words.contains("rollway host"), "{words}");
             let took = start.elapsed();
             assert!(took >= SILENT && took < SILENT + SLOW * 2, "{took:?}");
         });
@@ -8277,12 +8277,12 @@ mod tests {
                     if is_kept {
                         format!("{resident}{itself}")
                     } else {
-                        format!("{person}rollway run --follow")
+                        format!("{person}rollway host")
                     }
                 };
                 let said = words(silent(&host, &BTreeMap::new()));
                 let end = ends(
-                    "is not recorded, and nothing more of the plan starts. What runs goes on. Follow it again: ",
+                    "is not recorded, and nothing more of the plan starts. What runs goes on. Go on with it: ",
                     "is not recorded. What runs goes on. ",
                 );
                 assert!(said.ends_with(&end), "{said}");
@@ -8294,7 +8294,7 @@ mod tests {
                     "ask for this merge, so nothing asks for it until the next follow:\n  "
                 };
                 assert!(said.contains(middle), "{said}");
-                assert!(said.ends_with(&ends("\nFollow it again: ", "\n")), "{said}");
+                assert!(said.ends_with(&ends("\nGo on with it: ", "\n")), "{said}");
 
                 let (_, outcome) = followed(&mut host).await;
                 let said = words(outcome.unwrap_err());

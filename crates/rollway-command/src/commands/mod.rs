@@ -646,14 +646,14 @@ fn is_kept(host: &Host) -> bool {
 }
 
 /// How the approved work of the drive of `host` goes on: `otherwise` with the command
-/// that a person runs for it, and while the resident runs that it goes on by itself,
-/// with the command that shows it.
+/// that starts the resident, and while one runs that it goes on by itself, with the
+/// command that shows it.
 fn goes_on(host: &Host, otherwise: &str) -> String {
-    let follow = next_command(host, FOLLOW);
     if is_kept(host) {
+        let follow = next_command(host, FOLLOW);
         format!("Rollway goes on with it by itself. See it: {follow}")
     } else {
-        format!("{otherwise}{follow}")
+        format!("{otherwise}{RESIDENT}")
     }
 }
 

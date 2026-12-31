@@ -1123,10 +1123,7 @@ mod tests {
     #[test]
     fn a_plan_that_changes_while_the_ask_is_taken_back() {
         for (meanwhile, says) in [
-            (
-                Meanwhile::Joins,
-                "and where none is at work: rollway run --follow",
-            ),
+            (Meanwhile::Joins, "and where none is at work: rollway host"),
             (Meanwhile::IsAskedAgain, "it was asked for again since"),
             (Meanwhile::Closes, "has landed all the same"),
         ] {
@@ -1138,7 +1135,7 @@ mod tests {
                 };
                 assert!(refusal.words.contains("nothing is dropped"));
                 assert!(refusal.words.contains(says), "{}", refusal.words);
-                let is_gone = refusal.words.contains("rollway run --follow");
+                let is_gone = refusal.words.contains("rollway host");
                 assert_eq!(is_gone, meanwhile == Meanwhile::Joins);
                 let left = match meanwhile {
                     Meanwhile::Closes => BoltState::Closed,
@@ -1236,7 +1233,7 @@ mod tests {
                 "nothing is dropped",
                 "not known whether the ask for its merge stands",
                 "rollway drop --bolt the-bolt",
-                "rollway run --follow",
+                "rollway host",
             ] {
                 assert!(why.contains(part), "{part}: {why}");
             }
@@ -1699,13 +1696,13 @@ mod tests {
     }
 
     /// A drop that is refused for the ask for the bolt's merge says how the bolt goes
-    /// on: by a follow of the person's, or by the resident.
+    /// on: by a resident that the person starts, or by the one that runs.
     #[test]
     fn a_refused_drop_while_the_resident_runs() {
         let landed = "it has landed; ";
         let unsure = "go on with: rollway drop --bolt the-bolt --repository boomdrivedev/rollway; or keep the bolt";
         for (lands, is_kept, words) in [
-            (true, false, format!("{landed}go on with: rollway run --follow")),
+            (true, false, format!("{landed}go on with: rollway host")),
             (
                 true,
                 true,
@@ -1714,7 +1711,7 @@ mod tests {
             (
                 false,
                 false,
-                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway run --follow"),
+                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway host"),
             ),
             (
                 false,
