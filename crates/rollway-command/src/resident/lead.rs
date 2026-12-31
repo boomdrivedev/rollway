@@ -56,6 +56,10 @@ impl Leads {
         }
     }
 
+    pub fn each(&self) -> Vec<Arc<Lead>> {
+        self.held().values().cloned().collect()
+    }
+
     /// The lead of the store `id`.
     pub fn of(&self, id: &str) -> Option<Arc<Lead>> {
         self.held().get(id).cloned()
@@ -255,6 +259,18 @@ impl Lead {
         });
         let read = read.await;
         Some(read.map_err(|panicked| panicked.to_string()).flatten())
+    }
+
+    /// Whether the open store is the computer's own, which no account attaches.
+    pub async fn is_the_computers(&self) -> bool {
+        let turn = self.turn.lock().await;
+        turn.open().is_some_and(|led| led.host_toml.is_none())
+    }
+
+    /// The position in flume's store that the runs of the drive were read to, or none
+    /// where the resident does not hold the store, or it does not read.
+    pub async fn position(&self) -> Option<i64> {
+        self.reads(|reading| reading.position()).await?.ok()
     }
 
     /// The store at one moment, its members' acts counted by the ledger that a

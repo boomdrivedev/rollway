@@ -684,6 +684,7 @@ pub(crate) mod tests {
                 stores: Arc::new(|_, _| panic!("no store is asked for")),
                 program: PathBuf::from("rollway"),
                 version: None,
+                flume: Arc::new(|| panic!("flume is not asked for")),
                 build: crate::version::Build {
                     tree: BUILT.0,
                     built_by: BUILT.1,

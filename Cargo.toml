@@ -124,6 +124,9 @@ serde_json_canonicalizer = "=0.4.1"
 # The SHA-256 of a proposal, a part and a signed act, at the version that
 # weir takes.
 sha2 = "0.11"
+# The SHA-1 of the path of flume's state folder, which names the socket of its
+# resident, at the version that the lock holds for another crate.
+sha1 = "0.11"
 # The settings file that Rollway once had, which is TOML.
 toml = "1"
 # The copy of a store in memory that a command reads, and a test's own write to

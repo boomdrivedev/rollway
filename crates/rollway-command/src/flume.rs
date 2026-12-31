@@ -27,6 +27,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Write as _;
+use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -36,6 +37,7 @@ use rollway_rules::records::{Fact, Record};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
+use sha1::{Digest as _, Sha1};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
 use weir_bounded::{Halt, Stopped, TRY_FOR};
@@ -68,6 +70,40 @@ pub const RETRY_FOR: Duration = Duration::from_secs(5 * 60);
 /// a busy host flume's whole status of a place takes more than the family's
 /// limit for a try.
 pub const STATUS_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// The variable that names the folder of flume's socket.
+const USER_SCRATCH: &str = "FLUME_USER_SCRATCH";
+
+/// The socket of flume's own resident, for a process whose variables `var` gives:
+/// `host-<key>.sock` in the user's own folder, `$FLUME_USER_SCRATCH`, else `flume-<uid>`
+/// in `/tmp` resolved. The key is of flume's state folder, `$XDG_STATE_HOME/flume`, else
+/// `~/.local/state/flume`, resolved.
+pub fn host_socket(var: impl Fn(&str) -> Option<PathBuf>) -> Result<PathBuf, String> {
+    let given = |name: &str| var(name).filter(|value| !value.as_os_str().is_empty());
+    let state = match given("XDG_STATE_HOME") {
+        Some(folder) => folder,
+        None => given("HOME").ok_or("HOME is not set")?.join(".local/state"),
+    };
+    let state = state.join("flume");
+    let state = state
+        .canonicalize()
+        .map_err(|error| format!("flume's state folder {}: {error}", state.display()))?;
+    let folder = match given(USER_SCRATCH) {
+        Some(folder) => folder,
+        None => {
+            let tmp = Path::new("/tmp").canonicalize();
+            let tmp = tmp.map_err(|error| format!("/tmp: {error}"))?;
+            tmp.join(format!("flume-{}", rustix::process::geteuid().as_raw()))
+        }
+    };
+    Ok(folder.join(format!("host-{}.sock", key(&state))))
+}
+
+/// flume's key of `folder`: the first 10 hexadecimal digits of the SHA-1 of its path.
+pub(crate) fn key(folder: &Path) -> String {
+    let hash = Sha1::digest(folder.as_os_str().as_bytes());
+    hash[..5].iter().map(|byte| format!("{byte:02x}")).collect()
+}
 
 /// The launches and ends of one read, in the order of flume's store.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]

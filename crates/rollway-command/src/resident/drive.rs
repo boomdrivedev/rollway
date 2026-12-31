@@ -30,6 +30,7 @@ use weir_resident::tasks::Tasks;
 use super::asks::Heard;
 use super::lead::{Lead, Leads};
 use super::log::Log;
+use super::news::Socket;
 use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
 use crate::store::drive_store::{Clock, Reading};
@@ -50,6 +51,10 @@ pub type Stores = Arc<dyn Fn(&DriveId, &Halt) -> DriveStore + Send + Sync>;
 pub struct Hosting {
     /// Flume's configuration folder, which holds the computer's `host.toml` files.
     pub configuration: PathBuf,
+    /// The socket of flume's resident.
+    pub flume: Socket,
+    /// The version that Rollway names to flume's resident, or empty.
+    pub version: String,
     pub stores: Stores,
     /// Serves each store that the resident holds.
     pub serving: Serving,
@@ -207,7 +212,7 @@ impl Hosting {
     }
 
     /// The lead of `drive`, made where there is none.
-    fn lead(&self, drive: &DriveId) -> Arc<Lead> {
+    pub(super) fn lead(&self, drive: &DriveId) -> Arc<Lead> {
         let lead = self.leads.of(&crate::store::open::store_id(drive));
         lead.unwrap_or_else(|| {
             let lead = Arc::new(Lead::new(
@@ -424,7 +429,7 @@ async fn changed(unread: &mut watch::Receiver<Vec<String>>) {
 }
 
 /// The drive in the log.
-fn of_drive(drive: &DriveId) -> String {
+pub fn of_drive(drive: &DriveId) -> String {
     format!("the drive {}", drive.as_str())
 }
 
@@ -724,6 +729,8 @@ pub(crate) mod tests {
         *runs.socket.lock().unwrap() = Some(folder);
         Hosting {
             configuration: kit.state().join("config"),
+            flume: Arc::new(|| Err("there is no flume".to_owned())),
+            version: "1.0.0".to_owned(),
             stores: stores(kit),
             serving,
             leads,

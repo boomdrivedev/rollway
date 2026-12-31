@@ -11,6 +11,7 @@ pub mod drive;
 pub mod lead;
 pub mod lock;
 pub mod log;
+pub mod news;
 pub mod note;
 
 use std::collections::BTreeMap;
@@ -39,6 +40,7 @@ use asks::Asked;
 use drive::{Hosting, Stores, EVERY};
 use lead::Leads;
 use log::Log;
+use news::Socket;
 
 /// The resident's name in its log and its refusals.
 const NAME: &str = "rollway host";
@@ -72,6 +74,8 @@ pub struct Host {
     pub version: Option<String>,
     /// What this program names its build by, which its hello gives.
     pub build: Build,
+    /// The socket of flume's resident.
+    pub flume: Socket,
 }
 
 impl Host {
@@ -101,7 +105,7 @@ impl Host {
                 let id = std::process::id();
                 hosting.log.line(&format!("starts as process {id}"));
                 let quit = tasks.token().child_token();
-                let mut keeps = tasks.spawn(|_| hosting.keep_each(quit));
+                let mut keeps = tasks.spawn(|_| hosting.serves(quit));
                 tokio::select! {
                     number = signals.next() => (Why::Signal(number), None),
                     ended = &mut keeps => {
@@ -133,8 +137,9 @@ impl Host {
         let children = children.map_err(|error| error.to_string())?;
         let clock: Clock = Arc::new(OffsetDateTime::now_utc);
         let leads = Leads::default();
+        let version = self.version.unwrap_or_default();
         let about = About {
-            version: self.version.unwrap_or_default(),
+            version: version.clone(),
             revision: self.build.tree.to_owned(),
             build: self.build.built_by.to_owned(),
             protocol: led::PROTOCOL,
@@ -146,6 +151,8 @@ impl Host {
             serving,
             leads,
             configuration: self.configuration,
+            flume: self.flume,
+            version,
             stores: self.stores,
             runs: Arc::new(children),
             program: self.program,
@@ -190,6 +197,12 @@ struct Keeping {
 }
 
 impl Hosting {
+    /// Keeps each drive, and hears flume's news of them beside that, until `quit`.
+    async fn serves(self, quit: CancellationToken) {
+        let hears = self.clone().hears_flume(quit.clone());
+        tokio::join!(self.keep_each(quit), hears);
+    }
+
     /// Keeps each drive that the computer's `host.toml` files list until `quit`, and
     /// reads the files again each minute: a drive that comes into them is kept from
     /// then on, and one that goes gets no new run. While a file does not read, no
