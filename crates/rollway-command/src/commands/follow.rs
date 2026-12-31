@@ -2594,6 +2594,8 @@ pub(super) mod world {
         questions: Vec<Question>,
         /// The key of each retry that flume took by the key of a question.
         pub(in crate::commands) taken: Vec<String>,
+        /// When each such retry was asked for, taken or not.
+        pub(in crate::commands) retried: Vec<Instant>,
         /// The words in which flume refuses the next such retries, in order.
         pub(in crate::commands) refuses: Vec<&'static str>,
         /// How many of the next such retries flume takes with an answer that
@@ -3348,6 +3350,9 @@ pub(super) mod world {
                 },
                 other => panic!("{other} was asked"),
             };
+            if arguments.iter().any(|each| each == "--answers") {
+                state.retried.push(Instant::now());
+            }
             state.calls.push(arguments);
             let is_stopped = answer.as_ref().is_err_and(|why| why == STOPPED);
             let (code, answer) = answer.map_or_else(refused, |answer| (0, answer));
@@ -4101,6 +4106,68 @@ mod tests {
                 let retries = world.calls("retry").into_iter();
                 let asks = retries.filter(|call| call.contains(&"--submission".to_owned()));
                 assert_eq!(asks.count(), merges, "the asks for the merge");
+            });
+        }
+    }
+
+    /// A retry that flume does not take at once. One refusal is said to nobody.
+    /// After two in a row, or 30 minutes with no answer, the work waits for the
+    /// person, once and with why, and the asks go on by the same key, at least
+    /// 30 seconds apart.
+    #[test]
+    fn a_retry_that_flume_refuses() {
+        const BUSY: &str = "the host opens no terminal now";
+        let waits = |why: &str| {
+            format!(
+                "waits     tidy  The computer restarted while the agent was at work. {why}: \
+                 flume retry chore--tidy --stage main.apply#1/1 --repository /clones/rollway\n"
+            )
+        };
+        let refused = waits(&format!("Flume did not start it again: {BUSY}"));
+        let silent = waits("Flume gave no answer to the retry for 30 minutes");
+        for (refusals, is_silent, wait) in [
+            (1, false, String::new()),
+            (2, false, refused),
+            (0, true, silent),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; refusals];
+                    if is_silent {
+                        state.stops = vec![("retry", 1..usize::MAX)];
+                    }
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(45 * 60)));
+                let outcome = follow(&mut host, None, &mut screen).await;
+                let goes_on = "started   tidy  from main\n\
+                     apply     tidy  a Claude writes, with your words\n\
+                     goes on   tidy  the computer was restarted while its agent worked\n";
+                let lands = "apply     tidy  a Claude goes on\n\
+                     landed    tidy  on main, aaaaaaa\n";
+                let lands = if is_silent { "" } else { lands };
+                let said = records(&told.lock().unwrap());
+                assert_eq!(said, format!("{goes_on}{wait}{lands}"));
+                let asked = world.answered();
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                let at = world.0.lock().unwrap().retried.clone();
+                if is_silent {
+                    assert!(at.len() > 2, "{at:?}");
+                } else {
+                    assert_eq!(at.len(), refusals + 1);
+                    done(outcome);
+                }
+                let apart = at.windows(2).map(|two| two[1] - two[0]).min();
+                assert!(apart >= Some(Duration::from_secs(30)), "{apart:?}");
             });
         }
     }
