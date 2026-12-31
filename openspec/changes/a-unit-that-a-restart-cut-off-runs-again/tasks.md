@@ -51,4 +51,4 @@ Rules for every task:
 
 - [x] 5.1 Format what you changed and run the crate's lint. Done when `sluice exec main -- moon run command:format` and `sluice exec main -- moon run command:lint` pass.
 - [x] 5.2 Run the command crate's own tests once, now that the work stands, since no merge into the bolt runs them. Done when `sluice exec main -- moon run command:test` passes, or each test that is red there passes once more alone by <test>.
-- [ ] 5.3 Run the rules crate's own tests once, for the same reason. Done when `sluice exec main -- moon run rules:test` passes.
+- [x] 5.3 Run the rules crate's own tests once, for the same reason. Done when `sluice exec main -- moon run rules:test` passes.
