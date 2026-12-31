@@ -603,8 +603,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
+    use rollway_rules::act::WorkType;
     use rollway_rules::signed::act_hash;
-    use rollway_rules::{Rule, UnitState};
+    use rollway_rules::{launch_id, Rule, UnitState};
     use serde_json::{json, Value};
     use ssh_key::{PublicKey, SshSig};
     use time::UtcOffset;
@@ -1026,6 +1027,41 @@ mod tests {
             assert_eq!(
                 answer.unwrap().text(),flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n"));
             assert_eq!(looks.get(), 1);
+        });
+    }
+
+    /// A yes whose one unit waits for a unit that came back: only a person takes that
+    /// one further, so no run comes, and neither a resident nor a run is waited for.
+    #[test]
+    fn a_yes_whose_unit_waits_for_one_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            let first = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
+            let refused = json!({
+                "work": {"type": "unit", "id": first},
+                "launch": launch_id("local", WorkType::Unit, &first, 1),
+                "at": support::NOW, "outcome": "refused", "words": "No policy.",
+                "branch": null, "revision": null, "head": null, "seq": 7,
+            });
+            support::write(&host, "v1.WorkAttemptFinished", refused).await;
+            let mut waits = support::no_bolt(&id(0xc2), "waits");
+            waits["waits"] = json!([first]);
+            support::made(&host, &id(0xa2), &[], &[waits]).await;
+            let yes = Answering::Approve;
+            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written.unwrap();
+            assert_eq!((&written.run, looks.get()), (&None, 0));
+            let answer = written.returned(&host);
+            assert_eq!(
+                answer.text(),
+                flat("Approved, signed at 9:00 AM UTC. No unit starts yet.\nSee it: rollway run --follow\n")
+            );
+            assert_eq!(
+                (&answer.json["starts"], &answer.json["not_begun"]),
+                (&json!(0), &Value::Null)
+            );
         });
     }
 
