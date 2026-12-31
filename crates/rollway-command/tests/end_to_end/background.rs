@@ -108,8 +108,8 @@ exec git "$@"
 "#;
 
 /// The runs of a scratch folder whose plan is that of `approved_plan`.
-struct Runs {
-    home: tempfile::TempDir,
+pub struct Runs {
+    pub home: tempfile::TempDir,
 }
 
 impl Drop for Runs {
@@ -121,7 +121,7 @@ impl Drop for Runs {
 }
 
 impl Runs {
-    fn new() -> Runs {
+    pub fn new() -> Runs {
         let runs = Runs { home: scratch() };
         approved_plan(runs.home.path());
         std::fs::create_dir_all(runs.bin("")).unwrap();
@@ -143,13 +143,13 @@ impl Runs {
         self.home.path().join("bin").join(name)
     }
 
-    fn folder(&self) -> Folder {
+    pub fn folder(&self) -> Folder {
         Folder::of(&self.home.path().join("state/rollway"), &local())
     }
 
     /// `program` with the variables of the scratch folder, and the stand-ins
     /// first on its `PATH`.
-    fn command(&self, program: &Path) -> Command {
+    pub fn command(&self, program: &Path) -> Command {
         let home = self.home.path();
         let path = std::env::var_os("PATH").unwrap_or_default();
         let path = std::iter::once(self.bin("")).chain(std::env::split_paths(&path));
@@ -200,7 +200,7 @@ impl Runs {
     }
 
     /// The names of the places that `flume` was asked to launch.
-    fn launched(&self) -> Vec<String> {
+    pub fn launched(&self) -> Vec<String> {
         let asked = std::fs::read_to_string(self.bin("asked")).unwrap_or_default();
         let launches = asked.lines().filter(|line| line.starts_with("launch "));
         let names = launches.filter_map(|line| line.split(" --name ").nth(1)?.split(' ').next());
@@ -208,23 +208,28 @@ impl Runs {
     }
 
     /// Waits until an agent works at the unit `first`.
-    fn first_works(&self) {
+    pub fn first_works(&self) {
         until("the first unit works", || {
             let asked = std::fs::read_to_string(self.bin("asked")).ok()?;
             asked.contains("status change--first").then_some(())
         });
     }
 
-    fn lands(&self, name: &str) {
+    pub fn lands(&self, name: &str) {
         std::fs::write(self.bin(&format!("lands--{name}")), "").unwrap();
     }
 
-    /// Waits until the run ended, and gives its last value.
-    fn ended(&self) -> Value {
+    /// Waits until the run ended, and gives its last value as a window prints it: with
+    /// no `shown`, which holds what the run left settled for the resident.
+    pub fn ended(&self) -> Value {
         until("the run ends", || {
             let last = Reader::of(&self.folder()).new_lines().pop();
             match last {
-                Some(Line::Last(value)) if !self.folder().is_held() => Some(value),
+                Some(Line::Last(mut value)) if !self.folder().is_held() => {
+                    let shown = value.as_object_mut()?.remove("shown");
+                    assert!(shown.is_some_and(|shown| shown["settled"].is_object()));
+                    Some(value)
+                }
                 _ => None,
             }
         })
@@ -232,7 +237,7 @@ impl Runs {
 
     /// The state of each unit in work and the bolts that merged, as
     /// `rollway plan` gives them.
-    fn merged(&self) -> Value {
+    pub fn merged(&self) -> Value {
         let plan = printed(&rollway(self.home.path(), &["--json", "plan"], ""));
         assert_eq!(plan["run"]["next"], json!([]), "{plan}");
         plan["repositories"][0]["merged"][0]["name"].clone()

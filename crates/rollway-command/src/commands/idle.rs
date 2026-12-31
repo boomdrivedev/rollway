@@ -8,14 +8,17 @@
 //! A run that dies says nothing, so the moment is the last at which its
 //! lock was seen in use.
 
-use rollway_rules::{turns, Bolt, Policy, Standing, UnitState};
+use rollway_rules::{for_a_run, Standing};
 use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Weight, Words};
 
 use super::amendments;
-use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
+use super::follow::{Change, What};
+use super::{is_kept, moment, next_command, time_of_day, Host, Refused, FOLLOW};
 use crate::pages;
+use crate::resident::note::Note;
 
 /// Whether a run is at work on the drive, and the approved work that waits
 /// for one.
@@ -30,6 +33,9 @@ pub(super) struct Idle {
     started: usize,
     /// How many bolts have ended units and a merge that is let through.
     merges: usize,
+    /// What the resident says of the drive, which goes on with what is left by itself:
+    /// none where no resident runs, and an empty note where the drive's runs go well.
+    resident: Option<Note>,
 }
 
 impl Idle {
@@ -42,21 +48,19 @@ impl Idle {
         let folder = host.store.run().ok();
         let at_work = folder.as_ref().is_some_and(|folder| folder.is_held());
         let last = folder.filter(|_| !at_work);
-        let plan = &standing.plan;
-        let is_merged_next = |bolt: &&Bolt| {
-            let is_let_through = bolt.policy != Some(Policy::Manual) || !bolt.approvals.is_empty();
-            bolt.is_open() && plan.has_ended_units(&bolt.bolt) && is_let_through
-        };
-        let with_turn = turns(standing).into_iter();
-        let started = plan.units.iter();
+        let resident = is_kept(host).then(|| {
+            let note = last.as_ref().and_then(Note::read);
+            note.unwrap_or_default()
+        });
+        // These three turn on no place: any approval of a manual bolt counts.
+        let left = for_a_run(standing, &[]);
         Some(Idle {
             at_work,
             since: last.and_then(|folder| folder.last_held()),
-            with_turn: with_turn.count(),
-            started: started
-                .filter(|unit| unit.state == UnitState::Started)
-                .count(),
-            merges: plan.bolts.iter().filter(is_merged_next).count(),
+            with_turn: left.with_turn,
+            started: left.started,
+            merges: left.merges,
+            resident,
         })
     }
 
@@ -76,24 +80,22 @@ impl Idle {
         !self.at_work && self.with_turn + self.started + self.merges > 0
     }
 
+    /// Whether a person is to start what is left.
+    fn waits_for_a_person(&self) -> bool {
+        self.is_left() && self.resident.is_none()
+    }
+
     /// That nothing runs and what waits for a run, with no full stop, or none
-    /// where a run is at work or no approved work is left.
+    /// where a run is at work, no approved work is left or the resident runs.
     pub(super) fn words(&self, host: &Host) -> Option<String> {
-        if !self.is_left() {
+        if !self.waits_for_a_person() {
             return None;
         }
         let since = self.since.map(|since| {
             let since = when(since, (host.clock)(), host.offset);
             format!(" since {since}")
         });
-        let of = |count: usize, one: &str| match count {
-            0 => None,
-            1 => Some(format!("1 {one}")),
-            more => Some(format!("{more} {one}s")),
-        };
         let units = self.with_turn + self.started;
-        let left = [of(units, "unit"), of(self.merges, "bolt")];
-        let left: Vec<String> = left.into_iter().flatten().collect();
         let wait = if units + self.merges == 1 {
             "waits"
         } else {
@@ -102,8 +104,37 @@ impl Idle {
         Some(format!(
             "Nothing runs on this drive{}, and {} {wait} for it",
             since.unwrap_or_default(),
-            left.join(" and ")
+            self.left()
         ))
+    }
+
+    /// How many units and bolts are left, such as `2 units and 1 bolt`.
+    fn left(&self) -> String {
+        let of = |count: usize, one: &str| match count {
+            0 => None,
+            1 => Some(format!("1 {one}")),
+            more => Some(format!("{more} {one}s")),
+        };
+        let units = self.with_turn + self.started;
+        let left = [of(units, "unit"), of(self.merges, "bolt")];
+        let left: Vec<String> = left.into_iter().flatten().collect();
+        left.join(" and ")
+    }
+
+    /// The first record of a run that the resident starts, which goes on with this
+    /// after a pause: since when nothing ran, and with how much the run goes on.
+    /// None where no approved work is left, and where nothing ever ran.
+    pub(super) fn went_on(&self, host: &Host) -> Option<Change> {
+        let since = self.since.filter(|_| self.is_left())?;
+        let now = (host.clock)();
+        let mut change = Change::of("", "", What::WentOn).with_words(format!(
+            "Nothing ran on this drive since {}. Rollway went on with {} by itself.",
+            when(since, now, host.offset),
+            self.left()
+        ));
+        change.since_at = Some(moment(since));
+        change.shown.at = Some(moment(now));
+        Some(change)
     }
 
     /// Tells the person at once where approved work is left and nothing runs
@@ -125,7 +156,9 @@ impl Idle {
     }
 
     pub(super) fn json(&self, host: &Host) -> Value {
-        let next = self.is_left().then(|| next_command(host, FOLLOW));
+        let next = self
+            .waits_for_a_person()
+            .then(|| next_command(host, FOLLOW));
         let next: Vec<String> = next.into_iter().collect();
         json!({
             "at_work": self.at_work,
@@ -134,6 +167,25 @@ impl Idle {
             "started": self.started,
             "merges": self.merges,
             "next": next,
+            "resident": self.resident,
+        })
+    }
+
+    /// Why the resident starts no run now, as sentences: since when and why each run
+    /// ends at once, with the next try, or which file is to read first. None where no
+    /// resident runs, a run is at work or the drive's runs go well.
+    pub(super) fn held_back(&self, host: &Host) -> Option<String> {
+        let note = self.resident.as_ref()?;
+        let why = note.why.as_deref()?.trim_end_matches('.');
+        let time = |at: &Option<String>| {
+            let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
+            Some(when(at, (host.clock)(), host.offset))
+        };
+        Some(match (time(&note.since_at), time(&note.next_at)) {
+            (Some(since), Some(next)) => format!(
+                "Rollway's run ends at once since {since}: {why}. The next try is at {next}."
+            ),
+            _ => format!("Rollway starts nothing until this file reads: {why}."),
         })
     }
 }
@@ -156,10 +208,11 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    use time::format_description::well_known::Rfc3339;
     use weir_resident::kit::{self, Setup};
 
     use super::*;
+    use crate::commands::proposals::proposals;
+    use crate::commands::status::status;
     use crate::commands::support::{self, id, no_bolt};
 
     /// The line begins with `Nothing` in each look: bold with its command
@@ -193,6 +246,105 @@ mod tests {
         });
     }
 
+    /// Work that nothing runs waits for no person where the resident goes on with it.
+    #[test]
+    fn nothing_is_said_of_a_run_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let warned = support::warned(&mut host);
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                idle.tell(&host);
+                let words = "Nothing runs on this drive, and 1 unit waits for it.";
+                let start = format!("{words} Start it: rollway run --follow\n");
+                assert_eq!(warned.take(), if is_kept { "" } else { &start });
+                idle.tell_that_it_goes_on(&host);
+                let goes_on = format!("{words} This goes on with it.\n");
+                assert_eq!(warned.take(), if is_kept { "" } else { &goes_on });
+                let json = idle.json(&host);
+                let next: &[&str] = if is_kept {
+                    &[]
+                } else {
+                    &["rollway run --follow"]
+                };
+                assert_eq!(json["next"], json!(next));
+                assert_eq!(
+                    (&json["at_work"], &json["with_turn"]),
+                    (&json!(false), &json!(1))
+                );
+            }
+        });
+    }
+
+    /// What the resident noted of the drive, as a sentence and as the JSON of the
+    /// status and the proposals; and nothing of it with no resident or beside a run.
+    #[test]
+    fn a_drive_whose_run_ends_soon() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let folder = host.store.run().unwrap();
+            let at = |text: &str| OffsetDateTime::parse(text, &Rfc3339).unwrap();
+            let since = at("2026-12-11T08:51:00Z");
+            let none = json!({"since_at": null, "why": null, "next_at": null});
+            let file = "/a/host.toml: it is not TOML";
+            let cases = [
+                (None, None, none.clone()),
+                (
+                    Some(Note::of(
+                        since,
+                        "git is not there",
+                        Some(at("2026-12-11T09:01:00Z")),
+                    )),
+                    Some(
+                        "Rollway's run ends at once since 8:51 AM UTC: git is not there. \
+                         The next try is at 9:01 AM UTC.",
+                    ),
+                    json!({
+                        "since_at": "2026-12-11T08:51:00Z",
+                        "why": "git is not there",
+                        "next_at": "2026-12-11T09:01:00Z",
+                    }),
+                ),
+                (
+                    Some(Note::of(since, file, None)),
+                    Some(
+                        "Rollway starts nothing until this file reads: \
+                         /a/host.toml: it is not TOML.",
+                    ),
+                    json!({"since_at": "2026-12-11T08:51:00Z", "why": file, "next_at": null}),
+                ),
+            ];
+            for (note, words, expected) in cases {
+                Note::keep(&folder, note.as_ref()).unwrap();
+                // What a resident left that has ended is nothing that holds now.
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host), None);
+                assert_eq!(idle.json(&host)["resident"], json!(null));
+
+                let resident = support::resident(&host).await;
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host).as_deref(), words);
+                assert_eq!(idle.json(&host)["resident"], expected);
+                let shown = status(&mut host).await.unwrap();
+                assert_eq!(shown.json["run"]["resident"], expected);
+                let listed = proposals(&mut host, false).await.unwrap();
+                assert_eq!(listed.json["run"]["resident"], expected);
+
+                let held = folder.take().await.unwrap();
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                assert_eq!(idle.held_back(&host), None);
+                assert_eq!(idle.json(&host)["resident"], none);
+                drop((held, resident));
+            }
+        });
+    }
+
     #[test]
     fn a_time_of_today_and_of_another_day() {
         let of = |text: &str| OffsetDateTime::parse(text, &Rfc3339).unwrap();
@@ -207,5 +359,40 @@ mod tests {
             when(at, of("2026-12-27T00:00:00Z"), None),
             "8:51 PM UTC on 26 December"
         );
+    }
+
+    /// How much a run went on with, in each of its forms, and nothing of a drive on
+    /// which nothing ever ran, or with nothing left.
+    #[test]
+    fn how_much_a_run_went_on_with() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let since = OffsetDateTime::parse(support::NOW, &Rfc3339).unwrap();
+            let idle = |with_turn, started, merges| Idle {
+                at_work: false,
+                since: Some(since),
+                with_turn,
+                started,
+                merges,
+                // It is the resident's run that says so.
+                resident: Some(Note::default()),
+            };
+            for (idle, left) in [
+                (idle(1, 0, 0), "1 unit"),
+                (idle(1, 1, 0), "2 units"),
+                (idle(0, 0, 1), "1 bolt"),
+                (idle(0, 2, 1), "2 units and 1 bolt"),
+            ] {
+                let words = idle.went_on(&host).unwrap().words.unwrap();
+                let end = format!(". Rollway went on with {left} by itself.");
+                assert!(words.ends_with(&end), "{words}");
+            }
+            assert_eq!(idle(0, 0, 0).went_on(&host), None);
+            let never = Idle {
+                since: None,
+                ..idle(1, 0, 0)
+            };
+            assert_eq!(never.went_on(&host), None);
+        });
     }
 }

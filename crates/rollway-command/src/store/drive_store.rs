@@ -43,7 +43,9 @@ use base64::Engine as _;
 use livestore_schema::Event as _;
 use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
-use rollway_rules::{judge, Act, Bolt, Refusal, Standing, UnitState, Unreadable};
+use rollway_rules::{
+    judge, Act, Bolt, BoltPlace, BoltStage, Refusal, Standing, UnitState, Unreadable,
+};
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
 use time::OffsetDateTime;
@@ -51,6 +53,7 @@ use tokio::sync::OnceCell;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
+use weir_bounded::Halt;
 use weir_resident::check;
 use weir_resident::health::{CaughtUp, SyncHealth};
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
@@ -67,6 +70,7 @@ use crate::events::{v1, Event};
 use crate::heads;
 use crate::ledger::{Ledger, NotForGood, Source, Told, Unread};
 use crate::not_judged;
+use crate::programs::{HaltedBy, Programs};
 use crate::sign::PublicKey;
 use crate::timber::{HeldHead, OnHost, StoreHead};
 
@@ -195,6 +199,34 @@ fn started(
 }
 
 impl Runs {
+    /// The place of each open bolt of `standing` as the store alone knows it: one
+    /// stands where the store holds that the launch of the bolt's start made its
+    /// branch, and its merge is asked for where the newest ask is not taken back.
+    /// The store holds no head of a branch, so the head is taken to be the commit
+    /// of the bolt's newest approval, which only a run can judge.
+    pub fn places(&self, standing: &Standing) -> Vec<BoltPlace> {
+        let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
+        let made = open.filter(|bolt| {
+            let launch = self.bolts.get(&bolt.bolt);
+            let launch = launch.and_then(|started| started.launch.as_ref());
+            launch.is_some_and(|launch| self.branches.contains(launch))
+        });
+        let places = made.map(|bolt| {
+            let ask = self.merge_asks.get(&bolt.bolt);
+            let newest = bolt.approvals.last();
+            BoltPlace {
+                bolt: bolt.bolt.clone(),
+                stage: if ask.is_some_and(|ask| !ask.is_canceled) {
+                    BoltStage::MergeRequested
+                } else {
+                    BoltStage::BranchCreated
+                },
+                head_commit: newest.map(|approval| approval.artifact.clone()),
+            }
+        });
+        places.collect()
+    }
+
     /// What the store holds of the units and the bolts that `standing` holds
     /// started, and of no other; why where it holds nothing of one of them.
     fn of(mut self, standing: &Standing) -> Result<Runs, String> {
@@ -433,6 +465,12 @@ pub type Tells = Arc<dyn Fn(&str) + Send + Sync>;
 /// Starts the process that gives timber the store's newest head
 /// ([`crate::heads`]), and waits for nothing of it.
 pub type Gives = Arc<dyn Fn() + Send + Sync>;
+
+/// The file of a store's log in the store's folder.
+const EVENT_LOG: &str = "eventlog.db";
+
+/// How long a look of the resident waits for another holder of the store.
+const HELD_FOR_A_LOOK: Duration = Duration::from_secs(5);
 
 /// Gives the moment, by which a write judges how old the ledger's last head is.
 pub type Clock = Arc<dyn Fn() -> OffsetDateTime + Send + Sync>;
@@ -1176,6 +1214,24 @@ impl DriveStore {
         store.naming(named)
     }
 
+    /// The store of `drive` on this host, as [`DriveStore::of_host`] gives it, for
+    /// one call of the resident: each wait on timber's command ends at `halt`, and an
+    /// opening waits [`HELD_FOR_A_LOOK`] at most for another holder, since the next
+    /// look opens it again.
+    pub fn of_resident(drive: DriveId, build: Build, halt: &Halt) -> DriveStore {
+        let store = DriveStore::of_vars(drive, build, |name| {
+            std::env::var_os(name).map(PathBuf::from)
+        });
+        let state = store.state().map(Path::to_path_buf);
+        let run = HaltedBy {
+            run: Programs::new(state.clone()),
+            halt: halt.clone(),
+        };
+        let timber = Arc::new(OnHost::by(state.as_deref(), Box::new(run)));
+        let ledger = Source::of_accounts(store.accounts.clone(), timber);
+        DriveStore { ledger, ..store }.waiting(HELD_FOR_A_LOOK, PUSH_FOR)
+    }
+
     /// The store of `drive` on the host whose variables `var` gives, as
     /// [`DriveStore::of_host`] says.
     fn of_vars(drive: DriveId, build: Build, var: impl Fn(&str) -> Option<PathBuf>) -> DriveStore {
@@ -1492,6 +1548,13 @@ impl DriveStore {
         let folders = self.folders.as_ref();
         let is_made = folders.is_ok_and(|folders| self.folder_of(folders).exists());
         is_made || self.syncing().is_some()
+    }
+
+    /// The file of the store's log, which each event changes and no read does, or none
+    /// where Rollway's folders are unknown.
+    pub fn log_file(&self) -> Option<PathBuf> {
+        let folders = self.folders.as_ref().ok()?;
+        Some(self.folder_of(folders).join(EVENT_LOG))
     }
 
     /// The store's folder in the one of `folders` that holds it, else in the
@@ -1899,6 +1962,92 @@ mod tests {
             let id = "hst-21fe31dfa154a261626bf854046fd227".to_owned();
             assert_eq!(store(accounts).host_id(), Ok(Some(id)));
         });
+    }
+
+    /// What the store alone knows of a bolt's place at each stage of the bolt.
+    #[test]
+    fn the_places_of_the_bolts_by_the_store_alone() {
+        let ask = |is_canceled| MergeAsk {
+            number: 1,
+            head: Some("c1".to_owned()),
+            is_canceled,
+        };
+        let approved = json!({"policy": "manual", "approvals": [
+            {"artifact": "c1", "approver": "someone"},
+            {"artifact": "c2", "approver": "someone"},
+        ]});
+        let (made, asked) = (BoltStage::BranchCreated, BoltStage::MergeRequested);
+        let cases = [
+            ("not started", json!({}), false, false, None, None),
+            ("asked of flume", json!({}), true, false, None, None),
+            ("made", json!({}), true, true, None, Some((made, None))),
+            (
+                "approved",
+                approved,
+                true,
+                true,
+                None,
+                Some((made, Some("c2"))),
+            ),
+            (
+                "its merge asked for",
+                json!({}),
+                true,
+                true,
+                Some(ask(false)),
+                Some((asked, None)),
+            ),
+            (
+                "its ask taken back",
+                json!({}),
+                true,
+                true,
+                Some(ask(true)),
+                Some((made, None)),
+            ),
+            // The store holds no start of it then, and the branch still.
+            (
+                "back",
+                json!({"came_back": true}),
+                false,
+                true,
+                Some(ask(false)),
+                None,
+            ),
+            (
+                "closed",
+                json!({"state": "closed"}),
+                true,
+                true,
+                Some(ask(false)),
+                None,
+            ),
+        ];
+        for (what, more, is_started, is_made, ask, expected) in cases {
+            let mut bolt = json!({
+                "bolt": id(0xb1), "repository": ROLLWAY, "name": "one", "goal": "One.",
+                "state": "open",
+            });
+            let fields = bolt.as_object_mut().unwrap();
+            fields.extend(more.as_object().unwrap().clone());
+            let standing =
+                json!({"plan": {"bolts": [bolt], "units": [], "lines": {}}, "proposals": []});
+            let standing = serde_json::from_value(standing).unwrap();
+            let start = started(Some("lch-1".into()), None, Some("main".into())).unwrap();
+            let runs = Runs {
+                bolts: is_started.then(|| (id(0xb1), start)).into_iter().collect(),
+                branches: is_made.then(|| "lch-1".to_owned()).into_iter().collect(),
+                merge_asks: ask.map(|ask| (id(0xb1), ask)).into_iter().collect(),
+                ..Runs::default()
+            };
+            let expected = expected.map(|(stage, head)| BoltPlace {
+                bolt: id(0xb1),
+                stage,
+                head_commit: head.map(str::to_owned),
+            });
+            let places = runs.places(&standing);
+            assert_eq!(places, Vec::from_iter(expected), "{what}");
+        }
     }
 
     fn given() -> Arc<dyn Ledger> {

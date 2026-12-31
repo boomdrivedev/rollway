@@ -53,7 +53,7 @@ use std::time::Duration;
 
 use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState};
+use rollway_rules::{waits_for_approval, BoltPlace, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -68,13 +68,13 @@ use super::idle::Idle;
 use super::places::{self, Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
-use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade};
+use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
 use super::watch::{self, Beside};
 use super::{
-    last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
-    FOLLOW, WAITING,
+    goes_on, is_kept, last_value, moment, next_command, refused_of, time_of_day, Answer, Host,
+    Outcome, Refused, FOLLOW, WAITING,
 };
-use crate::background::{Folder, Lines, Lock, Read, Yes};
+use crate::background::{Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
 use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
@@ -411,6 +411,9 @@ pub enum What {
     NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
+    /// The resident started this run after a pause, in which nothing ran on the
+    /// drive since `since_at`.
+    WentOn,
     /// flume keeps an amendment for its agent, as `amendment` says which.
     Amended,
     AmendmentWaits,
@@ -527,6 +530,9 @@ pub struct Change {
     /// now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_since_at: Option<String>,
+    /// Since when nothing ran on the drive, where a run went on after a pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_at: Option<String>,
     /// What its text gives besides, which is no field of its JSON.
     #[serde(default, skip_serializing, deserialize_with = "flume::or_none")]
     pub shown: Shown,
@@ -555,6 +561,7 @@ impl Change {
             asks_again_at: None,
             amendment: None,
             known_since_at: None,
+            since_at: None,
             shown: Shown::default(),
         }
     }
@@ -1318,7 +1325,7 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
 
 /// The record that the stage `question` of `unit`, which a stop cut off, goes
 /// on by itself.
-fn goes_on(unit: &Followed, question: &CutOffStage) -> Change {
+fn taken_up(unit: &Followed, question: &CutOffStage) -> Change {
     let words = match question.by {
         CutOff::ComputerStopped => "the computer was restarted while its agent worked",
         CutOff::UserSignedOut => "you signed out while its agent worked",
@@ -1366,7 +1373,7 @@ pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Scree
             Beside::Watched(answer) => return Ok(answer),
         },
     };
-    run_under(lock, &folder, host, recipient, screen).await
+    run_under(lock, Lines::of(&folder), host, recipient, screen).await
 }
 
 /// Follows the plan for the yes of the number `yes`, in the background: once
@@ -1385,7 +1392,7 @@ pub async fn follow_for(
         // The lock before the file: with nothing at work a run begins,
         // whatever an earlier one wrote. One with nothing to do just ends.
         if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return run_under(lock, &folder, host, recipient, screen).await;
+            return run_under(lock, Lines::of(&folder), host, recipient, screen).await;
         }
         if own.is_none() {
             // A store that does not read now is read at the next look.
@@ -1404,19 +1411,48 @@ pub async fn follow_for(
     }
 }
 
-/// Makes the drive's passes while `lock` is held, with each line in the file
-/// of `folder` too, and the last value before the lock is free.
-async fn run_under(
-    lock: Lock,
-    folder: &Folder,
+/// Follows the plan as the child of `rollway host`: under the drive's lock, or not
+/// at all where another run holds it, whose work this would do.
+pub async fn follow_for_host(
     host: &mut Host,
     recipient: Option<&str>,
     screen: &mut Screen,
 ) -> Outcome {
-    screen.lines = Some(Lines::of(folder));
+    has_no_cloud(host)?;
+    let folder = host.store.run().map_err(Refused::Words)?;
+    // Before the lock is taken, which is then in use.
+    let idle = Idle::read(host).await?;
+    let Some(lock) = folder.take().await.map_err(Refused::Words)? else {
+        return Ok(Answer::new(Page::new(), json!({"done": false})));
+    };
+    let mut lines = Lines::kept(&folder);
+    if let Some(went_on) = idle.and_then(|idle| idle.went_on(host)) {
+        let read = StoreRead::read(host).await.map_err(Refused::Words)?;
+        // Nothing paused for a yes that no run has read.
+        if folder
+            .last_read()
+            .is_some_and(|last| last.has(&read.newest()))
+        {
+            lines.write(&went_on.line());
+        }
+    }
+    run_under(lock, lines, host, recipient, screen).await
+}
+
+/// Makes the drive's passes while `lock` is held, with each line in the run's file
+/// by `lines` too, and the last value before the lock is free.
+async fn run_under(
+    lock: Lock,
+    lines: Lines,
+    host: &mut Host,
+    recipient: Option<&str>,
+    screen: &mut Screen,
+) -> Outcome {
+    screen.lines = Some(lines);
     let outcome = passes(host, recipient, screen).await;
-    screen.keeps(&last_value(&outcome, host.store.named()));
-    screen.lines = None;
+    if let Some(mut lines) = screen.lines.take() {
+        lines.ends(last_value(&outcome, host.store.named()));
+    }
     drop(lock);
     outcome
 }
@@ -1457,6 +1493,17 @@ impl StoreRead {
         }
     }
 
+    /// Has the run's file say beside its last value that nothing of the plan goes on
+    /// before the store holds another event than those that the run knows.
+    fn settles(&self, screen: &mut Screen) {
+        if let Some(lines) = &mut screen.lines {
+            lines.settles(Settled {
+                count: self.count,
+                store: self.store.clone(),
+            });
+        }
+    }
+
     /// Whether something else wrote to the store since, or began it anew,
     /// which the next pass then reads. A store that does not read is said
     /// once, and the next look reads it again.
@@ -1466,7 +1513,7 @@ impl StoreRead {
         screen: &mut Screen,
         told: &mut BTreeMap<String, Told>,
     ) -> bool {
-        if let Some(lines) = &screen.lines {
+        if let Some(lines) = &mut screen.lines {
             lines.is_at_work();
         }
         match StoreRead::read(host).await {
@@ -1652,7 +1699,11 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 let count = looked_again.len();
                 looked_again.extend(unsettled);
                 if looked_again.len() == count {
-                    return over(host, &made, &bolts);
+                    let outcome = over(host, &made, &bolts);
+                    if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
+                        store.settles(screen);
+                    }
+                    return outcome;
                 }
                 if screen.stopped_within(SOON, &|| None).await {
                     return Ok(stopped(host));
@@ -1795,10 +1846,15 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
         ))
     });
     let held: String = held.collect();
+    let nothing_starts = if is_kept(host) {
+        ""
+    } else {
+        ", and nothing more of the plan starts"
+    };
     Refused::Words(format!(
-        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on.{held} Follow it again: {}",
+        "{}, so what it did since is not recorded{nothing_starts}. What runs goes on.{held} {}",
         silence(),
-        next_command(host, FOLLOW)
+        goes_on(host, "Follow it again: ")
     ))
 }
 
@@ -1806,11 +1862,16 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
 /// long for the head of their branch, with what was said last of each.
 fn headless(host: &Host, overdue: &[&Change]) -> Refused {
     let left: Vec<String> = overdue.iter().map(|change| left_of(change)).collect();
+    let until = if is_kept(host) {
+        ""
+    } else {
+        ", so nothing asks for it until the next follow"
+    };
     Refused::Words(format!(
-        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge, so nothing asks for it until the next follow:\n  {}\nFollow it again: {}",
+        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge{until}:\n  {}\n{}",
         SILENT.as_secs() / 60,
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "Follow it again: ")
     ))
 }
 
@@ -2298,7 +2359,7 @@ async fn read(
     looked.said.extend(changed(host, unit, told, &shown));
     if let Some(places::Again { question, .. }) = again {
         if told.goes_on.as_ref() != Some(&question) {
-            looked.said.push(goes_on(unit, &question));
+            looked.said.push(taken_up(unit, &question));
             told.goes_on = Some(question);
         }
     }
@@ -2382,10 +2443,50 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
     Err(Refused::Words(format!(
-        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, go on with: {}",
+        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, {}",
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "go on with: ")
     )))
+}
+
+/// Whether each thing that the follow of the pass `made` left waits for an event of
+/// Rollway's store alone: a unit or a bolt that came back, a unit that waits for
+/// planning, one whose bolt landed without it, a manual bolt that waits for an
+/// approval, and each unit that waits for one of these. What waits for an answer of
+/// flume or of Boom, or whose end is not recorded, can go on without one.
+fn waits_for_the_store(made: &Made, bolts: &Bolts) -> bool {
+    let (standing, pass) = (&made.plan.standing, &made.pass);
+    let is_open = |change: &Change| {
+        matches!(
+            change.change,
+            What::NotRead | What::NotEnded | What::NotRecorded
+        )
+    };
+    let needs_an_answer = !pass.unrecorded.is_empty()
+        || !made.not_dropped.is_empty()
+        || !bolts.refused.is_empty()
+        || pass.bolts.iter().any(|(_, _, change)| is_open(change))
+        || !made.plan.due(&made.places).is_empty();
+    let units = || standing.plan.units.iter();
+    let is_refused = |unit: &Unit| {
+        let mut refused = pass.not_started.iter();
+        !standing.waits_for_planning(unit)
+            && refused.any(|(each, why)| each.unit == unit.id && why != LANDED)
+    };
+    let can_go_on = |place: &BoltPlace| {
+        let bolt = standing.plan.bolt(&place.bolt);
+        bolt.is_some_and(|bolt| match place.stage {
+            BoltStage::BranchCreated => {
+                place.head_commit.is_none() && waits_for_approval(&standing.plan, bolt, place)
+            }
+            BoltStage::MergeRequested | BoltStage::MergeFailed => !bolt.came_back,
+            BoltStage::Merged | BoltStage::Dropped => false,
+        })
+    };
+    !needs_an_answer
+        && !made.plan.waits_for_boom()
+        && !units().any(|unit| unit.state == UnitState::Started || is_refused(unit))
+        && !made.places.iter().any(can_go_on)
 }
 
 /// What is left of the unit of `change`, with the commands that answer it.
@@ -2438,7 +2539,7 @@ fn stopped(host: &Host) -> Answer {
 /// A flume of the tests that goes on as its places do: it keeps its
 /// launches, and gives each place's status by the steps that a test names.
 #[cfg(test)]
-pub(super) mod world {
+pub(crate) mod world {
     use std::io;
     use std::ops::Range;
     use std::os::unix::process::ExitStatusExt as _;
@@ -2453,11 +2554,11 @@ pub(super) mod world {
     use crate::commands::support::{self, record, ROLLWAY};
 
     /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
-    pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
+    pub(crate) const FIX: &str = "/places/fix--the-bolt-1";
 
     /// What the next look at a place finds.
     #[derive(Clone)]
-    pub(in crate::commands) enum Step {
+    pub(crate) enum Step {
         /// The place stands so.
         Is(Value),
         /// It landed at this commit.
@@ -2497,97 +2598,97 @@ pub(super) mod world {
     }
 
     #[derive(Default)]
-    pub(in crate::commands) struct State {
+    pub(crate) struct State {
         /// flume's records, whose numbers go up from 1.
-        pub(in crate::commands) records: Vec<Value>,
+        pub(crate) records: Vec<Value>,
         /// The bolts' places whose merge was asked for. One that was not
         /// says so, and goes by its steps from the ask on.
-        pub(in crate::commands) asked: Vec<String>,
+        pub(crate) asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
         /// The steps of the bolt `the-bolt` once it was withdrawn.
-        pub(in crate::commands) withdrawn: Vec<Step>,
+        pub(crate) withdrawn: Vec<Step>,
         /// The commit at which the bolt `the-bolt` lands before its
         /// submission is withdrawn, or none.
-        pub(in crate::commands) landed: Option<&'static str>,
+        pub(crate) landed: Option<&'static str>,
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
-        pub(in crate::commands) again: Vec<Step>,
+        pub(crate) again: Vec<Step>,
         /// Each call's words, but Boom's.
-        pub(in crate::commands) calls: Vec<Vec<String>>,
+        pub(crate) calls: Vec<Vec<String>>,
         /// The versions that Boom holds before [`support::CLAIM`], the one in
         /// force of each name first.
-        pub(in crate::commands) in_force: Vec<String>,
+        pub(crate) in_force: Vec<String>,
         /// Whether Boom does not run.
-        pub(in crate::commands) is_boom_away: bool,
+        pub(crate) is_boom_away: bool,
         /// The repository that flume gives of a launch, or none.
-        pub(in crate::commands) no_repository: bool,
+        pub(crate) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
-        pub(in crate::commands) nobody: bool,
+        pub(crate) nobody: bool,
         /// Whether flume takes no priority.
-        pub(in crate::commands) no_priority: bool,
+        pub(crate) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
-        pub(in crate::commands) unlocked: bool,
+        pub(crate) unlocked: bool,
         /// A unit's kind that no lock records.
-        pub(in crate::commands) unlocked_kind: Option<&'static str>,
+        pub(crate) unlocked_kind: Option<&'static str>,
         /// A kind that flume does not know.
-        pub(in crate::commands) unknown: Option<&'static str>,
+        pub(crate) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
         /// number from 1.
-        pub(in crate::commands) slow: Option<usize>,
+        pub(crate) slow: Option<usize>,
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
-        pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        pub(crate) stops: Vec<(&'static str, Range<usize>)>,
         /// The calls that flume's host does not answer, as in `stops`, and the
         /// words that flume says so in.
-        pub(in crate::commands) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
+        pub(crate) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
         /// Whether flume knows `flume merge`, and so says the id of each
         /// place's launch and keeps the requests to merge the bolt `the-bolt`.
-        pub(in crate::commands) merges: bool,
+        pub(crate) merges: bool,
         /// The id of the launch of each bolt's place, by the place's name.
         ids: BTreeMap<String, String>,
         /// The requests to merge, as flume's store gives them.
-        pub(in crate::commands) requests: Vec<Value>,
+        pub(crate) requests: Vec<Value>,
         /// Why flume rejects the next request to merge, or none.
-        pub(in crate::commands) rejects: Option<&'static str>,
+        pub(crate) rejects: Option<&'static str>,
         /// Where the branch of the bolt `the-bolt` stands, where that is not
         /// its newest landing.
-        pub(in crate::commands) head: Option<&'static str>,
+        pub(crate) head: Option<&'static str>,
         /// The newest take of `main` into that branch, as its status gives
         /// it, or null.
-        pub(in crate::commands) take: Value,
+        pub(crate) take: Value,
         /// The commit at which a take of `main` lands on that branch just
         /// before the next request to merge it, or none.
-        pub(in crate::commands) moves: Option<&'static str>,
+        pub(crate) moves: Option<&'static str>,
         /// The landings that a head lacks, each as the head and the landing:
         /// any other head holds each landing.
-        pub(in crate::commands) lacks: Vec<(&'static str, &'static str)>,
+        pub(crate) lacks: Vec<(&'static str, &'static str)>,
         /// Whether flume cannot read that branch.
-        pub(in crate::commands) no_head: bool,
+        pub(crate) no_head: bool,
         /// How many asks to cancel a request flume answers with no new
         /// status, as the merge queue is not done with it.
-        pub(in crate::commands) pending: usize,
+        pub(crate) pending: usize,
         /// How long flume takes for a place's whole status, and for its one
         /// line, where it takes any time. A call with a shorter limit is
         /// stopped.
-        pub(in crate::commands) takes: Option<Duration>,
-        pub(in crate::commands) line_takes: Option<Duration>,
+        pub(crate) takes: Option<Duration>,
+        pub(crate) line_takes: Option<Duration>,
         /// The status of each place whose line was given and whose status was
         /// not since.
         lined: BTreeMap<String, Value>,
         /// The head of the branch of each place, where its status gave one.
-        pub(in crate::commands) heads: BTreeMap<String, String>,
+        pub(crate) heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
-        pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
+        pub(crate) branch: Vec<(&'static str, &'static str)>,
         /// The checks that sluice says failed any submission, as it gives
         /// them.
-        pub(in crate::commands) failed: Value,
+        pub(crate) failed: Value,
         /// A launch that flume takes by itself, as one whose answer never came,
         /// and the number from 1 of the read of the records that gives it first.
         comes: Option<(usize, Vec<String>)>,
         /// Why flume drops no place, or none where it does.
-        pub(in crate::commands) keeps: Option<&'static str>,
+        pub(crate) keeps: Option<&'static str>,
         /// How each place stood when its status last came from a step.
         stood: BTreeMap<String, Value>,
         /// The question of each lost stage that a look found.
@@ -2612,11 +2713,7 @@ pub(super) mod world {
     const STOPPED: &str = "stopped at its limit";
 
     /// The commits of `branch` up to `head` and past each of `not`.
-    pub(in crate::commands) fn between(
-        branch: &[(&str, &str)],
-        not: &[&str],
-        head: &str,
-    ) -> Vec<Commit> {
+    pub(crate) fn between(branch: &[(&str, &str)], not: &[&str], head: &str) -> Vec<Commit> {
         let at = |hash: &str| branch.iter().position(|each| each.0 == hash);
         let from = not.iter().filter_map(|hash| at(hash)).max();
         let from = from.map_or(0, |at| at + 1);
@@ -2630,18 +2727,18 @@ pub(super) mod world {
     }
 
     #[derive(Clone, Default)]
-    pub(in crate::commands) struct World(pub(in crate::commands) Arc<Mutex<State>>);
+    pub(crate) struct World(pub(crate) Arc<Mutex<State>>);
 
     impl World {
         /// The place `place`, `<kind>--<name>`, goes by `steps`.
-        pub(in crate::commands) fn goes(&self, place: &str, steps: &[Step]) {
+        pub(crate) fn goes(&self, place: &str, steps: &[Step]) {
             let mut state = self.0.lock().unwrap();
             state.steps.insert(place.to_owned(), steps.to_vec());
         }
 
         /// The launch `id` of the unit `name`, which flume never answered,
         /// makes its place all the same, by the read `at` of the records.
-        pub(in crate::commands) fn makes(&self, name: &str, id: &str, at: usize) {
+        pub(crate) fn makes(&self, name: &str, id: &str, at: usize) {
             let base = "bolt/the-bolt";
             let asked = [
                 "launch", "--kind", "change", "--name", name, "--base", base, "--id", id,
@@ -2651,7 +2748,7 @@ pub(super) mod world {
         }
 
         /// The names of the launches that flume took, in order.
-        pub(in crate::commands) fn launched(&self) -> Vec<String> {
+        pub(crate) fn launched(&self) -> Vec<String> {
             let state = self.0.lock().unwrap();
             let names = state.records.iter().filter_map(|each| {
                 let launch = each.get("launch")?;
@@ -2672,7 +2769,7 @@ pub(super) mod world {
         }
 
         /// The calls of `flume <act>`.
-        pub(in crate::commands) fn calls(&self, act: &str) -> Vec<Vec<String>> {
+        pub(crate) fn calls(&self, act: &str) -> Vec<Vec<String>> {
             let state = self.0.lock().unwrap();
             let calls = state.calls.iter();
             calls.filter(|call| call[0] == act).cloned().collect()
@@ -2685,12 +2782,7 @@ pub(super) mod world {
     }
 
     impl State {
-        pub(in crate::commands) fn end(
-            &mut self,
-            place: &str,
-            outcome: &str,
-            commit: Option<&str>,
-        ) {
+        pub(crate) fn end(&mut self, place: &str, outcome: &str, commit: Option<&str>) {
             let number = self.records.len() + 1;
             let id = self.id_now(place);
             self.records
@@ -2713,7 +2805,7 @@ pub(super) mod world {
 
         /// `main` is taken into the bolt's branch, which then stands at
         /// `head`.
-        pub(in crate::commands) fn takes_main(&mut self, head: &'static str) {
+        pub(crate) fn takes_main(&mut self, head: &'static str) {
             self.head = Some(head);
             self.take = json!({"number": 1, "state": "landed", "commit": head});
         }
@@ -3248,11 +3340,11 @@ pub(super) mod world {
 
     /// Each read of a place on this thread's clock answers `late` after its
     /// call from now on.
-    pub(in crate::commands) fn answers_after(late: Duration) {
+    pub(crate) fn answers_after(late: Duration) {
         LATE.set(late);
     }
 
-    pub(in crate::commands) fn late() -> Duration {
+    pub(crate) fn late() -> Duration {
         LATE.get()
     }
 
@@ -3371,7 +3463,7 @@ pub(super) mod world {
     /// its start's number and the head at its end, the last of which is the
     /// current one, of `program`; and whose branch, cut from `main`, is at
     /// `head`.
-    pub(in crate::commands) fn at(
+    pub(crate) fn at(
         stages: &[(&str, &str, u32, Option<&str>)],
         program: &str,
         head: &str,
@@ -3389,7 +3481,7 @@ pub(super) mod world {
     }
 
     /// A place whose stage `code` works in its start number `starts`.
-    pub(in crate::commands) fn works(starts: u32) -> Step {
+    pub(crate) fn works(starts: u32) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "begun", "starts": starts}],
@@ -3400,7 +3492,7 @@ pub(super) mod world {
 
     /// The host of a test over a flume that `merges`, whose plan has the bolt
     /// `the-bolt` with `first` landed and its merge under test.
-    pub(in crate::commands) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
+    pub(crate) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
         let mut host = support::host(kit, "");
         let world = World::default();
         world.0.lock().unwrap().merges = merges;
@@ -3420,7 +3512,7 @@ pub(super) mod world {
 
     /// The status of the bolt `the-bolt` once its first submission was
     /// withdrawn.
-    pub(in crate::commands) fn withdrawn() -> Step {
+    pub(crate) fn withdrawn() -> Step {
         Step::Is(json!({
             "submission": {
                 "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
@@ -3431,7 +3523,7 @@ pub(super) mod world {
     }
 
     /// A place whose submission `id` stands at `state`.
-    pub(in crate::commands) fn queued(id: &str, state: Value) -> Step {
+    pub(crate) fn queued(id: &str, state: Value) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "delivered", "starts": 1}],
@@ -3441,7 +3533,7 @@ pub(super) mod world {
 
     /// A screen that keeps what it is told, and that a person stops once
     /// `stop` ends.
-    pub(in crate::commands) fn screen(
+    pub(crate) fn screen(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Answer>>>) {
         let told: Arc<Mutex<Vec<Answer>>> = Arc::default();
@@ -3457,13 +3549,13 @@ pub(super) mod world {
     }
 
     /// The moment at which the tests' looks begin.
-    pub(in crate::commands) fn support_now() -> OffsetDateTime {
+    pub(crate) fn support_now() -> OffsetDateTime {
         OffsetDateTime::parse(support::NOW, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
     /// `line` in words, with its time as whole seconds and its note after a
     /// bar.
-    pub(in crate::commands) fn words_of(line: &Live) -> String {
+    pub(crate) fn words_of(line: &Live) -> String {
         let note = line.note.map(|note| format!(" | {note}"));
         format!(
             "{} {}s{}{}",
@@ -3476,7 +3568,7 @@ pub(super) mod world {
 
     /// A screen that keeps each record and each last line that it is given,
     /// none where a line is taken away, and a line drawn again as one.
-    pub(in crate::commands) fn terminal(
+    pub(crate) fn terminal(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Option<String>>>>) {
         let shown: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
@@ -3498,12 +3590,12 @@ pub(super) mod world {
 
     /// Takes the stores of `kit` away, as a person does who begins a drive's
     /// data anew. The folder of its run stays.
-    pub(in crate::commands) fn begins_anew(kit: &weir_resident::kit::Kit) {
+    pub(crate) fn begins_anew(kit: &weir_resident::kit::Kit) {
         std::fs::remove_dir_all(kit.data().join("stores")).unwrap();
     }
 
     /// Moves the clock of `host` with the kit's.
-    pub(in crate::commands) fn ticks(host: &mut Host) {
+    pub(crate) fn ticks(host: &mut Host) {
         let start = Instant::now();
         host.clock = Box::new(move || support_now() + start.elapsed());
     }
@@ -5328,6 +5420,307 @@ mod tests {
         match outcome {
             Err(Refused::Words(words)) => words,
             outcome => panic!("{outcome:?}"),
+        }
+    }
+
+    /// What the file of the last run says of its end, which is the store as it
+    /// stands where it says anything.
+    async fn is_settled(host: &Host) -> bool {
+        let folder = host.store.run().unwrap();
+        let Some(settled) = folder.settled() else {
+            return false;
+        };
+        assert_eq!(settled.count, count(host).await);
+        let first = host.store.reading(|reading| reading.first()).await.unwrap();
+        assert_eq!(settled.store, first);
+        true
+    }
+
+    async fn is_manual(host: &Host) {
+        let (by, at) = (support::PLACE, support::AT);
+        let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": by, "at": at});
+        support::write(host, "v1.BoltPolicySet", policy).await;
+    }
+
+    #[test]
+    fn a_done_plan_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            assert!(!is_settled(&host).await);
+            done(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// A manual bolt with no approval, and one whose approval is of an older head:
+    /// each waits for an approval alone.
+    #[test]
+    fn a_manual_bolt_is_settled_with_no_approval_of_its_head() {
+        for has_an_older in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                two_units(&host).await;
+                is_manual(&host).await;
+                if has_an_older {
+                    let yes = json!({
+                        "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
+                    });
+                    let yes = support::approval_of(&host, yes, &support::a_key()).await;
+                    support::write(&host, "v1.BoltApproved", yes).await;
+                }
+                world.goes("change--first", &[Step::Lands(A)]);
+                world.goes("change--second", &[Step::Lands(B)]);
+                let words = left(followed(&mut host).await.1);
+                assert!(words.contains("--artifact"), "{words}");
+                assert!(is_settled(&host).await, "{has_an_older}");
+            });
+        }
+    }
+
+    /// A unit that came back, with one that waits for it.
+    #[test]
+    fn a_unit_that_came_back_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("rollway retry first"), "{words}");
+            assert!(words.contains("second: it waits for first"), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    #[test]
+    fn a_unit_that_waits_for_planning_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            let (rule, _) = support::CLAIM.split_once('@').unwrap();
+            world.0.lock().unwrap().in_force = vec![format!("{rule}@222222222222")];
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_PLANNING), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// flume can still take the launch of a started unit that it holds none of.
+    #[test]
+    fn a_started_unit_with_no_launch_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+            left(followed(&mut host).await.1);
+            assert!(!is_settled(&host).await);
+        });
+    }
+
+    #[test]
+    fn a_boom_that_does_not_answer_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_BOOM), "{words}");
+            assert!(!is_settled(&host).await);
+        });
+    }
+
+    /// Ten runs that the resident starts and that each end at once with the same
+    /// words leave the lines of one. The eleventh ends with others, and adds its own.
+    #[test]
+    fn ten_runs_with_the_same_end_and_their_kept_lines() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let mut first = None;
+            for run in 1..=11 {
+                if run == 11 {
+                    let (rule, _) = support::CLAIM.split_once('@').unwrap();
+                    let mut world = world.0.lock().unwrap();
+                    world.is_boom_away = false;
+                    world.in_force = vec![format!("{rule}@222222222222")];
+                }
+                let (mut screen, _) = screen(pending());
+                left(follow_for_host(&mut host, None, &mut screen).await);
+                let file = lines(&host, |_| true);
+                let ends = |line: &&Line| matches!(line, Line::Last(_));
+                assert!(ends(&file.last().unwrap()));
+                let first = first.get_or_insert_with(|| file.clone());
+                if run < 11 {
+                    assert_eq!(&file, first, "{run}");
+                } else {
+                    assert!(file.starts_with(first) && file.len() > first.len());
+                    assert_eq!(file.iter().filter(ends).count(), 2);
+                }
+            }
+        });
+    }
+
+    /// The unit `tidy`, whose run ended at `ended` with the unit left, as at a
+    /// restart of the computer. flume takes its launch from now on.
+    async fn paused(host: &mut Host, world: &World, ended: &str) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+        left(followed(host).await.1);
+        world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+        let ended = OffsetDateTime::parse(ended, &Rfc3339).unwrap();
+        let lock = host.store.run().unwrap().path().join("lock");
+        let lock = std::fs::File::options().write(true).open(lock).unwrap();
+        lock.set_modified(ended.into()).unwrap();
+    }
+
+    /// The run that the resident starts after a pause says so first, with the day
+    /// where it is not today, and prints nothing itself. A window that opens later
+    /// prints it, and its JSON names the moment.
+    #[test]
+    fn a_run_that_went_on_after_a_pause() {
+        for (ended, since) in [
+            ("2026-12-11T08:51:00Z", "8:51 AM UTC"),
+            ("2026-12-10T15:51:00Z", "3:51 PM UTC on 10 December"),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused(&mut host, &world, ended).await;
+                let before = lines(&host, |_| true).len();
+                let (mut quiet, _) = screen(pending());
+                follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+
+                let words = format!(
+                    "Nothing ran on this drive since {since}. Rollway went on with 1 unit by itself."
+                );
+                let file = lines(&host, |_| true);
+                let Line::Record(change, value) = &file[before] else {
+                    panic!("{file:?}");
+                };
+                assert_eq!(value["change"], "went_on");
+                assert_eq!(value["since_at"], ended);
+                assert_eq!(value["words"], *words);
+                let page = Scroll::at(None).page(change);
+                assert!(tagged(&[page], 200).starts_with(" Nothing ran"));
+
+                let (mut window, told) = screen(pending());
+                watch::watch(&host, watch::Since::LastYes, &mut window)
+                    .await
+                    .unwrap();
+                let said = records(&told.lock().unwrap());
+                assert!(said.contains(&format!("\n{words}\n")), "{said}");
+            });
+        }
+    }
+
+    /// A yes that no run has read, on a drive on which nothing ran since yesterday:
+    /// nothing paused for it.
+    #[test]
+    fn a_new_yes_that_no_run_went_on_from() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            paused(&mut host, &world, "2026-12-10T15:51:00Z").await;
+            later(&host).await;
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let (mut quiet, _) = screen(pending());
+            follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+            let is_said = lines(
+                &host,
+                |line| matches!(line, Line::Record(change, _) if change.change == What::WentOn),
+            );
+            assert_eq!(is_said, []);
+            assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+        });
+    }
+
+    /// The unit `tidy`, whose stage a restart cut off while a run followed it, at
+    /// 8:51 AM. Its place then takes the steps `then`.
+    async fn paused_by_a_restart(host: &mut Host, world: &World, then: &[Step]) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[applies(1, "base")]);
+        let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+        follow(host, None, &mut screen).await.unwrap();
+        support::last_ran(host, "2026-12-11T08:51:00Z");
+        let steps = [&[restarted(CUT_AT)], then].concat();
+        world.goes("chore--tidy", &steps);
+    }
+
+    /// The run that the resident starts after the restart that cut a stage off:
+    /// it says the pause first and then that the unit goes on, and flume is asked
+    /// for one retry and no second launch.
+    #[test]
+    fn a_unit_cut_off_for_the_host_goes_on_after_the_pause() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let then = [applies(2, "base"), Step::Lands(A)];
+            paused_by_a_restart(&mut host, &world, &then).await;
+            let before = lines(&host, |_| true).len();
+            let (mut quiet, _) = screen(pending());
+            done(follow_for_host(&mut host, None, &mut quiet).await);
+
+            let asked = world.answered();
+            assert_eq!(asked, [("chore--tidy".to_owned(), key(CUT_AT))]);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let file = lines(&host, |_| true).split_off(before);
+            let said = file.iter().filter_map(|line| match line {
+                Line::Record(change, _) => Some(change.change),
+                _ => None,
+            });
+            let said: Vec<What> = said.collect();
+            assert_eq!(said.first(), Some(&What::WentOn), "{said:?}");
+            assert_eq!(said.last(), Some(&What::Landed), "{said:?}");
+            for once in [What::WentOn, What::GoesOn] {
+                assert_eq!(said.iter().filter(|each| **each == once).count(), 1);
+            }
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// A run that ends while the question of a cut-off stage stands, since flume
+    /// falls silent or the resident stops it: flume can still take the retry with
+    /// no new event of Rollway's store.
+    #[test]
+    fn a_question_cut_off_for_the_host_is_not_settled() {
+        const BUSY: &str = "the host opens no terminal now";
+        for is_silent in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused_by_a_restart(&mut host, &world, &[]).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; 1000];
+                    if is_silent {
+                        let calls =
+                            |act: &str| state.calls.iter().filter(|call| call[0] == act).count();
+                        let (launches, statuses) = (calls("launches"), calls("status"));
+                        state.stops = vec![
+                            ("launches", launches + 20..usize::MAX),
+                            ("status", statuses + 20..usize::MAX),
+                        ];
+                    }
+                }
+                let stop = async move {
+                    if is_silent {
+                        pending::<()>().await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                };
+                let (mut quiet, _) = screen(stop);
+                let outcome = follow_for_host(&mut host, None, &mut quiet).await;
+                assert_eq!(outcome.is_err(), is_silent, "{outcome:?}");
+                assert!(!world.answered().is_empty());
+                assert!(world.0.lock().unwrap().taken.is_empty());
+                let ends = lines(&host, |line| matches!(line, Line::Last(_)));
+                assert!(!ends.is_empty());
+                assert!(!is_settled(&host).await, "{is_silent}");
+            });
         }
     }
 
@@ -7190,7 +7583,11 @@ mod tests {
                 assert_eq!(rest(&kept), rest(&printed));
                 let file = lines(&host, |_| true);
                 assert!(matches!(&file[0], Line::Read(read) if read.yes == 2));
-                assert_eq!(file.last(), Some(&Line::Last(answer.json)));
+                let Some(Line::Last(mut last)) = file.last().cloned() else {
+                    panic!("{file:?}");
+                };
+                last.as_object_mut().unwrap().remove("shown");
+                assert_eq!(last, answer.json);
                 let does = |line: &Line| matches!(line, Line::Now(now) if !now.doing.is_empty());
                 assert_eq!(file.iter().filter(|line| does(line)).count(), 1);
             });
@@ -7604,6 +8001,63 @@ mod tests {
                 "words": SLOWLY.trim_end(), "asks_again_at": "2026-12-11T09:00:30Z",
             }));
             assert_eq!(told.lock().unwrap()[0].json, expected);
+        });
+    }
+
+    /// The three ends of a follow that leave work say who goes on with it: the
+    /// person's next follow, or the resident.
+    #[test]
+    fn the_ends_of_a_follow_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let itself = "Rollway goes on with it by itself. See it: rollway run --follow";
+            let words = |refused: Refused| match refused {
+                Refused::Words(words) => words,
+                refused => panic!("{refused:?}"),
+            };
+            let waits = Change::of(&id(0xb1), "the-bolt", What::Waits);
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let ends = |person: &str, resident: &str| {
+                    if is_kept {
+                        format!("{resident}{itself}")
+                    } else {
+                        format!("{person}rollway run --follow")
+                    }
+                };
+                let said = words(silent(&host, &BTreeMap::new()));
+                let end = ends(
+                    "is not recorded, and nothing more of the plan starts. What runs goes on. Follow it again: ",
+                    "is not recorded. What runs goes on. ",
+                );
+                assert!(said.ends_with(&end), "{said}");
+
+                let said = words(headless(&host, &[&waits]));
+                let middle = if is_kept {
+                    "ask for this merge:\n  "
+                } else {
+                    "ask for this merge, so nothing asks for it until the next follow:\n  "
+                };
+                assert!(said.contains(middle), "{said}");
+                assert!(said.ends_with(&ends("\nFollow it again: ", "\n")), "{said}");
+
+                let (_, outcome) = followed(&mut host).await;
+                let said = words(outcome.unwrap_err());
+                let end = ends(
+                    "once that is answered, go on with: ",
+                    "once that is answered, ",
+                );
+                assert!(
+                    said.starts_with("only a person can take the plan further"),
+                    "{said}"
+                );
+                assert!(said.ends_with(&end), "{said}");
+            }
         });
     }
 }

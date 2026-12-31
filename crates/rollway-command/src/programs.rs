@@ -40,6 +40,20 @@ impl Run for Programs {
     }
 }
 
+/// `run`, each call of which ends at `halt` too, for a caller whose own words give
+/// their calls a halt that nothing sets. So the stop of the resident ends a wait on
+/// another tool (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+pub struct HaltedBy<R> {
+    pub run: R,
+    pub halt: Halt,
+}
+
+impl<R: Run> Run for HaltedBy<R> {
+    fn output(&self, call: Call, _: &Halt) -> io::Result<Ended> {
+        self.run.output(call, &self.halt)
+    }
+}
+
 /// Where the JSON of a program that gives no answer holds its reason: the
 /// family's one form first
 /// (every-tool-prints-an-error-in-one-json-form), then the forms that boom

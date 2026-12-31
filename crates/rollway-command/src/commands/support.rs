@@ -529,6 +529,13 @@ pub(crate) async fn made(host: &Host, proposal: &str, bolts: &[Value], units: &[
     .await;
 }
 
+/// The resident of the computer of `host`, which runs until this is dropped.
+pub(crate) async fn resident(host: &Host) -> crate::resident::lock::Lock {
+    let state = host.store.state().unwrap();
+    std::fs::create_dir_all(state).unwrap();
+    crate::resident::lock::take(state).await.unwrap()
+}
+
 /// Makes the proposal `proposal` with `bolts` and `units`, and approves it
 /// at its making, signed by a member's key made in software.
 pub(crate) async fn approved(host: &Host, proposal: String, bolts: &[Value], units: &[Value]) {

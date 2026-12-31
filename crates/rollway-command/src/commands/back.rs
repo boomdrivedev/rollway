@@ -50,8 +50,8 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, moment, next_command, signing, time_of_day, waits_for_cloud, Answer, Host,
-    Refused, FOLLOW, RUN, STATUS,
+    bolt_named, bolts, is_kept, moment, next_command, signing, time_of_day, waits_for_cloud,
+    Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -558,10 +558,13 @@ async fn bolt_removed(
 /// where the bolt landed first, and where it is not known whether it did,
 /// with the command that drops it then and the one that keeps it.
 async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refused> {
-    let follow = next_command(host, FOLLOW);
     let words = match bolts::take_ask_back(host, bolt).await {
         Ok(Some(taken @ TakenBack::TooLate)) => {
-            format!("{}; go on with: {follow}", taken.words())
+            format!(
+                "{}; {}",
+                taken.words(),
+                super::goes_on(host, "go on with: ")
+            )
         }
         Ok(Some(taken @ TakenBack::Unsure)) => unsure(host, bolt, &taken.words()),
         Ok(taken) => return Ok(taken),
@@ -580,10 +583,14 @@ async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refus
 /// `bolt`, with the command that drops the bolt and the one that keeps it.
 fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
     let again = bolts::drops(bolt, host.store.named());
-    let follow = next_command(host, FOLLOW);
-    format!(
-        "{words}; go on with: {again}; or keep the bolt, and have its merge asked for again where the ask was taken back: {follow}"
-    )
+    let otherwise =
+        "or keep the bolt, and have its merge asked for again where the ask was taken back: ";
+    let keeps = if is_kept(host) {
+        format!("or keep the bolt: {}", super::goes_on(host, otherwise))
+    } else {
+        super::goes_on(host, otherwise)
+    };
+    format!("{words}; go on with: {again}; {keeps}")
 }
 
 /// The launch whose end a drop of `bolt` answers: the one that brought it back,
@@ -736,7 +743,7 @@ mod tests {
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 
             let dropped = drop(&mut host, Named::Unit("second"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             assert!(
                 answer
                     .text()
@@ -770,7 +777,7 @@ mod tests {
             let agent = Session::Place(Some(PLACE.to_owned()));
             let words = Some("Read the log.");
             let asked = retry(&mut host, &agent, Named::Unit("second"), None, words).await;
-            let answer = asked.unwrap().returned();
+            let answer = asked.unwrap().returned(&host);
             assert_eq!(answer.json["place"], PLACE);
             assert_eq!(answer.json["member"], Value::Null);
 
@@ -836,7 +843,7 @@ mod tests {
                 None,
             )
             .await;
-            let answer = asked.unwrap().returned();
+            let answer = asked.unwrap().returned(&host);
             assert_eq!(answer.json["member"], member_of(1));
             assert_eq!(logged(&kit).await.pop().unwrap(), "v1.WorkRetryRequested");
         });
@@ -900,7 +907,7 @@ mod tests {
             assert_eq!(refusal.rule, rollway_rules::Rule::BoltRetryNotAMembers);
 
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             let launch = launch_id("local", WorkType::Bolt, &id(0xb1), 1);
             assert_eq!(answer.json["launch"], launch);
             assert_eq!(state(&host).await, BoltState::Dropped);
@@ -971,7 +978,7 @@ mod tests {
         keys.make(&key, Made::Ed25519Sk);
         host.keys = Box::new(keys);
         let dropped = drop(host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-        dropped.map(Written::returned)
+        dropped.map(|written| written.returned(host))
     }
 
     /// The state of the plan's one bolt.
@@ -1250,7 +1257,7 @@ mod tests {
                     }
                 }
                 let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-                let answer = dropped.unwrap().returned();
+                let answer = dropped.unwrap().returned(&host);
                 let launch = (has != Has::NeverStarted).then(|| launch_of_bolt(1, 1));
                 assert_eq!(answer.json["launch"], json!(launch));
                 assert_eq!(state(&host).await, BoltState::Dropped);
@@ -1549,7 +1556,7 @@ mod tests {
             host.run = Box::new(Scripted::default());
             starts(&host, 1, "bolt/the-bolt").await;
             let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             for said in [flat(&keys.told()), flat(&answer.text())] {
                 for part in [
                     "these wait for it and go with it: second, third",
@@ -1648,7 +1655,7 @@ mod tests {
             let (mut host, world, key) = three_units(&kit).await;
             let _ = followed(&mut host).await;
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             for part in ["second, third", "flume drop bolt--the-bolt"] {
                 assert!(answer.text().contains(part), "{part}: {}", answer.text());
             }
@@ -1673,9 +1680,53 @@ mod tests {
             let held = flume::status(&world, folder, "bolt--the-bolt").unwrap();
             assert!(held.is_some());
             let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
-            let answer = dropped.unwrap().returned();
+            let answer = dropped.unwrap().returned(&host);
             assert!(!answer.text().contains("flume drop"), "{}", answer.text());
             assert_eq!(answer.json["give_up"], Value::Null);
         });
+    }
+
+    /// A drop that is refused for the ask for the bolt's merge says how the bolt goes
+    /// on: by a follow of the person's, or by the resident.
+    #[test]
+    fn a_refused_drop_while_the_resident_runs() {
+        let landed = "it has landed; ";
+        let unsure = "go on with: rollway drop --bolt the-bolt --repository boomdrivedev/rollway; or keep the bolt";
+        for (lands, is_kept, words) in [
+            (true, false, format!("{landed}go on with: rollway run --follow")),
+            (
+                true,
+                true,
+                format!("{landed}Rollway goes on with it by itself. See it: rollway run --follow"),
+            ),
+            (
+                false,
+                false,
+                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway run --follow"),
+            ),
+            (
+                false,
+                true,
+                format!("{unsure}: Rollway goes on with it by itself. See it: rollway run --follow"),
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = under_test(&kit, true).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.landed = lands.then_some(B);
+                    state.pending = if lands { 0 } else { usize::MAX };
+                }
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let refused = dropped(&kit, &mut host).await;
+                let Err(Refused::Words(why)) = refused else {
+                    panic!("{refused:?}");
+                };
+                assert!(why.ends_with(&words), "{why}");
+            });
+        }
     }
 }

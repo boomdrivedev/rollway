@@ -26,6 +26,7 @@ use weir_terminal::{Look, Page};
 
 use crate::not_judged;
 use crate::pages;
+use crate::resident;
 use crate::sign::Keys;
 use crate::store::drive_store::{Cause, WriteError};
 use crate::store::DriveStore;
@@ -449,6 +450,19 @@ pub(crate) fn last_value(outcome: &Outcome, named: Option<&DriveId>) -> Value {
     }
 }
 
+/// Why `outcome` is refused, on one line with its end, or nothing where it is not:
+/// what a run says to the resident that started it.
+pub(crate) fn refusal_line(outcome: &Outcome) -> String {
+    let value = last_value(outcome, None);
+    let words = value["error"]["message"].as_str().unwrap_or_default();
+    let words: Vec<&str> = words.split_whitespace().collect();
+    if words.is_empty() {
+        String::new()
+    } else {
+        format!("{}\n", words.join(" "))
+    }
+}
+
 /// The refusal of a run whose `error` object is `error`: the rules', or in
 /// words.
 fn refused_of(error: &Value) -> Refused {
@@ -582,6 +596,28 @@ fn pretty(value: &Value) -> String {
 /// it.
 pub(crate) fn next_command(host: &Host, command: &str) -> String {
     command_on(host.store.named(), command)
+}
+
+/// That the resident takes up approved work that nothing runs.
+const STARTS_BY_ITSELF: &str = "Rollway starts it by itself within a minute.";
+
+/// Whether the computer's resident `rollway host` runs, and so goes on with the drive
+/// of `host` where no cloud leads it: each drive that a command takes is one that a
+/// `host.toml` lists.
+fn is_kept(host: &Host) -> bool {
+    host.store.state().is_some_and(resident::lock::is_running)
+}
+
+/// How the approved work of the drive of `host` goes on: `otherwise` with the command
+/// that a person runs for it, and while the resident runs that it goes on by itself,
+/// with the command that shows it.
+fn goes_on(host: &Host, otherwise: &str) -> String {
+    let follow = next_command(host, FOLLOW);
+    if is_kept(host) {
+        format!("Rollway goes on with it by itself. See it: {follow}")
+    } else {
+        format!("{otherwise}{follow}")
+    }
 }
 
 /// The id of the proposal that `given` names, as [`named`] reads it, or,

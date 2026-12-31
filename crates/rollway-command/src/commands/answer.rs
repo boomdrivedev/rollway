@@ -53,8 +53,8 @@ use super::signing;
 use super::starts::Starts;
 use super::watch::{self, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused, FOLLOW,
-    PROPOSALS,
+    is_kept, moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host,
+    Refused, FOLLOW, PROPOSALS, STARTS_BY_ITSELF,
 };
 use crate::events::{v1, Event};
 use crate::flume;
@@ -551,7 +551,12 @@ pub async fn answer(
         // only a yes starts a run.
         if approves && host.store.syncing().is_none() {
             let command = next_command(host, FOLLOW);
-            below.push(pages::command("Start it and watch: ", &command));
+            if is_kept(host) {
+                below.push(Words::new(Weight::Plain, STARTS_BY_ITSELF));
+                below.push(pages::command("See it: ", &command));
+            } else {
+                below.push(pages::command("Start it and watch: ", &command));
+            }
             next = Some(command);
         }
     }
@@ -647,7 +652,7 @@ mod tests {
         full: bool,
     ) -> Outcome {
         let written = super::answer(host, answering, given, part, notes, key, full).await;
-        written.map(Written::returned)
+        written.map(|written| written.returned(host))
     }
 
     /// The host of a test with keys made in software, and the path of a
@@ -1100,7 +1105,7 @@ mod tests {
             let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!(written.run, None);
-            let answer = written.returned();
+            let answer = written.returned(&host);
             assert_eq!(
                 answer.text(),
                 flat("Approved, signed at 9:00 AM UTC. The cloud starts 1 unit.\n")
@@ -1561,7 +1566,7 @@ mod tests {
             )
             .await
             .unwrap()
-            .returned();
+            .returned(&host);
             assert_eq!(second.json["state"], "approved");
             let told = flat(&keys.told());
             let opens = format!(
@@ -2389,5 +2394,37 @@ mod tests {
             assert_eq!(keys.signatures(), 1);
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
         });
+    }
+
+    /// A drop that approves the proposal gives the command that starts its work, or
+    /// says that the resident starts it.
+    #[test]
+    fn a_drop_that_approves_while_the_resident_runs() {
+        for is_kept in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, _, path) = host_with_key(&kit);
+                let begun = begins(&mut host, false);
+                of_two_parts(&host, Some(SAM)).await;
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let mut last = None;
+                for (given, part) in [(Answering::Approve, ADA), (Answering::Drop, SAM)] {
+                    let part = Some(part);
+                    let answered = answer(&mut host, given, None, part, None, Some(&path), false);
+                    last = Some(answered.await.unwrap());
+                }
+                let last = last.unwrap();
+                let end = if is_kept {
+                    "Rollway starts it by itself within a minute.\nSee it: rollway run --follow\n"
+                } else {
+                    "Start it and watch: rollway run --follow\n"
+                };
+                assert!(last.text().ends_with(&flat(end)), "{}", last.text());
+                assert_eq!(last.json["next"], json!(["rollway run --follow"]));
+                assert_eq!(begun.take(), [] as [i64; 0]);
+            });
+        }
     }
 }

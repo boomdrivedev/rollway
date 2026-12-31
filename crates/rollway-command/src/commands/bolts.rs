@@ -48,7 +48,7 @@ use super::known::Known;
 use super::places::Endings;
 use super::record::Asks;
 use super::run::{words_of, Clones};
-use super::{command_on, moment, next_command, Host, FOLLOW, RUN, STATUS};
+use super::{command_on, goes_on, moment, next_command, Host, RUN, STATUS};
 use crate::background::Folder;
 use crate::commits;
 use crate::events::v1::UnitAmendment;
@@ -823,8 +823,9 @@ impl Bolts {
         );
         if self.looked.is_none() {
             return is_left.then(|| {
-                let follow = next_command(host, FOLLOW);
-                format!("{words}; the next pass looks again, and where it lasts, this says what to do: {follow}")
+                let otherwise =
+                    "the next pass looks again, and where it lasts, this says what to do: ";
+                format!("{words}; {}", goes_on(host, otherwise))
             });
         }
         let now = Instant::now();
@@ -1197,8 +1198,11 @@ pub(super) async fn after_refusal(host: &Host, bolt: &Bolt, taken: &TakenBack) -
             next_command(host, STATUS)
         ),
         Some(BoltState::Open) => format!(
-            "the ask for it was taken back, so the bolt stays in the plan and does not land by that ask; a run asks for it again once it is due, and where none is at work: {}",
-            next_command(host, FOLLOW)
+            "the ask for it was taken back, so the bolt stays in the plan and does not land by that ask; {}",
+            goes_on(
+                host,
+                "a run asks for it again once it is due, and where none is at work: "
+            )
         ),
         Some(BoltState::Dropped) | None => {
             "the ask for it was taken back, and the bolt is out of the plan already, so nothing asks for it again".to_owned()
@@ -2007,5 +2011,40 @@ mod tests {
         assert_eq!(cancel(Some(ask(1, false)), &[(1, "queued")]), Some(1));
         assert_eq!(cancel(Some(ask(1, true)), &[(1, "queued")]), None);
         assert_eq!(cancel(Some(ask(1, true)), &[(2, "queued")]), Some(2));
+    }
+
+    /// A bolt whose head nothing names yet, and one whose ask was taken back for a drop
+    /// that is refused, say what looks again: the person's follow, or the resident.
+    #[test]
+    fn a_bolt_that_waits_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let made = [support::made_bolt(&support::id(0xb1), "the-bolt")];
+            support::approved(&host, support::id(0xa1), &made, &[]).await;
+            let bolt = host.store.read().await.unwrap().0.plan.bolts[0].clone();
+            let itself = "Rollway goes on with it by itself. See it: rollway run --follow";
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let passes = Bolts::default().may_pass(&host, &bolt, "4e1f0a2", true);
+                let expected = if is_kept {
+                    format!("so its merge is not asked for; {itself}")
+                } else {
+                    "so its merge is not asked for; the next pass looks again, and where it lasts, this says what to do: rollway run --follow".to_owned()
+                };
+                let passes = passes.unwrap();
+                assert!(passes.ends_with(&expected), "{passes}");
+
+                let refused = after_refusal(&host, &bolt, &TakenBack::InTime).await;
+                let expected = if is_kept {
+                    format!("does not land by that ask; {itself}")
+                } else {
+                    "does not land by that ask; a run asks for it again once it is due, and where none is at work: rollway run --follow".to_owned()
+                };
+                assert!(refused.ends_with(&expected), "{refused}");
+            }
+        });
     }
 }

@@ -4249,7 +4249,7 @@ mod again {
                 assert_eq!(reads.count(), usize::from(records.is_some()));
                 assert!(!all.iter().any(|call| call.starts_with("launch ")));
                 let Some((why, command)) = refused else {
-                    let answer = dropped.unwrap().returned();
+                    let answer = dropped.unwrap().returned(&host);
                     let words = "Flume never confirmed the launch: its store holds no such launch";
                     let launch = launch_of_unit(1, 1);
                     let canceled = json!({"launch": launch, "words": words});

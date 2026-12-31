@@ -60,6 +60,7 @@ impl Made {
             over: &self.over,
             is_slow: self.is_slow,
             idle: self.idle.clone(),
+            held_back: None,
             is_cloud: false,
             on_drive,
         })

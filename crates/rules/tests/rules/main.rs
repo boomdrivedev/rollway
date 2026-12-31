@@ -14,6 +14,7 @@ mod cut_off;
 mod due;
 mod joining;
 mod owners;
+mod pace;
 mod properties;
 mod readings;
 mod signed;

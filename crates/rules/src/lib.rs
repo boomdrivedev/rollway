@@ -40,6 +40,7 @@ mod json;
 mod judge;
 mod missing;
 pub mod owners;
+pub mod pace;
 mod parts;
 pub mod plan;
 pub mod proposal;
@@ -63,7 +64,7 @@ pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{
     BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
 };
-pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
+pub use due::{due, for_a_run, waits_for_approval, BoltPlace, BoltStage, Due, ForARun};
 pub use json::{
     check_act_json, due_json, judge_event_json, judge_json, made_act_json, owners_json,
     part_standings_json, proposed_json, since_made_json, starts_json, unit_brief_json,

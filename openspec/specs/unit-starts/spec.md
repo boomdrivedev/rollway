@@ -104,7 +104,7 @@ A start SHALL take words that name a file or a folder of a computer by its whole
 
 ### Requirement: A signed unit starts at once and is followed
 
-Once the yes is written, on a drive with no cloud, the command SHALL say the unit's name and start the drive's run in the background, as an approval does. It SHALL then print the run's lines and end as the run ends, as `rollway run --follow` does. Where the run cannot start, the yes SHALL stand, and it SHALL say why and give `rollway run --follow`. On a drive with the cloud, whose broker starts the unit, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
+Once the yes is written, on a drive with no cloud, the command SHALL say the unit's name and start the drive's run in the background, as an approval does. It SHALL then print the run's lines and end as the run ends, as `rollway run --follow` does. Where the run cannot start, the yes SHALL stand, and it SHALL say why, as an approval does. On a drive with the cloud, whose broker starts the unit, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
 
 #### Scenario: From words to the landing
 
@@ -125,6 +125,11 @@ Once the yes is written, on a drive with no cloud, the command SHALL say the uni
 
 - **WHEN** a person starts a unit on a drive that an account's `host.toml` attaches to the cloud
 - **THEN** the store holds the signed yes, Flume is asked to launch nothing, and the command says that the cloud starts the unit
+
+#### Scenario: A run that does not start while the resident runs
+
+- **WHEN** the same happens while `rollway host` runs
+- **THEN** the command says why nothing started and `Rollway starts it by itself within a minute.`, and gives `rollway run --follow` after `See it:`
 
 ### Requirement: In a session with a place a start only proposes
 

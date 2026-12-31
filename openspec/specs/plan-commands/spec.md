@@ -385,7 +385,7 @@ A command line that Rollway does not understand SHALL print why and its usage as
 
 ### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where no run is at work and approved work waits for one, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give the same as `run`.
+On a drive with no cloud, where approved work waits, no run is at work and no resident runs, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give it as `run`.
 
 #### Scenario: Two units and a run that died
 
@@ -421,6 +421,11 @@ On a drive with no cloud, where no run is at work and approved work waits for on
 
 - **WHEN** no run is at work, and the store passed over the yes of the one unit that is proposed
 - **THEN** the plan gives no such line, and `with_turn` is 0
+
+#### Scenario: The resident runs
+
+- **WHEN** a run died a moment ago with a unit in work, `rollway host` runs, and `rollway plan`, `rollway status`, `rollway proposals` and `rollway --json plan` are run
+- **THEN** none says that nothing runs or gives `rollway run --follow` to start it, and the JSON's `run` gives an empty `next`
 
 ### Requirement: Work waits for a run where a run would take it further
 
@@ -1062,3 +1067,26 @@ While a follow is at work on the drive, `rollway plan`, `rollway show` and `roll
 
 - **WHEN** a restart cut off the fix of a bolt that was sent back, a run is at work, and `rollway status` and `rollway plan` are run
 - **THEN** neither gives anything of the fix that waits, and the bolt reads `came back, and an agent mends it`
+
+### Requirement: The plan says why the resident starts no run
+
+While the resident runs and no run is at work, where a drive's runs end soon, `rollway plan` SHALL say after its counts since when, why, and when the next start is. Where a `host.toml` does not read, it SHALL say that nothing starts, and which file and why. The line SHALL give no command and SHALL not count among what waits for the person.
+
+#### Scenario: Runs that die at their start
+
+- **WHEN** each run since 3:51 PM died at once with the words `git is not there`, the next start is at 4:01 PM, and `rollway plan` is run
+- **THEN** it says `Rollway's run ends at once since 3:51 PM: git is not there. The next try is at 4:01 PM.`
+
+#### Scenario: A file that does not read
+
+- **WHEN** an account's `host.toml` does not read, the resident runs, and `rollway plan` is run on the computer's own drive
+- **THEN** it says that Rollway starts nothing until that file reads, with its path and why
+
+### Requirement: The JSON of a run gives the resident
+
+On a drive with no cloud, the `run` of `rollway --json plan`, `status` and `proposals` SHALL give `resident`: null where none runs, and else an object with `since_at`, `why` and `next_at`, each null where the drive's runs do not end soon. `next_at` SHALL be null too where a file that does not read holds the start back.
+
+#### Scenario: With and without a resident
+
+- **WHEN** `rollway --json plan` is run with no resident, with one whose runs go well, and with one whose runs die at their start
+- **THEN** `resident` is null, then an object of three nulls, and then one with the two moments in RFC 3339 and the reason
