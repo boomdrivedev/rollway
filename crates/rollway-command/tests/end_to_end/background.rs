@@ -99,6 +99,14 @@ retry)
 esac
 "#;
 
+/// The stand-in `git` of the clone that the stand-in `flume` names, in which
+/// each head holds each landing. Of any other folder the real one answers.
+const GIT: &str = r#"#!/bin/sh
+if [ "$1" = -C ] && [ "$2" = /clones/rollway ]; then exit 0; fi
+PATH=${PATH#*:}
+exec git "$@"
+"#;
+
 /// The runs of a scratch folder whose plan is that of `approved_plan`.
 struct Runs {
     home: tempfile::TempDir,
@@ -118,6 +126,7 @@ impl Runs {
         approved_plan(runs.home.path());
         std::fs::create_dir_all(runs.bin("")).unwrap();
         stand_in(&runs.bin(""), "flume", FLUME);
+        stand_in(&runs.bin(""), "git", GIT);
         // It says its process's number, which the program then keeps.
         let (pids, program) = (runs.bin("pids"), program());
         let script = format!(
@@ -138,8 +147,8 @@ impl Runs {
         Folder::of(&self.home.path().join("state/rollway"), &local())
     }
 
-    /// `program` with the variables of the scratch folder, and the stand-in
-    /// `flume` first on its `PATH`.
+    /// `program` with the variables of the scratch folder, and the stand-ins
+    /// first on its `PATH`.
     fn command(&self, program: &Path) -> Command {
         let home = self.home.path();
         let path = std::env::var_os("PATH").unwrap_or_default();

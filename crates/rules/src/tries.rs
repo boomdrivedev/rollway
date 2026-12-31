@@ -559,8 +559,7 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
     Ok(())
 }
 
-/// A bolt that closed with the work of a removal, since that left nothing of
-/// it.
+/// A bolt that closed with a yes or a removal, since that left nothing of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ClosedBolt {
     pub bolt: String,
@@ -568,16 +567,21 @@ pub struct ClosedBolt {
     pub name: String,
 }
 
-/// Each bolt that the removal of `work` closed, which took the plan of
-/// `before` to that of `after`, in the plan's order: none is the bolt that the
-/// removal itself is of. The command line and the browser's module name them
-/// by this.
+/// Each bolt that the removal of `work` closed, as [`closed`] gives it: none is
+/// the bolt that the removal itself is of. The command line and the browser's
+/// module name them by this.
 pub fn closed_with(before: &Standing, after: &Standing, work: &Work) -> Vec<ClosedBolt> {
+    let mut closed = closed(before, after);
+    closed.retain(|bolt| work.kind != WorkType::Bolt || bolt.bolt != work.id);
+    closed
+}
+
+/// Each bolt that was open in the plan of `before` and is dropped in that of
+/// `after`, which one act left, in the plan's order.
+pub(crate) fn closed(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
     let was_open = |id: &str| before.plan.bolt(id).is_some_and(Bolt::is_open);
-    let closed = after.plan.bolts.iter().filter(|bolt| {
-        let is_removed = work.kind == WorkType::Bolt && bolt.bolt == work.id;
-        !is_removed && bolt.state == BoltState::Dropped && was_open(&bolt.bolt)
-    });
+    let bolts = after.plan.bolts.iter();
+    let closed = bolts.filter(|bolt| bolt.state == BoltState::Dropped && was_open(&bolt.bolt));
     let named = closed.map(|bolt| ClosedBolt {
         bolt: bolt.bolt.clone(),
         repository: bolt.repository.clone(),
@@ -622,7 +626,8 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 }
 
 /// Drops each of `bolts` that is open and holds nothing to do and nothing
-/// merged, once a yes or a removal took units out of them.
+/// merged, once a yes or a removal took units out of them. It alone decides
+/// that; [`closed`] says which bolts those are.
 pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
     for bolt in bolts {
         if is_empty(standing, bolt) {

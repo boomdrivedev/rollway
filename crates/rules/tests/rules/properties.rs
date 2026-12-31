@@ -2,7 +2,8 @@
 //! acts makes from an empty plan (a-rule-over-every-input-is-one-property-test):
 //! a refused act names a rule and changes nothing, the plan keeps its shape
 //! after each taken act, a refused move's or drop's offer, made in order,
-//! is taken with the refused change after it, the next elaborations keep
+//! is taken with the refused change after it, a part's answer closes the bolts
+//! that the rules said before it, the next elaborations keep
 //! their shape apart from the plan, a bolt set manual stays manual, each
 //! owner names a bolt, a proposal that a part's answer approves or drops
 //! had a yes or a drop that stands of each of its parts, and the units
@@ -533,6 +534,35 @@ proptest! {
                     panic!("{act:?} ends its proposal while {why}");
                 }
             }
+        });
+    }
+
+    /// Before each part's answer that the rules take and that ends its
+    /// proposal, [`Standing::closes`] gives just the open bolts that the answer
+    /// then drops. A send back and a drop that end nothing close none.
+    #[test]
+    fn an_answer_closes_the_bolts_that_were_said(events in generate::sequences()) {
+        drive(&events, |before, act, judged, after| {
+            let Act::AnswerPart(answer) = act else {
+                return;
+            };
+            let read_all = before.proposal(&answer.proposal)
+                .is_some_and(|proposal| proposal.last_change() == answer.changes);
+            let ended = !after.proposal(&answer.proposal).is_some_and(Proposal::waits);
+            if judged.is_err() || !read_all || (!ended && answer.answer == Answer::Approved) {
+                return;
+            }
+            let given = Some((answer.answer, answer.owner.as_deref()));
+            let said = before.closes(&answer.proposal, given).into_iter();
+            let mut said: Vec<String> = said.map(|closed| closed.bolt).collect();
+            said.sort();
+            let open = before.plan.bolts.iter().filter(|bolt| bolt.is_open());
+            let mut dropped: Vec<String> = open
+                .filter(|bolt| !after.plan.bolt(&bolt.bolt).unwrap().is_open())
+                .map(|bolt| bolt.bolt.clone())
+                .collect();
+            dropped.sort();
+            assert_eq!(said, dropped, "{act:?}");
         });
     }
 

@@ -846,7 +846,7 @@ fn an_ask_for_the_rule_of_a_queued_unit() {
             beside["claims"] = json!([CLAIM]);
             support::approved(&host, id(0xa1), &[], &[waits, beside]).await;
             let planned = json!({
-                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "no_work": [], "at": support::AT,
             });
             support::write(&host, "v1.RepositoriesPlanned", planned).await;
 

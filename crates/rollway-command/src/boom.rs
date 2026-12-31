@@ -420,7 +420,10 @@ pub fn versions(
         }
         let name = name_of(&cited);
         if claims.insert(name.to_owned()) {
-            let answer: Answer = asked(run, &["show", name], drive)?;
+            let answer: Answer = match answered(run, &["show", name], drive) {
+                Err(Unsaid::Refused(why)) if says_not_held(&why, name) => continue,
+                answer => answer.map_err(Unsaid::words)?,
+            };
             let cites = |version: &str| format!("{name}@{version}");
             found.extend(answer.versions.into_iter().map(|held| Version {
                 claim: cites(&held.version),
@@ -447,6 +450,13 @@ pub fn versions(
         );
     }
     Ok(found)
+}
+
+/// Whether `why`, the words of a call that Boom refused, are that it holds no claim
+/// `name`. Any other refusal, such as that the drive has no store, says nothing of the
+/// claim.
+fn says_not_held(why: &str, name: &str) -> bool {
+    why.ends_with(&format!(": no claim has the name {name}"))
 }
 
 /// Each claim of another name that the version `rule`, `<name>@<version>`, or
@@ -629,6 +639,26 @@ pub fn standing(run: &dyn Run, name: &str, drive: &str) -> Result<Vec<Stands>, S
     }
     let answer: Answer = asked(run, &["query", "--repository", name], drive)?;
     Ok(answer.claims)
+}
+
+/// Whether an ask can name a claim of the kind `kind`.
+pub fn is_asked_for(kind: &str) -> bool {
+    matches!(kind, "decision" | "invariant")
+}
+
+/// The names of the rules that stand for `repository`, `<owner>/<name>`, and that an ask
+/// there can name, or why Boom does not give them.
+pub fn rules_for(run: &dyn Run, repository: &str, drive: &str) -> Result<BTreeSet<String>, String> {
+    let names = registered(run, drive)?.names_of(repository);
+    let [name] = &names[..] else {
+        return Err(format!(
+            "boom registers {repository} by {} names",
+            names.len()
+        ));
+    };
+    let claims = standing(run, name, drive)?.into_iter();
+    let rules = claims.filter(|claim| is_asked_for(&claim.kind));
+    Ok(rules.map(|claim| claim.name).collect())
 }
 
 #[cfg(test)]

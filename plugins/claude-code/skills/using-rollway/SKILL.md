@@ -498,9 +498,11 @@ and what waits for it wait until someone answers. `rollway status` gives
 each first, with its words and two commands. `rollway retry <unit>`, with
 `--words "<what to do otherwise>"`, tries it again, and you may run it with
 your place. `rollway drop --unit <unit>` is the member's alone, as their
-key signs it. It takes no started unit out of the plan, also while flume
-takes the unit's launch: `flume drop <place>` ends the place, and the unit
-then comes back. A bolt whose own launch was refused, or whose place was
+key signs it. On a drive with no cloud it also takes a started unit out of
+the plan whose launch flume never confirmed: the one drop takes the launch
+back too, and a place that flume makes for it later is dropped by the next
+run. A unit whose place flume holds needs `flume drop <place>` first: that
+ends the place, and the unit then comes back. A bolt whose own launch was refused, or whose place was
 dropped, came back too: its units wait on with it, and its two answers,
 `rollway retry --bolt <bolt>` and `rollway drop --bolt <bolt>`, are the
 member's alone. A bolt whose merge failed stands there in the same way, and

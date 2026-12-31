@@ -108,15 +108,10 @@ impl Answered {
     /// the caller's `halt`. One that is not on the host has nothing left to
     /// end here.
     pub(super) fn end(&self, run: &dyn Run, halt: &Halt, limit: Duration) -> Result<(), String> {
-        let listed = flume::list(run)?;
-        for listed in listed.iter().filter(|listed| listed.name == self.name) {
-            let (folder, place) = (&listed.repository, &listed.place);
-            let status = flume::status_within(run, halt, limit, folder, place)?;
-            if status.is_some_and(|status| status.store_id.as_ref() == Some(&self.id)) {
-                return flume::done(run, folder, place);
-            }
+        match flume::find(run, halt, limit, &self.name, &self.id)? {
+            Some(found) => flume::done(run, &found.repository, &found.place),
+            None => Ok(()),
         }
-        Ok(())
     }
 
     /// The place, by its id, as one that did not end because of `why`.
