@@ -43,6 +43,9 @@ weir-terminal.workspace = true
 # public history can hold, and of flume's words for the end of a launch, so that
 # neither holds a path of the computer or a secret.
 weir-words.workspace = true
+# The copy of a store in memory, which a command reads in place of the store
+# that `rollway host` holds open; and a row that a test writes past a log.
+rusqlite.workspace = true
 # The runtime of each read and each write, and the tasks that a store's
 # opening runs on and their stop.
 tokio.workspace = true
@@ -83,8 +86,6 @@ weir-resident = { workspace = true, features = ["kit"] }
 # An event built from its name and arguments alone, as a commit of another
 # version gives it.
 livestore-schema = { workspace = true, features = ["testing"] }
-# A row that a test writes into a store's tables past its log.
-rusqlite.workspace = true
 # The rules' generator of act sequences, and proptest, which runs the
 # store's property over them: the plan that the tables give is the plan
 # that the rules alone give (a-rule-over-every-input-is-one-property-test).

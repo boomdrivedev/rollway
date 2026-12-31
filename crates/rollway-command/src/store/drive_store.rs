@@ -568,12 +568,7 @@ struct Holding {
 impl Holding {
     /// The read of the open store of `of`.
     fn reading<'a>(&'a self, of: &'a DriveStore) -> Reading<'a> {
-        Reading {
-            store: &self.store,
-            drive: &of.drive,
-            named: of.named(),
-            ledger: &self.ledger,
-        }
+        Reading::of(&self.store, &of.drive, of.named(), &self.ledger)
     }
 
     /// Shuts the store and ends its tasks. A lock still held at the end is
@@ -625,7 +620,23 @@ pub struct Reading<'a> {
     ledger: &'a Arc<dyn Ledger>,
 }
 
-impl Reading<'_> {
+impl<'a> Reading<'a> {
+    /// The read of `store`, the store of `drive`, which the command named where
+    /// `named` does, whose members' acts count by `ledger`.
+    pub(super) fn of(
+        store: &'a dyn Held,
+        drive: &'a DriveId,
+        named: Option<&'a DriveId>,
+        ledger: &'a Arc<dyn Ledger>,
+    ) -> Reading<'a> {
+        Reading {
+            store,
+            drive,
+            named,
+            ledger,
+        }
+    }
+
     /// The plan and its proposals that the host's copy holds.
     pub fn standing(&self) -> Result<Standing, String> {
         tables::standing(|sql, binds| query(self.store, sql, binds))
