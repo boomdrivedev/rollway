@@ -81,6 +81,6 @@ pub use proposal::{
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use tries::{launch_id, Try, TryEnd};
-pub use turns::turns;
+pub use turns::{held_back, turns};
 pub use verdict::{Refusal, Rule, Verdict};
 pub use written::{Note, On, Written};
