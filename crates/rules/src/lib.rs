@@ -24,6 +24,7 @@ pub mod amendments;
 mod brief;
 mod changes;
 pub mod counted;
+pub mod cut_off;
 mod due;
 pub mod elaborations;
 // The Rust that `weir schema gen "$ROLLWAY_PUBLISHED_SCHEMAS/stores/rollway"
@@ -40,13 +41,18 @@ mod json;
 mod judge;
 pub mod milestones;
 mod missing;
+mod order;
 pub mod owners;
+pub mod pace;
 mod parts;
 pub mod plan;
 pub mod proposal;
 mod proposing;
+pub mod reach;
 mod reasons;
 pub mod records;
+pub mod rest;
+pub mod shows;
 pub mod signed;
 pub mod since;
 pub mod starts;
@@ -66,7 +72,9 @@ pub use brief::{unit_brief, unit_brief_with, Serves};
 pub use changes::{
     BoltChange, BoltIs, BoltWas, CameFrom, MovesTo, Replaced, Stays, UnitChange, UnitIs,
 };
-pub use due::{due, waits_for_approval, BoltPlace, BoltStage, Due};
+pub use due::{
+    due, for_a_run, is_of_the_plan, waits_for_approval, BoltPlace, BoltStage, Due, ForARun,
+};
 pub use json::{
     check_act_json, due_json, elaboration_launch_json, judge_at_json, judge_event_json, judge_json,
     made_act_json, milestones_json, owners_json, part_standings_json, proposed_json,
@@ -77,10 +85,12 @@ pub use milestones::{
     Milestone, MilestonePlace, MilestoneStanding, MilestoneState, Offered, Target,
 };
 pub use missing::{missing, with_missing, MISSING};
+pub use order::InOrder;
 pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
     Approval, Bolt, BoltState, ClosedBy, Elaboration, ElaborationState, Ended, HandedOn,
-    IntentOutcome, NewUnit, Owner, OwnerSource, Plan, Policy, Standing, Unit, UnitState, Wait,
+    IntentOutcome, NewUnit, NewWork, Owner, OwnerSource, Plan, Policy, Standing, Unit, UnitState,
+    Wait,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
@@ -88,7 +98,7 @@ pub use proposal::{
 };
 pub use reasons::{LookedAt, NoWork};
 pub use tries::{closed_with, launch_id, ClosedBolt, Try, TryEnd};
-pub use turns::turns;
+pub use turns::{held_back, turns};
 pub use verdict::{Refusal, Rule, Verdict};
 pub use withdrawing::{ClaimThere, Withdrawn};
 pub use written::{Note, On, Written};

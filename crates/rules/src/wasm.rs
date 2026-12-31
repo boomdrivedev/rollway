@@ -30,8 +30,9 @@ pub fn judge(standing: &str, act: &str) -> Result<String, JsError> {
 /// Whoever folds a store's events calls it for each. The standing that it
 /// leaves holds the number where a later act is held to it: in `last_event` of
 /// the elaboration that the event is about, in `waits_set` of the unit whose
-/// waits it sets, and in `must_read` of a proposal. It reads no signature, and
-/// `judge_event` keeps the number too. Throws an `Error` whose words say why
+/// waits it sets, and in `must_read` of a proposal; and in `entered_event` of
+/// each bolt and unit that it puts in the plan, by which `due` orders them. It
+/// reads no signature, and `judge_event` keeps the number too. Throws an `Error` whose words say why
 /// where a text cannot be read, and where `number` is no whole number from 1 to
 /// 9007199254740991.
 #[wasm_bindgen]

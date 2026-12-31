@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/store/led.rs
+expression: answer
+---
+{
+  "refused": {
+    "code": "unread",
+    "why": "timber's answer in the ask `read` holds not just one of `given`, `absent`, `unread`",
+    "store": "rollway_local"
+  }
+}

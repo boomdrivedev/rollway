@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+The computer's service still starts rollway 0.8.0, which is older than 0.9.0. Update the service.

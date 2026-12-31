@@ -135,6 +135,29 @@ The rules SHALL move an open bolt `to` the head of its repository's line, `first
 - **WHEN** an open bolt is moved after an open bolt of another repository
 - **THEN** the rules refuse it under the rule that a bolt is of another repository
 
+### Requirement: The work of all repositories has one order
+
+The rules SHALL give each open bolt and each unit in work with no bolt in one order over all repositories, by the number of the event whose yes put it in the plan (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves`). A repository's bolts SHALL keep the order of its line within the places that their yeses gave them. What starts, which merge is asked for and what the plan lists SHALL take this order.
+
+#### Scenario: The later repository of the alphabet approved first
+
+- **WHEN** a bolt of `acme/zephyr` was approved before a bolt of `acme/atlas` that was drafted earlier
+- **THEN** the start of the first is due before that of the second, and so is the ask for its merge
+
+#### Scenario: A moved bolt
+
+- **WHEN** the bolts A of one repository, B of another and C of the first were approved in that order, and a member moves C to the head of its line
+- **THEN** the order is C, B and A
+
+### Requirement: Work of one yes stands as its proposal has it
+
+Where one yes put several things in the plan, they SHALL stand by their repositories, as the approved proposals name them, a repository's bolts before its units with no bolt. What has no number, as in a standing of an older build, SHALL stand after what has one.
+
+#### Scenario: One yes over two repositories
+
+- **WHEN** one yes approves a bolt and a unit with no bolt of `acme/zephyr` and a bolt of `acme/atlas`, which its proposal names in that order
+- **THEN** the order is the bolt and the unit of `acme/zephyr`, and then the bolt of `acme/atlas`
+
 ### Requirement: A bolt that a member moved is theirs until they give it back
 
 The standing SHALL mark a bolt that a member moved, `first` or `after` another, as placed by a member, until a member moves it `to` the order of the `milestones`. That move SHALL leave the line as it is. A move with no signature is an agent's, and SHALL leave the mark as it is (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves`).

@@ -14,6 +14,7 @@ use crate::act::{
 use crate::again::{is_answered, is_told};
 use crate::elaborations;
 use crate::milestones;
+use crate::order;
 use crate::parts;
 use crate::plan::{
     on_scale, Approval, Bolt, BoltState, Owner, OwnerSource, Plan, Policy, Standing, Unit,
@@ -40,9 +41,16 @@ pub fn judge(standing: &mut Standing, act: &Act) -> Result<(), Refusal> {
 /// number, by which the rules refuse a yes that a parts set, a send back or a
 /// drop overtook (a-proposal-takes-a-yes-for-each-owners-part), a proposal
 /// that holds the waits which a unit had before a member set them, and an
-/// answer to an elaboration that an event about it overtook.
+/// answer to an elaboration that an event about it overtook. By the same
+/// number the work that a yes puts in the plan has its place in the one order
+/// of all repositories ([`Standing::in_order`]).
 pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), Refusal> {
+    let puts_in = matches!(act, Act::Answer(_) | Act::AnswerPart(_) | Act::AddUnit(_));
+    let before = puts_in.then(|| order::ids(&standing.plan));
     judge(standing, act)?;
+    if let Some(before) = before {
+        order::numbered(&mut standing.plan, &before, number);
+    }
     parts::numbered(standing, act, number);
     elaborations::numbered(standing, act, number);
     if let Act::SetWaits(set) = act {

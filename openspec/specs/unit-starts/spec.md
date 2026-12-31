@@ -104,7 +104,7 @@ A start SHALL take words that name a file or a folder of a computer by its whole
 
 ### Requirement: A signed unit starts at once and is followed
 
-Once the yes is written, on a drive with no cloud, the command SHALL say the unit's name and start the drive's run in the background, as an approval does. It SHALL then print the run's lines and end as the run ends, as `rollway run --follow` does. Where the run cannot start, the yes SHALL stand, and it SHALL say why and give `rollway run --follow`. On a drive with the cloud, whose broker starts the unit, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
+Once the yes is written, on a drive with no cloud, the command SHALL say the unit's name, print the lines of the resident's run and end as that run ends, as `rollway run --follow` does. It SHALL start no run. Where no resident answers and none can be started, or no run reads the yes in time, the yes SHALL stand, and it SHALL say so as an approval does. On a drive with the cloud, whose broker starts the unit, it SHALL say so and exit 0. With `--json` each value SHALL be one object on a line.
 
 #### Scenario: From words to the landing
 
@@ -114,17 +114,22 @@ Once the yes is written, on a drive with no cloud, the command SHALL say the uni
 #### Scenario: The person stops the following
 
 - **WHEN** the person presses Ctrl-C while the command follows the unit
-- **THEN** the unit goes on, and the command gives `rollway run --follow`
+- **THEN** the resident's run and the unit go on, and the command gives `rollway run --follow`
 
 #### Scenario: A run that does not start
 
-- **WHEN** the run's program does not start after the yes of a start is written
-- **THEN** the command exits 0, says the unit's name and why nothing started, and gives `rollway run --follow`, and the plan holds the unit queued with its signed yes
+- **WHEN** no resident answers after the yes of a start is written, and none can be started
+- **THEN** the command exits 0, says the unit's name and `Nothing started: no rollway host runs.`, and gives `Start it: rollway host`, and the plan holds the unit queued with its signed yes
 
 #### Scenario: A drive with the cloud
 
 - **WHEN** a person starts a unit on a drive that an account's `host.toml` attaches to the cloud
 - **THEN** the store holds the signed yes, Flume is asked to launch nothing, and the command says that the cloud starts the unit
+
+#### Scenario: A run that does not start while the resident runs
+
+- **WHEN** the resident runs, and no run reads the yes within 30 seconds
+- **THEN** the command exits 0, says the unit's name and that no run has said yet that it read it, and gives `rollway run --follow` after `See it:`
 
 ### Requirement: In a session with a place a start only proposes
 
@@ -139,3 +144,17 @@ Where `--place`, `FLUME_PLACE_ID` or `FLUME_PLACE` gives the session a place, `r
 
 - **WHEN** `rollway start` runs with `--place` and a place's id, in a repository that a waiting proposal covers
 - **THEN** it exits 0, no second proposal is made, the unit is a change of the waiting proposal that names the place, the answer gives that proposal's id and `rollway approve` with it, no key is asked, and Flume is asked to launch nothing
+
+### Requirement: A start by hand is refused while the drive joins a cloud
+
+While the command's drive joins a cloud, `rollway start` SHALL be refused with `This drive is joining a cloud. New work starts there.`, before the store is read and before the key is asked. Where it is not known whether the drive is joining, it SHALL be refused with why. In a session with a place it SHALL propose as at any other time, since a proposal starts nothing.
+
+#### Scenario: A person starts a unit
+
+- **WHEN** a person runs `rollway start` on a drive that is joining a cloud, and again with `--json`
+- **THEN** each exits 1 with those words, no key is asked, and the store holds no new event
+
+#### Scenario: An agent proposes a unit
+
+- **WHEN** the same command runs in a session with a place
+- **THEN** the unit is proposed and waits for a person

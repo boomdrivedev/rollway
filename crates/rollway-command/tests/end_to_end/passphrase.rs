@@ -10,14 +10,11 @@ use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use rollway_command::background::Folder;
-use rollway_command::drive::local;
 use rollway_command::sign::fingerprint;
 use rustix::pty::{grantpt, openpt, ptsname, unlockpt, OpenptFlags};
 use serde_json::json;
 use weir_sign::PublicKey;
 
-use crate::background::until;
 use crate::binary::{draft, example, printed, program, rollway, scratch, stand_in};
 use crate::members::key;
 
@@ -120,13 +117,6 @@ impl Home {
             output.stderr.extend(shown.whole());
         }
         output
-    }
-
-    /// Waits for the end of the run that the yes started, which the stand-in
-    /// `flume` refuses each ask of.
-    fn run_ends(&self) {
-        let run = Folder::of(&self.folder.path().join("state/rollway"), &local());
-        until("the run ends", || (!run.is_held()).then_some(()));
     }
 
     /// The words of each question that the program for the passphrase got.
@@ -236,9 +226,10 @@ fn a_plain_key(at: At) {
     assert!(told.contains("asks for no touch"), "{at:?}: {told}");
     assert_eq!(approved.status.code(), Some(0), "{approved:?}");
     assert_eq!(printed(&approved)["state"], "approved", "{approved:?}");
+    // This program starts no resident, and so no run.
+    assert_eq!(printed(&approved)["next"], json!(["rollway host"]));
     let asks = format!("Enter passphrase for \"{}\": ", file.display());
     assert_eq!(home.asked(), [asks]);
-    home.run_ends();
 }
 
 #[test]
@@ -277,9 +268,10 @@ fn a_security_key(at: At) {
     );
     assert_eq!(approved.status.code(), Some(0), "{approved:?}");
     assert_eq!(printed(&approved)["state"], "approved", "{approved:?}");
+    // This program starts no resident, and so no run.
+    assert_eq!(printed(&approved)["next"], json!(["rollway host"]));
     let asks = format!("Enter passphrase for \"{}\": ", file.display());
     assert_eq!(home.asked(), [&*asks, "Confirm user presence for key"]);
-    home.run_ends();
 }
 
 #[test]

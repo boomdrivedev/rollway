@@ -6,6 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
+use time::OffsetDateTime;
 
 use crate::again::{AmendedTry, Newest};
 use crate::milestones::Milestone;
@@ -73,6 +74,24 @@ pub struct Standing {
     /// and it is left out of the text of a standing that has none, as `elaborations` is.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub stands_for: BTreeMap<String, BTreeSet<String>>,
+    /// Whether new work may start in the drive, as the host knows it. A host fills it
+    /// before it asks what is due. No act sets it, and the judge does not read it,
+    /// since a start that was written stays taken. No text holds it, so one that is
+    /// read says that new work may start.
+    #[serde(skip)]
+    pub new_work: NewWork,
+}
+
+/// Whether new work may start in a drive, as the host knows it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum NewWork {
+    /// It may.
+    #[default]
+    Starts,
+    /// The drive is joining a cloud since then, and its work under way ends first.
+    Joining { since: OffsetDateTime },
+    /// Nobody knows, for this reason, so nothing new starts.
+    Unknown { why: String },
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent
@@ -261,6 +280,12 @@ pub struct Bolt {
     /// the text where it has not, as `came_back` is.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub started: bool,
+    /// The number, in the store's order, of the event that put it in the plan,
+    /// its proposal's yes, by which the bolts of all repositories have one
+    /// order ([`Standing::in_order`]). 0 and left out of the text where no
+    /// number is known, as in a standing written before the rules kept it.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub entered_event: u64,
 }
 
 /// A bolt's promotion policy: `auto` lands it once its required checks
@@ -314,6 +339,11 @@ pub struct Unit {
     /// moves the unit. Left out of the text where it is 0.
     #[serde(default, skip_serializing_if = "is_no_event")]
     pub waits_set: u64,
+    /// The number, in the store's order, of the event that put it in the plan,
+    /// as a bolt's `entered_event`: that of its proposal's yes, or of the act
+    /// that added it to an open bolt.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub entered_event: u64,
 }
 
 /// Whether `number` is that of no event.
@@ -484,6 +514,7 @@ impl Unit {
             waits: unit.waits.clone(),
             state,
             waits_set: 0,
+            entered_event: 0,
         }
     }
 

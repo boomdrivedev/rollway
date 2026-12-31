@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+The computer's service starts rollway host, and none answers now. Start it by hand: rollway host

@@ -1045,13 +1045,19 @@ pub fn with_ledger(mut sheet: Answer, told: &Told) -> Answer {
     sheet
 }
 
+/// How far in the command stands that helps with the line above it.
+const UNDER: usize = 2;
+
 /// What a member is told of the drive's ledger, each as a line that waits for
 /// them; none where the ledger was read just now, and to its end.
 pub fn ledger_page(told: &Told) -> Option<Page> {
     let lines = told.lines();
     let mut page = Page::new();
     for line in &lines {
-        page.push(Item::new(State::Waits, shown(line)));
+        page.push(Item::new(State::Waits, shown(&line.words)));
+        if let Some(command) = line.command {
+            page.push(pages::command("", command).inset(UNDER));
+        }
     }
     (!lines.is_empty()).then_some(page)
 }

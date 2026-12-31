@@ -7,9 +7,9 @@
 //! live line. JSON goes to the standard output past it, since a page would
 //! break it.
 //!
-//! In a terminal an approval goes on with the lines of the run that it
-//! started. That run is this same program, `run --follow` with the hidden
-//! `--for-yes`, in a session of its own ([`crate::background`]).
+//! In a terminal an approval goes on with the lines of the run that takes it
+//! up. The resident starts that run, as its child: this same program, `run --follow`
+//! with the hidden `--for-host` ([`crate::background`]). A command starts none.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -33,13 +33,19 @@ use crate::commands::watch::Written;
 use crate::commands::{self, plain_look, printed_on, Answer, Host, Outcome, Refused, Stdout, Vars};
 use crate::drive::{self, Taken, ROLLWAY_DRIVE};
 use crate::ledger::Ledger;
+use crate::new_work::{self, AskNewWork};
 use crate::programs::Programs;
+use crate::resident;
+use crate::resident::start::OfProcess;
 use crate::sign::SshKeygen;
+use crate::store::drive_store::Tells;
+use crate::store::reach::{Reaching, Way};
 use crate::store::{open, DriveStore};
 use crate::timber::OnHost;
 use clap::{
     ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
 };
+use rollway_rules::reach::Part;
 use rollway_rules::Policy;
 use time::UtcOffset;
 use weir_resident::store::DriveId;
@@ -196,23 +202,43 @@ enum Command {
     /// come into the plan, and ask flume to run it
     Run {
         /// The recipient of each place's ends, a terminal's session or a
-        /// role's address, else the one that flume finds, else rollway
+        /// role's address, else the one that flume finds, else rollway. With
+        /// --follow it changes nothing, since that launches nothing
         #[arg(long)]
         recipient: Option<String>,
         /// How early flume gives each place an agent, the higher number
-        /// first, else as flume orders a launch that names none
+        /// first, else as flume orders a launch that names none. With --follow
+        /// it changes nothing, since that launches nothing
         #[arg(long, allow_negative_numbers = true)]
         priority: Option<i64>,
-        /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a unit
-        /// under its title, or who holds it back and why. A program reads
-        /// --json, which gives each change as one object on a line
+        /// Show the work and make no pass: each change of a unit under its
+        /// title, or who holds it back and why, as the run that `rollway host`
+        /// started says it, until that run ends. Where none is at work, it waits
+        /// for one that is due, or says why nothing runs. A program reads --json,
+        /// which gives each change as one object on a line
         #[arg(long)]
         follow: bool,
-        /// The number of the yes that this run was started for, in the
-        /// background
+        /// The run that `rollway host` starts as its child: where another run is
+        /// at work it ends at once, and it prints nothing but why it is refused
         #[arg(long, hide = true, requires = "follow")]
-        for_yes: Option<i64>,
+        for_host: bool,
+    },
+    /// Keep running, and go on with the approved work of each drive of this
+    /// computer that no cloud leads: it alone starts the run of a drive, at
+    /// once after a yes, and once a minute where something is due and no run
+    /// is at work. The computer's service starts
+    /// it at your sign-in, and where no service does, the first command that
+    /// changes something, whose resident ends again once it is idle. A newer
+    /// command has an older one end, and a signal ends each
+    Host {
+        /// For a service that starts `rollway host` again each time it ends: this one
+        /// then takes the place of one that a command started, does not end for having
+        /// nothing to do, and no command starts another beside it
+        #[arg(long)]
+        managed: bool,
+        /// The resident that a command starts by itself, in a session of its own
+        #[arg(long, hide = true, conflicts_with = "managed")]
+        apart: bool,
     },
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
@@ -369,53 +395,111 @@ struct Dropping {
 }
 
 /// Runs the command line of this process's arguments for the program whose
-/// build is `build`, prints its answer, and gives the code to exit with.
-pub fn main(build: Build) -> ExitCode {
-    started(build, None)
+/// build is `build`, prints its answer, and gives the code to exit with. Its commands
+/// start the resident, and have an older one end, where it `keeps_a_resident`.
+pub fn main(build: Build, keeps_a_resident: bool) -> ExitCode {
+    started(Program {
+        build,
+        ledger: None,
+        keeps_a_resident,
+    })
 }
 
 /// [`main`], whose stores count each member's act by `ledger` and not by
 /// the drive's own: a test's program, which has no drive with a ledger.
-pub fn main_by_ledger(build: Build, ledger: Arc<dyn Ledger>) -> ExitCode {
-    started(build, Some(ledger))
+pub fn main_by_ledger(build: Build, keeps_a_resident: bool, ledger: Arc<dyn Ledger>) -> ExitCode {
+    started(Program {
+        build,
+        ledger: Some(ledger),
+        keeps_a_resident,
+    })
 }
 
-fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
+/// What the program hands its command line.
+#[derive(Clone)]
+struct Program {
+    build: Build,
+    /// The ledger of its stores, or none for each drive's own.
+    ledger: Option<Arc<dyn Ledger>>,
+    /// Whether its commands start the resident and have an older one end.
+    keeps_a_resident: bool,
+}
+
+impl Program {
+    /// `store`, whose first opening goes the way of a command of `part` to the resident,
+    /// which tells the person by `tells`.
+    fn reaching(&self, store: DriveStore, part: Part, tells: Option<Tells>) -> DriveStore {
+        if !self.keeps_a_resident {
+            return store;
+        }
+        let (Ok(program), Some(state)) = (std::env::current_exe(), store.state()) else {
+            return store;
+        };
+        let state = state.to_path_buf();
+        let version = version::installed(&program);
+        let way = Way::of(Reaching {
+            state: state.clone(),
+            version: version.map_or_else(String::new, |version| version.to_string()),
+            part,
+            starts: Arc::new(OfProcess { program, state }),
+            clock: Arc::new(commands::now),
+            tells,
+        });
+        store.by_way(way)
+    }
+}
+
+/// What `command` can do with a drive's plan.
+fn part_of(command: &Command) -> Part {
+    match command {
+        Command::Run { for_host: true, .. } | Command::GiveHead | Command::Host { .. } => Part::Own,
+        Command::Planning(step) => part_of_step(step),
+        command if only_reads(command) => Part::Reads,
+        _ => Part::Changes,
+    }
+}
+
+/// The same of the step `step` of a planning run.
+fn part_of_step(step: &Step) -> Part {
+    match step {
+        Step::Walk { .. } | Step::Find { .. } => Part::Reads,
+        Step::Change { .. } | Step::Propose { .. } => Part::Changes,
+    }
+}
+
+fn started(program: Program) -> ExitCode {
     // The system gives it only while the process has one thread.
     let offset = UtcOffset::current_local_offset().ok();
     let installed = std::env::current_exe()
         .ok()
         .and_then(|executable| version::installed(&executable));
-    let cli = arguments(version::line(build, installed.as_ref()));
+    let cli = arguments(version::line(program.build, installed.as_ref()));
     let follows = matches!(
         cli.command,
         Command::Run { follow: true, .. } | Command::Start { .. }
     );
     let lines = cli.json && follows;
-    let is_background = matches!(
-        cli.command,
-        Command::Run {
-            for_yes: Some(_),
-            ..
-        } | Command::GiveHead
-    );
-    if is_background {
+    let gives_head = matches!(cli.command, Command::GiveHead);
+    if gives_head || matches!(cli.command, Command::Host { apart: true, .. }) {
         background::leaves_the_terminal();
     }
+    let is_for_host = matches!(cli.command, Command::Run { for_host: true, .. });
     let terminal = terminal();
     let (named, outcome) = run(
-        build,
-        ledger,
+        &program,
         offset,
         &terminal,
         cli.drive.as_deref(),
-        cli.json,
+        cli.json || is_for_host,
         cli.command,
     );
     let printed = printed_on(&outcome, cli.json, named.as_ref());
-    if is_background {
-        // A run's last words are in the drive's file, and a head that was not
-        // taken is in the drive's folder of them.
+    if gives_head {
+        // A head that was not taken is in the drive's folder of them.
+        return ExitCode::from(printed.exit);
+    }
+    if is_for_host {
+        let _ = std::io::stderr().write_all(commands::refusal_line(&outcome).as_bytes());
         return ExitCode::from(printed.exit);
     }
     match printed.stdout {
@@ -446,10 +530,9 @@ fn arguments(line: String) -> Cli {
 /// (rollway-takes-the-named-drive-else-its-repositorys-else-the-default),
 /// refused before any store is made where there is none. It gives the drive
 /// beside the outcome where the command named it. A planning run's step takes
-/// its drive from its brief alone.
+/// its drive from its brief alone, and the resident takes none, as it keeps each.
 fn run(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    program: &Program,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     drive: Option<&str>,
@@ -457,13 +540,17 @@ fn run(
     command: Command,
 ) -> (Option<DriveId>, Outcome) {
     let command = match command {
-        Command::Planning(step) => return (None, planning(build, step)),
+        Command::Planning(step) => return (None, planning(program, step)),
+        Command::Host { managed, .. } => {
+            let ledger = program.ledger.clone();
+            return (None, resident(program.build, ledger, drive, managed));
+        }
         command => command,
     };
     match taken(drive) {
         Ok(taken) => {
             let named = taken.named().cloned();
-            let outcome = run_on(build, ledger, offset, terminal, taken, json, command);
+            let outcome = run_on(program, offset, terminal, taken, json, command);
             (named, outcome)
         }
         Err(refused) => (None, Err(refused)),
@@ -500,14 +587,14 @@ fn programs() -> Programs {
 /// Runs `command`, which is no step of a planning run, on the store of the
 /// drive that it took, `taken`.
 fn run_on(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    program: &Program,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     taken: Taken,
     json: bool,
     command: Command,
 ) -> Outcome {
+    let part = part_of(&command);
     let command = match command {
         Command::Ask {
             repository,
@@ -528,12 +615,13 @@ fn run_on(
             };
             let runtime = runtime()?;
             let drive = taken.drive.clone();
-            let mut host = host(build, ledger, offset, terminal, taken, json);
+            let mut host = host(program, part, offset, terminal, taken, json)?;
+            let new_work = host.asks_new_work();
             let refused = |repository: &str| {
                 let amended = amendments::asked_in(&host.store, &*host.run, repository);
                 runtime.block_on(amended)
             };
-            let (mut answer, planning) = ask(drive, &asked, refused)?;
+            let (mut answer, planning) = ask(drive, &asked, new_work, refused)?;
             return runtime.block_on(async {
                 commands::taken::told(&host, &mut answer, &planning).await;
                 if json || no_wait {
@@ -545,11 +633,11 @@ fn run_on(
                 commands::as_read(&host.store, outcome)
             });
         }
-        Command::GiveHead => return give_head(build, taken),
+        Command::GiveHead => return give_head(program.build, taken),
         command => command,
     };
     let runtime = runtime()?;
-    let mut host = host(build, ledger, offset, terminal, taken, json);
+    let mut host = host(program, part, offset, terminal, taken, json)?;
     let outcome = runtime.block_on(dispatch(&mut host, terminal, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
@@ -582,12 +670,20 @@ fn giving(store: DriveStore) -> DriveStore {
 }
 
 /// Tells the person at `host` once why the ledger lacks a head that covers
-/// what they signed. A program that reads the answer finds it in the JSON.
-async fn tell_not_taken(host: &Host) {
-    if let Some(words) = crate::heads::untold(&host.store).await {
-        let words = Words::new(Weight::Bold, crate::sheet::shown(&words));
-        (host.warn)(&crate::pages::one(words));
+/// what they signed. A program that reads the answer finds it in the JSON. In
+/// front of `rollway status`, `is_status`, it says nothing and counts as told,
+/// since the status says it in its own first lines.
+pub(crate) async fn tell_not_taken(host: &Host, is_status: bool) {
+    let untold = crate::heads::untold(&host.store).await;
+    let Some(line) = untold.filter(|_| !is_status) else {
+        return;
+    };
+    let words = Words::new(Weight::Bold, crate::sheet::shown(&line.words));
+    let mut page = crate::pages::one(words);
+    if let Some(command) = line.command {
+        page.push(crate::pages::command("", command));
     }
+    (host.warn)(&page);
 }
 
 /// The one screen of this process, which prints each page and holds the live
@@ -655,6 +751,7 @@ fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen 
         head,
         last,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }
@@ -677,13 +774,14 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
     })
 }
 
-/// The screen of a run in the background, which nobody sees.
+/// The screen of the resident's run, which nobody sees.
 fn unseen() -> Screen {
     Screen {
         say: Box::new(|_| ()),
         head: None,
         last: None,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }
@@ -707,18 +805,15 @@ fn tell_wait(words: &str) {
 }
 
 /// What a command reads of this host, with the store of the drive that it took,
-/// `taken`, by `ledger`
-/// where one is given. With
-/// `json` it warns a person of nothing.
+/// `taken`, for a command of `part`. With `json` it warns a person of nothing.
 fn host(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    of: &Program,
+    part: Part,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     taken: Taken,
     json: bool,
-) -> Host {
-    let drive = taken.drive.clone();
+) -> Result<Host, Refused> {
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
     let look = terminal.borrow().look();
@@ -727,22 +822,22 @@ fn host(
     } else {
         plain_look()
     };
-    let program = std::env::current_exe();
-    let store = DriveStore::of_host(taken, build.of_store());
-    let store = match ledger {
+    let store = DriveStore::of_host(taken, of.build.of_store());
+    let told: Option<Tells> = (!json).then(|| Arc::new(tell_wait) as Tells);
+    let store = of.reaching(store, part, told.clone());
+    let store = match of.ledger.clone() {
         Some(ledger) => store.by_ledger(ledger),
         None => store,
     };
-    let store = if json {
-        store
-    } else {
-        store.telling(Arc::new(tell_wait))
+    let store = match told {
+        Some(tells) => store.telling(tells),
+        None => store,
     };
     let store = giving(store);
-    let folder = store.run();
+    let wakes = store.clone();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     let timber = OnHost::beside(store.state());
-    Host {
+    Ok(Host {
         store,
         stdin: Box::new(|| {
             let mut text = String::new();
@@ -755,10 +850,10 @@ fn host(
         timber: Box::new(timber),
         run: Box::new(programs),
         offset,
-        begin: Box::new(move |yes| {
-            let unknown = |error| format!("this program's own file is unknown: {error}");
-            let program = program.as_ref().map_err(unknown)?;
-            background::begin(program, &drive, folder.as_ref()?, yes)
+        new_work: new_work::of_computer(host_folder()?),
+        wakes: Box::new(move || {
+            let store = wakes.clone();
+            Box::pin(async move { store.wakes().await })
         }),
         priority: None,
         warn: Box::new(move |page| {
@@ -768,21 +863,24 @@ fn host(
         }),
         look,
         tells,
-    }
+    })
 }
 
 /// Asks for the work that `asked` names on `drive`, through the `boom` and
 /// the `flume` on `PATH`, each through the child call of [`Programs`], where
-/// `refused` gives the amendments of a repository's units.
+/// `refused` gives the amendments of a repository's units, and `new_work` says
+/// whether new work may start.
 fn ask(
     drive: DriveId,
     asked: &Asked,
+    new_work: AskNewWork,
     refused: impl Fn(&str) -> Result<commands::ask::Amendments, String>,
 ) -> Result<(Answer, Followed), Refused> {
     let mut asking = Asking {
         drive,
         run: Box::new(programs()),
         ids: Box::new(commands::new_id),
+        new_work,
         refused: Box::new(refused),
     };
     commands::ask::ask(&mut asking, asked)
@@ -791,14 +889,19 @@ fn ask(
 /// Runs a planning run's `step` in the current folder, the place's tree,
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
-fn planning(build: Build, step: Step) -> Outcome {
+fn planning(program: &Program, step: Step) -> Outcome {
+    let part = part_of_step(&step);
+    // The run's stores live in its host, and so does what they are made by.
+    let program = program.clone();
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
         folder,
         stores: Box::new(move |drive| {
             let taken = drive::of_brief(&host_folder()?, &drive)?;
-            Ok(giving(DriveStore::of_host(taken, build.of_store())).from_source())
+            let store = DriveStore::of_host(taken, program.build.of_store());
+            let store = program.reaching(store, part, Some(Arc::new(tell_wait)));
+            Ok(giving(store).from_source())
         }),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
@@ -816,6 +919,58 @@ fn planning(build: Build, step: Step) -> Outcome {
     })
 }
 
+/// Runs the resident `rollway host` until a signal ends it. It takes no drive, so
+/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read. A service
+/// keeps one that is `managed`.
+fn resident(
+    build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
+    drive: Option<&str>,
+    managed: bool,
+) -> Outcome {
+    if drive.is_some() {
+        return Err(Refused::InvalidInput(
+            "`rollway host` keeps each drive of this computer, so it takes no --drive".to_owned(),
+        ));
+    }
+    let vars = Vars::of_process();
+    let state = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from);
+    let state = open::state_folder(state.as_deref(), vars.home.as_deref()).ok_or_else(|| {
+        Refused::Words(
+            "Rollway's state folder is unknown: neither XDG_STATE_HOME nor HOME names a folder"
+                .to_owned(),
+        )
+    })?;
+    let program = std::env::current_exe()
+        .map_err(|error| Refused::Words(format!("the program does not read: {error}")))?;
+    let configuration = host_folder()?;
+    let host = resident::Host {
+        state,
+        new_work: new_work::of_computer(configuration.clone()),
+        configuration,
+        stores: Arc::new(move |drive, halt| {
+            let store = DriveStore::of_resident(drive.clone(), build.of_store(), halt);
+            match &ledger {
+                Some(ledger) => store.by_ledger(ledger.clone()),
+                None => store,
+            }
+        }),
+        version: version::installed(&program).map(|version| version.to_string()),
+        managed,
+        build,
+        program,
+        flume: Arc::new(|| {
+            crate::flume::host_socket(|name| std::env::var_os(name).map(PathBuf::from))
+        }),
+    };
+    host.runs().map_err(Refused::Words)?;
+    Ok(Answer {
+        pages: Vec::new(),
+        json: serde_json::json!({"done": true}),
+        record: None,
+    })
+}
+
 /// The variable `name` of this process, or none where it is not set.
 fn variable(name: &str) -> Option<String> {
     std::env::var_os(name).map(|value| value.to_string_lossy().into_owned())
@@ -829,7 +984,7 @@ async fn dispatch(host: &mut Host, terminal: &Terminal, json: bool, command: Com
         host.store = host.store.clone().at_once();
     }
     if !json && std::io::stdout().is_terminal() {
-        tell_not_taken(host).await;
+        tell_not_taken(host, matches!(command, Command::Status)).await;
     }
     let outcome = dispatched(host, terminal, json, command).await;
     commands::as_read(&host.store, outcome)
@@ -840,7 +995,15 @@ async fn dispatch(host: &mut Host, terminal: &Terminal, json: bool, command: Com
 fn only_reads(command: &Command) -> bool {
     matches!(
         command,
-        Command::Proposals { .. } | Command::Show { .. } | Command::Plan { .. } | Command::Status
+        Command::Proposals { .. }
+            | Command::Show { .. }
+            | Command::Plan { .. }
+            | Command::Status
+            | Command::Run {
+                follow: true,
+                for_host: false,
+                ..
+            }
     )
 }
 
@@ -915,7 +1078,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         }
         Command::SendBack(answering) => answer(host, Given::SendBack, answering)
             .await
-            .map(Written::returned),
+            .map(|written| written.returned(host)),
         Command::Drop(Dropping {
             answering,
             unit,
@@ -931,7 +1094,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                     commands::back::drop(host, work, repository.as_deref(), key).await
                 }
             };
-            dropped.map(Written::returned)
+            dropped.map(|written| written.returned(host))
         }
         Command::Status => commands::status::status(host).await,
         Command::Retry {
@@ -948,7 +1111,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                 (None, unit) => Named::Unit(unit.as_deref().unwrap_or_default()),
             };
             let asked = commands::back::retry(host, &session, work, repository, words);
-            asked.await.map(Written::returned)
+            asked.await.map(|written| written.returned(host))
         }
         Command::Bolt(OnBolt::Policy {
             bolt,
@@ -979,26 +1142,29 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             recipient,
             priority,
             follow: true,
-            for_yes: Some(yes),
+            for_host: true,
         } => {
             host.priority = priority;
-            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await
+            commands::follow::follow_for_host(host, recipient.as_deref(), &mut unseen()).await
         }
         Command::Run {
             recipient,
             priority,
             follow: true,
-            for_yes: None,
+            for_host: false,
         } => {
             host.priority = priority;
             let mut screen = screen(terminal, host.offset, json);
-            commands::follow::follow(host, recipient.as_deref(), &mut screen).await
+            commands::watch::follow(host, recipient.as_deref(), &mut screen).await
         }
         Command::GiveHead => Err(Refused::Words(
             "a head is given by a process of its own".to_owned(),
         )),
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
+        )),
+        Command::Host { .. } => Err(Refused::Words(
+            "the resident keeps each drive, and takes none".to_owned(),
         )),
     }
 }
@@ -1036,6 +1202,111 @@ mod tests {
     /// it.
     fn started(unit: &str, seq: i64) -> Value {
         json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
+    }
+
+    /// The part of each command, whose lists name each of `Command` and of `Step`: one
+    /// that is added fails to build until it is here.
+    #[test]
+    fn each_command_has_its_part() {
+        use Part::{Changes, Own, Reads};
+        fn of(command: &Command) -> Part {
+            match command {
+                Command::Proposals { .. }
+                | Command::Show { .. }
+                | Command::Plan { .. }
+                | Command::Status => Reads,
+                Command::Propose { .. }
+                | Command::Ask { .. }
+                | Command::Start { .. }
+                | Command::Approve(_)
+                | Command::SendBack(_)
+                | Command::Drop(_)
+                | Command::Retry { .. }
+                | Command::Bolt(OnBolt::Policy { .. }) => Changes,
+                Command::Run {
+                    follow, for_host, ..
+                } => match (follow, for_host) {
+                    (_, true) => Own,
+                    (true, false) => Reads,
+                    (false, false) => Changes,
+                },
+                Command::Host { .. } | Command::GiveHead => Own,
+                Command::Planning(step) => match step {
+                    Step::Walk { .. } | Step::Find { .. } => Reads,
+                    Step::Change { .. } | Step::Propose { .. } => Changes,
+                },
+            }
+        }
+        for (line, part) in [
+            ("proposals", Reads),
+            ("show a", Reads),
+            ("plan", Reads),
+            ("status", Reads),
+            ("propose", Changes),
+            ("ask weir a-claim", Changes),
+            ("start fix weir words", Changes),
+            ("approve", Changes),
+            ("approve --bolt a", Changes),
+            ("send-back", Changes),
+            ("drop", Changes),
+            ("retry a", Changes),
+            ("bolt policy a manual", Changes),
+            ("run", Changes),
+            ("run --follow", Reads),
+            ("run --follow --for-host", Own),
+            ("host", Own),
+            ("host --managed", Own),
+            (background::GIVE_HEAD, Own),
+            ("planning walk brief", Reads),
+            ("planning find brief", Reads),
+            ("planning change brief", Changes),
+            ("planning propose brief", Changes),
+        ] {
+            let words = std::iter::once("rollway").chain(line.split(' '));
+            let cli = Cli::try_parse_from(words).unwrap_or_else(|error| panic!("{line}: {error}"));
+            assert_eq!(part_of(&cli.command), part, "{line}");
+            assert_eq!(of(&cli.command), part, "{line}");
+        }
+    }
+
+    /// `--managed` goes with `host` and with no other command.
+    #[test]
+    fn host_alone_is_managed() {
+        let parses = |arguments: &[&str]| {
+            let arguments = std::iter::once(&"rollway").chain(arguments);
+            Cli::try_parse_from(arguments).ok().map(|cli| cli.command)
+        };
+        let managed = |arguments: &[&str]| match parses(arguments) {
+            Some(Command::Host { managed, .. }) => Some(managed),
+            _ => None,
+        };
+        assert_eq!(managed(&["host", "--managed"]), Some(true));
+        assert_eq!(managed(&["host"]), Some(false));
+        assert!(parses(&["--managed", "host"]).is_none());
+        for command in ["plan", "status", "proposals", "show", "approve", "run"] {
+            assert!(parses(&[command]).is_some(), "{command}");
+            assert!(parses(&[command, "--managed"]).is_none(), "{command}");
+        }
+    }
+
+    /// What `rollway host --help` says of the service names no product.
+    #[test]
+    fn host_names_no_product_in_its_help() {
+        let mut cli = Cli::command();
+        let host = cli.find_subcommand_mut("host").unwrap();
+        let help = host.render_long_help().to_string();
+        assert!(help.contains("--managed"), "{help}");
+        for product in [
+            "launchd",
+            "launchctl",
+            "systemd",
+            "nix",
+            "brew",
+            "macos",
+            "linux",
+        ] {
+            assert!(!help.to_lowercase().contains(product), "{product}: {help}");
+        }
     }
 
     /// `rollway show <unit>`, or `rollway plan` where none is given, on the
@@ -1364,19 +1635,88 @@ mod tests {
         }
     }
 
-    /// `--for-yes` goes with `--follow` alone, and no help names it.
+    /// No command starts a run of its own for a yes, and a resident of an earlier
+    /// version starts this program by the line of its run.
     #[test]
-    fn a_run_for_yes_is_hidden() {
-        assert!(parses(&["run", "--follow", "--for-yes", "9"]));
-        assert!(!parses(&["run", "--for-yes", "9"]));
-        assert!(!parses(&["run", "--follow", "--for-yes"]));
+    fn for_yes_is_gone() {
+        assert!(!parses(&["run", "--follow", "--for-yes", "9"]));
+        let line = ["run", "--follow", "--recipient", "local", "--for-host"];
+        assert!(parses(&line));
+    }
+
+    /// `--for-host` goes with `--follow`, and no help names it.
+    #[test]
+    fn a_run_for_the_host_is_hidden() {
+        assert!(parses(&["run", "--follow", "--for-host"]));
+        assert!(parses(&[
+            "--drive",
+            "local",
+            "run",
+            "--follow",
+            "--recipient",
+            "local",
+            "--for-host"
+        ]));
+        assert!(!parses(&["run", "--for-host"]));
         let mut command = Cli::command();
         let run = command.find_subcommand_mut("run").unwrap();
         let help = run.render_long_help().to_string();
         assert!(
-            help.contains("--follow") && !help.contains("for-yes"),
+            help.contains("--follow") && !help.contains("for-host"),
             "{help}"
         );
+    }
+
+    /// The help of the resident says what it does and what starts it, and no argument
+    /// but the two of each command goes with it.
+    #[test]
+    fn host_is_a_command_that_the_computers_service_starts() {
+        assert!(parses(&["host"]));
+        assert!(parses(&["--json", "host"]));
+        assert!(!parses(&["host", "local"]));
+        let mut command = Cli::command();
+        let whole = command.render_help().to_string();
+        assert!(whole.contains("\n  host "), "{whole}");
+        let host = command.find_subcommand_mut("host").unwrap();
+        let help = flat(&host.render_long_help().to_string());
+        for part in [
+            "go on with the approved work of each drive of this computer",
+            "The computer's service starts it",
+        ] {
+            assert!(help.contains(part), "{part}: {help}");
+        }
+    }
+
+    /// A named drive is refused as input, before a folder is made or a lock taken.
+    #[test]
+    fn host_takes_no_drive() {
+        let build = Build {
+            tree: "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+            built_by: "rustc 0.0.0 for a-test",
+        };
+        let terminal = terminal();
+        let drive = Some("local");
+        let program = Program {
+            build,
+            ledger: None,
+            keeps_a_resident: true,
+        };
+        let (named, outcome) = run(
+            &program,
+            None,
+            &terminal,
+            drive,
+            false,
+            Command::Host {
+                managed: false,
+                apart: false,
+            },
+        );
+        assert!(named.is_none());
+        let Err(Refused::InvalidInput(words)) = outcome else {
+            panic!("{outcome:?}");
+        };
+        assert!(words.contains("--drive"), "{words}");
     }
 
     /// A plan whose bolt's goal is far longer than a line, printed with

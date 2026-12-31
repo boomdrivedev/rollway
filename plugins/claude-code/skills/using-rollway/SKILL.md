@@ -421,6 +421,7 @@ flume. One call is one pass:
    plan, with the id of the launch, and then asks flume for that launch by
    the id. A unit's turn comes once each unit that it waits for has merged
    into its own bolt or has landed, while its bolt has a branch.
+   What was approved first starts first, over all repositories.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 6. It asks for the merge of each bolt whose units have ended, and reads
@@ -444,40 +445,70 @@ agent, the higher number first. The number is the person's to name: without
 it a launch carries none. A run that is at work already does not take it.
 `rollway plan --json` gives the one that each unit was launched with.
 
-A member's approval starts the work. The `rollway approve` that approves a
-proposal, `rollway approve --bolt` and a person's `rollway start` start the
-drive's run in the background, which makes passes until nothing of the plan is left to run and
+An approval, a retry and a drop write their event and start no run. The
+computer's resident, `rollway host`, hears of the event at once and starts the
+drive's run, which goes on until nothing of the plan is left to run and
 each bolt is on its repository's branch. Two commands take an ask to main:
-`rollway ask` and `rollway approve`. So you need no `rollway run --follow`
-in the background after an approval. A run at work takes up a later one by itself.
+`rollway ask` and `rollway approve`. A run at work takes up a later approval by
+itself. So never start `rollway run --follow` to have work done: it only shows it.
 
 In a terminal the approval stays open as a window: it prints each change of
 a unit under the unit's title until the run ends. Ctrl-C ends the window alone, and the
 work goes on. With `--json`, or with no terminal, the approval returns once
 a run has read the approval, or after 30 seconds: `starts` counts the units that
-start now, `from_before` names those of them that were approved earlier,
-`not_begun` says why nothing started, or that no run has said yet that it read
-the approval, and `next` names the command that shows the work or starts it.
-Where no run has said yet that it read the approval, `starts` is null, since the
-work can have started all the same: look with `rollway plan`.
+start now, `from_before` names those of them that were approved earlier, and
+`next` names the command that shows the work or starts it. `not_begun` is there
+for one of two reasons:
 
-`rollway run --follow` shows the run again. Read it with `--json`, which
+- `no rollway host runs`: nothing started, `starts` is 0 and `next` is
+  `rollway host`. The approval stands. Tell the member the command, and start
+  none yourself.
+- `no run has said yet that it read the approval`: `starts` is null, since the
+  work can have started all the same. Look with `rollway plan`.
+
+`rollway run --follow` shows the drive's run, and makes no pass. Read it with `--json`, which
 gives each change as one object on a line. Its text is for a member, so in a
 terminal with color it leaves out the stages and the names. It says what needs
 a person with the command that answers it. It says of a place on hold who
 holds it, since when, until when and why, and its `command` is then `null`:
 tell the member nothing to answer, and start nothing on that place yourself.
-While a run is at work, it only watches, and `rollway run` makes no pass and
-answers `at_work: true`. With no run at work, `rollway run --follow` makes
-the passes itself: Ctrl-C ends them, and they can take hours.
+Ctrl-C ends the watching alone. Where nothing runs and work is left, it says why,
+gives the command that helps, and exits 1. `--recipient` and `--priority` change
+nothing there, and it says so. While a run is at work, `rollway run` makes no
+pass either and answers `at_work: true`.
 
-`rollway proposals` and `rollway approve` say first where approved work is
-left and nothing runs it, and since when, with `rollway run --follow` as
-what to do, and `rollway plan` says it first of what waits for the member. The JSON of the plan and the proposals gives
+With no resident, `rollway proposals` and `rollway approve` say first where
+approved work is left and nothing runs it, and since when, with `rollway host` as
+what to do, and `rollway plan` says it first of what waits for the member. The JSON of the plan, the status and the proposals gives
 `run`: whether a run is `at_work`, since when none is (`since_at`), how
 many units are `with_turn` and `started`, how many bolts are to merge
-(`merges`), and `next`. Run that command in the background then, or tell
-the member.
+(`merges`), `next`, and `resident`. Where `resident` is null and `next` is
+`rollway host`, tell the member that nothing runs the work and that this command
+starts it. Start none yourself.
+
+`rollway host` is the computer's resident. The computer's service starts it, as
+`rollway host --managed`, and where no service does, commands start it by
+themselves. A command of a newer version also replaces an older one by itself. Start
+none yourself, and end none. Where a line on standard error says to update the
+service, or to look at it, or that the service starts `rollway host` and none answers
+now, tell the member, and start none yourself, though the line gives the command.
+`No rollway host runs` on a read asks nothing of you: the next command that changes
+something starts one. The resident starts the run of each
+drive with no cloud that has work due, at once at an answer or at the end of a unit,
+and within a minute otherwise. It holds each drive's store, and your commands read
+and write through it by themselves: there is
+nothing to name or to start. The refusal `another process holds rollway_<drive>`
+means that a process other than a resident that answers kept the store for the
+whole wait, such as another command. The command then wrote nothing, so run it
+again, and end no process for it. Where the refusal says first that nobody knows
+yet whether the store took your event, look with `rollway show` before you repeat
+it. Where it stays so, tell the member.
+Where it runs, `resident` is an object, `next` is empty and no command says that
+nothing runs. Start no run then, and no `rollway host` yourself: the work goes on
+by itself, and `rollway run --follow` is for a member who wants to see it. Where the drive's run ends
+soon each time, `resident` says since when (`since_at`), why (`why`) and when the
+next try is (`next_at`), which is null where a `host.toml` that `why` names has to
+read first. Mend that cause where it is yours to mend, or tell the member.
 
 The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the
@@ -559,7 +590,7 @@ with its `amendment_id`, `launch`, `answer`, `reason` and `words`:
 - `waits`: the words name what it waits for: the unit's place, which is not
   there before flume took the launch that the unit's start names, the accept of a
   claim, an earlier amendment, or what did not read. The next pass judges it
-  again, and `rollway run --follow` makes one within about a minute.
+  again, and the resident's run makes one within about a minute.
 - `refused`: it never goes to the agent, for one reason of five. `landed` and
   `ended`: the work is over. `follows`: it does not follow the last amendment
   that the place took. `claims`: a claim of it is not in force by a member's

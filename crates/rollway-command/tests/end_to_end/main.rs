@@ -10,3 +10,4 @@ mod background;
 mod binary;
 mod members;
 mod passphrase;
+mod resident;

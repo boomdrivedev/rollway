@@ -9,7 +9,9 @@
 //! the same document. timber judges none of the entries, and neither does
 //! this module: [`crate::ledger`] does, through weir's reader. An answer that
 //! does not come, or does not read, says why and is never read as "there is
-//! none" (absent-refused-and-unreadable-are-three-answers).
+//! none" (absent-refused-and-unreadable-are-three-answers). The resident asks
+//! the socket alone and starts no program, and takes an answer that a command
+//! got and handed over ([`HandedOver`]).
 //!
 //! It also gives timber the head of Rollway's store, in the same two ways,
 //! which timber checks, signs and writes into that ledger
@@ -52,6 +54,16 @@ const VERSION: u64 = 1;
 
 /// How long the socket has for its whole answer, before the command is asked.
 const SOCKET_FOR: Duration = Duration::from_secs(5);
+
+/// How often a wait for the socket's answer looks at its caller's halt.
+const LOOKS_AT_THE_HALT: Duration = Duration::from_millis(100);
+
+/// Why timber gave no answer to a caller that starts no program.
+const NOT_ON_SOCKET: &str = "timber's process on this computer gave no answer on its socket";
+
+/// Why it gave none where its process took the connection and said nothing.
+const SILENT: &str =
+    "timber's process on this computer took the connection on its socket and gave no answer";
 
 /// How long timber has to take a head, by each way: it can wait half a minute
 /// for its ledger while another process holds it.
@@ -107,10 +119,35 @@ pub enum Answer {
     Unread(String),
 }
 
+impl Answer {
+    /// Whether timber's process took the connection of a caller that starts no
+    /// program, and said nothing.
+    pub fn is_silence(&self) -> bool {
+        matches!(self, Answer::Unread(why) if why == SILENT)
+    }
+}
+
 /// The seam through which a command asks timber.
 pub trait Ask: Send + Sync {
     /// timber's answer to `question`.
     fn ask(&self, question: Question) -> Answer;
+}
+
+/// timber as one answer that another process got from it: the answer to
+/// [`Question::Ledger`], whose entries are judged here from the first as if
+/// timber had given them here
+/// (a-tool-asks-timber-for-a-hosts-own-ledger-and-checks-each-entry-itself).
+pub struct HandedOver(pub Answer);
+
+impl Ask for HandedOver {
+    fn ask(&self, question: Question) -> Answer {
+        match question {
+            Question::Ledger => self.0.clone(),
+            Question::SigningKey => {
+                Answer::Unread("the answer that was handed over names no key that signs".to_owned())
+            }
+        }
+    }
 }
 
 /// A head of Rollway's store that timber's ledger holds.
@@ -164,27 +201,73 @@ pub struct OnHost {
     /// The socket of its serving process, or none where the folder of the
     /// tools' state is unknown.
     socket: Option<PathBuf>,
-    run: Box<dyn Run>,
+    /// What runs its command where the socket gives no answer, or none for a
+    /// caller that starts no program.
+    run: Option<Box<dyn Run>>,
+    /// Ends the wait on the socket.
+    halt: Halt,
 }
 
 impl OnHost {
     /// timber beside Rollway's state folder `state`: its socket lies in the
     /// folder that holds the state of each tool.
     pub fn beside(state: Option<&Path>) -> OnHost {
-        let tools = state.and_then(Path::parent);
+        let run = Programs::new(state.map(Path::to_path_buf));
+        OnHost::at(socket_beside(state), Box::new(run))
+    }
+
+    /// timber's process alone, asked on its socket beside the state folder
+    /// `state`: it starts no program, and its wait ends at `halt`.
+    pub fn socket_alone(state: Option<&Path>, halt: &Halt) -> OnHost {
         OnHost {
-            socket: tools.map(|tools| tools.join(SOCKET)),
-            run: Box::new(Programs::new(state.map(Path::to_path_buf))),
+            socket: socket_beside(state),
+            run: None,
+            halt: halt.clone(),
+        }
+    }
+
+    /// timber whose process serves on `socket` and whose command `run` runs.
+    fn at(socket: Option<PathBuf>, run: Box<dyn Run>) -> OnHost {
+        OnHost {
+            socket,
+            run: Some(run),
+            halt: Halt::default(),
+        }
+    }
+
+    /// What timber's process answers to the line `asked` within `within`.
+    fn on_socket(&self, asked: &Value, within: Duration) -> Result<Value, NoLine> {
+        let socket = self.socket.as_deref().ok_or(NoLine::NotThere)?;
+        on_socket(socket, asked, within, &self.halt)
+    }
+
+    /// Why the socket alone, which gave `line`, gave no answer to what a person
+    /// asks by `what`.
+    fn not_on_socket(&self, what: &str, line: &Result<Value, NoLine>) -> String {
+        if self.halt.halted() {
+            return weir_bounded::halted(what, HOST);
+        }
+        match line {
+            Err(NoLine::Silent) => SILENT.to_owned(),
+            Ok(_) | Err(NoLine::NotThere) => NOT_ON_SOCKET.to_owned(),
         }
     }
 }
 
+/// The socket of timber's process beside Rollway's state folder `state`.
+fn socket_beside(state: Option<&Path>) -> Option<PathBuf> {
+    Some(state?.parent()?.join(SOCKET))
+}
+
 impl Ask for OnHost {
     fn ask(&self, question: Question) -> Answer {
-        let socket = self.socket.as_deref();
-        socket
-            .and_then(|socket| by_socket(socket, question))
-            .unwrap_or_else(|| by_command(&*self.run, question))
+        let asked = json!({"question": question.word()});
+        let line = self.on_socket(&asked, SOCKET_FOR);
+        let answer = line.as_ref().ok().and_then(read);
+        answer.unwrap_or_else(|| match &self.run {
+            Some(run) => by_command(&**run, question),
+            None => Answer::Unread(self.not_on_socket(question.command(), &line)),
+        })
     }
 }
 
@@ -193,11 +276,12 @@ impl Give for OnHost {
     /// takes it where the socket's answer did not come.
     fn give(&self, head: &StoreHead) -> Taken {
         let asked = json!({"store_head": head});
-        let socket = self.socket.as_deref();
-        socket
-            .and_then(|socket| on_socket(socket, &asked, TAKES_FOR))
-            .and_then(|document| taken(&document))
-            .unwrap_or_else(|| given_to_command(&*self.run, head))
+        let line = self.on_socket(&asked, TAKES_FOR);
+        let answer = line.as_ref().ok().and_then(taken);
+        answer.unwrap_or_else(|| match &self.run {
+            Some(run) => given_to_command(&**run, head),
+            None => Taken::Unread(self.not_on_socket(HEAD, &line)),
+        })
     }
 }
 
@@ -214,51 +298,65 @@ fn given_to_command(run: &dyn Run, head: &StoreHead) -> Taken {
     answer.unwrap_or_else(|| Taken::Unread(no_answer(HEAD, &ended)))
 }
 
-/// A connection each of whose reads ends by one moment.
+/// A connection each of whose reads ends by one moment, or at its halt.
 struct Until {
     stream: UnixStream,
     ends: Instant,
+    halt: Halt,
 }
 
 impl Read for Until {
     fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
-        let left = self.ends.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            return Err(io::ErrorKind::TimedOut.into());
+        loop {
+            let left = self.ends.saturating_duration_since(Instant::now());
+            if left.is_zero() || self.halt.halted() {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
+            let look = left.min(LOOKS_AT_THE_HALT);
+            match self.stream.set_read_timeout(Some(look)) {
+                // macOS sets none on a connection that the other end closed. What
+                // it wrote before is still there, and no read waits for more.
+                Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
+                set => set?,
+            }
+            match self.stream.read(into) {
+                Err(error)
+                    if [io::ErrorKind::WouldBlock, io::ErrorKind::TimedOut]
+                        .contains(&error.kind()) => {}
+                read => return read,
+            }
         }
-        match self.stream.set_read_timeout(Some(left)) {
-            // macOS sets none on a connection that the other end closed. What
-            // it wrote before is still there, and no read waits for more.
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-            set => set?,
-        }
-        self.stream.read(into)
     }
 }
 
-/// The answer of the process that serves on `socket`, or none where no such
-/// answer came.
-fn by_socket(socket: &Path, question: Question) -> Option<Answer> {
-    let asked = json!({"question": question.word()});
-    read(&on_socket(socket, &asked, SOCKET_FOR)?)
+/// Why no line came from a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoLine {
+    /// Nothing listens there that speaks [`PROTOCOL`].
+    NotThere,
+    /// What listens there took the connection, and it or the halt ended it, or
+    /// its time passed, before the line came.
+    Silent,
 }
 
 /// What the process that serves on `socket` answers to the line `asked`
-/// within `within`, its greeting counted in, or none where nothing listens
-/// there, its protocol is older than [`PROTOCOL`], or it ended first.
-fn on_socket(socket: &Path, asked: &Value, within: Duration) -> Option<Value> {
+/// within `within`, its greeting counted in, or why no line came.
+fn on_socket(socket: &Path, asked: &Value, within: Duration, halt: &Halt) -> Result<Value, NoLine> {
     let started = Instant::now();
-    let stream = UnixStream::connect(socket).ok()?;
-    stream.set_write_timeout(Some(within)).ok()?;
+    let stream = UnixStream::connect(socket).map_err(|_| NoLine::NotThere)?;
+    let silent = |_: io::Error| NoLine::Silent;
+    stream.set_write_timeout(Some(within)).map_err(silent)?;
     let ends = started + within.min(SOCKET_FOR);
-    let mut lines = BufReader::new(Until { stream, ends });
-    let hello = line(&mut lines)?;
-    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < PROTOCOL {
-        return None;
+    let halt = halt.clone();
+    let mut lines = BufReader::new(Until { stream, ends, halt });
+    let hello = line(&mut lines).ok_or(NoLine::Silent)?;
+    let protocol = hello["protocol"].as_u64();
+    if hello["hello"] != TIMBER || protocol.is_none_or(|protocol| protocol < PROTOCOL) {
+        return Err(NoLine::NotThere);
     }
-    writeln!(lines.get_mut().stream, "{asked}").ok()?;
+    writeln!(lines.get_mut().stream, "{asked}").map_err(silent)?;
     lines.get_mut().ends = started + within;
-    line(&mut lines)
+    line(&mut lines).ok_or(NoLine::Silent)
 }
 
 /// The next line of `lines` as JSON; none where it did not come whole or is
@@ -423,6 +521,18 @@ fn taken(document: &Value) -> Option<Taken> {
     })
 }
 
+/// Whether `why`, timber's words on a head that it did not take, say that this
+/// computer has no key of its own in the ledger. timber gives this refusal no
+/// code, so it is known by its words, and words that are not known say no.
+pub fn has_no_own_key(why: &str) -> bool {
+    [
+        "stands for no machine of the domain",
+        "has no key to sign it",
+    ]
+    .iter()
+    .any(|phrase| why.contains(phrase))
+}
+
 /// The key that signs for the person on this computer, as timber names it.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 pub struct SigningKey {
@@ -456,6 +566,7 @@ pub fn signing_key(timber: &dyn Ask) -> Result<SigningKey, String> {
 /// timber as a test scripts it.
 #[cfg(test)]
 pub(crate) mod script {
+    use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
 
     use super::*;
@@ -519,6 +630,49 @@ pub(crate) mod script {
                 }
                 Question::SigningKey => held.1.clone(),
             }
+        }
+    }
+
+    /// timber's process on a socket of its own, which takes each connection and says
+    /// nothing.
+    pub(crate) struct Silent {
+        folder: tempfile::TempDir,
+        listener: UnixListener,
+        /// Each connection that it took, which stands as long as this.
+        taken: Vec<UnixStream>,
+    }
+
+    impl Silent {
+        pub(crate) fn new() -> Silent {
+            // A short path, which a socket needs.
+            let folder = tempfile::tempdir().unwrap();
+            let socket = folder.path().join(SOCKET);
+            std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+            let listener = UnixListener::bind(&socket).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            Silent {
+                folder,
+                listener,
+                taken: Vec::new(),
+            }
+        }
+
+        /// Rollway's state folder beside its socket.
+        pub(crate) fn state(&self) -> PathBuf {
+            self.folder.path().join("rollway")
+        }
+
+        /// Whether a call came.
+        pub(crate) fn is_called(&mut self) -> bool {
+            self.calls() > 0
+        }
+
+        /// How many calls came.
+        pub(crate) fn calls(&mut self) -> usize {
+            while let Ok((stream, _)) = self.listener.accept() {
+                self.taken.push(stream);
+            }
+            self.taken.len()
         }
     }
 }
@@ -650,10 +804,10 @@ mod tests {
             let printed = self.printed.clone();
             let Some(hello) = self.hello.clone() else {
                 let exit = self.exit.expect("a command's exit code");
-                return then(&OnHost {
-                    socket: None,
-                    run: Box::new(Says(Some((exit, printed.leak(), "")))),
-                });
+                return then(&OnHost::at(
+                    None,
+                    Box::new(Says(Some((exit, printed.leak(), "")))),
+                ));
             };
             let folder = tempfile::tempdir().unwrap();
             let socket = folder.path().join("s");
@@ -665,10 +819,7 @@ mod tests {
                 let _ = BufReader::new(&stream).read_line(&mut asked);
                 let _ = stream.write_all(printed.as_bytes());
             });
-            let answered = then(&OnHost {
-                socket: Some(socket),
-                run: Box::new(Says(None)),
-            });
+            let answered = then(&OnHost::at(Some(socket), Box::new(Says(None))));
             serves.join().unwrap();
             answered
         }
@@ -798,13 +949,84 @@ mod tests {
                 let _ = stream.write_all(answer.as_bytes());
             }
         });
-        let timber = OnHost {
-            socket: Some(socket),
-            run: Box::new(Says(Some((4, NONE, "")))),
-        };
+        let timber = OnHost::at(Some(socket), Box::new(Says(Some((4, NONE, "")))));
         let answered = timber.ask(Question::Ledger);
         serves.join().unwrap();
         answered
+    }
+
+    /// timber's process at a socket of its own beside a state folder, which
+    /// answers a connection by `answers`, and the folder that holds both.
+    fn served(answers: impl FnOnce(UnixStream) + Send + 'static) -> (tempfile::TempDir, PathBuf) {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join(SOCKET);
+        std::fs::create_dir_all(socket.parent().unwrap()).unwrap();
+        let listener = UnixListener::bind(&socket).unwrap();
+        thread::spawn(move || answers(listener.accept().unwrap().0));
+        let state = folder.path().join("rollway");
+        (folder, state)
+    }
+
+    /// Asked on its socket alone, timber answers there, and where it does not,
+    /// the answer is unread, so that nothing takes it for "there is none".
+    #[test]
+    fn socket_alone_that_answers_or_is_not_there() {
+        let (_folder, state) = served(|mut stream| {
+            writeln!(stream, r#"{{"hello":"timber","protocol":15}}"#).unwrap();
+            let mut asked = String::new();
+            BufReader::new(&stream).read_line(&mut asked).unwrap();
+            writeln!(stream, r#"{{"version":1,"answer":"ok","value":7}}"#).unwrap();
+        });
+        let timber = OnHost::socket_alone(Some(&state), &Halt::default());
+        assert_eq!(timber.ask(Question::Ledger), Answer::Given(json!(7)));
+
+        let nowhere = tempfile::tempdir().unwrap();
+        let state = nowhere.path().join("rollway");
+        for state in [Some(&*state), None] {
+            let timber = OnHost::socket_alone(state, &Halt::default());
+            let answer = timber.ask(Question::Ledger);
+            assert_eq!(answer, Answer::Unread(NOT_ON_SOCKET.to_owned()));
+            let taken = timber.give(&a_head());
+            assert_eq!(taken, Taken::Unread(NOT_ON_SOCKET.to_owned()));
+        }
+    }
+
+    /// A process that takes the connection and says nothing has 5 seconds.
+    #[test]
+    fn socket_alone_that_says_nothing() {
+        let (ends, ended) = std::sync::mpsc::channel::<()>();
+        let (_folder, state) = served(move |stream| {
+            let _ = ended.recv();
+            drop(stream);
+        });
+        let started = Instant::now();
+        let timber = OnHost::socket_alone(Some(&state), &Halt::default());
+        let answer = timber.ask(Question::Ledger);
+        assert!(answer.is_silence(), "{answer:?}");
+        assert!(started.elapsed() >= Duration::from_secs(5));
+        drop(ends);
+    }
+
+    /// The halt ends the wait for such a process, which the halt's own words
+    /// show, since the end of the 5 seconds has others.
+    #[test]
+    fn socket_alone_until_the_halt() {
+        let halt = Halt::default();
+        let (ends, ended) = std::sync::mpsc::channel::<()>();
+        let (_folder, state) = served({
+            let halt = halt.clone();
+            move |stream| {
+                // The connection stands by now, so the ask waits on it.
+                halt.halt();
+                let _ = ended.recv();
+                drop(stream);
+            }
+        });
+        let timber = OnHost::socket_alone(Some(&state), &halt);
+        let answer = timber.ask(Question::Ledger);
+        let halted = weir_bounded::halted("timber ledger entries", HOST);
+        assert_eq!(answer, Answer::Unread(halted));
+        drop(ends);
     }
 
     /// A head with one event since the last.
@@ -843,10 +1065,7 @@ mod tests {
                 let _ = writeln!(stream, r#"{{"version":1,"answer":"ok","value":{{}}}}"#);
                 asked
             });
-            let timber = OnHost {
-                socket: Some(socket),
-                run: Box::new(Says(Some((4, NONE, "")))),
-            };
+            let timber = OnHost::at(Some(socket), Box::new(Says(Some((4, NONE, "")))));
             assert_eq!(timber.give(&a_head()), expected);
             let asked = serves.join().unwrap();
             if protocol == 14 {
@@ -874,7 +1093,8 @@ mod tests {
         writeln!(timbers, "7").unwrap();
         drop(timbers);
         let ends = Instant::now() + SOCKET_FOR;
-        let mut lines = BufReader::new(Until { stream, ends });
+        let halt = Halt::default();
+        let mut lines = BufReader::new(Until { stream, ends, halt });
         assert_eq!(line(&mut lines), Some(json!(7)));
         assert_eq!(line(&mut lines), None);
     }
@@ -896,8 +1116,13 @@ mod tests {
             let _ = writeln!(stream, r#"{{"version":1,"answer":"ok","value":7}}"#);
         });
         let within = Duration::from_millis(500);
-        let answer = on_socket(&socket, &json!({"question": "ledger"}), within);
-        assert_eq!(answer, None);
+        let answer = on_socket(
+            &socket,
+            &json!({"question": "ledger"}),
+            within,
+            &Halt::default(),
+        );
+        assert_eq!(answer, Err(NoLine::Silent));
         serves.join().unwrap();
     }
 
@@ -919,10 +1144,10 @@ mod tests {
         ] {
             assert_eq!(asked(hello, answer), of_the_command, "{hello} {answer}");
         }
-        let nothing_listens = OnHost {
-            socket: Some(PathBuf::from("/nowhere/s")),
-            run: Box::new(Says(Some((4, NONE, "")))),
-        };
+        let nothing_listens = OnHost::at(
+            Some(PathBuf::from("/nowhere/s")),
+            Box::new(Says(Some((4, NONE, "")))),
+        );
         assert_eq!(nothing_listens.ask(Question::Ledger), of_the_command);
     }
 }

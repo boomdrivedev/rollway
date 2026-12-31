@@ -1,0 +1,14 @@
+---
+source: crates/rollway-command/src/commands/watch.rs
+expression: "format!(\"{text}\\n{json}\")"
+---
+ Approved.
+ See it: rollway run --follow
+
+{
+  "starts": 0,
+  "from_before": [],
+  "next": [
+    "rollway run --follow"
+  ]
+}

@@ -12,6 +12,14 @@
 //!
 //! A read counts as slow once it runs longer than the family's limit for a
 //! try, and goes on: its answer is taken at the look after it came.
+//!
+//! A stage that a restart or a sign-out cut off is asked for again here too,
+//! by the key that flume gives its question, so that one stop gives one retry
+//! (rollway-has-a-resident-rollway-host). Each ask is a task of its own, which
+//! no look waits for, and the place is read again before a second one
+//! (an-act-with-no-recorded-end-is-looked-at-before-it-is-repeated). A
+//! [`Retry`] is kept for as long as its question stands, and nowhere else: a
+//! new follow finds all that it needs in flume's answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -19,6 +27,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rollway_rules::cut_off::{is_the_persons, Asked};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use weir_bounded::{Halt, TRY_FOR};
@@ -28,7 +37,7 @@ use super::follow::{Change, Followed};
 use super::planned::Answered;
 use super::Host;
 use crate::commits;
-use crate::flume::{self, FailedChecks, Line, Place, Queued, STATUS_FOR};
+use crate::flume::{self, CutOffStage, FailedChecks, Line, Place, Queued, Unlaunched, STATUS_FOR};
 use crate::programs::Programs;
 use crate::sluice;
 
@@ -37,8 +46,9 @@ use crate::sluice;
 const GRACE: Duration = Duration::from_secs(2);
 
 /// How long a place is not asked for again after a read that flume did not
-/// answer, and how long a whole status stands of a place whose line stays the
-/// same and that can wait for a person.
+/// answer, how long a whole status stands of a place whose line stays the
+/// same and that can wait for a person, and how long after an ask for the
+/// retry of a stage ended the next one begins.
 const AGAIN: Duration = Duration::from_secs(30);
 
 /// An ask for the end of a place, under way.
@@ -114,11 +124,48 @@ impl Run for Shared {
     }
 }
 
-/// The reads of a follow's places, by the name that the follow gives each.
-/// Those under way end with it.
+/// The reads of a follow's places, by the name that the follow gives each,
+/// and the retries of their stages that a stop cut off. Those under way end
+/// with it.
 pub(super) struct Reads {
     run: Arc<dyn Run>,
     places: BTreeMap<String, Reading>,
+    retries: BTreeMap<String, Retry>,
+}
+
+/// The asks for the retry of a stage that a stop cut off, of one question.
+struct Retry {
+    question: CutOffStage,
+    /// When the first ask began.
+    since: Instant,
+    refused_in_a_row: u32,
+    /// flume's words where it refused the last ask that it answered with a
+    /// refusal.
+    refusal: Option<String>,
+    under_way: Option<Asking>,
+    rests_until: Option<Instant>,
+    /// Why flume did not start the stage, once the question is left to the
+    /// person.
+    left: Option<String>,
+}
+
+/// An ask for a retry under way, which ends once nobody waits for it.
+struct Asking {
+    halt: Halt,
+    task: JoinHandle<Result<(), Unlaunched>>,
+}
+
+impl Drop for Asking {
+    fn drop(&mut self) {
+        self.halt.halt();
+    }
+}
+
+/// A stage that a stop cut off and that the run has flume start again.
+pub(super) struct Again {
+    pub(super) question: CutOffStage,
+    /// Why flume did not start it, where the question is left to the person.
+    pub(super) left: Option<String>,
 }
 
 /// What a look at a place finds.
@@ -179,6 +226,7 @@ impl Reads {
         Reads {
             run,
             places: BTreeMap::new(),
+            retries: BTreeMap::new(),
         }
     }
 
@@ -191,10 +239,62 @@ impl Reads {
         }
     }
 
-    /// Ends each read, and forgets each place, but those of the names for
-    /// which `is` holds.
+    /// Ends each read and each ask for a retry, and forgets each place, but
+    /// those of the names for which `is` holds.
     pub(super) fn keep(&mut self, is: impl Fn(&str) -> bool) {
         self.places.retain(|name, _| is(name));
+        self.retries.retain(|name, _| is(name));
+    }
+
+    /// Takes the answer to the ask for the retry of a stage of the place
+    /// `name`, where one came, and forgets what was read of the place before
+    /// it. It waits for none.
+    pub(super) async fn hear(&mut self, name: &str) {
+        let Some(retry) = self.retries.get_mut(name) else {
+            return;
+        };
+        let has_ended = |asking: &mut Asking| asking.task.is_finished();
+        let Some(mut asking) = retry.under_way.take_if(has_ended) else {
+            return;
+        };
+        let answer = (&mut asking.task).await;
+        let broke = |error| Err(format!("the ask for the retry broke off: {error}").into());
+        retry.takes(answer.unwrap_or_else(broke));
+        self.forget(name);
+    }
+
+    /// Has flume start the stage of `unit`, named `name`, again that a stop cut
+    /// off, as `place` of `drive` was just read, and gives that stage; or none
+    /// where the place waits for nothing of the kind. It waits for no answer.
+    pub(super) fn start_again(
+        &mut self,
+        name: &str,
+        unit: &Followed,
+        drive: &str,
+        place: &Place,
+    ) -> Option<Again> {
+        let Some(question) = place.cut_off() else {
+            // flume can be at work on an ask still, whose place then shows no
+            // question, so that ask goes on to its answer.
+            let is_over = |retry: &mut Retry| retry.under_way.is_none();
+            if self.retries.get_mut(name).is_some_and(is_over) {
+                self.retries.remove(name);
+            }
+            return None;
+        };
+        let is_another = |retry: &Retry| retry.question != question;
+        if self.retries.get(name).is_none_or(is_another) {
+            let retry = Retry::of(question.clone());
+            self.retries.insert(name.to_owned(), retry);
+        }
+        let retry = self.retries.get_mut(name)?;
+        if retry.under_way.is_none() && !retry.rests() {
+            retry.under_way = Some(retry.begin(&self.run, unit, drive, place));
+        }
+        Some(Again {
+            question,
+            left: retry.left(),
+        })
     }
 
     /// Forgets the place `name`, which Rollway changed: what was read of it
@@ -253,6 +353,85 @@ impl Reads {
             }
             Err(why) => Found::Refused(why),
         }
+    }
+}
+
+impl Retry {
+    fn of(question: CutOffStage) -> Retry {
+        Retry {
+            question,
+            since: Instant::now(),
+            refused_in_a_row: 0,
+            refusal: None,
+            under_way: None,
+            rests_until: None,
+            left: None,
+        }
+    }
+
+    fn rests(&self) -> bool {
+        self.rests_until.is_some_and(|until| Instant::now() < until)
+    }
+
+    /// Begins an ask in a task of its own: flume's store gives the key of the
+    /// question, and the retry names it.
+    fn begin(&self, run: &Arc<dyn Run>, unit: &Followed, drive: &str, place: &Place) -> Asking {
+        let halt = Halt::default();
+        let (run, until, drive) = (Arc::clone(run), halt.clone(), drive.to_owned());
+        let (folder, name) = (unit.folder.clone(), unit.place.clone());
+        let id = place.store_id.clone().or_else(|| unit.id.clone());
+        let question = self.question.clone();
+        let task = tokio::task::spawn_blocking(move || {
+            let CutOffStage { stage, since, .. } = &question;
+            let refused = |words: &str| Unlaunched {
+                words: words.to_owned(),
+                is_refusal: true,
+            };
+            let id = id.ok_or_else(|| refused("flume does not say which place of its store it is"));
+            let key = flume::question(&*run, &until, &drive, &id?, stage, *since)?;
+            let key = key.ok_or_else(|| refused("flume's store holds no question of this stage"));
+            flume::retry(&*run, &until, &folder, &name, &key?)
+        });
+        #[cfg(test)]
+        let task = {
+            let late = super::follow::world::retry_late();
+            tokio::spawn(async move {
+                let answer = task.await.unwrap();
+                tokio::time::sleep(late).await;
+                answer
+            })
+        };
+        Asking { halt, task }
+    }
+
+    /// Takes the answer to an ask. One that flume gave no answer to says
+    /// nothing of the retry.
+    fn takes(&mut self, answer: Result<(), Unlaunched>) {
+        self.rests_until = Some(Instant::now() + AGAIN);
+        match answer {
+            Err(why) if why.is_refusal => {
+                self.refused_in_a_row += 1;
+                self.refusal = Some(why.words);
+            }
+            _ => self.refused_in_a_row = 0,
+        }
+    }
+
+    /// Why flume did not start the stage, once the question is left to the
+    /// person: the words of that moment from then on, so that they are said
+    /// once.
+    fn left(&mut self) -> Option<String> {
+        let asked = Asked {
+            refused_in_a_row: self.refused_in_a_row,
+            for_: self.since.elapsed(),
+        };
+        if self.left.is_none() && is_the_persons(&asked) {
+            self.left = Some(match &self.refusal {
+                Some(words) => format!("Flume did not start it again: {words}"),
+                None => "Flume gave no answer to the retry for 30 minutes".to_owned(),
+            });
+        }
+        self.left.clone()
     }
 }
 

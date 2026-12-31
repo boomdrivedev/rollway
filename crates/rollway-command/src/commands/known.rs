@@ -1,9 +1,14 @@
 //! What the drive's last run found of each place, by the lines of its file:
 //! what a place then waited for, or who held it. While flume is slow, the
 //! plan and a unit's read show that, with since when it is known, rather than
-//! that the place is at work (each-wait-names-whom-or-what-it-waits-on).
+//! that the place is at work (each-wait-names-whom-or-what-it-waits-on). A
+//! stage that a run said goes on, after a stop cut it off, is known too, so
+//! that a slow flume does not show it as one that waits for the person.
 
 use std::collections::{BTreeMap, BTreeSet};
+
+use time::format_description::well_known::Rfc3339;
+use time::OffsetDateTime;
 
 use super::follow::{Change, What};
 use crate::background::{Folder, Line, Reader};
@@ -13,6 +18,8 @@ use crate::background::{Folder, Line, Reader};
 #[derive(Debug, Default)]
 pub(super) struct Known {
     waits: BTreeMap<(String, String), Change>,
+    /// Those of which a run said last that they go on.
+    goes_on: BTreeSet<(String, String)>,
     /// Those whose merge the merge queue sent back last.
     sent_back: BTreeSet<(String, String)>,
 }
@@ -23,17 +30,24 @@ impl Known {
         Known::of(Reader::of(folder).new_lines())
     }
 
-    /// A record that the work went on, and an agent that works at it, end the
-    /// wait before them. A new commit, more tasks done and a read that failed
+    /// A record that the work went on or goes on, and an agent that works at it,
+    /// end the wait before them. A new commit, more tasks done and a read that failed
     /// do not. A merge that came back is over once the place is tested again
-    /// or ends, whoever works on it until then.
+    /// or ends, whoever works on it until then. That the work goes on is known
+    /// until the next record of the place, or until an agent works there.
     fn of(lines: Vec<Line>) -> Known {
         let mut known = BTreeMap::new();
         let mut sent_back = BTreeSet::new();
+        let mut goes_on = BTreeSet::new();
         for line in lines {
             match line {
                 Line::Record(change, _) => {
                     let name = (change.repository.clone(), change.unit.clone());
+                    if change.change == What::GoesOn {
+                        goes_on.insert(name.clone());
+                    } else {
+                        goes_on.remove(&name);
+                    }
                     match change.change {
                         What::SentBack => {
                             sent_back.insert(name.clone());
@@ -56,6 +70,7 @@ impl Known {
                         What::Started
                         | What::Stage
                         | What::Done
+                        | What::GoesOn
                         | What::MergeRequested
                         | What::MergeCanceled
                         | What::UnderTest
@@ -68,13 +83,16 @@ impl Known {
                     }
                 }
                 Line::Now(now) => {
-                    known.retain(|(_, unit), _| now.doing.iter().all(|each| each.unit != *unit));
+                    let is_idle = |unit: &str| now.doing.iter().all(|each| each.unit != unit);
+                    known.retain(|(_, unit), _| is_idle(unit));
+                    goes_on.retain(|(_, unit): &(String, String)| is_idle(unit));
                 }
                 _ => {}
             }
         }
         Known {
             waits: known,
+            goes_on,
             sent_back,
         }
     }
@@ -90,6 +108,22 @@ impl Known {
     ) -> Option<Change> {
         let last = self.waits.get(&(repository.to_owned(), unit.to_owned()))?;
         Some(as_known(last, reads))
+    }
+
+    /// Whether a run said last of `unit` of `repository` that it goes on.
+    pub(super) fn goes_on(&self, repository: &str, unit: &str) -> bool {
+        self.goes_on
+            .contains(&(repository.to_owned(), unit.to_owned()))
+    }
+
+    /// Whether a run said at `since` or later that `unit` of `repository`
+    /// waits, and nothing since that it went on. A hold is no such wait.
+    pub(super) fn waits_since(&self, repository: &str, unit: &str, since: OffsetDateTime) -> bool {
+        let last = self.waits.get(&(repository.to_owned(), unit.to_owned()));
+        let last = last.filter(|last| last.change == What::Waits);
+        let at = last.and_then(|last| last.shown.at.as_deref());
+        let at = at.and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok());
+        at.is_some_and(|at| at >= since)
     }
 
     /// Whether the merge queue sent the merge of `unit` of `repository` back,
@@ -159,8 +193,12 @@ mod tests {
             })
         };
         let waits = || record("rye", What::Waits);
+        let goes_on = || record("rye", What::GoesOn);
         for (after, is_known) in [
             (vec![], true),
+            (vec![goes_on()], false),
+            (vec![goes_on(), waits()], true),
+            (vec![goes_on(), works("rye")], false),
             (vec![record("rye", What::Wrote)], true),
             (vec![record("rye", What::NotRead)], true),
             (vec![record("oat", What::Stage), works("oat")], true),
@@ -179,6 +217,19 @@ mod tests {
                 assert_eq!(last.known_since_at.as_deref(), Some(AT));
             }
             assert_eq!(known.last("example/orchard", "rye", None), None);
+        }
+        // That it goes on is known until the next record, or an agent at work.
+        for (after, is_going_on) in [
+            (vec![], true),
+            (vec![record("oat", What::Stage), works("oat")], true),
+            (vec![waits()], false),
+            (vec![record("rye", What::Stage)], false),
+            (vec![works("rye")], false),
+        ] {
+            let lines = [waits(), goes_on()].into_iter().chain(after);
+            let known = Known::of(lines.collect());
+            assert_eq!(known.goes_on("example/bakery", "rye"), is_going_on);
+            assert!(!known.goes_on("example/orchard", "rye"));
         }
     }
 

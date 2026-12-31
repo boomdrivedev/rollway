@@ -856,6 +856,7 @@ mod tests {
             waits: Vec::new(),
             state,
             waits_set: 0,
+            entered_event: 0,
         }
     }
 

@@ -1,0 +1,5 @@
+---
+source: crates/rollway-command/src/store/reach.rs
+expression: told
+---
+No rollway host runs. The next command that changes something starts one.

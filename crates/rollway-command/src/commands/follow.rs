@@ -1,6 +1,5 @@
-//! What a person follows from the terminal: `rollway run --follow`, which
-//! makes passes until nothing of the plan is left to run, and the records
-//! that it and the wait of `rollway ask` say. Of an agent they say what it
+//! The run of a drive, which makes passes until nothing of the plan is left
+//! to run, and the records that it and the wait of `rollway ask` say. Of an agent they say what it
 //! was given at its start, each commit, how many tasks are done, and its
 //! end with its commits and its time. A fact that neither flume nor the
 //! clone gives is left out
@@ -22,13 +21,18 @@
 //! comes from flume's store, the clone and Rollway's store, so one stopped at
 //! any point and started again starts no unit twice.
 //!
-//! One follow of a drive makes passes at a time, under the drive's lock
-//! ([`crate::background`]), whoever started it: a person, the service
-//! manager, or a yes, which starts it in the background. It writes what it
-//! says to the drive's file, and a second `rollway run --follow` prints
-//! that ([`super::watch`]) and asks flume nothing.
+//! A stage that a restart of the computer or a sign-out cut off waits for no
+//! person: the follow has flume start it again ([`Reads::start_again`]) and says
+//! once that the work goes on. Only where flume keeps refusing that, or the
+//! question stands for 30 minutes, does the place wait for the person, with why.
 //!
-//! In a terminal the last line of a [`Screen`], the look's live line, counts
+//! One run of a drive makes passes at a time, under the drive's lock
+//! ([`crate::background`]). The resident `rollway host` alone starts it, as
+//! its child, by the events of the store. It writes what it says to the
+//! drive's file, and a person's `rollway run --follow` prints that
+//! ([`super::watch`]) and asks flume nothing.
+//!
+//! In a terminal the last line of a window's [`Screen`], the look's live line, counts
 //! how many agents work, how long the first of them has, and how many places
 //! wait, for the person, for an agent or for the end of a hold
 //! (each-wait-names-whom-or-what-it-waits-on). A place on hold asks nothing:
@@ -46,8 +50,11 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
+use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
-use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState, Wait};
+use rollway_rules::{
+    held_back, waits_for_approval, BoltPlace, BoltStage, Due, NewWork, Unit, UnitState, Wait,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -59,21 +66,24 @@ use super::amendments::Became;
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts, OfMerge};
 use super::idle::Idle;
-use super::places::{Endings, Found, Reads};
+use super::places::{self, Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
-use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade};
-use super::watch::{self, Beside};
+use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
+#[cfg(test)]
+use super::watch;
 use super::{
-    last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
-    FOLLOW, WAITING,
+    goes_on, is_kept, last_value, moment, next_command, refused_of, time_of_day, Answer, Host,
+    Outcome, Refused, FOLLOW, WAITING,
 };
-use crate::background::{Folder, Lines, Lock, Read, Yes};
+use crate::background::{Lines, Lock, Read, Settled};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
+use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
+use crate::new_work;
 use crate::pages;
 use crate::sheet::title_of;
 use crate::store::drive_store::Reading;
+use crate::store::through::News;
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -84,9 +94,10 @@ const LATE: Duration = Duration::from_secs(10);
 /// How long it waits after a read that flume did not answer in time.
 pub(super) const SLOW: Duration = Duration::from_secs(30);
 
-/// How long after a pass the next one is made where an amendment waits, or a unit
-/// waits for Boom: what they wait for, such as an accept in Boom or an answer of it,
-/// is in no store that a look reads.
+/// How long after a pass the next one is made where an amendment waits, a unit
+/// waits for Boom, or the drive is joining a cloud: what they wait for, such as an
+/// accept in Boom, an answer of it or the end of the join, is in no store that a look
+/// reads.
 const AGAIN: Duration = Duration::from_secs(60);
 
 /// That flume is slow while nothing waits for it.
@@ -97,12 +108,6 @@ pub(super) const SILENT: Duration = Duration::from_secs(30 * 60);
 
 /// How often the last line of a terminal is drawn, so that its mark turns.
 const TICK: Duration = Duration::from_millis(100);
-
-/// The note of the last line of a run.
-const STOPS: &str = "Ctrl-C: nothing new starts, begun work goes on";
-
-/// How often a run in the background looks whether it can begin.
-const BEGINS: Duration = Duration::from_secs(1);
 
 /// The last line of a terminal while a command waits: its words before how
 /// long that goes on, those right behind it, and a note.
@@ -154,6 +159,9 @@ pub struct Screen {
     /// The drive's file of a run's lines, which the windows that watch it
     /// print, or none where the command is no run.
     pub lines: Option<Lines>,
+    /// The news of the drive that a resident tells, or none where the command hears
+    /// none.
+    pub news: Option<News>,
     /// Ends once the person stops the waiting.
     pub stop: Pin<Box<dyn Future<Output = ()>>>,
 }
@@ -199,17 +207,53 @@ impl Screen {
         line: &dyn Fn() -> Option<Live>,
     ) -> bool {
         let end = Instant::now() + time;
+        self.stopped_by(end, end, line).await
+    }
+
+    /// The same, before the next look at the plan's work, which news brings on: it then
+    /// comes [`SOON`] after the last at the earliest. News decides nothing but when the
+    /// look is made (news-from-outside-wakes-a-tool-and-decides-nothing).
+    /// Nobody sees the screen of a run that makes looks, so it has no last line.
+    async fn stopped_before_a_look(&mut self, time: Duration) -> bool {
+        let now = Instant::now();
+        let stopped = self.stopped_by(now + time, now + time.min(SOON), &|| None);
+        let stopped = stopped.await;
+        // What comes during the look brings the next one on.
+        if let Some(news) = &mut self.news {
+            news.is_heard();
+        }
+        stopped
+    }
+
+    /// Waits until `end`, or until `soonest` once there is news.
+    async fn stopped_by(
+        &mut self,
+        mut end: Instant,
+        soonest: Instant,
+        line: &dyn Fn() -> Option<Live>,
+    ) -> bool {
         loop {
             let mut next = end;
             if let Some(last) = &mut self.last {
                 last(line().as_ref());
                 next = end.min(Instant::now() + TICK);
             }
-            if tokio::time::timeout_at(next, &mut self.stop).await.is_ok() {
-                return true;
-            }
-            if next == end {
-                return false;
+            let hears = end > soonest;
+            let comes = async {
+                match &mut self.news {
+                    Some(news) if hears => news.comes().await,
+                    _ => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = &mut self.stop => return true,
+                () = comes => end = soonest,
+                () = tokio::time::sleep_until(next) => {
+                    if next == end {
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -253,11 +297,6 @@ impl Silence {
     /// flume answered a read, and may still be slow with another.
     fn is_answered(&mut self) {
         self.answered = Instant::now();
-    }
-
-    /// How long ago it was said that flume is slow.
-    fn slow_for(&self) -> Duration {
-        self.said.map_or(Duration::ZERO, |said| said.elapsed())
     }
 
     /// Says on `screen` in `words`, once until flume is slow no more, that it
@@ -372,6 +411,9 @@ pub enum What {
     Tasks,
     /// Its agent delivered its stage.
     Done,
+    /// A restart of the computer or a sign-out cut its stage off, and the run
+    /// has flume start that again by itself.
+    GoesOn,
     /// The merge of a bolt was asked for.
     MergeRequested,
     /// The ask for the merge of a bolt was taken back.
@@ -402,6 +444,9 @@ pub enum What {
     NotGiven,
     /// flume gave no answer in time, and is asked again.
     Slow,
+    /// The resident started this run after a pause, in which nothing ran on the
+    /// drive since `since_at`.
+    WentOn,
     /// flume keeps an amendment for its agent, as `amendment` says which.
     Amended,
     AmendmentWaits,
@@ -518,6 +563,9 @@ pub struct Change {
     /// now.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub known_since_at: Option<String>,
+    /// Since when nothing ran on the drive, where a run went on after a pause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since_at: Option<String>,
     /// What its text gives besides, which is no field of its JSON.
     #[serde(default, skip_serializing, deserialize_with = "flume::or_none")]
     pub shown: Shown,
@@ -546,6 +594,7 @@ impl Change {
             asks_again_at: None,
             amendment: None,
             known_since_at: None,
+            since_at: None,
             shown: Shown::default(),
         }
     }
@@ -588,10 +637,10 @@ impl Change {
     }
 }
 
-/// The record that launches go without the priority `priority` that the
-/// person named, because of `words`.
-pub(super) fn not_given(priority: i64, words: &str) -> Change {
-    Change::of("", &format!("priority {priority}"), What::NotGiven).with_words(words)
+/// The record that launches go without `what` the person named, such as `priority 5`,
+/// because of `words`.
+pub(super) fn not_given(what: &str, words: &str) -> Change {
+    Change::of("", what, What::NotGiven).with_words(words)
 }
 
 /// What the agents of a place were given.
@@ -688,6 +737,9 @@ pub struct Told {
     doing: Option<Doing>,
     queued: Option<(String, Queued)>,
     waits: Option<Change>,
+    /// The stage that a stop cut off of which it was last said that it goes
+    /// on.
+    goes_on: Option<CutOffStage>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
     /// The launch after which it was last said that the unit or the bolt came
@@ -1304,76 +1356,80 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
     }
 }
 
-/// Follows the plan of the host's drive to its end, as the drive's one run,
-/// or watches the run that is at work.
-pub async fn follow(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -> Outcome {
+/// The record that the stage `question` of `unit`, which a stop cut off, goes
+/// on by itself.
+fn taken_up(unit: &Followed, question: &CutOffStage) -> Change {
+    let words = match question.by {
+        CutOff::ComputerStopped => "the computer was restarted while its agent worked",
+        CutOff::UserSignedOut => "you signed out while its agent worked",
+    };
+    Change {
+        stage: Some(stage_name(&question.stage).to_owned()),
+        ..unit.change(What::GoesOn).with_words(words)
+    }
+}
+
+/// `place`, whose stage a stop cut off, as a person reads it while the run has
+/// flume start that stage again: it waits for no person, and no agent works
+/// there.
+pub(super) fn as_going_on(mut place: Place) -> Place {
+    (place.waiting_on, place.agent) = (None, None);
+    place
+}
+
+/// `place`, whose stage a stop cut off, once that stage is left to the person,
+/// with `why` flume did not start it behind the words of its question.
+fn as_left(mut place: Place, why: &str) -> Place {
+    if let Some(waiting) = &mut place.waiting_on {
+        let words = waiting.words.as_deref().unwrap_or(&waiting.why);
+        waiting.words = Some(format!("{words} {why}"));
+    }
+    place
+}
+
+/// Follows the plan as the child of `rollway host`: under the drive's lock, or not
+/// at all where another run holds it, whose work this would do.
+pub async fn follow_for_host(
+    host: &mut Host,
+    recipient: Option<&str>,
+    screen: &mut Screen,
+) -> Outcome {
     has_no_cloud(host)?;
     let folder = host.store.run().map_err(Refused::Words)?;
     // Before the lock is taken, which is then in use.
     let idle = Idle::read(host).await?;
-    let lock = match folder.take().await.map_err(Refused::Words)? {
-        Some(lock) => {
-            if let Some(idle) = idle {
-                idle.tell_that_it_goes_on(host);
-            }
-            lock
-        }
-        None => match watch::beside(host, &folder, screen).await? {
-            Beside::Free(lock) => lock,
-            Beside::Watched(answer) => return Ok(answer),
-        },
+    let Some(lock) = folder.take().await.map_err(Refused::Words)? else {
+        return Ok(Answer::new(Page::new(), json!({"done": false})));
     };
-    run_under(lock, &folder, host, recipient, screen).await
-}
-
-/// Follows the plan for the yes of the number `yes`, in the background: once
-/// nothing else makes passes, or not at all where the run at work has read
-/// the yes.
-pub async fn follow_for(
-    host: &mut Host,
-    recipient: Option<&str>,
-    yes: i64,
-    screen: &mut Screen,
-) -> Outcome {
-    has_no_cloud(host)?;
-    let folder = host.store.run().map_err(Refused::Words)?;
-    let mut own: Option<Yes> = None;
-    loop {
-        // The lock before the file: with nothing at work a run begins,
-        // whatever an earlier one wrote. One with nothing to do just ends.
-        if let Some(lock) = folder.try_take().map_err(Refused::Words)? {
-            return run_under(lock, &folder, host, recipient, screen).await;
-        }
-        if own.is_none() {
-            // A store that does not read now is read at the next look.
-            let store = host.store.reading(|reading| reading.first()).await.ok();
-            own = store.map(|store| Yes { number: yes, store });
-        }
-        if own.as_ref().is_some_and(|yes| folder.is_reading(yes)) {
-            return Ok(Answer::new(
-                pages::plain("another run has read the approval, and does its work"),
-                json!({"done": false, "next": [next_command(host, FOLLOW)]}),
-            ));
-        }
-        if screen.stopped_within(BEGINS, &|| None).await {
-            return Ok(stopped(host));
+    let mut lines = Lines::kept(&folder);
+    if let Some(went_on) = idle.and_then(|idle| idle.went_on(host)) {
+        let read = StoreRead::read(host).await.map_err(Refused::Words)?;
+        // Nothing paused for a yes that no run has read.
+        if folder
+            .last_read()
+            .is_some_and(|last| last.has(&read.newest()))
+        {
+            lines.write(&went_on.line());
         }
     }
+    run_under(lock, lines, host, recipient, screen).await
 }
 
-/// Makes the drive's passes while `lock` is held, with each line in the file
-/// of `folder` too, and the last value before the lock is free.
+/// Makes the drive's passes while `lock` is held, with each line in the run's file
+/// by `lines` too, and the last value before the lock is free.
 async fn run_under(
     lock: Lock,
-    folder: &Folder,
+    lines: Lines,
     host: &mut Host,
     recipient: Option<&str>,
     screen: &mut Screen,
 ) -> Outcome {
-    screen.lines = Some(Lines::of(folder));
+    screen.lines = Some(lines);
     let outcome = passes(host, recipient, screen).await;
-    screen.keeps(&last_value(&outcome, host.store.named()));
-    screen.lines = None;
+    screen.news = None;
+    if let Some(mut lines) = screen.lines.take() {
+        lines.ends(last_value(&outcome, host.store.named()));
+    }
     drop(lock);
     outcome
 }
@@ -1414,6 +1470,21 @@ impl StoreRead {
         }
     }
 
+    /// Has the run's file say beside its last value that nothing of the plan goes on
+    /// before the store holds another event than those that the run knows, where `held`
+    /// says whether new work was held back, or flume's store another launch or end of the
+    /// plan past `flume`, the last that it read.
+    fn settles(&self, screen: &mut Screen, held: bool, flume: i64) {
+        if let Some(lines) = &mut screen.lines {
+            lines.settles(Settled {
+                count: self.count,
+                store: self.store.clone(),
+                held,
+                flume,
+            });
+        }
+    }
+
     /// Whether something else wrote to the store since, or began it anew,
     /// which the next pass then reads. A store that does not read is said
     /// once, and the next look reads it again.
@@ -1423,7 +1494,7 @@ impl StoreRead {
         screen: &mut Screen,
         told: &mut BTreeMap<String, Told>,
     ) -> bool {
-        if let Some(lines) = &screen.lines {
+        if let Some(lines) = &mut screen.lines {
             lines.is_at_work();
         }
         match StoreRead::read(host).await {
@@ -1495,7 +1566,6 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut told: BTreeMap<String, Told> = BTreeMap::new();
     let mut fixes: Vec<LiveFix> = Vec::new();
     let mut silence = Silence::new();
-    let begun = Instant::now();
     let mut has_passed = false;
     let mut has_opened = false;
     let mut has_hurried = false;
@@ -1504,6 +1574,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut idle_since = None;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
+    screen.news = host.store.news();
     'passes: loop {
         let made = match pass(host, recipient, &mut clones, &mut bolts).await {
             Ok(made) => made,
@@ -1582,7 +1653,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
         let is_unanswered = has_unanswered_launch(&made);
         let has_waiting = is_unanswered
             || amendments.any(|each| each.answer == Became::Waits)
-            || made.plan.waits_for_boom();
+            || made.plan.waits_for_boom()
+            || made.plan.new_work != NewWork::Starts;
         let passed_at = Instant::now();
         loop {
             let units = running(&made, &bolts, &mut clones, host);
@@ -1609,7 +1681,12 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 let count = looked_again.len();
                 looked_again.extend(unsettled);
                 if looked_again.len() == count {
-                    return over(host, &made, &bolts);
+                    let outcome = over(host, &made, &bolts);
+                    if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
+                        let held = made.plan.new_work != NewWork::Starts;
+                        store.settles(screen, held, cursor);
+                    }
+                    return outcome;
                 }
                 if screen.stopped_within(SOON, &|| None).await {
                     return Ok(stopped(host));
@@ -1663,19 +1740,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 lines.now(&now);
             }
             wait = next_look(wait, !looked.said.is_empty());
-            let line = || {
-                let line = if looked.is_slow {
-                    let slow = format!("{SLOW_WORK}, slow for");
-                    Some(Live::new(slow, silence.slow_for(), ""))
-                } else {
-                    now.line((host.clock)(), begun.elapsed())
-                };
-                line.map(|line| Live {
-                    note: Some(STOPS),
-                    ..line
-                })
-            };
-            if screen.stopped_within(wait, &line).await {
+            if screen.stopped_before_a_look(wait).await {
                 return Ok(stopped(host));
             }
             has_hurried = false;
@@ -1752,10 +1817,15 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
         ))
     });
     let held: String = held.collect();
+    let nothing_starts = if is_kept(host) {
+        ""
+    } else {
+        ", and nothing more of the plan starts"
+    };
     Refused::Words(format!(
-        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on.{held} Follow it again: {}",
+        "{}, so what it did since is not recorded{nothing_starts}. What runs goes on.{held} {}",
         silence(),
-        next_command(host, FOLLOW)
+        goes_on(host, "Go on with it: ")
     ))
 }
 
@@ -1763,11 +1833,16 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
 /// long for the head of their branch, with what was said last of each.
 fn headless(host: &Host, overdue: &[&Change]) -> Refused {
     let left: Vec<String> = overdue.iter().map(|change| left_of(change)).collect();
+    let until = if is_kept(host) {
+        ""
+    } else {
+        ", so nothing asks for it until the next follow"
+    };
     Refused::Words(format!(
-        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge, so nothing asks for it until the next follow:\n  {}\nFollow it again: {}",
+        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge{until}:\n  {}\n{}",
         SILENT.as_secs() / 60,
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "Go on with it: ")
     ))
 }
 
@@ -2188,7 +2263,8 @@ async fn look(
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
 /// changed. It gives the place, with whether nobody asked for its merge, or
 /// none where flume gives no place of it, or none yet. `of` is what the store
-/// holds of the merge of a bolt.
+/// holds of the merge of a bolt. A stage that a stop cut off is asked for
+/// again, and the look waits for no answer to that.
 async fn read(
     host: &Host,
     name: &str,
@@ -2198,6 +2274,7 @@ async fn read(
     reads: &mut Reads,
     looked: &mut Looked,
 ) -> Option<(Place, bool)> {
+    reads.hear(name).await;
     let place = match reads.look(name, unit).await {
         Found::Place { place, is_late } => {
             looked.is_whole &= !is_late;
@@ -2240,8 +2317,23 @@ async fn read(
             return None;
         }
     };
+    let drive = host.store.drive().as_str();
+    let again = reads.start_again(name, unit, drive, &place);
     let shown = as_told((*place).clone(), is_unasked);
+    let shown = match &again {
+        None => shown,
+        Some(places::Again {
+            left: Some(why), ..
+        }) => as_left(shown, why),
+        Some(_) => as_going_on(shown),
+    };
     looked.said.extend(changed(host, unit, told, &shown));
+    if let Some(places::Again { question, .. }) = again {
+        if told.goes_on.as_ref() != Some(&question) {
+            looked.said.push(taken_up(unit, &question));
+            told.goes_on = Some(question);
+        }
+    }
     Some((*place, is_unasked))
 }
 
@@ -2258,7 +2350,8 @@ pub(super) fn changed(host: &Host, unit: &Followed, told: &mut Told, place: &Pla
 }
 
 /// The answer once nothing of the plan runs: that nothing is left, or,
-/// refused, each unit that is and why it does not run.
+/// refused, each unit that is and why it does not run. Where only the drive's join to a
+/// cloud holds them back, no person is to do anything, and the words say that.
 fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let standing = &made.plan.standing;
     let ended = made.pass.unrecorded.iter();
@@ -2269,6 +2362,8 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
     let back = back::units(host, standing).into_iter();
     let back = back.chain(back::bolts(host, standing));
     left.splice(0..0, back.map(|(_, change)| left_of(&change)));
+    let for_the_join = wait_for_the_join(made);
+    let mut held = Vec::new();
     // A started unit whose launch flume does not have waits as a queued one
     // does, since only its launch makes a place.
     let is_unlaunched = |unit: &Unit| {
@@ -2303,6 +2398,13 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 format!("it waits for {}", waits.join(", "))
             }
         };
+        if let Some(is_itself) = for_the_join.get(&unit.id) {
+            held.push(if *is_itself {
+                unit.name.clone()
+            } else {
+                format!("{}: {why}", unit.name)
+            });
+        }
         left.push(format!("{}: {why}", unit.name));
     }
     let mut of_bolt = |change: &Change| left.push(left_of(change));
@@ -2322,11 +2424,104 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         let waits = waiting.any(|proposal| proposal.waits());
         return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
+    let now = host.now();
+    if let Some(why) = new_work::held(&made.plan.new_work, now).filter(|_| held.len() == left.len())
+    {
+        let once = match made.plan.new_work {
+            NewWork::Unknown { .. } => "that is known",
+            _ => "the join is given up",
+        };
+        return Err(Refused::Words(format!(
+            "{why}, so this waits:\n  {}\nonce {once}, {}",
+            held.join("\n  "),
+            goes_on(host, "go on with: ")
+        )));
+    }
     Err(Refused::Words(format!(
-        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, go on with: {}",
+        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, {}",
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "go on with: ")
     )))
+}
+
+/// Each unit of the pass `made` that only the drive's join to a cloud holds back, by its
+/// id: with true one that would have its turn, and with false one that waits for nothing
+/// but units that wait so.
+fn wait_for_the_join(made: &Made) -> BTreeMap<String, bool> {
+    let standing = &made.plan.standing;
+    let held = held_back(standing).into_iter();
+    let mut wait: BTreeMap<String, bool> = held.map(|unit| (unit.id.clone(), true)).collect();
+    let is_open = |unit: &Unit| {
+        let bolt = unit.bolt.as_deref();
+        let bolt = bolt.and_then(|bolt| standing.plan.bolt(bolt));
+        bolt.is_none_or(|bolt| bolt.is_open() && !bolt.came_back)
+    };
+    loop {
+        let units = standing.plan.units.iter().filter(|unit| {
+            // A wait for where work runs is left too, which no join ends.
+            let mut left = unit.waits.iter().filter(|wait| {
+                let waited = standing.plan.unit(wait.unit());
+                !wait.is_merged()
+                    || waited.is_none_or(|waited| !standing.plan.base_holds(unit, waited))
+            });
+            unit.state == UnitState::Queued
+                && !wait.contains_key(&unit.id)
+                && is_open(unit)
+                && !standing.waits_for_planning(unit)
+                && standing.not_known(unit).is_empty()
+                && unit.waits.iter().any(|each| wait.contains_key(each.unit()))
+                && left.all(|each| each.is_merged() && wait.contains_key(each.unit()))
+        });
+        let more: Vec<String> = units.map(|unit| unit.id.clone()).collect();
+        if more.is_empty() {
+            return wait;
+        }
+        wait.extend(more.into_iter().map(|id| (id, false)));
+    }
+}
+
+/// Whether each thing that the follow of the pass `made` left waits for an event of
+/// Rollway's store alone: a unit or a bolt that came back, a unit that waits for
+/// planning, one whose bolt landed without it, a manual bolt that waits for an
+/// approval, and each unit that waits for one of these. What waits for an answer of
+/// flume or of Boom, or whose end is not recorded, can go on without one. A unit that
+/// the drive's join to a cloud holds back counts as one that waits for the store, since
+/// the run's end says too that new work was held back.
+fn waits_for_the_store(made: &Made, bolts: &Bolts) -> bool {
+    let (standing, pass) = (&made.plan.standing, &made.pass);
+    let is_open = |change: &Change| {
+        matches!(
+            change.change,
+            What::NotRead | What::NotEnded | What::NotRecorded
+        )
+    };
+    let needs_an_answer = !pass.unrecorded.is_empty()
+        || !made.not_dropped.is_empty()
+        || !bolts.refused.is_empty()
+        || pass.bolts.iter().any(|(_, _, change)| is_open(change))
+        || !made.plan.due(&made.places).is_empty();
+    let units = || standing.plan.units.iter();
+    let held = held_back(standing);
+    let is_refused = |unit: &Unit| {
+        let mut refused = pass.not_started.iter();
+        !standing.waits_for_planning(unit)
+            && !held.iter().any(|each| each.id == unit.id)
+            && refused.any(|(each, why)| each.unit == unit.id && why != LANDED)
+    };
+    let can_go_on = |place: &BoltPlace| {
+        let bolt = standing.plan.bolt(&place.bolt);
+        bolt.is_some_and(|bolt| match place.stage {
+            BoltStage::BranchCreated => {
+                place.head_commit.is_none() && waits_for_approval(&standing.plan, bolt, place)
+            }
+            BoltStage::MergeRequested | BoltStage::MergeFailed => !bolt.came_back,
+            BoltStage::Merged | BoltStage::Dropped => false,
+        })
+    };
+    !needs_an_answer
+        && !made.plan.waits_for_boom()
+        && !units().any(|unit| unit.state == UnitState::Started || is_refused(unit))
+        && !made.places.iter().any(can_go_on)
 }
 
 /// What is left of the unit of `change`, with the commands that answer it.
@@ -2337,7 +2532,7 @@ fn left_of(change: &Change) -> String {
 
 /// The answer that nothing is left, with the command `next` where a proposal
 /// waits.
-fn done(next: Option<String>) -> Answer {
+pub(super) fn done(next: Option<String>) -> Answer {
     let done = "done: nothing of the plan is left to run";
     match next {
         None => Answer::new(pages::plain(done), json!({"done": true})),
@@ -2379,7 +2574,7 @@ fn stopped(host: &Host) -> Answer {
 /// A flume of the tests that goes on as its places do: it keeps its
 /// launches, and gives each place's status by the steps that a test names.
 #[cfg(test)]
-pub(super) mod world {
+pub(crate) mod world {
     use std::io;
     use std::ops::Range;
     use std::os::unix::process::ExitStatusExt as _;
@@ -2394,11 +2589,11 @@ pub(super) mod world {
     use crate::commands::support::{self, record, ROLLWAY};
 
     /// The first fix of the bolt `the-bolt`, as the bolt's status names it.
-    pub(in crate::commands) const FIX: &str = "/places/fix--the-bolt-1";
+    pub(crate) const FIX: &str = "/places/fix--the-bolt-1";
 
     /// What the next look at a place finds.
     #[derive(Clone)]
-    pub(in crate::commands) enum Step {
+    pub(crate) enum Step {
         /// The place stands so.
         Is(Value),
         /// It landed at this commit.
@@ -2413,104 +2608,137 @@ pub(super) mod world {
         Fixes(Value),
         /// flume gives no answer to this look in time.
         Slow,
+        /// The session `stage` of the place, which stood as at the look before,
+        /// was lost at the moment `since`, in seconds, because of what `by`
+        /// names, where flume names it. It stands until a retry names the key
+        /// of its question.
+        CutOff {
+            stage: &'static str,
+            since: i64,
+            by: Option<&'static str>,
+        },
         /// Before the merge of a bolt's place is asked for, flume refuses
         /// the look with these words, or gives a place that waits on
         /// nothing.
         Unasked(Option<&'static str>),
     }
 
+    /// The question of a place whose stage was lost.
+    struct Question {
+        place: String,
+        key: String,
+        stage: &'static str,
+        since: i64,
+        is_answered: bool,
+    }
+
     #[derive(Default)]
-    pub(in crate::commands) struct State {
+    pub(crate) struct State {
         /// flume's records, whose numbers go up from 1.
-        pub(in crate::commands) records: Vec<Value>,
+        pub(crate) records: Vec<Value>,
         /// The bolts' places whose merge was asked for. One that was not
         /// says so, and goes by its steps from the ask on.
-        pub(in crate::commands) asked: Vec<String>,
+        pub(crate) asked: Vec<String>,
         /// The steps that each place has left, the last of which stays.
         steps: BTreeMap<String, Vec<Step>>,
         /// The steps of the bolt `the-bolt` once it was withdrawn.
-        pub(in crate::commands) withdrawn: Vec<Step>,
+        pub(crate) withdrawn: Vec<Step>,
         /// The commit at which the bolt `the-bolt` lands before its
         /// submission is withdrawn, or none.
-        pub(in crate::commands) landed: Option<&'static str>,
+        pub(crate) landed: Option<&'static str>,
         /// The steps of a place from the next ask for its merge on, where
         /// there are any.
-        pub(in crate::commands) again: Vec<Step>,
+        pub(crate) again: Vec<Step>,
         /// Each call's words, but Boom's.
-        pub(in crate::commands) calls: Vec<Vec<String>>,
+        pub(crate) calls: Vec<Vec<String>>,
         /// The versions that Boom holds before [`support::CLAIM`], the one in
         /// force of each name first.
-        pub(in crate::commands) in_force: Vec<String>,
+        pub(crate) in_force: Vec<String>,
         /// Whether Boom does not run.
-        pub(in crate::commands) is_boom_away: bool,
+        pub(crate) is_boom_away: bool,
         /// The repository that flume gives of a launch, or none.
-        pub(in crate::commands) no_repository: bool,
+        pub(crate) no_repository: bool,
         /// Whether flume finds nobody to answer a launch.
-        pub(in crate::commands) nobody: bool,
+        pub(crate) nobody: bool,
         /// Whether flume takes no priority.
-        pub(in crate::commands) no_priority: bool,
+        pub(crate) no_priority: bool,
         /// Whether no lock records Rollway's kinds.
-        pub(in crate::commands) unlocked: bool,
+        pub(crate) unlocked: bool,
         /// A unit's kind that no lock records.
-        pub(in crate::commands) unlocked_kind: Option<&'static str>,
+        pub(crate) unlocked_kind: Option<&'static str>,
         /// A kind that flume does not know.
-        pub(in crate::commands) unknown: Option<&'static str>,
+        pub(crate) unknown: Option<&'static str>,
         /// The read of the records that flume does not answer, by its
         /// number from 1.
-        pub(in crate::commands) slow: Option<usize>,
+        pub(crate) slow: Option<usize>,
         /// The calls that are stopped at their limit: what they ask, as
         /// `status`, and which of them, by their numbers from 1.
-        pub(in crate::commands) stops: Vec<(&'static str, Range<usize>)>,
+        pub(crate) stops: Vec<(&'static str, Range<usize>)>,
         /// The calls that flume's host does not answer, as in `stops`, and the
         /// words that flume says so in.
-        pub(in crate::commands) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
+        pub(crate) unanswered: Vec<(&'static str, Range<usize>, &'static str)>,
         /// Whether flume knows `flume merge`, and so says the id of each
         /// place's launch and keeps the requests to merge the bolt `the-bolt`.
-        pub(in crate::commands) merges: bool,
+        pub(crate) merges: bool,
         /// The id of the launch of each bolt's place, by the place's name.
         ids: BTreeMap<String, String>,
         /// The requests to merge, as flume's store gives them.
-        pub(in crate::commands) requests: Vec<Value>,
+        pub(crate) requests: Vec<Value>,
         /// Why flume rejects the next request to merge, or none.
-        pub(in crate::commands) rejects: Option<&'static str>,
+        pub(crate) rejects: Option<&'static str>,
         /// Where the branch of the bolt `the-bolt` stands, where that is not
         /// its newest landing.
-        pub(in crate::commands) head: Option<&'static str>,
+        pub(crate) head: Option<&'static str>,
         /// The newest take of `main` into that branch, as its status gives
         /// it, or null.
-        pub(in crate::commands) take: Value,
+        pub(crate) take: Value,
         /// The commit at which a take of `main` lands on that branch just
         /// before the next request to merge it, or none.
-        pub(in crate::commands) moves: Option<&'static str>,
+        pub(crate) moves: Option<&'static str>,
         /// The landings that a head lacks, each as the head and the landing:
         /// any other head holds each landing.
-        pub(in crate::commands) lacks: Vec<(&'static str, &'static str)>,
+        pub(crate) lacks: Vec<(&'static str, &'static str)>,
         /// Whether flume cannot read that branch.
-        pub(in crate::commands) no_head: bool,
+        pub(crate) no_head: bool,
         /// How many asks to cancel a request flume answers with no new
         /// status, as the merge queue is not done with it.
-        pub(in crate::commands) pending: usize,
+        pub(crate) pending: usize,
         /// How long flume takes for a place's whole status, and for its one
         /// line, where it takes any time. A call with a shorter limit is
         /// stopped.
-        pub(in crate::commands) takes: Option<Duration>,
-        pub(in crate::commands) line_takes: Option<Duration>,
+        pub(crate) takes: Option<Duration>,
+        pub(crate) line_takes: Option<Duration>,
         /// The status of each place whose line was given and whose status was
         /// not since.
         lined: BTreeMap<String, Value>,
         /// The head of the branch of each place, where its status gave one.
-        pub(in crate::commands) heads: BTreeMap<String, String>,
+        pub(crate) heads: BTreeMap<String, String>,
         /// The commits of each branch in the clone, by hash and subject,
         /// the oldest first, past a base whose commit is `base`.
-        pub(in crate::commands) branch: Vec<(&'static str, &'static str)>,
+        pub(crate) branch: Vec<(&'static str, &'static str)>,
         /// The checks that sluice says failed any submission, as it gives
         /// them.
-        pub(in crate::commands) failed: Value,
+        pub(crate) failed: Value,
         /// A launch that flume takes by itself, as one whose answer never came,
         /// and the number from 1 of the read of the records that gives it first.
         comes: Option<(usize, Vec<String>)>,
         /// Why flume drops no place, or none where it does.
-        pub(in crate::commands) keeps: Option<&'static str>,
+        pub(crate) keeps: Option<&'static str>,
+        /// How each place stood when its status last came from a step.
+        stood: BTreeMap<String, Value>,
+        /// The question of each lost stage that a look found.
+        questions: Vec<Question>,
+        /// The key of each retry that flume took by the key of a question.
+        pub(in crate::commands) taken: Vec<String>,
+        /// When each such retry was asked for, taken or not.
+        pub(in crate::commands) retried: Vec<Instant>,
+        /// The words in which flume refuses the next such retries, in order.
+        pub(in crate::commands) refuses: Vec<&'static str>,
+        /// How many of the next such retries flume takes with an answer that
+        /// never comes.
+        pub(in crate::commands) unheard: usize,
+        /// How many looks still show a question whose retry flume took.
+        pub(in crate::commands) still_asks: usize,
     }
 
     /// The folder on the host of the places that `flume list` gives.
@@ -2520,11 +2748,7 @@ pub(super) mod world {
     const STOPPED: &str = "stopped at its limit";
 
     /// The commits of `branch` up to `head` and past each of `not`.
-    pub(in crate::commands) fn between(
-        branch: &[(&str, &str)],
-        not: &[&str],
-        head: &str,
-    ) -> Vec<Commit> {
+    pub(crate) fn between(branch: &[(&str, &str)], not: &[&str], head: &str) -> Vec<Commit> {
         let at = |hash: &str| branch.iter().position(|each| each.0 == hash);
         let from = not.iter().filter_map(|hash| at(hash)).max();
         let from = from.map_or(0, |at| at + 1);
@@ -2538,18 +2762,18 @@ pub(super) mod world {
     }
 
     #[derive(Clone, Default)]
-    pub(in crate::commands) struct World(pub(in crate::commands) Arc<Mutex<State>>);
+    pub(crate) struct World(pub(crate) Arc<Mutex<State>>);
 
     impl World {
         /// The place `place`, `<kind>--<name>`, goes by `steps`.
-        pub(in crate::commands) fn goes(&self, place: &str, steps: &[Step]) {
+        pub(crate) fn goes(&self, place: &str, steps: &[Step]) {
             let mut state = self.0.lock().unwrap();
             state.steps.insert(place.to_owned(), steps.to_vec());
         }
 
         /// The launch `id` of the unit `name`, which flume never answered,
         /// makes its place all the same, by the read `at` of the records.
-        pub(in crate::commands) fn makes(&self, name: &str, id: &str, at: usize) {
+        pub(crate) fn makes(&self, name: &str, id: &str, at: usize) {
             let base = "bolt/the-bolt";
             let asked = [
                 "launch", "--kind", "change", "--name", name, "--base", base, "--id", id,
@@ -2559,7 +2783,7 @@ pub(super) mod world {
         }
 
         /// The names of the launches that flume took, in order.
-        pub(in crate::commands) fn launched(&self) -> Vec<String> {
+        pub(crate) fn launched(&self) -> Vec<String> {
             let state = self.0.lock().unwrap();
             let names = state.records.iter().filter_map(|each| {
                 let launch = each.get("launch")?;
@@ -2568,8 +2792,19 @@ pub(super) mod world {
             names.collect()
         }
 
+        /// The place and the key that each `flume retry --answers` named, in
+        /// order.
+        pub(in crate::commands) fn answered(&self) -> Vec<(String, String)> {
+            let retries = self.calls("retry").into_iter();
+            let named = retries.filter_map(|call| {
+                let at = call.iter().position(|each| each == "--answers")?;
+                Some((call[1].clone(), call[at + 1].clone()))
+            });
+            named.collect()
+        }
+
         /// The calls of `flume <act>`.
-        pub(in crate::commands) fn calls(&self, act: &str) -> Vec<Vec<String>> {
+        pub(crate) fn calls(&self, act: &str) -> Vec<Vec<String>> {
             let state = self.0.lock().unwrap();
             let calls = state.calls.iter();
             calls.filter(|call| call[0] == act).cloned().collect()
@@ -2582,12 +2817,7 @@ pub(super) mod world {
     }
 
     impl State {
-        pub(in crate::commands) fn end(
-            &mut self,
-            place: &str,
-            outcome: &str,
-            commit: Option<&str>,
-        ) {
+        pub(crate) fn end(&mut self, place: &str, outcome: &str, commit: Option<&str>) {
             let number = self.records.len() + 1;
             let id = self.id_now(place);
             self.records
@@ -2610,7 +2840,7 @@ pub(super) mod world {
 
         /// `main` is taken into the bolt's branch, which then stands at
         /// `head`.
-        pub(in crate::commands) fn takes_main(&mut self, head: &'static str) {
+        pub(crate) fn takes_main(&mut self, head: &'static str) {
             self.head = Some(head);
             self.take = json!({"number": 1, "state": "landed", "commit": head});
         }
@@ -2783,6 +3013,96 @@ pub(super) mod world {
             self.requests[at].clone()
         }
 
+        /// The status of `place` while its next step is a lost stage whose
+        /// question no retry answered, or none. An answered one is over.
+        fn cut_off(&mut self, place: &str) -> Option<Value> {
+            let steps = self.steps.get_mut(place)?;
+            let Some(&Step::CutOff { stage, since, by }) = steps.first() else {
+                return None;
+            };
+            let key = format!("wait/lost/{stage}/{since}");
+            let mut questions = self.questions.iter();
+            match questions.find(|each| each.place == place && each.key == key) {
+                Some(question) if question.is_answered && self.still_asks == 0 => {
+                    steps.remove(0);
+                    return None;
+                }
+                Some(question) if question.is_answered => self.still_asks -= 1,
+                Some(_) => {}
+                None => self.questions.push(Question {
+                    place: place.to_owned(),
+                    key,
+                    stage,
+                    since,
+                    is_answered: false,
+                }),
+            }
+            let mut status = self.stood.get(place).cloned().unwrap_or(json!({}));
+            let mut stages = status["stages"].as_array().cloned().unwrap_or_default();
+            match stages.iter_mut().find(|each| each["name"] == stage) {
+                Some(lost) => lost["state"] = json!("lost"),
+                None => stages.push(json!({"name": stage, "state": "lost", "starts": 1})),
+            }
+            status["current"] = json!(stage);
+            status["stages"] = json!(stages);
+            status["store_id"] = json!(self.id_now(place));
+            status["waiting_on"] = json!({
+                "act": "retry", "stage": stage, "why": "lost", "since": since,
+                "words": "The computer restarted while the agent was at work.",
+            });
+            if let Some(by) = by {
+                status["waiting_on"]["cut_off_by"] = json!(by);
+            }
+            Some(status)
+        }
+
+        /// The places of flume's store that a question was asked of, each with
+        /// its questions.
+        fn asked_of(&self) -> Vec<Value> {
+            let mut places: BTreeMap<&str, Vec<Value>> = BTreeMap::new();
+            for (number, question) in self.questions.iter().enumerate() {
+                let asked_at = OffsetDateTime::from_unix_timestamp(question.since).unwrap();
+                let answer = question.is_answered.then(|| json!({"act": "retry"}));
+                places.entry(&question.place).or_default().push(json!({
+                    "key": question.key,
+                    "id": format!("question-{number}"),
+                    "stage": question.stage,
+                    "asked_at": moment(asked_at),
+                    "answer": answer,
+                }));
+            }
+            let places = places.into_iter();
+            let places = places.map(
+                |(place, questions)| json!({"id": self.id_now(place), "questions": questions}),
+            );
+            places.collect()
+        }
+
+        /// What flume does of the retry of `place` that names the question
+        /// `key`: it takes one.
+        fn takes_answer(&mut self, place: &str, key: &str) -> Result<Value, String> {
+            if !self.refuses.is_empty() {
+                return Err(self.refuses.remove(0).into());
+            }
+            let mut questions = self.questions.iter_mut();
+            let question = questions.find(|each| each.place == place && each.key == key);
+            let question =
+                question.ok_or_else(|| format!("the place {place} holds no question {key}"))?;
+            if question.is_answered {
+                return Err(format!(
+                    "the question {key} of the place {place} was answered and takes no more moves: \
+                     it was retried"
+                ));
+            }
+            question.is_answered = true;
+            self.taken.push(key.to_owned());
+            if self.unheard > 0 {
+                self.unheard -= 1;
+                return Err(STOPPED.into());
+            }
+            Ok(json!({"acted": {"act": "retry"}}))
+        }
+
         fn answers(&mut self, arguments: &[String]) -> Result<Value, String> {
             if self.is_stopped(&arguments[0]) {
                 return Err(STOPPED.into());
@@ -2941,6 +3261,9 @@ pub(super) mod world {
                             {"waiting_on": waits, "submission": {"read": "none"}},
                         ]}}));
                     }
+                    if let Some(status) = self.cut_off(&place) {
+                        return Ok(json!({"status": {"places": [status]}}));
+                    }
                     let steps = self.steps.entry(place.clone()).or_default();
                     let step = match steps.len() {
                         0 => Step::Is(json!({})),
@@ -2950,8 +3273,9 @@ pub(super) mod world {
                     match step {
                         Step::Is(status) => {
                             if let Some(head) = status["head"].as_str() {
-                                self.heads.insert(place, head.to_owned());
+                                self.heads.insert(place.clone(), head.to_owned());
                             }
+                            self.stood.insert(place, status.clone());
                             Ok(json!({"status": {"places": [status]}}))
                         }
                         Step::Fixes(status) => {
@@ -2969,6 +3293,7 @@ pub(super) mod world {
                         }
                         Step::Slow => Err(STOPPED.into()),
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
+                        Step::CutOff { .. } => unreachable!("its question stands"),
                         Step::Lands(_) | Step::Drops | Step::Done => {
                             let (outcome, commit) = match step {
                                 Step::Lands(commit) => ("landed", Some(commit)),
@@ -2983,6 +3308,9 @@ pub(super) mod world {
                     }
                 }
                 "retry" => {
+                    if let Some(key) = after("--answers") {
+                        return self.takes_answer(&arguments[1], &key);
+                    }
                     self.submits(&arguments[1]);
                     Ok(json!({"acted": {}}))
                 }
@@ -2990,6 +3318,9 @@ pub(super) mod world {
                     let mut store = json!({"store": "flume_local", "drive": "local"});
                     if self.merges {
                         store["merge_requests"] = json!(self.requests);
+                    }
+                    if !self.questions.is_empty() {
+                        store["places"] = json!(self.asked_of());
                     }
                     Ok(json!({"stores": [store], "closed": []}))
                 }
@@ -3037,16 +3368,29 @@ pub(super) mod world {
     thread_local! {
         /// How long after its call the answer to a read of a place comes.
         static LATE: std::cell::Cell<Duration> = const { std::cell::Cell::new(Duration::ZERO) };
+        /// The same of the retry of a lost stage.
+        static RETRY_LATE: std::cell::Cell<Duration> =
+            const { std::cell::Cell::new(Duration::ZERO) };
     }
 
     /// Each read of a place on this thread's clock answers `late` after its
     /// call from now on.
-    pub(in crate::commands) fn answers_after(late: Duration) {
+    pub(crate) fn answers_after(late: Duration) {
         LATE.set(late);
     }
 
-    pub(in crate::commands) fn late() -> Duration {
+    pub(crate) fn late() -> Duration {
         LATE.get()
+    }
+
+    /// Each retry of a lost stage on this thread's clock answers `late` after
+    /// flume took it from now on.
+    pub(in crate::commands) fn retries_after(late: Duration) {
+        RETRY_LATE.set(late);
+    }
+
+    pub(in crate::commands) fn retry_late() -> Duration {
+        RETRY_LATE.get()
     }
 
     /// The id of the place named `place` in flume's store.
@@ -3133,6 +3477,9 @@ pub(super) mod world {
                 },
                 other => panic!("{other} was asked"),
             };
+            if arguments.iter().any(|each| each == "--answers") {
+                state.retried.push(Instant::now());
+            }
             state.calls.push(arguments);
             let is_stopped = answer.as_ref().is_err_and(|why| why == STOPPED);
             let (code, answer) = answer.map_or_else(refused, |answer| (0, answer));
@@ -3151,7 +3498,7 @@ pub(super) mod world {
     /// its start's number and the head at its end, the last of which is the
     /// current one, of `program`; and whose branch, cut from `main`, is at
     /// `head`.
-    pub(in crate::commands) fn at(
+    pub(crate) fn at(
         stages: &[(&str, &str, u32, Option<&str>)],
         program: &str,
         head: &str,
@@ -3169,7 +3516,7 @@ pub(super) mod world {
     }
 
     /// A place whose stage `code` works in its start number `starts`.
-    pub(in crate::commands) fn works(starts: u32) -> Step {
+    pub(crate) fn works(starts: u32) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "begun", "starts": starts}],
@@ -3180,7 +3527,7 @@ pub(super) mod world {
 
     /// The host of a test over a flume that `merges`, whose plan has the bolt
     /// `the-bolt` with `first` landed and its merge under test.
-    pub(in crate::commands) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
+    pub(crate) async fn under_test(kit: &kit::Kit, merges: bool) -> (Host, World) {
         let mut host = support::host(kit, "");
         let world = World::default();
         world.0.lock().unwrap().merges = merges;
@@ -3200,7 +3547,7 @@ pub(super) mod world {
 
     /// The status of the bolt `the-bolt` once its first submission was
     /// withdrawn.
-    pub(in crate::commands) fn withdrawn() -> Step {
+    pub(crate) fn withdrawn() -> Step {
         Step::Is(json!({
             "submission": {
                 "read": {"found": {"submission": {"id": "1", "state": "withdrawn"}}},
@@ -3211,7 +3558,7 @@ pub(super) mod world {
     }
 
     /// A place whose submission `id` stands at `state`.
-    pub(in crate::commands) fn queued(id: &str, state: Value) -> Step {
+    pub(crate) fn queued(id: &str, state: Value) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{"name": "code", "state": "delivered", "starts": 1}],
@@ -3219,9 +3566,23 @@ pub(super) mod world {
         }))
     }
 
+    /// Makes the passes of a run of `host` to the end of its plan, as the resident's run
+    /// does once it holds the lock, with no line kept back.
+    pub(crate) async fn follows(
+        host: &mut Host,
+        recipient: Option<&str>,
+        screen: &mut Screen,
+    ) -> Outcome {
+        has_no_cloud(host)?;
+        let folder = host.store.run().unwrap();
+        let lock = folder.take().await.unwrap();
+        let lock = lock.expect("nothing else makes passes");
+        run_under(lock, Lines::of(&folder), host, recipient, screen).await
+    }
+
     /// A screen that keeps what it is told, and that a person stops once
     /// `stop` ends.
-    pub(in crate::commands) fn screen(
+    pub(crate) fn screen(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Answer>>>) {
         let told: Arc<Mutex<Vec<Answer>>> = Arc::default();
@@ -3231,19 +3592,20 @@ pub(super) mod world {
             head: None,
             last: None,
             lines: None,
+            news: None,
             stop: Box::pin(stop),
         };
         (screen, told)
     }
 
     /// The moment at which the tests' looks begin.
-    pub(in crate::commands) fn support_now() -> OffsetDateTime {
+    pub(crate) fn support_now() -> OffsetDateTime {
         OffsetDateTime::parse(support::NOW, &time::format_description::well_known::Rfc3339).unwrap()
     }
 
     /// `line` in words, with its time as whole seconds and its note after a
     /// bar.
-    pub(in crate::commands) fn words_of(line: &Live) -> String {
+    pub(crate) fn words_of(line: &Live) -> String {
         let note = line.note.map(|note| format!(" | {note}"));
         format!(
             "{} {}s{}{}",
@@ -3256,7 +3618,7 @@ pub(super) mod world {
 
     /// A screen that keeps each record and each last line that it is given,
     /// none where a line is taken away, and a line drawn again as one.
-    pub(in crate::commands) fn terminal(
+    pub(crate) fn terminal(
         stop: impl Future<Output = ()> + 'static,
     ) -> (Screen, Arc<Mutex<Vec<Option<String>>>>) {
         let shown: Arc<Mutex<Vec<Option<String>>>> = Arc::default();
@@ -3271,6 +3633,7 @@ pub(super) mod world {
                 }
             })),
             lines: None,
+            news: None,
             stop: Box::pin(stop),
         };
         (screen, shown)
@@ -3278,12 +3641,12 @@ pub(super) mod world {
 
     /// Takes the stores of `kit` away, as a person does who begins a drive's
     /// data anew. The folder of its run stays.
-    pub(in crate::commands) fn begins_anew(kit: &weir_resident::kit::Kit) {
+    pub(crate) fn begins_anew(kit: &weir_resident::kit::Kit) {
         std::fs::remove_dir_all(kit.data().join("stores")).unwrap();
     }
 
     /// Moves the clock of `host` with the kit's.
-    pub(in crate::commands) fn ticks(host: &mut Host) {
+    pub(crate) fn ticks(host: &mut Host) {
         let start = Instant::now();
         host.clock = Box::new(move || support_now() + start.elapsed());
     }
@@ -3292,14 +3655,14 @@ pub(super) mod world {
 #[cfg(test)]
 mod tests {
     use std::future::pending;
+    use std::sync::{Arc, Mutex};
 
-    use rollway_rules::act::WorkType;
-    use rollway_rules::launch_id;
+    use rollway_rules::NewWork;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
-        answers_after, at, begins_anew, between, queued, screen, support_now, terminal, ticks,
-        under_test, withdrawn, words_of, works, Step, World, FIX,
+        answers_after, at, begins_anew, between, follows, queued, retries_after, screen,
+        support_now, terminal, ticks, under_test, withdrawn, words_of, works, Step, World, FIX,
     };
     use super::*;
     use crate::background::{Line, Reader};
@@ -3348,7 +3711,7 @@ mod tests {
         let (mut screen, told) = screen(pending());
         // One that never ends fails at once, on the kit's own clock.
         let day = Duration::from_secs(86_400);
-        let follow = follow(host, None, &mut screen);
+        let follow = follows(host, None, &mut screen);
         let outcome = tokio::time::timeout(day, follow).await.unwrap();
         let told = told.lock().unwrap();
         (records(&told), outcome)
@@ -3516,8 +3879,7 @@ mod tests {
         });
     }
 
-    /// Stopped after its launch and started again, which says since when
-    /// nothing ran: one launch.
+    /// Stopped after its launch and started again: one launch.
     #[test]
     fn stopped_and_started_again() {
         kit::run(Setup::default(), |kit| async move {
@@ -3525,20 +3887,13 @@ mod tests {
             approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, _) = screen(async {});
-            let answer = follow(&mut host, None, &mut screen).await.unwrap();
+            let answer = follows(&mut host, None, &mut screen).await.unwrap();
             assert!(
                 answer.text().contains(&flat("rollway run --follow")),
                 "{}",
                 answer.text()
             );
-            support::last_ran(&host, "2026-12-11T08:51:00Z");
-            let warned = support::warned(&mut host);
             let (said, outcome) = followed(&mut host).await;
-            assert_eq!(
-                warned.take(),
-                "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
-                 This goes on with it.\n"
-            );
             assert!(
                 said.ends_with("landed    tidy  on main, aaaaaaa\n"),
                 "{said}"
@@ -3579,11 +3934,444 @@ mod tests {
         });
     }
 
+    /// The session of the stage that a restart cuts off, and the moment.
+    const CUT: &str = "main.apply#1/1";
+    const CUT_AT: i64 = 1_798_648_953;
+
+    /// The key of the question of that stage, lost at `since`, as flume makes it.
+    fn key(since: i64) -> String {
+        format!("wait/lost/main.apply#1/1/{since}")
+    }
+
+    /// That stage works in its start number `starts`, on a branch at `head`.
+    fn applies(starts: u32, head: &str) -> Step {
+        Step::Is(at(&[(CUT, "begun", starts, None)], "claude", head))
+    }
+
+    /// A restart of the computer cut that stage off at `since`.
+    fn restarted(since: i64) -> Step {
+        let by = Some("computer_stopped");
+        Step::CutOff {
+            stage: CUT,
+            since,
+            by,
+        }
+    }
+
+    /// `line` as often as `said` holds it.
+    fn count_of(said: &str, line: &str) -> usize {
+        said.lines().filter(|each| each.starts_with(line)).count()
+    }
+
+    /// A stage that a restart cut off before its first commit, and one that a
+    /// sign-out cut off after it: flume is asked once for the retry of each, by
+    /// the key of its question, and the person for nothing.
+    #[test]
+    fn a_stage_that_a_restart_cut_off() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let units = [no_bolt(&id(0xc1), "first"), no_bolt(&id(0xc2), "second")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let before = support::logged(&kit).await.len();
+            world.0.lock().unwrap().branch = vec![(C, "feat: the dough")];
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--first", &steps);
+            let signed_out = Step::CutOff {
+                stage: CUT,
+                since: CUT_AT + 1,
+                by: Some("user_signed_out"),
+            };
+            let steps = [applies(1, C), signed_out, applies(2, C), Step::Lands(B)];
+            world.goes("chore--second", &steps);
+
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follows(&mut host, None, &mut screen).await;
+            let asked = world.answered();
+            let of = |place: &str, since: i64| (place.to_owned(), key(since));
+            assert_eq!(
+                asked,
+                [of("chore--first", CUT_AT), of("chore--second", CUT_AT + 1)],
+                "the retries that were asked for"
+            );
+            assert_eq!(
+                records(&told.lock().unwrap()),
+                "started   first  from main\n\
+                 started   second  from main\n\
+                 apply     first  a Claude writes, with your words\n\
+                 apply     second  a Claude writes, with your words\n\
+                 apply     second  wrote: feat: the dough\n\
+                 goes on   first  the computer was restarted while its agent worked\n\
+                 goes on   second  you signed out while its agent worked\n\
+                 apply     first  a Claude goes on\n\
+                 apply     second  a Claude goes on\n\
+                 landed    first  on main, aaaaaaa\n\
+                 landed    second  on main, bbbbbbb\n"
+            );
+            done(outcome);
+            let logged = support::logged(&kit).await.split_off(before);
+            assert_eq!(
+                logged,
+                [
+                    "v1.WorkAttemptStarted",
+                    "v1.WorkAttemptStarted",
+                    "v1.UnitMerged",
+                    "v1.UnitMerged"
+                ]
+            );
+        });
+    }
+
+    /// flume took a retry and no run read its answer: the follow ended before
+    /// it came, or it never came and flume still shows the question for a
+    /// while. Asked again by the same key, flume starts nothing twice.
+    #[test]
+    fn a_retry_whose_answer_no_run_read() {
+        for is_stopped in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                if is_stopped {
+                    retries_after(Duration::from_secs(240));
+                    let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+                    follows(&mut host, None, &mut screen).await.unwrap();
+                    retries_after(Duration::ZERO);
+                } else {
+                    let mut state = world.0.lock().unwrap();
+                    (state.unheard, state.still_asks) = (1, 8);
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follows(&mut host, None, &mut screen).await;
+                let asked = world.answered();
+                let taken = world.0.lock().unwrap().taken.clone();
+                assert_eq!(taken, [key(CUT_AT)], "the retries that were asked for");
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                assert_eq!(asked.len(), if is_stopped { 1 } else { 2 }, "{asked:?}");
+                let said = records(&told.lock().unwrap());
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                    "{said}"
+                );
+                done(outcome);
+            });
+        }
+    }
+
+    /// A second restart asks a question of its own, however soon it comes, and
+    /// that gets a retry of its own.
+    #[test]
+    fn two_restarts_within_ten_minutes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                restarted(CUT_AT + 600),
+                applies(3, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--tidy", &steps);
+            let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+            let outcome = follows(&mut host, None, &mut screen).await;
+            let asked = world.answered().into_iter().map(|(_, key)| key);
+            let asked: Vec<String> = asked.collect();
+            assert_eq!(
+                asked,
+                [key(CUT_AT), key(CUT_AT + 600)],
+                "the retries that were asked for"
+            );
+            let said = records(&told.lock().unwrap());
+            assert_eq!(count_of(&said, "goes on   tidy"), 2, "{said}");
+            assert_eq!(count_of(&said, "waits"), 0, "{said}");
+            assert!(
+                said.ends_with("landed    tidy  on main, aaaaaaa\n"),
+                "{said}"
+            );
+            done(outcome);
+        });
+    }
+
+    /// What no restart cut off gets no retry from Rollway, and neither does what
+    /// somebody holds: an agent that asks, one that was lost for no reason that
+    /// flume names or for one that Rollway does not know. A single pass asks for
+    /// no retry of any.
+    #[test]
+    fn what_no_restart_cut_off() {
+        let lost = |by: Option<&'static str>| Step::CutOff {
+            stage: CUT,
+            since: CUT_AT,
+            by,
+        };
+        let asks = json!({
+            "current": CUT,
+            "stages": [{"name": CUT, "state": "stopped", "starts": 1}],
+            "waiting_on": {
+                "act": "retry", "stage": CUT, "why": "answer", "words": "Which color?",
+                "since": CUT_AT,
+            },
+        });
+        let mut held = at(&[(CUT, "begun", 1, None)], "claude", "base");
+        held["holds"] = json!([{
+            "on": "waiting", "by": "example/planner", "words": "Not before Monday.",
+        }]);
+        let retry = "flume retry chore--tidy --stage main.apply#1/1";
+        let clone = "--repository /clones/rollway";
+        let is_lost = format!(
+            "waits     tidy  The computer restarted while the agent was at work.: {retry} {clone}\n"
+        );
+        let cases = [
+            (
+                applies(1, "base"),
+                Step::Is(asks),
+                format!(
+                    "waits     tidy  asks you: \"Which color?\": \
+                     {retry} --words \"<your answer>\" {clone}\n"
+                ),
+            ),
+            (applies(1, "base"), lost(None), is_lost.clone()),
+            (applies(1, "base"), lost(Some("power_lost")), is_lost),
+            (
+                Step::Is(held),
+                restarted(CUT_AT),
+                "held      tidy  by example/planner, until it is started again: Not before Monday. \
+                 before the hold: The computer restarted while the agent was at work.\n"
+                    .to_owned(),
+            ),
+        ];
+        for (before, stops, line) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                world.goes("chore--tidy", &[before, stops]);
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(120)));
+                follows(&mut host, None, &mut screen).await.unwrap();
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    said,
+                    format!(
+                        "started   tidy  from main\n\
+                         apply     tidy  a Claude writes, with your words\n{line}"
+                    )
+                );
+                assert_eq!(world.answered(), [], "{line}");
+            });
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[restarted(CUT_AT)]);
+            for _ in 0..3 {
+                run::run(&mut host, None).await.unwrap();
+                let place = flume::status(&world, "/clones/rollway".as_ref(), "chore--tidy");
+                assert!(place.unwrap().unwrap().waiting_on.is_some());
+            }
+            assert_eq!(world.answered(), []);
+        });
+    }
+
+    /// A restart that cuts off a stage in the place of a bolt whose merge was
+    /// asked for, or the stage of its live fix: flume is asked once for its
+    /// retry, the bolt lands, and the ask for its merge stays what it was.
+    #[test]
+    fn a_bolt_and_a_fix_that_a_restart_cut_off() {
+        for is_fix in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                one_unit(&host).await;
+                world.goes("change--first", &[Step::Lands(A)]);
+                let tested = |id: &str| queued(id, json!("under_test"));
+                let (place, merges) = if is_fix {
+                    let live = Step::Is(mended("live", None));
+                    let steps = [
+                        Step::Fixes(mended("live", None)),
+                        live.clone(),
+                        live.clone(),
+                        live.clone(),
+                        live,
+                        Step::Is(mended("landed", Some("unsubmitted"))),
+                        tested("4"),
+                        Step::Lands(C),
+                    ];
+                    world.goes("bolt--the-bolt", &steps);
+                    let steps = [
+                        applies(1, "base"),
+                        restarted(CUT_AT),
+                        applies(2, "base"),
+                        Step::Lands(B),
+                    ];
+                    world.goes(FIX, &steps);
+                    (FIX, 2)
+                } else {
+                    let steps = [tested("1"), restarted(CUT_AT), tested("1"), Step::Lands(C)];
+                    world.goes("bolt--the-bolt", &steps);
+                    ("bolt--the-bolt", 1)
+                };
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
+                let outcome = follows(&mut host, None, &mut screen).await;
+                let said = records(&told.lock().unwrap());
+                assert_eq!(
+                    world.answered(),
+                    [(place.to_owned(), key(CUT_AT))],
+                    "{said}"
+                );
+                let line = "goes on   The goal of the-bolt  \
+                            the computer was restarted while its agent worked";
+                assert_eq!(count_of(&said, line), 1, "{said}");
+                assert_eq!(count_of(&said, "goes on"), 1, "{said}");
+                assert_eq!(count_of(&said, "waits"), 0, "{said}");
+                assert!(
+                    said.ends_with("landed    The goal of the-bolt  on main, ccccccc\n"),
+                    "{said}"
+                );
+                done(outcome);
+                let retries = world.calls("retry").into_iter();
+                let asks = retries.filter(|call| call.contains(&"--submission".to_owned()));
+                assert_eq!(asks.count(), merges, "the asks for the merge");
+            });
+        }
+    }
+
+    /// A retry that flume does not take at once. One refusal is said to nobody.
+    /// After two in a row, or 30 minutes with no answer, the work waits for the
+    /// person, once and with why, and the asks go on by the same key, at least
+    /// 30 seconds apart.
+    #[test]
+    fn a_retry_that_flume_refuses() {
+        const BUSY: &str = "the host opens no terminal now";
+        let waits = |why: &str| {
+            format!(
+                "waits     tidy  The computer restarted while the agent was at work. {why}: \
+                 flume retry chore--tidy --stage main.apply#1/1 --repository /clones/rollway\n"
+            )
+        };
+        let refused = waits(&format!("Flume did not start it again: {BUSY}"));
+        let silent = waits("Flume gave no answer to the retry for 30 minutes");
+        for (refusals, is_silent, wait) in [
+            (1, false, String::new()),
+            (2, false, refused),
+            (0, true, silent),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let steps = [
+                    applies(1, "base"),
+                    restarted(CUT_AT),
+                    applies(2, "base"),
+                    Step::Lands(A),
+                ];
+                world.goes("chore--tidy", &steps);
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; refusals];
+                    if is_silent {
+                        state.stops = vec![("retry", 1..usize::MAX)];
+                    }
+                }
+                let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(45 * 60)));
+                let outcome = follows(&mut host, None, &mut screen).await;
+                let goes_on = "started   tidy  from main\n\
+                     apply     tidy  a Claude writes, with your words\n\
+                     goes on   tidy  the computer was restarted while its agent worked\n";
+                let lands = "apply     tidy  a Claude goes on\n\
+                     landed    tidy  on main, aaaaaaa\n";
+                let lands = if is_silent { "" } else { lands };
+                let said = records(&told.lock().unwrap());
+                assert_eq!(said, format!("{goes_on}{wait}{lands}"));
+                let asked = world.answered();
+                assert!(asked.iter().all(|(_, of)| *of == key(CUT_AT)), "{asked:?}");
+                let at = world.0.lock().unwrap().retried.clone();
+                if is_silent {
+                    assert!(at.len() > 2, "{at:?}");
+                } else {
+                    assert_eq!(at.len(), refusals + 1);
+                    done(outcome);
+                }
+                let apart = at.windows(2).map(|two| two[1] - two[0]).min();
+                assert!(apart >= Some(Duration::from_secs(30)), "{apart:?}");
+            });
+        }
+    }
+
+    /// A retry that flume answers after four minutes holds back no other unit,
+    /// whose landing is said long before, and no second ask is made meanwhile.
+    /// The live line counts the unit among nothing that asks.
+    #[test]
+    fn a_slow_retry_beside_another_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            ticks(&mut host);
+            let units = [no_bolt(&id(0xc1), "slow"), no_bolt(&id(0xc2), "tidy")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let steps = [
+                applies(1, "base"),
+                restarted(CUT_AT),
+                applies(2, "base"),
+                Step::Lands(A),
+            ];
+            world.goes("chore--slow", &steps);
+            world.goes(
+                "chore--tidy",
+                &[
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    applies(1, "base"),
+                    Step::Lands(B),
+                ],
+            );
+            world.0.lock().unwrap().still_asks = 20;
+            let late = Duration::from_secs(240);
+            retries_after(late);
+            let (mut screen, shown) = terminal(pending());
+            let said: Arc<Mutex<Vec<(Instant, String)>>> = Arc::default();
+            let kept = Arc::clone(&said);
+            screen.say = Box::new(move |answer| {
+                let said = (Instant::now(), record(answer));
+                kept.lock().unwrap().push(said);
+            });
+            let outcome = follows(&mut host, None, &mut screen).await;
+            retries_after(Duration::ZERO);
+            done(outcome);
+            drop(screen);
+            let said = said.lock().unwrap();
+            let when = |line: &str| {
+                let mut lines = said.iter().filter(|(_, text)| text.starts_with(line));
+                let at = lines.next().unwrap_or_else(|| panic!("{line}: {said:?}")).0;
+                assert!(lines.next().is_none(), "{line}: {said:?}");
+                at
+            };
+            let retried = world.0.lock().unwrap().retried.clone();
+            assert_eq!(retried.len(), 1, "{retried:?}");
+            assert!(when("landed    tidy") > retried[0]);
+            assert!(when("landed    tidy") < retried[0] + late, "{said:?}");
+            assert!(when("goes on   slow") < retried[0] + late, "{said:?}");
+            when("landed    slow");
+            let shown = shown.lock().unwrap();
+            assert!(!shown.is_empty());
+            let mut lines = shown.iter().flatten();
+            assert!(lines.all(|line| !line.contains("asks you")), "{shown:?}");
+        });
+    }
+
     /// The same bolt by `rollway run` alone, or by a follow that is stopped
     /// at each of its looks: every step is done once.
     #[test]
     fn a_bolt_by_passes_that_each_stop() {
-        for follows in [false, true] {
+        for is_a_follow in [false, true] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
                 two_units(&host).await;
@@ -3592,9 +4380,9 @@ mod tests {
                 let tested = queued("1", json!("under_test"));
                 world.goes("bolt--the-bolt", &[tested.clone(), tested, Step::Lands(C)]);
                 for _ in 0..12 {
-                    if follows {
+                    if is_a_follow {
                         let (mut screen, _) = screen(async {});
-                        follow(&mut host, None, &mut screen).await.unwrap();
+                        follows(&mut host, None, &mut screen).await.unwrap();
                     } else {
                         super::super::run::run(&mut host, None).await.unwrap();
                         // Each place goes on between two passes.
@@ -3607,7 +4395,7 @@ mod tests {
                     world.launched(),
                     ["bolt--the-bolt", "change--first", "change--second"]
                 );
-                assert_eq!(world.calls("retry").len(), 1, "follows: {follows}");
+                assert_eq!(world.calls("retry").len(), 1, "is_a_follow: {is_a_follow}");
                 let logged = support::logged(&kit).await;
                 let closes = logged.iter().filter(|name| *name == "v1.BoltClosed");
                 assert_eq!(closes.count(), 1, "{logged:?}");
@@ -3958,7 +4746,7 @@ mod tests {
                 assert_eq!(minutes, 30);
                 assert!(said.contains(why), "{said}");
                 let words = left(outcome);
-                for part in [why, "for 30 minutes", "rollway run --follow"] {
+                for part in [why, "for 30 minutes", "rollway host"] {
                     assert!(words.contains(part), "{part}: {words}");
                 }
                 assert!(!words.contains("manual"), "{words}");
@@ -4435,27 +5223,6 @@ mod tests {
         });
     }
 
-    /// The plan of `first`, and of each of `more`, once a member dropped `first`,
-    /// whose launch flume never confirmed. Gives that launch.
-    async fn taken_back(host: &Host, more: &[Value]) -> String {
-        let (bolt, first) = (id(0xb1), id(0xc1));
-        let mut units = vec![unit(&first, Some(&bolt), "first", &[])];
-        units.extend_from_slice(more);
-        approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-        run::scripts::starts(host, 1, "bolt/the-bolt").await;
-        let launch = launch_id("local", WorkType::Unit, &first, 1);
-        let work = json!({"type": "unit", "id": first});
-        let end = json!({
-            "work": work, "launch": launch, "outcome": "canceled",
-            "words": "Flume never confirmed the launch: it did not run",
-            "branch": null, "revision": null, "head": null, "seq": null, "at": support::NOW,
-        });
-        support::write(host, "v1.WorkAttemptFinished", end).await;
-        let removal = support::removal(host, work, json!(launch)).await;
-        host.store.write(&removal).await.unwrap();
-        launch
-    }
-
     const DROPPED: &str = "dropped   first  Flume made a place for its launch, which you took back, so the place is dropped\n";
 
     /// flume holds no place of a launch that a member took back, and then one at
@@ -4464,7 +5231,7 @@ mod tests {
     fn a_place_that_shows_at_the_second_look() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 2);
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, DROPPED);
@@ -4482,7 +5249,7 @@ mod tests {
         for why in ["the store is held", NOT_UP] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
-                taken_back(&host, &[]).await;
+                support::taken_back(&host, &[]).await;
                 world.0.lock().unwrap().unanswered = vec![("launches", 1..2, why)];
                 let (said, outcome) = followed(&mut host).await;
                 assert_eq!(said, format!("not read  flume's store  {why}\n"));
@@ -4499,7 +5266,7 @@ mod tests {
     fn a_place_that_flume_does_not_drop() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 1);
             let why = "the merge queue holds its branch";
             world.0.lock().unwrap().keeps = Some(why);
@@ -4519,7 +5286,7 @@ mod tests {
     fn a_landing_after_the_drop_is_said_once() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
+            let launch = support::taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
             world.makes("first", &launch, 1);
             let _ = crate::flume::launches(&world, "local", 0).unwrap();
             {
@@ -4674,6 +5441,492 @@ mod tests {
         match outcome {
             Err(Refused::Words(words)) => words,
             outcome => panic!("{outcome:?}"),
+        }
+    }
+
+    /// The unit `tidy` at work, launched while new work might start, and `later`, which
+    /// is approved since; and what the drive then says of new work, which a test can
+    /// change.
+    async fn one_at_work(host: &mut Host, world: &World, then: NewWork) -> Arc<Mutex<NewWork>> {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[works(1)]);
+        run::run(host, None).await.unwrap();
+        approved(host, id(0xa2), &[], &[no_bolt(&id(0xc2), "later")]).await;
+        support::new_work(host, then)
+    }
+
+    #[test]
+    fn joining_takes_a_bolt_at_work_to_its_landing() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[works(1), works(1), Step::Lands(A)]);
+            world.goes(
+                "bolt--the-bolt",
+                &[queued("1", json!("under_test")), Step::Lands(C)],
+            );
+            run::run(&mut host, None).await.unwrap();
+            support::new_work(&mut host, support::joining());
+            let (said, outcome) = followed(&mut host).await;
+            assert!(
+                said.contains("landed    first  on the bolt, aaaaaaa\n"),
+                "{said}"
+            );
+            assert!(said.contains("Sluice is asked to merge it"), "{said}");
+            assert!(said.ends_with("on main, ccccccc\n"), "{said}");
+            done(outcome);
+        });
+    }
+
+    /// While a unit is at work, a follow asks again each minute, and it starts what
+    /// waited within a minute of the end of the join, or of the answer that was not
+    /// known, with nothing written to the store.
+    #[test]
+    fn joining_that_is_given_up_while_a_unit_runs() {
+        for held in [support::joining(), support::not_known()] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                let says = one_at_work(&mut host, &world, held).await;
+                let seen = world.clone();
+                let ends = async move {
+                    tokio::time::sleep(Duration::from_secs(10 * 60)).await;
+                    assert_eq!(seen.launched(), ["chore--tidy"]);
+                    *says.lock().unwrap() = NewWork::Starts;
+                    // A minute, and the time to the next look.
+                    tokio::time::sleep(AGAIN + LATE).await;
+                    assert_eq!(seen.launched(), ["chore--tidy", "chore--later"]);
+                    seen.goes("chore--tidy", &[Step::Lands(A)]);
+                    seen.goes("chore--later", &[Step::Lands(B)]);
+                };
+                let ((said, outcome), ()) = tokio::join!(followed(&mut host), ends);
+                assert_eq!(said.matches("not started").count(), 1, "{said}");
+                done(outcome);
+            });
+        }
+    }
+
+    /// Only the join is left: the follow names it with its time, and the unit that
+    /// waits for it with the one that waits for that unit, and asks nothing of a person
+    /// but the command that starts a run once the join is given up.
+    #[test]
+    fn joining_alone_is_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            let bolt = id(0xb1);
+            let units = [
+                unit(&id(0xc3), Some(&bolt), "first", &[]),
+                unit(&id(0xc4), Some(&bolt), "second", &[&id(0xc3)]),
+            ];
+            approved(&host, id(0xa3), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let (_, outcome) = followed(&mut host).await;
+            assert_eq!(crate::commands::printed(&outcome, false).exit, 1);
+            assert_eq!(
+                left(outcome),
+                "this drive is joining a cloud since 8:15 AM UTC, so this waits:\n  \
+                 later\n  first\n  second: it waits for first\n\
+                 once the join is given up, go on with: rollway host"
+            );
+            assert_eq!(world.launched(), ["chore--tidy"]);
+        });
+    }
+
+    /// A unit that waits for where a held unit's work runs waits for more than the join,
+    /// so the join is not all that is left.
+    #[test]
+    fn joining_beside_a_wait_for_where_work_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            let mut waits = unit(&id(0xc4), None, "after-it-runs", &[]);
+            waits["waits"] = json!([{
+                "type": "channel", "unit": id(0xc3), "repository": support::ROLLWAY,
+                "component": "rollway", "channel": "stable",
+            }]);
+            let units = [unit(&id(0xc3), None, "first", &[]), waits];
+            approved(&host, id(0xa3), &[], &units).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let words = left(followed(&mut host).await.1);
+            assert!(
+                words.starts_with("only a person can take the plan further"),
+                "{words}"
+            );
+            assert!(
+                words.contains("first: waits for this drive to join a cloud"),
+                "{words}"
+            );
+            assert!(
+                words.contains("after-it-runs: it waits for first to run"),
+                "{words}"
+            );
+        });
+    }
+
+    #[test]
+    fn joining_that_is_not_known_is_left() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::not_known()).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            assert_eq!(
+                left(followed(&mut host).await.1),
+                "it is not known whether this drive is joining a cloud: host.toml does not read, \
+                 so this waits:\n  later\n\
+                 once that is known, go on with: rollway host"
+            );
+        });
+    }
+
+    /// What waits for a person is left too, so the words of any other end stand, with
+    /// the held unit among what is left.
+    #[test]
+    fn joining_beside_a_unit_that_came_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            world.goes("chore--tidy", &[works(1), Step::Drops]);
+            let words = left(followed(&mut host).await.1);
+            assert!(
+                words.starts_with("only a person can take the plan further"),
+                "{words}"
+            );
+            assert!(words.contains("rollway retry tidy"), "{words}");
+            assert!(
+                words.contains("later: waits for this drive to join a cloud"),
+                "{words}"
+            );
+        });
+    }
+
+    /// What the file of the last run says of its end, which is the store as it
+    /// stands where it says anything.
+    async fn is_settled(host: &Host) -> bool {
+        let folder = host.store.run().unwrap();
+        let Some(settled) = folder.settled() else {
+            return false;
+        };
+        assert_eq!(settled.count, count(host).await);
+        let first = host.store.reading(|reading| reading.first()).await.unwrap();
+        assert_eq!(settled.store, first);
+        true
+    }
+
+    async fn is_manual(host: &Host) {
+        let (by, at) = (support::PLACE, support::AT);
+        let policy = json!({"bolt": id(0xb1), "policy": "manual", "by": by, "at": at});
+        support::write(host, "v1.BoltPolicySet", policy).await;
+    }
+
+    #[test]
+    fn a_done_plan_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            assert!(!is_settled(&host).await);
+            done(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+            // It read each record of flume's.
+            let settled = host.store.run().unwrap().settled().unwrap();
+            let records = world.0.lock().unwrap().records.len();
+            assert_eq!(settled.flume, i64::try_from(records).unwrap());
+            assert!(records > 0);
+        });
+    }
+
+    /// A manual bolt with no approval, and one whose approval is of an older head:
+    /// each waits for an approval alone.
+    #[test]
+    fn a_manual_bolt_is_settled_with_no_approval_of_its_head() {
+        for has_an_older in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                two_units(&host).await;
+                is_manual(&host).await;
+                if has_an_older {
+                    let yes = json!({
+                        "bolt": id(0xb1), "artifact": A, "approver": "mbr-ada", "at": support::AT,
+                    });
+                    let yes = support::approval_of(&host, yes, &support::a_key()).await;
+                    support::write(&host, "v1.BoltApproved", yes).await;
+                }
+                world.goes("change--first", &[Step::Lands(A)]);
+                world.goes("change--second", &[Step::Lands(B)]);
+                let words = left(followed(&mut host).await.1);
+                assert!(words.contains("--artifact"), "{words}");
+                assert!(is_settled(&host).await, "{has_an_older}");
+            });
+        }
+    }
+
+    /// A unit that came back, with one that waits for it.
+    #[test]
+    fn a_unit_that_came_back_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains("rollway retry first"), "{words}");
+            assert!(words.contains("second: it waits for first"), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// Whether the file of the last run says that new work was held back.
+    fn was_held(host: &Host) -> bool {
+        host.store.run().unwrap().settled().unwrap().held
+    }
+
+    /// A run that ends with one unit left, which waits for the join, says so, and that
+    /// new work was held back then. One that ends after the join does not.
+    #[test]
+    fn a_run_that_ends_during_a_join_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let says = one_at_work(&mut host, &world, support::joining()).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            left(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+            assert!(was_held(&host));
+
+            *says.lock().unwrap() = NewWork::Starts;
+            world.goes("chore--later", &[Step::Lands(B)]);
+            done(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+            assert!(!was_held(&host));
+        });
+    }
+
+    #[test]
+    fn a_unit_that_waits_for_planning_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            let (rule, _) = support::CLAIM.split_once('@').unwrap();
+            world.0.lock().unwrap().in_force = vec![format!("{rule}@222222222222")];
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_PLANNING), "{words}");
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// flume can still take the launch of a started unit that it holds none of.
+    #[test]
+    fn a_started_unit_with_no_launch_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+            left(followed(&mut host).await.1);
+            assert!(!is_settled(&host).await);
+        });
+    }
+
+    #[test]
+    fn a_boom_that_does_not_answer_is_not_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let words = left(followed(&mut host).await.1);
+            assert!(words.contains(amendments::WAITS_FOR_BOOM), "{words}");
+            assert!(!is_settled(&host).await);
+        });
+    }
+
+    /// Ten runs that the resident starts and that each end at once with the same
+    /// words leave the lines of one. The eleventh ends with others, and adds its own.
+    #[test]
+    fn ten_runs_with_the_same_end_and_their_kept_lines() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let mut ruled = no_bolt(&id(0xc1), "ruled");
+            ruled["claims"] = json!([support::CLAIM]);
+            approved(&host, id(0xa1), &[], &[ruled]).await;
+            world.0.lock().unwrap().is_boom_away = true;
+            let mut first = None;
+            for run in 1..=11 {
+                if run == 11 {
+                    let (rule, _) = support::CLAIM.split_once('@').unwrap();
+                    let mut world = world.0.lock().unwrap();
+                    world.is_boom_away = false;
+                    world.in_force = vec![format!("{rule}@222222222222")];
+                }
+                let (mut screen, _) = screen(pending());
+                left(follow_for_host(&mut host, None, &mut screen).await);
+                let file = lines(&host, |_| true);
+                let ends = |line: &&Line| matches!(line, Line::Last(_));
+                assert!(ends(&file.last().unwrap()));
+                let first = first.get_or_insert_with(|| file.clone());
+                if run < 11 {
+                    assert_eq!(&file, first, "{run}");
+                } else {
+                    assert!(file.starts_with(first) && file.len() > first.len());
+                    assert_eq!(file.iter().filter(ends).count(), 2);
+                }
+            }
+        });
+    }
+
+    /// The unit `tidy`, whose run ended at `ended` with the unit left, as at a
+    /// restart of the computer. flume takes its launch from now on.
+    async fn paused(host: &mut Host, world: &World, ended: &str) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.0.lock().unwrap().stops = vec![("launch", 1..2)];
+        left(followed(host).await.1);
+        world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+        let ended = OffsetDateTime::parse(ended, &Rfc3339).unwrap();
+        let lock = host.store.run().unwrap().path().join("lock");
+        let lock = std::fs::File::options().write(true).open(lock).unwrap();
+        lock.set_modified(ended.into()).unwrap();
+    }
+
+    /// The run that the resident starts after a pause says so first, with the day
+    /// where it is not today, and prints nothing itself. A window that opens later
+    /// prints it, and its JSON names the moment.
+    #[test]
+    fn a_run_that_went_on_after_a_pause() {
+        for (ended, since) in [
+            ("2026-12-11T08:51:00Z", "8:51 AM UTC"),
+            ("2026-12-10T15:51:00Z", "3:51 PM UTC on 10 December"),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused(&mut host, &world, ended).await;
+                let before = lines(&host, |_| true).len();
+                let (mut quiet, _) = screen(pending());
+                follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+
+                let words = format!(
+                    "Nothing ran on this drive since {since}. Rollway went on with 1 unit by itself."
+                );
+                let file = lines(&host, |_| true);
+                let Line::Record(change, value) = &file[before] else {
+                    panic!("{file:?}");
+                };
+                assert_eq!(value["change"], "went_on");
+                assert_eq!(value["since_at"], ended);
+                assert_eq!(value["words"], *words);
+                let page = Scroll::at(None).page(change);
+                assert!(tagged(&[page], 200).starts_with(" Nothing ran"));
+
+                let (mut window, told) = screen(pending());
+                watch::watch(&host, watch::Since::LastYes, &mut window)
+                    .await
+                    .unwrap();
+                let said = records(&told.lock().unwrap());
+                assert!(said.contains(&format!("\n{words}\n")), "{said}");
+            });
+        }
+    }
+
+    /// A yes that no run has read, on a drive on which nothing ran since yesterday:
+    /// nothing paused for it.
+    #[test]
+    fn a_new_yes_that_no_run_went_on_from() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            paused(&mut host, &world, "2026-12-10T15:51:00Z").await;
+            later(&host).await;
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let (mut quiet, _) = screen(pending());
+            follow_for_host(&mut host, None, &mut quiet).await.unwrap();
+            let is_said = lines(
+                &host,
+                |line| matches!(line, Line::Record(change, _) if change.change == What::WentOn),
+            );
+            assert_eq!(is_said, []);
+            assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+        });
+    }
+
+    /// The unit `tidy`, whose stage a restart cut off while a run followed it, at
+    /// 8:51 AM. Its place then takes the steps `then`.
+    async fn paused_by_a_restart(host: &mut Host, world: &World, then: &[Step]) {
+        approved(host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+        world.goes("chore--tidy", &[applies(1, "base")]);
+        let (mut screen, _) = screen(tokio::time::sleep(Duration::from_secs(5)));
+        follows(host, None, &mut screen).await.unwrap();
+        support::last_ran(host, "2026-12-11T08:51:00Z");
+        let steps = [&[restarted(CUT_AT)], then].concat();
+        world.goes("chore--tidy", &steps);
+    }
+
+    /// The run that the resident starts after the restart that cut a stage off:
+    /// it says the pause first and then that the unit goes on, and flume is asked
+    /// for one retry and no second launch.
+    #[test]
+    fn a_unit_cut_off_for_the_host_goes_on_after_the_pause() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let then = [applies(2, "base"), Step::Lands(A)];
+            paused_by_a_restart(&mut host, &world, &then).await;
+            let before = lines(&host, |_| true).len();
+            let (mut quiet, _) = screen(pending());
+            done(follow_for_host(&mut host, None, &mut quiet).await);
+
+            let asked = world.answered();
+            assert_eq!(asked, [("chore--tidy".to_owned(), key(CUT_AT))]);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let file = lines(&host, |_| true).split_off(before);
+            let said = file.iter().filter_map(|line| match line {
+                Line::Record(change, _) => Some(change.change),
+                _ => None,
+            });
+            let said: Vec<What> = said.collect();
+            assert_eq!(said.first(), Some(&What::WentOn), "{said:?}");
+            assert_eq!(said.last(), Some(&What::Landed), "{said:?}");
+            for once in [What::WentOn, What::GoesOn] {
+                assert_eq!(said.iter().filter(|each| **each == once).count(), 1);
+            }
+            assert!(is_settled(&host).await);
+        });
+    }
+
+    /// A run that ends while the question of a cut-off stage stands, since flume
+    /// falls silent or the resident stops it: flume can still take the retry with
+    /// no new event of Rollway's store.
+    #[test]
+    fn a_question_cut_off_for_the_host_is_not_settled() {
+        const BUSY: &str = "the host opens no terminal now";
+        for is_silent in [true, false] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world) = host(&kit);
+                paused_by_a_restart(&mut host, &world, &[]).await;
+                {
+                    let mut state = world.0.lock().unwrap();
+                    state.refuses = vec![BUSY; 1000];
+                    if is_silent {
+                        let calls =
+                            |act: &str| state.calls.iter().filter(|call| call[0] == act).count();
+                        let (launches, statuses) = (calls("launches"), calls("status"));
+                        state.stops = vec![
+                            ("launches", launches + 20..usize::MAX),
+                            ("status", statuses + 20..usize::MAX),
+                        ];
+                    }
+                }
+                let stop = async move {
+                    if is_silent {
+                        pending::<()>().await;
+                    }
+                    tokio::time::sleep(Duration::from_secs(120)).await;
+                };
+                let (mut quiet, _) = screen(stop);
+                let outcome = follow_for_host(&mut host, None, &mut quiet).await;
+                assert_eq!(outcome.is_err(), is_silent, "{outcome:?}");
+                assert!(!world.answered().is_empty());
+                assert!(world.0.lock().unwrap().taken.is_empty());
+                let ends = lines(&host, |line| matches!(line, Line::Last(_)));
+                assert!(!ends.is_empty());
+                assert!(!is_settled(&host).await, "{is_silent}");
+            });
         }
     }
 
@@ -5383,46 +6636,6 @@ mod tests {
         );
     }
 
-    /// The live line counts on, goes before each record, and is gone at the
-    /// end; a screen with none gets the records alone.
-    #[test]
-    fn the_last_line_of_a_follow() {
-        for is_terminal in [true, false] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                ticks(&mut host);
-                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-                world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
-                let records = [
-                    "started   tidy  from main\n",
-                    "code      tidy  a Claude writes, with your words\n",
-                    "landed    tidy  on main, aaaaaaa\n",
-                ];
-                if !is_terminal {
-                    let (said, _) = followed(&mut host).await;
-                    assert_eq!(said, records.concat());
-                    return;
-                }
-                let (mut screen, shown) = terminal(pending());
-                done(follow(&mut host, None, &mut screen).await);
-                drop(screen);
-                let shown = shown.lock().unwrap().clone();
-                let lines: Vec<&str> = shown.iter().flatten().map(String::as_str).collect();
-                let counts = [0, 1].map(|time| format!("1 at work for {time}s | {STOPS}"));
-                let counts = [&*counts[0], &*counts[1]];
-                assert!(
-                    lines.starts_with(&[&records[..2], &counts].concat()),
-                    "{lines:?}"
-                );
-                let last = shown
-                    .iter()
-                    .rposition(|each| each.as_deref() == Some(records[2]));
-                assert_eq!(shown[last.unwrap() - 1], None);
-                assert_eq!(shown.last(), Some(&None));
-            });
-        }
-    }
-
     /// Each record in both looks. The plain one begins with
     /// its word, which a search finds, and the unit's title; the one in color
     /// stands under the title, with a mark of its state and no stage.
@@ -5509,6 +6722,16 @@ mod tests {
                 },
                 "code      Bake the rye  done, 1 commit in 3 min 40 s",
                 "  <green>✓</> done, 1 commit in 3 min 40 s",
+            ),
+            (
+                of(What::GoesOn).with_words("the computer was restarted while its agent worked"),
+                "goes on   Bake the rye  the computer was restarted while its agent worked",
+                "  <cyan>▶</> goes on: the computer was restarted while its agent worked",
+            ),
+            (
+                of(What::GoesOn).with_words("you signed out while its agent worked"),
+                "goes on   Bake the rye  you signed out while its agent worked",
+                "  <cyan>▶</> goes on: you signed out while its agent worked",
             ),
             (
                 of(What::MergeRequested),
@@ -5698,9 +6921,10 @@ mod tests {
         }))
     }
 
-    /// Follows the units `first` and `second` in a terminal, whose places
-    /// stand so for some looks and then land. Gives the records as JSON, and
-    /// what the terminal gave.
+    /// Follows the units `first` and `second`, whose places stand so for some
+    /// looks and then land. Gives the records as JSON, and what a terminal gets:
+    /// the records, then each last line that a window draws of the run's file, at
+    /// its first moment.
     async fn two_that_wait(kit: &Kit, first: Step, second: Step) -> (Vec<Value>, Vec<String>) {
         let (mut host, world) = host(kit);
         ticks(&mut host);
@@ -5713,7 +6937,7 @@ mod tests {
             );
         }
         let (mut screen, shown) = terminal(pending());
-        done(follow(&mut host, None, &mut screen).await);
+        done(follows(&mut host, None, &mut screen).await);
         drop(screen);
         let records = lines(&host, |line| matches!(line, Line::Record(..)));
         let records = records.into_iter().map(|line| match line {
@@ -5722,7 +6946,13 @@ mod tests {
         });
         let waits = records.filter(|value| value["change"] == "waits" || value["change"] == "held");
         let waits = waits.collect();
-        let shown = shown.lock().unwrap().iter().flatten().cloned().collect();
+        let mut shown: Vec<String> = shown.lock().unwrap().iter().flatten().cloned().collect();
+        for line in lines(&host, |line| matches!(line, Line::Now(_))) {
+            if let Line::Now(now) = line {
+                let at = now.idle_since.unwrap_or_else(|| (host.clock)());
+                shown.extend(now.line(at, Duration::ZERO).as_ref().map(words_of));
+            }
+        }
         (waits, shown)
     }
 
@@ -5758,8 +6988,8 @@ mod tests {
             assert_eq!(waits[0]["words"], "Not before Monday.");
             assert_eq!(waits[0]["hold"]["by"], "example/planner");
             assert!(waits[0].get("shown").is_none(), "{}", waits[0]);
-            let live = format!("nothing at work for 0s, 1 asks you, 1 held | {STOPS}");
-            assert!(shown.contains(&live), "{shown:?}");
+            let live = "nothing at work for 0s, 1 asks you, 1 held";
+            assert!(shown.iter().any(|each| each == live), "{shown:?}");
         });
     }
 
@@ -5784,8 +7014,8 @@ mod tests {
                 let command = value["command"].as_str().unwrap();
                 assert!(command.starts_with("flume retry chore--"), "{command}");
             }
-            let live = format!("nothing at work for 0s, 1 asks you, 1 asks an agent | {STOPS}");
-            assert!(shown.contains(&live), "{shown:?}");
+            let live = "nothing at work for 0s, 1 asks you, 1 asks an agent";
+            assert!(shown.iter().any(|each| each == live), "{shown:?}");
         });
     }
 
@@ -5854,7 +7084,7 @@ mod tests {
                 let page = support::plain(std::slice::from_ref(page));
                 kept.borrow_mut().push(flat(&page));
             }));
-            done(follow(&mut host, None, &mut screen).await);
+            done(follows(&mut host, None, &mut screen).await);
             let expected = "Rollway works on 2 units 1 at work, 1 to come";
             assert_eq!(*heads.borrow(), [expected]);
             let opens = lines(&host, |line| matches!(line, Line::Opens(_)));
@@ -6046,23 +7276,6 @@ mod tests {
         });
     }
 
-    /// In a terminal the last line says it.
-    #[test]
-    fn a_slow_flume_in_a_terminal() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = host(&kit);
-            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            world.goes("chore--tidy", &[Step::Slow, Step::Lands(A)]);
-            let (mut screen, shown) = terminal(pending());
-            done(follow(&mut host, None, &mut screen).await);
-            let shown = shown.lock().unwrap().clone();
-            let line = format!("{SLOW_WORK}, slow for ");
-            let mut lines = shown.iter().flatten();
-            assert!(lines.any(|each| each.starts_with(&line)), "{shown:?}");
-            assert!(!shown.contains(&Some(GOES_ON.to_owned())), "{shown:?}");
-        });
-    }
-
     /// A place whose status never comes in time hides no other unit, which
     /// is said and lands.
     #[test]
@@ -6074,7 +7287,7 @@ mod tests {
             world.goes("chore--slow", &[Step::Slow]);
             world.goes("chore--tidy", &[works(1), works(1), Step::Lands(A)]);
             let (mut screen, told) = screen(tokio::time::sleep(Duration::from_secs(600)));
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             let told = told.lock().unwrap();
             let said: String = records(&told);
             for line in [
@@ -6246,7 +7459,7 @@ mod tests {
                 stand_in.0.lock().unwrap().is_boom_away = false;
                 tokio::time::sleep(Duration::from_secs(100)).await;
             });
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             assert_eq!(world.launched(), ["chore--tidy", "chore--ruled"]);
             let said = records(&told.lock().unwrap());
             assert_eq!(
@@ -6314,7 +7527,7 @@ mod tests {
             assert!(!said.contains("not recorded"), "{said}");
             let words = left(outcome);
             assert_eq!(words.matches("not recorded").count(), 1, "{words}");
-            for part in ["What runs goes on", "rollway run --follow"] {
+            for part in ["What runs goes on", "Go on with it: rollway host"] {
                 assert!(words.contains(part), "{part}: {words}");
             }
             let took = start.elapsed();
@@ -6369,7 +7582,7 @@ mod tests {
             let (said, outcome, _) = unanswered(&kit, never).await;
             assert_eq!(said, format!("not read  flume's store  {NOT_UP}\n"));
             let words = left(outcome);
-            assert!(words.contains("rollway run --follow"), "{words}");
+            assert!(words.contains("rollway host"), "{words}");
             let took = start.elapsed();
             assert!(took >= SILENT && took < SILENT + SLOW * 2, "{took:?}");
         });
@@ -6499,7 +7712,7 @@ mod tests {
                 if is_terminal {
                     screen.last = Some(Box::new(|_| {}));
                 }
-                let answer = follow(&mut host, None, &mut screen).await.unwrap();
+                let answer = follows(&mut host, None, &mut screen).await.unwrap();
                 let told = told.lock().unwrap();
                 let printed: Vec<Value> = told.iter().map(|each| each.json.clone()).collect();
                 let is_slow = |value: &&Value| value["change"] == "slow";
@@ -6526,7 +7739,11 @@ mod tests {
                 assert_eq!(rest(&kept), rest(&printed));
                 let file = lines(&host, |_| true);
                 assert!(matches!(&file[0], Line::Read(read) if read.yes == 2));
-                assert_eq!(file.last(), Some(&Line::Last(answer.json)));
+                let Some(Line::Last(mut last)) = file.last().cloned() else {
+                    panic!("{file:?}");
+                };
+                last.as_object_mut().unwrap().remove("shown");
+                assert_eq!(last, answer.json);
                 let does = |line: &Line| matches!(line, Line::Now(now) if !now.doing.is_empty());
                 assert_eq!(file.iter().filter(|line| does(line)).count(), 1);
             });
@@ -6693,51 +7910,16 @@ mod tests {
         });
     }
 
-    /// The run for a yes, in the background, and its outcome.
-    async fn followed_for(host: &mut Host, yes: i64) -> Outcome {
+    /// The run that the resident starts as its child, and its outcome.
+    async fn followed_for_host(host: &mut Host) -> Outcome {
         let (mut screen, _) = screen(pending());
         let day = Duration::from_secs(86_400);
-        let follow = follow_for(host, None, yes, &mut screen);
+        let follow = follow_for_host(host, None, &mut screen);
         tokio::time::timeout(day, follow).await.unwrap()
     }
 
-    async fn newest(host: &Host) -> i64 {
-        let newest = host.store.reading(|reading| reading.newest_yes());
-        newest.await.unwrap()
-    }
-
-    /// A yes after the last pass of a run, which has written its last value
-    /// and still holds the lock; and one beside a single pass, which writes
-    /// no line: the run of the yes begins once the lock is free.
-    #[test]
-    fn no_yes_is_lost_beside_what_ends() {
-        for is_run in [true, false] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                let folder = host.store.run().unwrap();
-                let held = folder.take().await.unwrap().unwrap();
-                if is_run {
-                    let mut lines = Lines::of(&folder);
-                    lines.read(&Read::default());
-                    lines.write(&json!({"done": true}));
-                }
-                later(&host).await;
-                world.goes("chore--later", &[works(1), Step::Lands(B)]);
-                let yes = newest(&host).await;
-                let ends = async {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    assert!(world.launched().is_empty());
-                    drop(held);
-                };
-                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
-                done(outcome);
-                assert_eq!(world.launched(), ["chore--later"]);
-            });
-        }
-    }
-
-    /// A yes that the run at work reads: its own run ends with no call of
-    /// flume.
+    /// A yes that the run at work reads: it starts the yes's unit, and another run
+    /// beside it launches nothing.
     #[test]
     fn no_yes_is_lost_that_a_run_reads() {
         kit::run(Setup::default(), |kit| async move {
@@ -6751,19 +7933,18 @@ mod tests {
             let yes = async {
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 later(&second).await;
-                let yes = newest(&second).await;
-                let answer = followed_for(&mut second, yes).await.unwrap();
+                let answer = followed_for_host(&mut second).await.unwrap();
                 assert_eq!(answer.json["done"], false);
                 assert!(second.store.run().unwrap().is_held());
             };
             let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
             done(outcome);
             assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
-            assert!(others.0.lock().unwrap().calls.is_empty());
+            assert_eq!(others.launched(), Vec::<String>::new());
         });
     }
 
-    /// Two yeses with no run at work, and a run for each: one of them does
+    /// Two yeses with no run at work, and two runs at once: one of them does
     /// the work of both.
     #[test]
     fn no_yes_is_lost_of_two_at_once() {
@@ -6772,15 +7953,13 @@ mod tests {
             let (mut second, _) = host(&kit);
             second.run = Box::new(world.clone());
             approved(&first, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
-            let one = newest(&first).await;
             later(&first).await;
-            let two = newest(&first).await;
-            assert!(one < two);
-            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
-            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            let steps = [works(1), works(1), works(1)];
+            world.goes("chore--tidy", &[&steps[..], &[Step::Lands(A)]].concat());
+            world.goes("chore--later", &[&steps[..], &[Step::Lands(B)]].concat());
             let (one, two) = tokio::join!(
-                followed_for(&mut first, one),
-                followed_for(&mut second, two)
+                followed_for_host(&mut first),
+                followed_for_host(&mut second)
             );
             let whole = [one, two].map(|outcome| outcome.unwrap().json["done"] == true);
             assert_eq!(whole.iter().filter(|whole| **whole).count(), 1);
@@ -6791,40 +7970,29 @@ mod tests {
     }
 
     /// A yes of a store begun anew, whose number is less than the last that
-    /// the old store's run read: its run begins where the lock is free, and
-    /// once it is free where a single pass holds it.
+    /// the old store's run read: the run makes its pass, whatever the file says.
     #[test]
     fn no_yes_is_lost_of_a_store_begun_anew() {
-        for is_held in [false, true] {
-            kit::run(Setup::default(), move |kit| async move {
-                let (mut host, world) = host(&kit);
-                two_units(&host).await;
-                approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
-                let folder = host.store.run().unwrap();
-                let old = newest(&host).await;
-                let held = folder.take().await.unwrap();
-                Lines::of(&folder).read(&StoreRead::read(&host).await.unwrap());
-                assert_eq!(folder.last_read().unwrap().yes, old);
-                begins_anew(&kit);
-                later(&host).await;
-                world.goes("chore--later", &[works(1), Step::Lands(B)]);
-                let yes = newest(&host).await;
-                assert!(yes < old);
-                let held = held.filter(|_| is_held);
-                let ends = async {
-                    tokio::time::sleep(Duration::from_secs(3)).await;
-                    assert_eq!(world.launched().is_empty(), held.is_some());
-                    drop(held);
-                };
-                let (outcome, ()) = tokio::join!(followed_for(&mut host, yes), ends);
-                done(outcome);
-                assert_eq!(world.launched(), ["chore--later"]);
-            });
-        }
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            two_units(&host).await;
+            approved(&host, id(0xa3), &[], &[no_bolt(&id(0xc3), "tidy")]).await;
+            let folder = host.store.run().unwrap();
+            let old = StoreRead::read(&host).await.unwrap();
+            let held = folder.take().await.unwrap();
+            Lines::of(&folder).read(&old);
+            drop(held);
+            begins_anew(&kit);
+            later(&host).await;
+            world.goes("chore--later", &[works(1), Step::Lands(B)]);
+            assert!(StoreRead::read(&host).await.unwrap().yes < old.yes);
+            done(followed_for_host(&mut host).await);
+            assert_eq!(world.launched(), ["chore--later"]);
+        });
     }
 
     /// A store begun anew, and a yes of it, while a run works for the old one:
-    /// that run starts the yes's unit, and the run for the yes ends.
+    /// that run starts the yes's unit, and another beside it launches nothing.
     #[test]
     fn no_yes_is_lost_of_a_store_begun_anew_under_a_run() {
         kit::run(Setup::default(), |kit| async move {
@@ -6839,14 +8007,13 @@ mod tests {
                 tokio::time::sleep(Duration::from_millis(5500)).await;
                 begins_anew(&kit);
                 later(&second).await;
-                let yes = newest(&second).await;
-                let answer = followed_for(&mut second, yes).await.unwrap();
+                let answer = followed_for_host(&mut second).await.unwrap();
                 assert_eq!(answer.json["done"], false);
             };
             let ((_, outcome), ()) = tokio::join!(followed(&mut first), yes);
             done(outcome);
             assert_eq!(world.launched().last().unwrap(), "chore--later");
-            assert!(others.0.lock().unwrap().calls.is_empty());
+            assert_eq!(others.launched(), Vec::<String>::new());
         });
     }
 
@@ -6940,6 +8107,246 @@ mod tests {
                 "words": SLOWLY.trim_end(), "asks_again_at": "2026-12-11T09:00:30Z",
             }));
             assert_eq!(told.lock().unwrap()[0].json, expected);
+        });
+    }
+
+    /// The three ends of a follow that leave work say who goes on with it: the
+    /// person's next follow, or the resident.
+    #[test]
+    fn the_ends_of_a_follow_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let itself = "Rollway goes on with it by itself. See it: rollway run --follow";
+            let words = |refused: Refused| match refused {
+                Refused::Words(words) => words,
+                refused => panic!("{refused:?}"),
+            };
+            let waits = Change::of(&id(0xb1), "the-bolt", What::Waits);
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let ends = |person: &str, resident: &str| {
+                    if is_kept {
+                        format!("{resident}{itself}")
+                    } else {
+                        format!("{person}rollway host")
+                    }
+                };
+                let said = words(silent(&host, &BTreeMap::new()));
+                let end = ends(
+                    "is not recorded, and nothing more of the plan starts. What runs goes on. Go on with it: ",
+                    "is not recorded. What runs goes on. ",
+                );
+                assert!(said.ends_with(&end), "{said}");
+
+                let said = words(headless(&host, &[&waits]));
+                let middle = if is_kept {
+                    "ask for this merge:\n  "
+                } else {
+                    "ask for this merge, so nothing asks for it until the next follow:\n  "
+                };
+                assert!(said.contains(middle), "{said}");
+                assert!(said.ends_with(&ends("\nGo on with it: ", "\n")), "{said}");
+
+                let (_, outcome) = followed(&mut host).await;
+                let said = words(outcome.unwrap_err());
+                let end = ends(
+                    "once that is answered, go on with: ",
+                    "once that is answered, ",
+                );
+                assert!(
+                    said.starts_with("only a person can take the plan further"),
+                    "{said}"
+                );
+                assert!(said.ends_with(&end), "{said}");
+            }
+        });
+    }
+}
+
+/// A run beside a resident that holds the drive's store, and hears of news there.
+#[cfg(test)]
+mod hears_news {
+    use std::sync::Arc;
+
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::world::{follows, screen, works, Step, World};
+    use super::*;
+    use crate::commands::support::{self, approved, id, no_bolt};
+    use crate::drive::local;
+    use crate::resident::asks::tests::{stores, Served};
+    use crate::resident::lead::Lead;
+    use crate::store::through::clock;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// A plan of the unit `tidy`, whose place works until a test ends it, and the
+    /// resident that holds its store.
+    struct Beside {
+        host: Host,
+        world: World,
+        lead: Arc<Lead>,
+        served: Served,
+    }
+
+    impl Beside {
+        async fn of(kit: &Kit) -> Beside {
+            clock::stands_while_connected(true);
+            let world = World::default();
+            let mut host = support::host(kit, "");
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1)]);
+            let served = Served::of(kit).await;
+            // Each end is on this runtime, so the clock can stand while they meet.
+            tokio::time::pause();
+            let lead = served.leads(kit, &local(), stores(kit)).await;
+            assert!(lead.store().await.is_some());
+            host.store = stores(kit)(&local(), &Default::default()).through(&served.socket);
+            host.run = Box::new(world.clone());
+            Beside {
+                host,
+                world,
+                lead,
+                served,
+            }
+        }
+
+        /// Follows the plan to its end beside `test`, which is given how many looks at
+        /// the place of `tidy` were made.
+        async fn follows(self, test: impl AsyncFnOnce(&dyn Fn() -> usize, &Lead)) {
+            let Beside {
+                mut host,
+                world,
+                lead,
+                served,
+            } = self;
+            let (mut quiet, _) = screen(std::future::pending());
+            let looks = || world.calls("status").len();
+            let follows = follows(&mut host, None, &mut quiet);
+            let (outcome, ()) = tokio::join!(follows, test(&looks, &lead));
+            outcome.unwrap();
+            lead.ends().await;
+            drop(served);
+        }
+    }
+
+    /// Returns right after the next look, which `looks` counts.
+    async fn next_of(looks: &dyn Fn() -> usize) {
+        let before = looks();
+        while looks() == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // One look can ask twice.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    /// Returns right after a look once the looks come each ten seconds.
+    async fn is_late(looks: &dyn Fn() -> usize) {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        next_of(looks).await;
+    }
+
+    async fn seconds(seconds: u64) {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+    }
+
+    /// The unit ends 3 seconds after a look: the look comes with the news of it, and
+    /// not 7 seconds later.
+    #[test]
+    fn an_end_that_a_run_hears_news_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    let before = looks();
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                    lead.tells();
+                    seconds(1).await;
+                    assert!(looks() > before, "a look at once");
+                })
+                .await;
+        });
+    }
+
+    /// A yes to another unit 3 seconds after a look. Its proposal is news too and has a
+    /// look made, so the launch comes with the next, 2 seconds later, and not after 7.
+    #[test]
+    fn a_yes_that_a_run_hears_news_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            let another = beside.host.store.clone();
+            world.goes("chore--later", &[Step::Lands(B)]);
+            beside
+                .follows(async |looks, _| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    let member = support::host_of(another, "");
+                    let later = [no_bolt(&id(0xc2), "later")];
+                    approved(&member, id(0xa2), &[], &later).await;
+                    seconds(3).await;
+                    assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                })
+                .await;
+        });
+    }
+
+    /// News that comes ten times a second brings a look each 2 seconds and no more.
+    #[test]
+    fn a_run_that_hears_news_all_the_time() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    let before = looks();
+                    next_of(looks).await;
+                    let each = looks() - before;
+                    let before = looks();
+                    for _ in 0..600 {
+                        lead.tells();
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    let made = (looks() - before) / each;
+                    assert!((25..=31).contains(&made), "{made} looks in a minute");
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                })
+                .await;
+        });
+    }
+
+    /// The resident goes while the run waits: the run looks each 10 seconds as before,
+    /// opens the store by itself, and comes to its end.
+    #[test]
+    fn a_run_that_hears_news_until_the_resident_goes() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    lead.ends().await;
+                    for _ in 0..3 {
+                        let waited = Instant::now();
+                        next_of(looks).await;
+                        assert!(waited.elapsed() <= Duration::from_secs(11));
+                    }
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                    assert!(lead.store().await.is_none());
+                })
+                .await;
         });
     }
 }
