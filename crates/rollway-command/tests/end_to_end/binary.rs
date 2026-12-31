@@ -178,6 +178,8 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 
     let still = rollway(home, &["--json", "proposals"], "");
     assert_eq!(printed(&still)["proposals"][0]["state"], "waiting");
+    // Its commands start no resident, whose process would outlive the test.
+    assert!(!home.join("state/rollway/host.log").exists());
 }
 
 /// The errors of a command line with `--json`: one that does not read

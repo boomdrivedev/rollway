@@ -393,22 +393,23 @@ struct Dropping {
 }
 
 /// Runs the command line of this process's arguments for the program whose
-/// build is `build`, prints its answer, and gives the code to exit with.
-pub fn main(build: Build) -> ExitCode {
+/// build is `build`, prints its answer, and gives the code to exit with. Its commands
+/// start the resident, and have an older one end, where it `keeps_a_resident`.
+pub fn main(build: Build, keeps_a_resident: bool) -> ExitCode {
     started(Program {
         build,
         ledger: None,
-        keeps_a_resident: false,
+        keeps_a_resident,
     })
 }
 
 /// [`main`], whose stores count each member's act by `ledger` and not by
 /// the drive's own: a test's program, which has no drive with a ledger.
-pub fn main_by_ledger(build: Build, ledger: Arc<dyn Ledger>) -> ExitCode {
+pub fn main_by_ledger(build: Build, keeps_a_resident: bool, ledger: Arc<dyn Ledger>) -> ExitCode {
     started(Program {
         build,
         ledger: Some(ledger),
-        keeps_a_resident: false,
+        keeps_a_resident,
     })
 }
 
