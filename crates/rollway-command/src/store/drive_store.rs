@@ -55,11 +55,12 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use weir_bounded::Halt;
 use weir_resident::check;
-use weir_resident::health::{CaughtUp, SyncHealth};
+use weir_resident::health::CaughtUp;
 use weir_resident::store::{CommitError, DriveId, OpenError, OpenStore};
 
 use super::acts::{Acts, PART_ANSWER, WHOLE_ANSWER};
 use super::cloud::{self, Wait, USUALLY_IN};
+use super::held::Held;
 use super::open::{self, Accounts, Build, Folders};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use super::{fields, query, spoken, SPOKEN, STORE};
@@ -617,7 +618,7 @@ impl Holding {
 /// (a-rollway-command-opens-its-store-only-to-read-or-write-it,
 /// each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 pub struct Reading<'a> {
-    store: &'a OpenStore,
+    store: &'a dyn Held,
     drive: &'a DriveId,
     /// The drive where the command named it ([`DriveStore::named`]).
     named: Option<&'a DriveId>,
@@ -652,8 +653,27 @@ impl Reading<'_> {
             client: self.client().to_owned(),
             standing: self.standing()?,
             acts: self.acts()?,
-            waiting: waiting(self.store),
+            waiting: self.store.waiting(),
         })
+    }
+
+    /// That a write of `events`, whose acts are `acts`, can be committed at
+    /// this read's head: each act of the store is judged, the rules take each
+    /// of `acts`, each act of a member counts, and none of the store's own
+    /// events waits to reach the cloud where one of `events` is signed.
+    fn takes(&self, events: &[Event], acts: &[Option<Act>]) -> Result<(), WriteError> {
+        self.judged().map_err(WriteError::Failed)?;
+        let is_signed = events.iter().any(has_signature);
+        if is_signed {
+            has_settled(self.store.id(), self.store.waiting())?;
+        }
+        let mut standing = self.standing().map_err(WriteError::Failed)?;
+        judged(&mut standing, acts)?;
+        if is_signed || acts.iter().flatten().any(takes_a_member) {
+            let mut acts = self.acts().map_err(WriteError::Failed)?;
+            signed_held(&mut acts, events, Acts::check)?;
+        }
+        Ok(())
     }
 
     /// What a member is told first of the drive's ledger.
@@ -900,10 +920,7 @@ impl Reading<'_> {
 
     /// The rows that `sql` reads from the store's log.
     fn log(&self, sql: &str) -> Result<Vec<Map<String, Value>>, String> {
-        let id = self.store.id();
-        let log = self.store.log().ok_or_else(|| format!("{id} is shut"))?;
-        log.rows(sql, &[])
-            .map_err(|error| format!("{id} does not read its log: {error}"))
+        self.store.log(sql)
     }
 
     /// The number of the newest yes of the store's log, or 0: the last
@@ -943,8 +960,7 @@ impl Reading<'_> {
     /// The arguments of each event of the store's log named `name` whose
     /// field `field` is the text `value`, in the store's order.
     pub fn events(&self, name: &str, field: &str, value: &str) -> Result<Vec<Value>, String> {
-        let written = self.store.events(&[name]);
-        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let written = self.store.events(&[name])?.into_iter();
         let args = written.map(|event| event.args);
         Ok(args
             .filter(|args| args.get(field).and_then(Value::as_str) == Some(value))
@@ -954,8 +970,7 @@ impl Reading<'_> {
     /// Whether the store's log holds `event`: one of its name with its
     /// arguments.
     pub fn holds(&self, event: &Event) -> Result<bool, String> {
-        let written = self.store.events(&[event.name()]);
-        let written = written.map_err(|error| error.to_string())?;
+        let written = self.store.events(&[event.name()])?;
         let args = event.args();
         Ok(written.iter().any(|written| written.args == args))
     }
@@ -964,8 +979,10 @@ impl Reading<'_> {
     /// store's order. Anything that writes the store can write one, so it
     /// proves nothing: the rules judge it from the drive's records.
     pub fn amendments(&self) -> Result<Vec<v1::WorkAttemptAmended>, String> {
-        let written = self.store.events(&[v1::WorkAttemptAmended::NAME]);
-        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let written = self
+            .store
+            .events(&[v1::WorkAttemptAmended::NAME])?
+            .into_iter();
         let read = written.map(|event| serde_json::from_value(event.args));
         read.collect::<Result<_, _>>()
             .map_err(|why| format!("an amendment of {} does not read: {why}", self.store.id()))
@@ -1077,8 +1094,7 @@ impl Reading<'_> {
     /// due rule of `repository`: the greatest `boom_point` of the store's
     /// `v1.RepositoriesPlanned` that name it, or none.
     pub fn planned_to(&self, repository: &str) -> Result<Option<u64>, String> {
-        let written = self.store.events(&[v1::RepositoriesPlanned::NAME]);
-        let written = written.map_err(|error| error.to_string())?;
+        let written = self.store.events(&[v1::RepositoriesPlanned::NAME])?;
         let named = written.iter().filter(|event| {
             let named = event.args["repositories"].as_array();
             named.is_some_and(|named| named.iter().any(|one| one == repository))
@@ -1091,8 +1107,7 @@ impl Reading<'_> {
     /// The newest ask for the merge of each bolt, by the bolt's id. A cancel
     /// of an ask that the store does not hold stands for the ask.
     pub fn merge_asks(&self) -> Result<BTreeMap<String, MergeAsk>, String> {
-        let written = self.store.events(&MERGE_ASKS);
-        let written = written.map_err(|error| error.to_string())?;
+        let written = self.store.events(&MERGE_ASKS)?;
         let mut asks: BTreeMap<String, MergeAsk> = BTreeMap::new();
         for event in written {
             let (Some(bolt), Some(number)) = (
@@ -1120,8 +1135,10 @@ impl Reading<'_> {
 
     /// The launch of each `v1.BoltBranchCreated` of the store's log.
     fn branches(&self) -> Result<BTreeSet<String>, String> {
-        let written = self.store.events(&[v1::BoltBranchCreated::NAME]);
-        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let written = self
+            .store
+            .events(&[v1::BoltBranchCreated::NAME])?
+            .into_iter();
         let launches = written.filter_map(|event| Some(event.args["launch"].as_str()?.to_owned()));
         Ok(launches.collect())
     }
@@ -1148,8 +1165,7 @@ impl Reading<'_> {
             .into_iter()
             .map(|passed| passed.number)
             .collect();
-        let written = self.store.events(names);
-        let written = written.map_err(|error| error.to_string())?.into_iter();
+        let written = self.store.events(names)?.into_iter();
         Ok(written
             .filter(|event| !refused.contains(&event.number))
             .map(|event| (event.name, event.args))
@@ -1793,21 +1809,7 @@ impl DriveStore {
         let store = &holding.store;
         let mut is_written = false;
         let written = async {
-            let judged_all = holding.reading(self).judged();
-            judged_all.map_err(WriteError::Failed)?;
-            if is_signed {
-                has_settled(store.id(), waiting(store))?;
-            }
-            let mut standing = tables::standing(|sql, binds| query(store, sql, binds))
-                .map_err(WriteError::Failed)?;
-            judged(&mut standing, &acts)?;
-            if acts.iter().flatten().any(takes_a_member) || is_signed {
-                let mut acts = holding.reading(self).acts();
-                let acts = acts
-                    .as_mut()
-                    .map_err(|why| WriteError::Failed(why.clone()))?;
-                signed_held(acts, events, Acts::check)?;
-            }
+            holding.reading(self).takes(events, &acts)?;
             let inputs = events.iter().map(Event::input).collect::<Result<_, _>>();
             store
                 .commit(inputs.map_err(|refused| WriteError::Failed(refused.to_string()))?)
@@ -1835,11 +1837,10 @@ impl DriveStore {
     /// store.
     pub async fn read(&self) -> Result<(Standing, Vec<PassedOver>), String> {
         let holding = self.opened().await?;
-        let store = &holding.store;
-        let read = tables::standing(|sql, binds| query(store, sql, binds)).and_then(|standing| {
-            tables::passed_over(|sql, binds| query(store, sql, binds))
-                .map(|passed| (standing, passed))
-        });
+        let reading = holding.reading(self);
+        let read = reading
+            .standing()
+            .and_then(|standing| Ok((standing, reading.passed_over()?)));
         holding.shut().await;
         read
     }
@@ -1878,7 +1879,7 @@ impl DriveStore {
         };
         let pushed = async {
             let started = Instant::now();
-            while waiting(store) > 0 {
+            while store.waiting() > 0 {
                 if started.elapsed() >= push_for {
                     return Reached::Waits;
                 }
@@ -1910,20 +1911,13 @@ pub(crate) fn keep_read(state: &Path, id: &str, at: OffsetDateTime) -> std::io::
     std::fs::rename(&beside, &file)
 }
 
-/// How many of the store's events wait on the cloud: none with no backend.
-fn waiting(store: &OpenStore) -> usize {
-    match store.health() {
-        SyncHealth::NoBackend => 0,
-        SyncHealth::Cloud(sync) => sync.waiting,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use rollway_rules::act::{Work, WorkType};
     use rollway_rules::{launch_id, Rule};
     use serde::{Deserialize, Serialize};
     use serde_json::json;
+    use weir_resident::health::SyncHealth;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
