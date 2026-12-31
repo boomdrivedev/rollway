@@ -609,6 +609,8 @@ pub fn waiting_plan(home: &Path) -> String {
             "repositories": [ROLLWAY],
             "place": null,
             "point": 0,
+            "no_work": [],
+            "milestones": {"new": [], "places": []},
             "reasons": [{"why": "asked", "link": null}],
             "bolts": [{
                 "bolt": bolt,

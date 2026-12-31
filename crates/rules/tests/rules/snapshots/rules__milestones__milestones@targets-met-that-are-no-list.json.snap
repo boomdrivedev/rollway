@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/milestones.rs
+expression: given
+input_file: crates/rules/tests/milestones/targets-met-that-are-no-list.json
+---
+error: the targets met cannot be read: invalid type: map, expected a sequence at line 1 column 0

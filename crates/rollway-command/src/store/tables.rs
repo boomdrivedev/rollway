@@ -1,5 +1,5 @@
 //! The tables of Rollway's store: the plan, its proposals with their parts
-//! and each part's answers, the intents' next elaborations and the bolts'
+//! and each part's answers, the elaborations and the bolts'
 //! owners as the rules leave them in the store's order, with what each
 //! event adds, and the events passed over, each with the copy that
 //! committed it, what it names and who made it
@@ -8,7 +8,7 @@
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
 //! A table's columns are of two sorts. The standing's columns hold the
-//! plan, its proposals, the next elaborations and the owners as the rules
+//! plan, its proposals, the elaborations and the owners as the rules
 //! give them, and one reader reads the standing back from them. The event's columns hold what an event adds
 //! that the rules do not read, such as where a unit started, and only the
 //! event that names a row sets them.
@@ -20,16 +20,17 @@ use livestore_schema::{Column, SqlStatement, SqlValue, Table};
 use rollway_rules::act::Answer;
 use rollway_rules::joining::ChangeMaker;
 use rollway_rules::{
-    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, NewWork,
-    NumberedChange, Owner, OwnerSource, Part, PartAnswer, PartsSet, Plan, Policy, Proposal,
-    ProposalState, ProposedBolt, ProposedUnit, Standing, Try, TryEnd, Unit, UnitState,
+    Approval, Bolt, BoltState, Change, Does, Elaboration, ElaborationState, HandedOn, Milestone,
+    MilestoneState, NewWork, NumberedChange, Owner, OwnerSource, Part, PartAnswer, PartsSet, Plan,
+    Policy, Proposal, ProposalState, ProposedBolt, ProposedUnit, Standing, Try, TryEnd, Unit,
+    UnitState, Wait,
 };
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 use serde_json::{Map, Value};
 use weir_tree::TreeHash;
 
-/// The store's twenty-two tables, in the order in which a materializer gives
+/// The store's twenty-four tables, in the order in which a materializer gives
 /// their statements.
 pub fn tables() -> Vec<Table> {
     vec![
@@ -37,7 +38,9 @@ pub fn tables() -> Vec<Table> {
         // it takes its branch's, and who set it and when
         // (a-stores-gate-records-use-the-gates-words). Its last start names
         // its launch and its base, the branch that it is cut from; its close
-        // names its branch, the one that it merged into.
+        // names its branch, the one that it merged into. `entered_event` is
+        // the number of the event that put it in the plan, and so it is of a
+        // unit: by it the work of all repositories has one order.
         Table::new("bolts")
             .column(Column::text("bolt").primary_key())
             .column(Column::text("repository"))
@@ -46,9 +49,11 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("state"))
             .column(Column::boolean("came_back"))
             .column(Column::boolean("started"))
+            .column(Column::integer("entered_event"))
             .column(Column::text("launch").nullable())
             .column(Column::text("base").nullable())
             .column(Column::integer("line").nullable())
+            .column(Column::boolean("placed_by_member"))
             .column(Column::text("proposal").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
@@ -86,33 +91,46 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("place").nullable())
             .column(Column::text("branch").nullable())
             .column(Column::text("revision").nullable())
-            .column(Column::text("entered").nullable()),
+            .column(Column::text("entered").nullable())
+            .column(Column::integer("waits_set"))
+            .column(Column::integer("entered_event")),
         Table::new("unit_claims")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
             .column(Column::text("claim"))
             .column(Column::text("version").nullable()),
-        // Each wait by its place, as the claims are, so a unit that names one
-        // unit twice reads here as it does in the log, and has the same hash.
+        // Each wait whole, by its place in the unit's list, as the claims are.
+        // `units.waits_set` is the number of the event by which a member last
+        // set them by themselves, 0 where none did.
         Table::new("unit_waits")
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
-            .column(Column::text("waits_for")),
+            .column(Column::json("wait")),
         // Each proposal, with the number of the event that a yes and a drop
         // of a part must have read, as the rules leave it, 0 where none
         // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
-        // the plan as the answer that ended it found it, null while it waits.
+        // the plan as the answer that ended it found it, null while it waits,
+        // the reasons that it was made with why a claim needs no work, and what
+        // it was made to offer the drive's milestones, with the places that
+        // its yes left out.
         Table::new("proposals")
             .column(Column::text("proposal").primary_key())
             .column(Column::json("repositories"))
             .column(Column::text("state"))
             .column(Column::integer("must_read"))
             .column(Column::json("found").nullable())
+            .column(Column::json("no_work"))
+            .column(Column::json("milestones"))
+            .column(Column::json("left_out"))
+            .column(Column::boolean("member_signed"))
+            .column(Column::json("withdrawn").nullable())
             .column(Column::text("place").nullable())
             .column(Column::integer("point").nullable())
             .column(Column::integer("changes").nullable())
             .column(Column::text("notes").nullable())
-            .column(Column::text("signature").nullable()),
+            .column(Column::text("signature").nullable())
+            .column(Column::text("withdrawn_in").nullable())
+            .column(Column::text("withdrawn_at").nullable()),
         Table::new("proposal_reasons")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("position").primary_key())
@@ -145,7 +163,7 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("proposal").primary_key())
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
-            .column(Column::text("waits_for")),
+            .column(Column::json("wait")),
         Table::new("proposal_changes")
             .column(Column::text("proposal").primary_key())
             .column(Column::integer("number").primary_key())
@@ -187,21 +205,34 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
             .column(Column::text("at").nullable()),
-        // An intent's next elaboration: its intent, kind and state as the
-        // rules leave them, its place and when it was proposed, and once it
-        // is answered the member's notes, signature and when they answered
-        // (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
+        // An elaboration's whole life: its name, its intents, its kind, what
+        // it is based on, its state, the number of the newest event about it,
+        // the yes that no start took yet, the launch that ran last and its
+        // end, as the rules leave them; the place that proposed it and when,
+        // the notes, signature and time of its newest answer, the place and
+        // time of its last start, and when it closed
+        // (rollway-keeps-each-elaborations-life-and-the-place-that-runs-it).
         Table::new("next_elaborations")
             .column(Column::text("elaboration").primary_key())
             .column(Column::text("subject"))
             .column(Column::json("intents"))
             .column(Column::text("kind"))
+            .column(Column::json("based_on"))
             .column(Column::text("place").nullable())
             .column(Column::text("state"))
+            .column(Column::integer("last_event"))
+            .column(Column::text("yes").nullable())
+            .column(Column::text("host").nullable())
+            .column(Column::json("signals"))
+            .column(Column::text("launch").nullable())
+            .column(Column::json("ended").nullable())
             .column(Column::text("at").nullable())
             .column(Column::text("notes").nullable())
             .column(Column::text("signature").nullable())
-            .column(Column::text("answered").nullable()),
+            .column(Column::text("answered").nullable())
+            .column(Column::text("ran_in").nullable())
+            .column(Column::text("started").nullable())
+            .column(Column::text("closed").nullable()),
         // A bolt's owner: the member or none, where it came from and its
         // intent as the rules leave them, and the branch and the time of
         // the event that set it
@@ -212,6 +243,14 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("from"))
             .column(Column::text("intent").nullable())
             .column(Column::text("branch").nullable())
+            .column(Column::text("at").nullable()),
+        // The owner of each intent that a member handed on, by the intent's
+        // name: the member or none as the rules leave them, who handed it on
+        // and when (work-takes-the-owner-of-the-intent-it-comes-from).
+        Table::new("intent_owners")
+            .column(Column::text("intent").primary_key())
+            .column(Column::text("owner").nullable())
+            .column(Column::text("set_by").nullable())
             .column(Column::text("at").nullable()),
         // Each try of a unit that merged nothing, by its number from 1: its
         // launch, its outcome, the words of its end, the head that flume
@@ -245,6 +284,31 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("asked_member").nullable())
             .column(Column::text("asked_place").nullable())
             .column(Column::text("retried").nullable()),
+        // Each milestone of the drive, a dropped one too, by its place in the
+        // drive's order, with its targets, its state and the targets in words
+        // that ended as the rules leave them; and once it is reached, its
+        // targets with the versions that it was reached with, and when
+        // (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once).
+        Table::new("milestones")
+            .column(Column::text("milestone").primary_key())
+            .column(Column::integer("position"))
+            .column(Column::text("name"))
+            .column(Column::text("says"))
+            .column(Column::json("targets"))
+            .column(Column::text("state"))
+            .column(Column::json("ended"))
+            .column(Column::json("reached").nullable())
+            .column(Column::text("reached_at").nullable()),
+        // The word that ended each target in words, with its signature and
+        // when it was given. The materializer of a taken word writes its row
+        // whole, and no standing's diff writes one, as for an approval
+        // (a-target-in-words-ends-by-the-word-of-the-member-it-names).
+        Table::new("milestone_ends")
+            .column(Column::text("milestone").primary_key())
+            .column(Column::text("target").primary_key())
+            .column(Column::text("words"))
+            .column(Column::text("signature"))
+            .column(Column::text("at")),
         table_of_acts(PASSED_OVER),
         // Each act that nothing can judge, as the drive's ledger does not
         // read or is not known up to it. The other tables hold it as its
@@ -409,7 +473,7 @@ struct Shape {
 }
 
 /// The tables that hold the standing, in the order of [`tables`].
-const SHAPES: [Shape; 15] = [
+const SHAPES: [Shape; 17] = [
     Shape {
         table: "bolts",
         keys: &["bolt"],
@@ -421,7 +485,9 @@ const SHAPES: [Shape; 15] = [
             "line",
             "policy",
             "came_back",
+            "placed_by_member",
             "started",
+            "entered_event",
         ],
     },
     Shape {
@@ -435,6 +501,8 @@ const SHAPES: [Shape; 15] = [
             "words",
             "points",
             "state",
+            "waits_set",
+            "entered_event",
         ],
     },
     Shape {
@@ -445,12 +513,22 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "unit_waits",
         keys: &["unit", "position"],
-        columns: &["waits_for"],
+        columns: &["wait"],
     },
     Shape {
         table: "proposals",
         keys: &["proposal"],
-        columns: &["repositories", "state", "must_read", "found"],
+        columns: &[
+            "repositories",
+            "state",
+            "must_read",
+            "found",
+            "no_work",
+            "milestones",
+            "left_out",
+            "member_signed",
+            "withdrawn",
+        ],
     },
     Shape {
         table: "proposal_bolts",
@@ -478,7 +556,7 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "proposal_waits",
         keys: &["proposal", "unit", "position"],
-        columns: &["waits_for"],
+        columns: &["wait"],
     },
     Shape {
         table: "proposal_changes",
@@ -493,7 +571,19 @@ const SHAPES: [Shape; 15] = [
     Shape {
         table: "next_elaborations",
         keys: &["elaboration"],
-        columns: &["subject", "intents", "kind", "state"],
+        columns: &[
+            "subject",
+            "intents",
+            "kind",
+            "based_on",
+            "state",
+            "last_event",
+            "yes",
+            "host",
+            "signals",
+            "launch",
+            "ended",
+        ],
     },
     Shape {
         table: "bolt_owners",
@@ -525,6 +615,16 @@ const SHAPES: [Shape; 15] = [
             "asked_member",
             "asked_place",
         ],
+    },
+    Shape {
+        table: "milestones",
+        keys: &["milestone"],
+        columns: &["position", "name", "says", "targets", "state", "ended"],
+    },
+    Shape {
+        table: "intent_owners",
+        keys: &["intent"],
+        columns: &["owner"],
     },
 ];
 
@@ -594,8 +694,8 @@ fn claim(cited: &str) -> [SqlValue; 2] {
 }
 
 /// The rows of each table of [`SHAPES`] that `standing` gives.
-fn rows(standing: &Standing) -> [Rows; 15] {
-    let mut tables: [Rows; 15] = Default::default();
+fn rows(standing: &Standing) -> [Rows; 17] {
+    let mut tables: [Rows; 17] = Default::default();
     let plan = &standing.plan;
     let mut lines = BTreeMap::new();
     for line in plan.lines.values() {
@@ -618,7 +718,9 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                     }),
                 bolt.policy.as_ref().map_or(SqlValue::Null, word),
                 boolean(bolt.came_back),
+                boolean(bolt.placed_by_member),
                 boolean(bolt.started),
+                SqlValue::Integer(number(bolt.entered_event)),
             ],
         );
     }
@@ -633,13 +735,15 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 text(&unit.words),
                 SqlValue::Integer(i64::from(unit.points)),
                 word(&unit.state),
+                SqlValue::Integer(number(unit.waits_set)),
+                SqlValue::Integer(number(unit.entered_event)),
             ],
         );
         for (index, cited) in unit.claims.iter().enumerate() {
             tables[2].insert(vec![key(&unit.id), position(index)], claim(cited).into());
         }
-        for (index, waits_for) in unit.waits.iter().enumerate() {
-            tables[3].insert(vec![key(&unit.id), position(index)], vec![text(waits_for)]);
+        for (index, wait) in unit.waits.iter().enumerate() {
+            tables[3].insert(vec![key(&unit.id), position(index)], vec![json(wait)]);
         }
     }
     for proposal in &standing.proposals {
@@ -651,6 +755,11 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 word(&proposal.state),
                 SqlValue::Integer(number(proposal.must_read)),
                 proposal.found.as_ref().map_or(SqlValue::Null, json),
+                json(&proposal.no_work),
+                json(&proposal.milestones),
+                json(&proposal.left_out),
+                boolean(proposal.member_signed),
+                proposal.withdrawn.as_ref().map_or(SqlValue::Null, json),
             ],
         );
         for bolt in &proposal.bolts {
@@ -683,10 +792,10 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                     claim(cited).into(),
                 );
             }
-            for (index, waits_for) in unit.waits.iter().enumerate() {
+            for (index, wait) in unit.waits.iter().enumerate() {
                 tables[8].insert(
                     vec![key(id), key(&unit.id), position(index)],
-                    vec![text(waits_for)],
+                    vec![json(wait)],
                 );
             }
         }
@@ -717,7 +826,14 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 text(&elaboration.subject),
                 json(&elaboration.intents),
                 text(&elaboration.kind),
+                json(&elaboration.based_on),
                 word(&elaboration.state),
+                SqlValue::Integer(number(elaboration.last_event)),
+                optional(elaboration.yes.as_deref()),
+                optional(elaboration.host.as_deref()),
+                json(&elaboration.signals),
+                optional(elaboration.launch.as_deref()),
+                elaboration.ended.as_ref().map_or(SqlValue::Null, json),
             ],
         );
     }
@@ -748,6 +864,25 @@ fn rows(standing: &Standing) -> [Rows; 15] {
                 );
             }
         }
+    }
+    for (index, held) in standing.milestones.iter().enumerate() {
+        tables[15].insert(
+            vec![key(&held.milestone)],
+            vec![
+                SqlValue::Integer(number(index as u64)),
+                text(&held.name),
+                text(&held.says),
+                json(&held.targets),
+                word(&held.state),
+                json(&held.ended),
+            ],
+        );
+    }
+    for held in &standing.intent_owners {
+        tables[16].insert(
+            vec![key(&held.intent)],
+            vec![optional(held.owner.as_deref())],
+        );
     }
     tables
 }
@@ -866,6 +1001,12 @@ fn number_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<i64,
         .ok_or_else(|| unread(table, format!("{column} holds no whole number")))
 }
 
+/// The number of an event that the column `column` of `row` holds.
+fn event_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<u64, String> {
+    u64::try_from(number_of(table, row, column)?)
+        .map_err(|error| unread(table, format!("{column}: {error}")))
+}
+
 /// The truth of the column `column` of `row`, kept as 0 or 1.
 fn boolean_of(table: &str, row: &Map<String, Value>, column: &str) -> Result<bool, String> {
     match row.get(column) {
@@ -929,7 +1070,7 @@ fn read<E: Display>(
 }
 
 /// The standing that the tables hold, the plan, its proposals, the next
-/// elaborations and the owners, read through `query`, which gives the rows
+/// elaborations, the owners and the drive's milestones, read through `query`, which gives the rows
 /// of an SQL query with its values: each list in the order of its ids,
 /// each waits list in its own order, each line by its place, each proposal's changes
 /// by number, its parts sets by change and each part's newest answer in
@@ -958,7 +1099,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT bolt, repository, name, goal, state, line, policy, came_back, started FROM bolts ORDER BY bolt",
+        "SELECT bolt, repository, name, goal, state, line, policy, came_back, placed_by_member, started, entered_event FROM bolts ORDER BY bolt",
     )? {
         let id = text_of(table, &row, "bolt")?;
         let policy = match optional_of(table, &row, "policy")? {
@@ -973,7 +1114,9 @@ pub fn standing<E: Display>(
             policy,
             approvals: approvals.remove(&id).unwrap_or_default(),
             came_back: boolean_of(table, &row, "came_back")?,
+            placed_by_member: boolean_of(table, &row, "placed_by_member")?,
             started: boolean_of(table, &row, "started")?,
+            entered_event: event_of(table, &row, "entered_event")?,
             bolt: id,
         };
         if let Some(line) = row.get("line").and_then(Value::as_i64) {
@@ -1002,23 +1145,23 @@ pub fn standing<E: Display>(
             .or_default()
             .push(claim_of(table, &row)?);
     }
-    let mut waits: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut waits: BTreeMap<String, Vec<Wait>> = BTreeMap::new();
     let table = "unit_waits";
     for row in read(
         &query,
         table,
-        "SELECT unit, waits_for FROM unit_waits ORDER BY unit, position",
+        "SELECT unit, wait FROM unit_waits ORDER BY unit, position",
     )? {
         waits
             .entry(text_of(table, &row, "unit")?)
             .or_default()
-            .push(text_of(table, &row, "waits_for")?);
+            .push(json_of(table, &row, "wait")?);
     }
     let table = "units";
     for row in read(
         &query,
         table,
-        "SELECT unit, repository, bolt, name, kind, words, points, state FROM units ORDER BY unit",
+        "SELECT unit, repository, bolt, name, kind, words, points, state, waits_set, entered_event FROM units ORDER BY unit",
     )? {
         let id = text_of(table, &row, "unit")?;
         plan.units.push(Unit {
@@ -1031,6 +1174,8 @@ pub fn standing<E: Display>(
             claims: claims.remove(&id).unwrap_or_default(),
             waits: waits.remove(&id).unwrap_or_default(),
             state: word_of::<UnitState>(table, &row, "state")?,
+            waits_set: event_of(table, &row, "waits_set")?,
+            entered_event: event_of(table, &row, "entered_event")?,
             id,
         });
     }
@@ -1068,12 +1213,12 @@ pub fn standing<E: Display>(
             .or_default()
             .push(claim_of(table, &row)?);
     }
-    let mut unit_waits: BTreeMap<(String, String), Vec<String>> = BTreeMap::new();
+    let mut unit_waits: BTreeMap<(String, String), Vec<Wait>> = BTreeMap::new();
     let table = "proposal_waits";
     for row in read(
         &query,
         table,
-        "SELECT proposal, unit, waits_for FROM proposal_waits ORDER BY proposal, unit, position",
+        "SELECT proposal, unit, wait FROM proposal_waits ORDER BY proposal, unit, position",
     )? {
         unit_waits
             .entry((
@@ -1081,7 +1226,7 @@ pub fn standing<E: Display>(
                 text_of(table, &row, "unit")?,
             ))
             .or_default()
-            .push(text_of(table, &row, "waits_for")?);
+            .push(json_of(table, &row, "wait")?);
     }
     let mut units: BTreeMap<String, Vec<ProposedUnit>> = BTreeMap::new();
     let table = "proposal_units";
@@ -1169,19 +1314,26 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read, found FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
             repositories: json_of(table, &row, "repositories")?,
             bolts: bolts.remove(&id).unwrap_or_default(),
             units: units.remove(&id).unwrap_or_default(),
+            no_work: json_of(table, &row, "no_work")?,
+            milestones: json_of(table, &row, "milestones")?,
+            left_out: json_of(table, &row, "left_out")?,
+            member_signed: boolean_of(table, &row, "member_signed")?,
+            withdrawn: match optional_of(table, &row, "withdrawn")? {
+                Some(_) => Some(json_of(table, &row, "withdrawn")?),
+                None => None,
+            },
             changes: changes.remove(&id).unwrap_or_default(),
             state: word_of::<ProposalState>(table, &row, "state")?,
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
-            must_read: u64::try_from(number_of(table, &row, "must_read")?)
-                .map_err(|error| unread(table, format!("must_read: {error}")))?,
+            must_read: event_of(table, &row, "must_read")?,
             found: match optional_of(table, &row, "found")? {
                 Some(_) => Some(json_of(table, &row, "found")?),
                 None => None,
@@ -1195,14 +1347,24 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT elaboration, subject, intents, kind, state FROM next_elaborations ORDER BY elaboration",
+        "SELECT elaboration, subject, intents, kind, based_on, state, last_event, yes, host, signals, launch, ended FROM next_elaborations ORDER BY elaboration",
     )? {
         elaborations.push(Elaboration {
             elaboration: text_of(table, &row, "elaboration")?,
             subject: text_of(table, &row, "subject")?,
             intents: json_of(table, &row, "intents")?,
             kind: text_of(table, &row, "kind")?,
+            based_on: json_of(table, &row, "based_on")?,
             state: word_of::<ElaborationState>(table, &row, "state")?,
+            last_event: event_of(table, &row, "last_event")?,
+            yes: optional_of(table, &row, "yes")?,
+            host: optional_of(table, &row, "host")?,
+            signals: json_of(table, &row, "signals")?,
+            launch: optional_of(table, &row, "launch")?,
+            ended: match optional_of(table, &row, "ended")? {
+                Some(_) => Some(json_of(table, &row, "ended")?),
+                None => None,
+            },
         });
     }
 
@@ -1221,6 +1383,36 @@ pub fn standing<E: Display>(
         });
     }
 
+    let mut intent_owners = Vec::new();
+    let table = "intent_owners";
+    for row in read(
+        &query,
+        table,
+        "SELECT intent, owner FROM intent_owners ORDER BY intent",
+    )? {
+        intent_owners.push(HandedOn {
+            intent: text_of(table, &row, "intent")?,
+            owner: optional_of(table, &row, "owner")?,
+        });
+    }
+
+    let mut milestones = Vec::new();
+    let table = "milestones";
+    for row in read(
+        &query,
+        table,
+        "SELECT milestone, name, says, targets, state, ended FROM milestones ORDER BY position",
+    )? {
+        milestones.push(Milestone {
+            milestone: text_of(table, &row, "milestone")?,
+            name: text_of(table, &row, "name")?,
+            says: text_of(table, &row, "says")?,
+            targets: json_of(table, &row, "targets")?,
+            state: word_of::<MilestoneState>(table, &row, "state")?,
+            ended: json_of(table, &row, "ended")?,
+        });
+    }
+
     let tries = tries_of(&query, "unit_tries", "unit")?;
     let bolt_tries = tries_of(&query, "bolt_tries", "bolt")?;
     let mut standing = Standing {
@@ -1228,6 +1420,8 @@ pub fn standing<E: Display>(
         proposals,
         elaborations,
         owners,
+        intent_owners,
+        milestones,
         tries,
         bolt_tries,
         // The store proves none of them, so the caller says which there are.
@@ -1783,7 +1977,7 @@ pub(crate) mod tests {
             "words": format!("The words of {name}."),
             "points": 3,
             "claims": [CLAIM],
-            "waits": waits,
+            "waits": waits.iter().map(|unit| json!({"type": "merged", "unit": unit})).collect::<Vec<_>>(),
         })
     }
 
@@ -1803,6 +1997,8 @@ pub(crate) mod tests {
             "repositories": [ROLLWAY],
             "place": PLACE,
             "point": 7,
+            "no_work": [],
+            "milestones": {"new": [], "places": []},
             "reasons": [{"why": "asked", "link": null}, {"why": "not-holding", "link": CLAIM}],
             "bolts": [{
                 "bolt": bolt,
@@ -1821,7 +2017,7 @@ pub(crate) mod tests {
     /// `standing` makes them. What `standing` does not hold gets a hash that
     /// nothing has, and a yes to an elaboration starts some digest.
     pub(crate) fn as_made(standing: &Standing, read: u64, name: &str, mut args: Value) -> Value {
-        const ACTS: [&str; 7] = [
+        const ACTS: [&str; 9] = [
             "ProposalChanged",
             "ProposalAnswered",
             "ProposalPartAnswered",
@@ -1829,12 +2025,15 @@ pub(crate) mod tests {
             "UnitAdded",
             "BoltMoved",
             "BoltApproved",
+            "MilestonesChanged",
+            "MilestoneTargetEnded",
         ];
         use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
         let act = name.trim_start_matches("v1.");
         if !ACTS.contains(&act) || args.get("format").is_some() {
             return args;
         }
+        let of_milestones = act.starts_with("Milestone");
         let none = "0".repeat(64);
         let named = |pointer: &str| {
             let id = args.pointer(pointer).and_then(Value::as_str);
@@ -1850,12 +2049,14 @@ pub(crate) mod tests {
             "BoltMoved" => ("bolt_hash", standing.bolt_hash(&named("/bolt"))),
             _ => ("proposal_hash", proposal_hash(standing, &proposal)),
         };
-        if act != "BoltApproved" {
+        if act != "BoltApproved" && !of_milestones {
             args[field] = json!(hash.as_deref().unwrap_or(&none));
         }
         if act == "ElaborationAnswered" && args.get("starts").is_none() {
             let starts = (args["answer"] == "approved").then(|| "5".repeat(64));
             args["starts"] = json!(starts);
+            args["host"] = Value::Null;
+            args["signals"] = json!([]);
         }
         if act == "ProposalPartAnswered" {
             let hash = part_hash(standing, &proposal, args["owner"].as_str());
@@ -2709,7 +2910,9 @@ pub(crate) mod tests {
             assert_eq!(claims[0]["version"], "0123456789ab");
             assert_eq!(
                 rows(&store, "unit_waits"),
-                [json!({"unit": second, "waits_for": first, "position": 0})]
+                [
+                    json!({"unit": second, "wait": json!(Wait::merged(&first)).to_string(), "position": 0})
+                ]
             );
             let proposals = rows(&store, "proposals");
             assert_eq!(proposals.len(), 1, "{proposals:?}");
@@ -2752,6 +2955,65 @@ pub(crate) mod tests {
                 }),
             ),
         ]
+    }
+
+    /// A milestone made, its target in words ended and the milestone reached:
+    /// the tables give its place, its state, the word with its signature and
+    /// its time, and the targets that it was reached with.
+    #[test]
+    fn a_milestone_reached_reads_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let (milestone, word, spot) = (id(0xd1), id(0xe1), id(0xe2));
+            let in_words = json!({
+                "type": "words", "id": word, "words": "The address is confirmed.",
+                "by": "member-7f3a",
+            });
+            let on = |claim: &str| {
+                json!({
+                    "type": "channel", "id": spot, "claim": claim, "repository": ROLLWAY,
+                    "component": "rollway", "channel": "stable",
+                })
+            };
+            let hash = rollway_rules::signed::milestones_hash;
+            let made = json!({
+                "milestones_hash": hash(&Standing::default()),
+                "changes": [{"act": "make", "after": null, "milestone": {
+                    "milestone": milestone, "name": "the-plan-is-kept", "says": "It is kept.",
+                    "targets": [in_words, on(CLAIM)],
+                }}],
+                "signature": SIGNATURE,
+                "at": AT,
+            });
+            committed(&store, "v1.MilestonesChanged", made).await;
+            let ended = json!({
+                "milestone": milestone, "target": word, "milestones_hash": hash(&held(&store)),
+                "words": "It is.", "signature": SIGNATURE, "at": AT,
+            });
+            committed(&store, "v1.MilestoneTargetEnded", ended).await;
+            let newer = [in_words, on("rollway-keeps-the-plan@ba9876543210")];
+            let reached = json!({"milestone": milestone, "targets": newer, "at": AT});
+            committed(&store, "v1.MilestoneReached", reached).await;
+
+            let held_rows = rows(&store, "milestones");
+            assert_eq!(held_rows.len(), 1, "{held_rows:?}");
+            assert_eq!(held_rows[0]["position"], 0);
+            assert_eq!(held_rows[0]["state"], "reached");
+            let reached_with = held_rows[0]["reached"].as_str().unwrap();
+            let reached_with: Value = serde_json::from_str(reached_with).unwrap();
+            assert_eq!(reached_with, json!(newer));
+            assert_eq!(held_rows[0]["reached_at"], AT);
+            assert_eq!(
+                rows(&store, "milestone_ends"),
+                [
+                    json!({"milestone": milestone, "target": word, "words": "It is.", "signature": SIGNATURE, "at": AT})
+                ]
+            );
+            let standing = held(&store);
+            assert!(standing.milestones[0].ended.contains(&word));
+            assert_eq!(json!(standing.milestones[0].targets[1]), on(CLAIM));
+            assert_eq!(passed(&store), Vec::new());
+        });
     }
 
     /// An open bolt set manual by `member-7f3a`, then approved at one head
@@ -3149,7 +3411,7 @@ pub(crate) mod tests {
                 ("v1.UnitMerged", merges(&merged)),
             ]);
             let mut old = a_bolt_with_a_unit(&two, &other, &waits);
-            old[0].1["units"][0]["waits"] = json!([merged]);
+            old[0].1["units"][0]["waits"] = json!([{"type": "merged", "unit": merged}]);
             events.extend(old);
             events.extend([
                 ("v1.UnitStarted", starts(&waits)),
@@ -3379,12 +3641,13 @@ pub(crate) mod tests {
             "subject": "Which acts a member signs",
             "intents": intents,
             "kind": "research",
+            "based_on": [],
             "place": PLACE,
             "at": AT,
         })
     }
 
-    /// An intent's next elaboration proposed beside a waiting proposal, and
+    /// An elaboration proposed beside a waiting proposal, and
     /// a member's yes to it with notes: the table holds one row, the
     /// elaboration approved with its subject, its two intents, its kind, its place, when it
     /// was proposed, the notes, the signature and when it was answered, and
@@ -3431,6 +3694,9 @@ pub(crate) mod tests {
                 committed(&store, name, args.clone()).await;
             }
 
+            let standing = held(&store);
+            assert_eq!(standing, judged(&events));
+            assert!(standing.elaborations[0].yes.is_some());
             assert_eq!(
                 rows(&store, "next_elaborations"),
                 [json!({
@@ -3438,12 +3704,22 @@ pub(crate) mod tests {
                     "subject": "Which acts a member signs",
                     "intents": json!(intents).to_string(),
                     "kind": "research",
+                    "based_on": "[]",
                     "place": PLACE,
                     "state": "approved",
+                    "last_event": 3,
+                    "yes": standing.elaborations[0].yes,
+                    "host": null,
+                    "signals": "[]",
+                    "launch": null,
+                    "ended": null,
                     "at": AT,
                     "notes": "Run it as research.",
                     "signature": SIGNATURE,
                     "answered": answered,
+                    "ran_in": null,
+                    "started": null,
+                    "closed": null,
                 })]
             );
             let after: Vec<(String, Vec<Value>)> = every_row(&store)
@@ -3451,8 +3727,6 @@ pub(crate) mod tests {
                 .filter(|(table, _)| table != "next_elaborations")
                 .collect();
             assert_eq!(after, before);
-            let standing = held(&store);
-            assert_eq!(standing, judged(&events));
             assert!(standing.proposals[0].waits());
             assert_eq!(passed(&store), Vec::new());
             assert_eq!(
@@ -3513,10 +3787,11 @@ pub(crate) mod tests {
         });
     }
 
-    /// Two next elaborations of one intent in the store's order, the second
-    /// at another version and committed under another client id, as a
+    /// Two elaborations of one name under one intent in the store's order, the
+    /// second at another version and committed under another client id, as a
     /// second host's copy gives it: the table holds the first, waiting, and
-    /// no row of the second, which `passed_over` holds under `intent-waits`.
+    /// no row of the second, which `passed_over` holds under
+    /// `elaboration-name-taken`.
     #[test]
     fn two_hosts_propose_for_one_intent() {
         kit::run(Setup::default(), |kit| async move {
@@ -3553,7 +3828,7 @@ pub(crate) mod tests {
             assert_eq!(over.len(), 1, "{over:?}");
             assert_eq!(over[0].number, 2);
             assert_eq!(over[0].event, "v1.ElaborationProposed");
-            assert_eq!(over[0].rule, "intent-waits");
+            assert_eq!(over[0].rule, "elaboration-name-taken");
             assert!(over[0].words.contains(&first), "{}", over[0].words);
             assert_eq!(
                 logged(&store),

@@ -1,0 +1,80 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "milestones": [
+      {
+        "milestone": "000000000000000000000000000000d1",
+        "name": "pages-named",
+        "says": "The site reaches pages-named.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          },
+          {
+            "type": "words",
+            "id": "000000000000000000000000000000e2",
+            "words": "The sender's address is confirmed.",
+            "by": "mbr-ada"
+          }
+        ],
+        "state": "open"
+      },
+      {
+        "milestone": "000000000000000000000000000000d2",
+        "name": "pages-fast",
+        "says": "The site reaches pages-fast.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "open"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.MilestonesChanged",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "MilestonesChanged",
+      "drive": "local",
+      "milestones_hash": "d7786958bfeaa214044b6fca3897afd5cb2133cfd50756d0a4afd7b7f7a8e8bf",
+      "changes": [
+        {
+          "act": "add-target",
+          "milestone": "000000000000000000000000000000d1",
+          "target": {
+            "type": "channel",
+            "id": "000000000000000000000000000000e2",
+            "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "beta"
+          }
+        }
+      ],
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

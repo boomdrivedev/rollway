@@ -1,0 +1,98 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000001",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-1",
+            "kind": "change",
+            "words": "Do unit-1.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000002",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-2",
+            "kind": "change",
+            "words": "Do unit-2.",
+            "points": 3,
+            "claims": ["each-page-loads-in-a-second@5e6f7a8b9c0d"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "withdrawn",
+        "withdrawn": {
+          "words": "Each claim holds.",
+          "no_work": [
+            {
+              "repository": "acme/atlas",
+              "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+              "why": "It holds since yesterday's merge.",
+              "looked_at": {
+                "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "paths": ["src/page.ts"]
+              }
+            },
+            {
+              "repository": "acme/atlas",
+              "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+              "why": "It holds since yesterday's merge.",
+              "looked_at": {
+                "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "paths": ["src/page.ts"]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalMade",
+    "args": {
+      "proposal": "000000000000000000000000000000a2",
+      "repositories": ["acme/atlas"],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 3,
+      "reasons": [],
+      "bolts": [],
+      "units": [
+        {
+          "does": "add",
+          "id": "00000000000000000000000000000003",
+          "repository": "acme/atlas",
+          "bolt": null,
+          "name": "unit-3",
+          "kind": "change",
+          "words": "Do unit-3.",
+          "points": 3,
+          "claims": ["each-act-is-signed@2c4e6a8b0d1f"],
+          "waits": []
+        }
+      ],
+      "no_work": [],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

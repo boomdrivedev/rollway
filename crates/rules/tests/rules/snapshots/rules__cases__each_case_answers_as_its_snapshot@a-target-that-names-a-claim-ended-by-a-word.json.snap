@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-target-that-names-a-claim-ended-by-a-word.json
+---
+{
+  "refused": {
+    "rule": "target-unknown",
+    "words": "target 000000000000000000000000000000e1 of milestone 000000000000000000000000000000d1 (pages-named) names a claim, which is met by where its work runs and by nobody's word",
+    "offer": []
+  }
+}

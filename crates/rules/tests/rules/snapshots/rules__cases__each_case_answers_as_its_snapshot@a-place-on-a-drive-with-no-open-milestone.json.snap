@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-place-on-a-drive-with-no-open-milestone.json
+---
+{
+  "refused": {
+    "rule": "no-milestone-open",
+    "words": "the drive has no open milestone, so a proposal offers no place in one: a member makes the first",
+    "offer": []
+  }
+}

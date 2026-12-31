@@ -2052,7 +2052,7 @@ mod tests {
         async fn two(kit: &Kit) -> (Host, Programs) {
             let (host, programs) = planned(kit, 0, 0).await;
             let mut second = on(2, &claim(2, 1), "add");
-            second["waits"] = json!([id(0xc1)]);
+            second["waits"] = json!([{"type": "merged", "unit": id(0xc1)}]);
             let units = [on(1, &claim(1, 1), "add"), second];
             approved(&host, id(0xa1), &[], &units).await;
             (host, programs)

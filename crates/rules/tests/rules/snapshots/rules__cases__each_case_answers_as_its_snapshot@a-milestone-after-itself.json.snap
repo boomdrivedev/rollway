@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-after-itself.json
+---
+{
+  "refused": {
+    "rule": "line-after-itself",
+    "words": "milestone 000000000000000000000000000000d1 (pages-named) is put after itself",
+    "offer": []
+  }
+}

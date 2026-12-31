@@ -28,7 +28,7 @@ use crate::judge::{
 use crate::plan::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposing::View;
 use crate::records::base;
-use crate::signed::{canonical, sha256};
+use crate::signed::{canonical, sha256, waits_of};
 use crate::verdict::{Refusal, Rule};
 
 /// A launch of a unit or a bolt that ended with nothing merged.
@@ -127,33 +127,37 @@ impl Standing {
     /// Each unit that a removal of `work` takes with it, by its id, in
     /// their order: for a unit each queued unit that waits for it, directly
     /// or through others, and for a bolt each of its units that is queued or
-    /// came back.
+    /// came back, with each queued unit outside it that waits for one of its
+    /// units, directly or through others.
     pub fn dependents(&self, work: &Work) -> Vec<String> {
         let units = &self.plan.units;
-        let mut found = BTreeSet::new();
-        match work.kind {
+        let mut found: BTreeSet<&str> = BTreeSet::new();
+        let mut from: Vec<&str> = match work.kind {
+            WorkType::Unit => vec![&work.id],
             WorkType::Bolt => {
-                let of_it = units.iter().filter(|unit| {
-                    unit.bolt.as_ref() == Some(&work.id)
-                        && matches!(unit.state, UnitState::Queued | UnitState::CameBack)
-                });
-                found.extend(of_it.map(|unit| unit.id.clone()));
+                let of_it = || {
+                    let mut all = units.iter();
+                    std::iter::from_fn(move || {
+                        all.find(|unit| unit.bolt.as_ref() == Some(&work.id))
+                    })
+                };
+                let goes =
+                    |unit: &&Unit| matches!(unit.state, UnitState::Queued | UnitState::CameBack);
+                found.extend(of_it().filter(goes).map(|unit| unit.id.as_str()));
+                of_it().map(|unit| unit.id.as_str()).collect()
             }
-            WorkType::Unit => {
-                let mut from = vec![&work.id];
-                while let Some(waited) = from.pop() {
-                    let waits = units.iter().filter(|unit| {
-                        unit.state == UnitState::Queued && unit.waits.contains(waited)
-                    });
-                    for unit in waits {
-                        if unit.id != work.id && found.insert(unit.id.clone()) {
-                            from.push(&unit.id);
-                        }
-                    }
+        };
+        while let Some(waited) = from.pop() {
+            let waits = units
+                .iter()
+                .filter(|unit| unit.state == UnitState::Queued && unit.waits_for(waited));
+            for unit in waits {
+                if unit.id != work.id && found.insert(&unit.id) {
+                    from.push(&unit.id);
                 }
             }
         }
-        found.into_iter().collect()
+        found.into_iter().map(str::to_owned).collect()
     }
 
     /// The hash of the bolt `id` as the plan holds it, by which a move of it
@@ -162,6 +166,14 @@ impl Standing {
     /// unit with it. None where the plan holds no such bolt.
     pub fn bolt_hash(&self, id: &str) -> Option<String> {
         self.plan.bolt(id).map(hash_of_bolt)
+    }
+
+    /// The hash of the unit `id` as the plan holds it, by which an act that
+    /// sets its waits names what its maker read: that of
+    /// [`Standing::work_hash`] with no dependents, since the act takes no unit
+    /// with it. None where the plan holds no such unit.
+    pub fn unit_hash(&self, id: &str) -> Option<String> {
+        self.plan.unit(id).map(hash_of_unit)
     }
 
     /// The hash of `work` as the plan holds it, with each unit that a
@@ -193,6 +205,11 @@ fn hash_of_bolt(bolt: &Bolt) -> String {
     hash(WorkType::Bolt, whole_bolt(bolt), Vec::new())
 }
 
+/// The hash of `unit` with no dependents.
+fn hash_of_unit(unit: &Unit) -> String {
+    hash(WorkType::Unit, whole(unit), Vec::new())
+}
+
 /// `bolt` as the hash of an act on it holds it.
 fn whole_bolt(bolt: &Bolt) -> Value {
     json!({
@@ -207,6 +224,13 @@ fn whole_bolt(bolt: &Bolt) -> Value {
 /// the plan holds it.
 pub(crate) fn bolt_unchanged(bolt: &Bolt, named: &str) -> Result<(), Refusal> {
     changed_since(&bolt_words(bolt), named, &hash_of_bolt(bolt))
+}
+
+/// That the maker of an act that names the unit `id` by the hash `named` read
+/// it as the plan holds it.
+pub(crate) fn unit_unchanged(standing: &Standing, id: &str, named: &str) -> Result<(), Refusal> {
+    let unit = known_unit(&standing.plan, id)?;
+    changed_since(&unit_words(unit), named, &hash_of_unit(unit))
 }
 
 /// That the work `words`, which an act names by the hash `named`, still has
@@ -225,11 +249,8 @@ fn changed_since(words: &str, named: &str, held: &str) -> Result<(), Refusal> {
 
 /// `unit` as the hash of a removal holds it.
 fn whole(unit: &Unit) -> Value {
-    let sorted = |texts: &[String]| {
-        let mut texts = texts.to_vec();
-        texts.sort();
-        texts
-    };
+    let mut claims = unit.claims.clone();
+    claims.sort();
     json!({
         "id": unit.id,
         "repository": unit.repository,
@@ -238,8 +259,8 @@ fn whole(unit: &Unit) -> Value {
         "kind": unit.kind,
         "words": unit.words,
         "points": unit.points,
-        "claims": sorted(&unit.claims),
-        "waits": sorted(&unit.waits),
+        "claims": claims,
+        "waits": waits_of(&unit.waits),
     })
 }
 
@@ -488,14 +509,15 @@ fn retry_bolt(standing: &mut Standing, retry: &Retry) -> Result<(), Refusal> {
     Ok(())
 }
 
-/// Work removed from the plan with each unit that goes with it. A bolt that
-/// this leaves with nothing to do and nothing merged is dropped with it. A
+/// Work removed from the plan with each unit that goes with it. Each bolt that
+/// a unit goes from, and that this leaves with nothing to do and nothing
+/// merged, is dropped with it, as a yes drops it ([`drop_empty`]). A
 /// removal of a bolt is taken whichever launch it names: logs hold removals
 /// that count a bolt's launches from flume's records, and one passed over
 /// would bring its bolt back into the plan.
 pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Refusal> {
     let id = &remove.work.id;
-    let (named, bolt) = match remove.work.kind {
+    let named = match remove.work.kind {
         WorkType::Unit => {
             let unit = known_unit(&standing.plan, id)?;
             if !matches!(unit.state, UnitState::Queued | UnitState::CameBack) {
@@ -503,7 +525,7 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
             }
             let launch = remove.launch.as_ref();
             answers_last(standing.tries(id), &unit_words(unit), launch)?;
-            (unit_words(unit), unit.bolt.clone())
+            unit_words(unit)
         }
         WorkType::Bolt => {
             let bolt = bolt_open(&standing.plan, id)?;
@@ -520,21 +542,52 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
                     ),
                 ));
             }
-            (bolt_words(bolt), Some(id.clone()))
+            bolt_words(bolt)
         }
     };
-    let dependents = as_read(standing, &named, remove)?;
-    for unit in &dependents {
+    let mut goes = as_read(standing, &named, remove)?;
+    match remove.work.kind {
+        WorkType::Unit => goes.push(id.clone()),
+        WorkType::Bolt => drop_bolt(&mut standing.plan, id),
+    }
+    for unit in &goes {
         set(&mut standing.plan, unit, UnitState::Dropped);
     }
-    if remove.work.kind == WorkType::Unit {
-        set(&mut standing.plan, id, UnitState::Dropped);
-    }
-    let bolt = bolt.filter(|bolt| remove.work.kind == WorkType::Bolt || is_empty(standing, bolt));
-    if let Some(bolt) = bolt {
-        drop_bolt(&mut standing.plan, &bolt);
-    }
+    let units = goes.iter().filter_map(|unit| standing.plan.unit(unit));
+    let takes_from = units.filter_map(|unit| unit.bolt.clone()).collect();
+    drop_empty(standing, &takes_from);
     Ok(())
+}
+
+/// A bolt that closed with a yes or a removal, since that left nothing of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ClosedBolt {
+    pub bolt: String,
+    pub repository: String,
+    pub name: String,
+}
+
+/// Each bolt that the removal of `work` closed, as [`closed`] gives it: none is
+/// the bolt that the removal itself is of. The command line and the browser's
+/// module name them by this.
+pub fn closed_with(before: &Standing, after: &Standing, work: &Work) -> Vec<ClosedBolt> {
+    let mut closed = closed(before, after);
+    closed.retain(|bolt| work.kind != WorkType::Bolt || bolt.bolt != work.id);
+    closed
+}
+
+/// Each bolt that was open in the plan of `before` and is dropped in that of
+/// `after`, which one act left, in the plan's order.
+pub(crate) fn closed(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
+    let was_open = |id: &str| before.plan.bolt(id).is_some_and(Bolt::is_open);
+    let bolts = after.plan.bolts.iter();
+    let closed = bolts.filter(|bolt| bolt.state == BoltState::Dropped && was_open(&bolt.bolt));
+    let named = closed.map(|bolt| ClosedBolt {
+        bolt: bolt.bolt.clone(),
+        repository: bolt.repository.clone(),
+        name: bolt.name.clone(),
+    });
+    named.collect()
 }
 
 /// The units that go with the work of `remove`, named by `named`, where the
@@ -573,16 +626,14 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 }
 
 /// Drops each of `bolts` that is open and holds nothing to do and nothing
-/// merged, once a yes took units out of them, and gives those that it dropped.
-pub(crate) fn drop_empty(standing: &mut Standing, bolts: BTreeSet<String>) -> Vec<String> {
-    let mut dropped = Vec::new();
+/// merged, once a yes or a removal took units out of them. It alone decides
+/// that; [`closed`] says which bolts those are.
+pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
     for bolt in bolts {
-        if is_empty(standing, &bolt) {
-            drop_bolt(&mut standing.plan, &bolt);
-            dropped.push(bolt);
+        if is_empty(standing, bolt) {
+            drop_bolt(&mut standing.plan, bolt);
         }
     }
-    dropped
 }
 
 /// Whether nothing of the open bolt `bolt` is left to do and nothing of it

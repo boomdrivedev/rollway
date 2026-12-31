@@ -10,6 +10,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
+use rollway_rules::secret::first_in_json;
 use rollway_rules::{with_missing, Standing, Unit, UnitState};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
@@ -719,14 +720,20 @@ fn read_file(
     unreadable: &mut BTreeSet<u32>,
     clashes: &mut Vec<Clash>,
 ) {
-    let read: File = match serde_json::from_str(text) {
+    // The look for a secret comes first, since the words for a file that does
+    // not read can repeat a value, and the run commits them.
+    let read = match first_in_json(text) {
+        Some(found) => Err(found.words()),
+        None => serde_json::from_str::<File>(text).map_err(|error| error.to_string()),
+    };
+    let read = match read {
         Ok(read) => read,
-        Err(error) => {
+        Err(why) => {
             unreadable.extend(questions.keys());
             clashes.push(Clash::new(
                 Kind::Unreadable,
                 questions.keys().copied(),
-                format!("{file} does not read: {error}"),
+                format!("{file} does not read: {why}"),
             ));
             return;
         }
@@ -1432,6 +1439,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::commands::support;
 
     /// Each kind of clash. A new one does not compile until it is here.
     fn kinds() -> Vec<Kind> {
@@ -1450,6 +1458,35 @@ mod tests {
             Kind::Refused => None,
         };
         std::iter::successors(Some(Kind::Unreadable), |kind| next(*kind)).collect()
+    }
+
+    /// An answers file with a secret where a kind stands, and one where a field's
+    /// name does: each is a clash that gives its place and no part of it.
+    #[test]
+    fn a_file_that_holds_a_secret() {
+        let secret = support::with_a_secret();
+        for (file, place) in [
+            (json!({"answers": [{"kind": secret}]}), "/answers/0/kind"),
+            (json!({"answers": [], &secret: 1}), "``"),
+        ] {
+            let (mut given, mut unreadable) = (BTreeMap::new(), BTreeSet::new());
+            let mut clashes = Vec::new();
+            let text = file.to_string();
+            let questions = BTreeMap::new();
+            read_file(
+                &text,
+                "answers.json",
+                &questions,
+                &mut given,
+                &mut unreadable,
+                &mut clashes,
+            );
+            let [clash] = &clashes[..] else {
+                panic!("{} clashes", clashes.len());
+            };
+            assert!(clash.words.contains(place), "{}", clash.words);
+            support::repeats_no_secret(&clash.words);
+        }
     }
 
     /// Each answer that the prompts of versions 9 and 10 show reads, for a started unit

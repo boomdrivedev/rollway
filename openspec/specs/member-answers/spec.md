@@ -149,7 +149,7 @@ Where flume does not say whether such a kind lands, `rollway approve` SHALL take
 
 ### Requirement: An answer that the store would refuse is refused before the key is asked
 
-Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes hold a secret or are too long, the command SHALL be refused. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
+Before the key is told or asked anything, Rollway SHALL check the answer's event, whole but for the signature, by the checks that the store makes at the commit. Where the event does not pass, as where the notes are too long, the command SHALL be refused. Notes that hold a secret SHALL be refused by their place before the store is read. Notes that name a file or a folder of a computer by its whole path SHALL be taken, and kept as they were written.
 
 #### Scenario: Notes that the store refuses
 
@@ -392,7 +392,7 @@ Where the cloud gave no head of the drive's ledger just now, the words told befo
 
 ### Requirement: Each signed act of the store has one form
 
-A whole answer, a part's answer, a change, a removal, an answer to an elaboration, a unit added, a move of a bolt and an approval of one SHALL each hold `format`, `rollway-act/1`, `act`, `drive`, `read_up_to`, `signers_last_act` and `signature` (`a-signed-act-links-only-what-is-fixed-when-it-is-signed`). A signed act that lacks the form, or whose form does not hold, SHALL not count, and SHALL not stop the store.
+A whole answer, a part's answer, a change, a removal, an answer to an elaboration, a unit added, a move of a bolt, an approval of one, a change of the milestones and a target in words ended SHALL each hold `format`, `rollway-act/1`, `act`, `drive`, `read_up_to`, `signers_last_act` and `signature` (`a-signed-act-links-only-what-is-fixed-when-it-is-signed`). A signed act that lacks the form, or whose form does not hold, SHALL not count, and SHALL not stop the store.
 
 #### Scenario: A copy of each act
 
@@ -406,7 +406,7 @@ A whole answer, a part's answer, a change, a removal, an answer to an elaboratio
 
 ### Requirement: An act names what its member read by its hash
 
-A unit added and a move of a bolt SHALL name the bolt by `bolt_hash`, and an answer to an elaboration SHALL name it by `elaboration_hash`. An approval SHALL name its head by `artifact`, the commit's id, which is its hash. The rules SHALL make each hash, for the command line and for the module alike, and an act that names another SHALL not count.
+A unit added and a move of a bolt SHALL name the bolt by `bolt_hash`, and an answer to an elaboration SHALL name it by `elaboration_hash`. An act on the milestones SHALL name them by `milestones_hash`. An approval SHALL name its head by `artifact`, the commit's id, which is its hash. The rules SHALL make each hash, for the command line and for the module alike, and an act that names another SHALL not count.
 
 #### Scenario: A move by an agent
 

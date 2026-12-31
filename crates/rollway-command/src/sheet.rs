@@ -37,14 +37,15 @@ use rollway_rules::act::Answer as Given;
 use rollway_rules::owners::{intent_owners, PartOwner};
 use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
-    missing, BoltChange, BoltIs, BoltState, CameFrom, Does, PartStanding, PartState, Plan, Policy,
-    Proposal, ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, MISSING,
+    missing, BoltChange, BoltIs, BoltState, CameFrom, ClosedBolt, Does, PartStanding, PartState,
+    Plan, Policy, Proposal, ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, Wait,
+    MISSING,
 };
 use serde_json::{json, Value};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight};
 
 use crate::boom;
-use crate::commands::plan::{owner_json, owner_words};
+use crate::commands::plan::{owner_json, owner_words, wait_json};
 use crate::commands::{next_command, Answer, Host};
 use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::{Ledger, Told};
@@ -243,6 +244,7 @@ pub fn state_words(state: ProposalState) -> (&'static str, &'static str) {
         ProposalState::Approved => ("approved", "approved"),
         ProposalState::SentBack => ("sent back", "sent-back"),
         ProposalState::Dropped => ("dropped", "dropped"),
+        ProposalState::Withdrawn => ("withdrawn", "withdrawn"),
     }
 }
 
@@ -342,6 +344,7 @@ fn head<'a>(
         ProposalState::Approved => return answered("Approved"),
         ProposalState::SentBack => return answered("Sent back"),
         ProposalState::Dropped => return answered("Dropped"),
+        ProposalState::Withdrawn => return answered("Withdrawn"),
     }
     let (given, owner) = answering.unwrap_or((Given::Approved, None));
     let of = parts
@@ -605,9 +608,7 @@ pub fn drawn(
                 page.blank();
                 drawing.unit(&mut page, unit);
             }
-            if closing.closes.contains(&shown.bolt) {
-                closes.push(json!({"bolt": shown.bolt, "name": shown.name}));
-            }
+            closes.extend(is_of(&closing.closes, &shown.bolt));
             let becomes = closing.becomes(plan, shown, &units);
             if !becomes.is_empty() || !shown.moves.is_empty() {
                 page.blank();
@@ -778,13 +779,24 @@ pub(crate) const BY_ITSELF: &str = "Goes to main by itself once its checks pass.
 /// What a unit with no bolt does once its yes is given.
 const GOES_ALONE: &str = "Goes to main by itself when it has passed its checks.";
 
-/// The bolts that the answer to a proposal closes, by their ids, as the rules
-/// give them.
+/// That the answer `answer`, a yes or a drop, closes `bolt`, as the sheet or the
+/// command names it. The sheet of a proposal and the drop of work both say it by
+/// this.
+pub(crate) fn says_closed(answer: &str, bolt: &str) -> String {
+    format!("Your {answer} closes {bolt}: nothing of it is left.")
+}
+
+/// The one of `closed` that is the bolt `bolt`.
+fn is_of<'a>(closed: &'a [ClosedBolt], bolt: &str) -> Option<&'a ClosedBolt> {
+    closed.iter().find(|closed| closed.bolt == bolt)
+}
+
+/// The bolts that the answer to a proposal closes, as the rules give them.
 struct Closing {
     /// Those that the answer of the sheet closes.
-    closes: Vec<String>,
+    closes: Vec<ClosedBolt>,
     /// Those that are closed once each part that is not dropped is approved.
-    emptied: Vec<String>,
+    emptied: Vec<ClosedBolt>,
     /// The answer of the sheet: a yes where it is only shown.
     given: Given,
 }
@@ -794,16 +806,16 @@ impl Closing {
     /// closes it, else what it does once its yes is given; none of a bolt that
     /// another part's answer closes, or that is dropped.
     fn becomes(&self, plan: &Plan, shown: &BoltChange, units: &[&ProposedUnit]) -> String {
-        if self.closes.contains(&shown.bolt) {
+        if is_of(&self.closes, &shown.bolt).is_some() {
             let answer = match self.given {
                 Given::Dropped => "drop",
                 Given::Approved | Given::SentBack => "yes",
             };
-            return format!("Your {answer} closes this bolt: nothing of it is left.");
+            return says_closed(answer, "this bolt");
         }
         let held = plan.bolt(&shown.bolt);
         let is_dropped = held.is_some_and(|bolt| bolt.state == BoltState::Dropped);
-        if is_dropped || self.emptied.contains(&shown.bolt) {
+        if is_dropped || is_of(&self.emptied, &shown.bolt).is_some() {
             return String::new();
         }
         goes_to_main(plan, shown, units)
@@ -1179,13 +1191,13 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
 fn bolts_of<'a>(
     proposed: &'a Proposed,
     repository: &'a str,
-    closes: &'a [String],
+    closes: &'a [ClosedBolt],
 ) -> impl Iterator<Item = &'a BoltChange> {
     let is_shown = |bolt: &str| {
         let is_in = |unit: &ProposedUnit| unit.bolt.as_deref() == Some(bolt);
         proposed.bolts.iter().any(|named| named.bolt == bolt)
             || proposed.units.iter().any(is_in)
-            || closes.iter().any(|closed| closed == bolt)
+            || is_of(closes, bolt).is_some()
     };
     let bolts = proposed.bolt_changes.iter();
     bolts.filter(move |bolt| bolt.repository == repository && is_shown(&bolt.bolt))
@@ -1205,7 +1217,11 @@ fn units_in<'a>(
 
 /// The number of each unit of the sheet of `proposal`, whose answer closes the
 /// bolts `closes`, by its id, in the order in which the sheet gives them.
-fn numbers(proposal: &Proposal, proposed: &Proposed, closes: &[String]) -> BTreeMap<String, usize> {
+fn numbers(
+    proposal: &Proposal,
+    proposed: &Proposed,
+    closes: &[ClosedBolt],
+) -> BTreeMap<String, usize> {
     let mut numbers = BTreeMap::new();
     for repository in &proposal.repositories {
         let bolts = bolts_of(proposed, repository, closes);
@@ -1671,11 +1687,16 @@ impl Drawing<'_> {
     /// The units that `unit` comes after: each by its number on the sheet, and
     /// then each that is not on it by its title; none where it waits for none.
     fn after(&self, unit: &ProposedUnit) -> Option<String> {
-        let number = |id: &String| self.numbers.get(id).copied();
+        // A wait for where work runs is said whole, on the sheet or not.
+        let number = |wait: &Wait| {
+            let number = self.numbers.get(wait.unit()).copied();
+            number.filter(|_| wait.is_merged())
+        };
         let mut numbers: Vec<usize> = unit.waits.iter().filter_map(number).collect();
         numbers.sort_unstable();
-        let others = unit.waits.iter().filter(|id| number(id).is_none());
-        let others = others.map(|id| title_by_id(self.proposed, self.plan, id));
+        let others = unit.waits.iter().filter(|wait| number(wait).is_none());
+        let others =
+            others.map(|wait| wait.words(&title_by_id(self.proposed, self.plan, wait.unit())));
         let named: Vec<String> = numbers.iter().map(usize::to_string).chain(others).collect();
         (!named.is_empty()).then(|| listing(&named))
     }
@@ -1699,7 +1720,7 @@ fn units_json(drawing: &Drawing<'_>, units: &[&ProposedUnit]) -> Vec<Value> {
             let comes_after: Vec<Value> = unit
                 .waits
                 .iter()
-                .map(|id| json!({"id": id, "name": unit_name(proposed, plan, id)}))
+                .map(|wait| wait_json(wait, &unit_name(proposed, plan, wait.unit())))
                 .collect();
             let from = moved_from(proposed, unit);
             let purpose = purposes.get(unit.id.as_str());

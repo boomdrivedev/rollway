@@ -53,7 +53,7 @@ use std::time::Duration;
 use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
 use rollway_rules::{
-    held_back, waits_for_approval, BoltPlace, BoltStage, Due, NewWork, Unit, UnitState,
+    held_back, waits_for_approval, BoltPlace, BoltStage, Due, NewWork, Unit, UnitState, Wait,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -2388,12 +2388,13 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
                 "its bolt does not go on".to_owned()
             }
             None => {
-                let merged = |id: &&String| {
-                    let unit = standing.plan.unit(id);
-                    unit.is_none_or(|unit| unit.state != UnitState::Merged)
+                let left = |wait: &&Wait| {
+                    let unit = standing.plan.unit(wait.unit());
+                    !wait.is_merged() || unit.is_none_or(|unit| unit.state != UnitState::Merged)
                 };
-                let waits = unit.waits.iter().filter(merged);
-                let waits: Vec<String> = waits.map(|id| name_in(&standing.plan, id)).collect();
+                let waits = unit.waits.iter().filter(left);
+                let waits = waits.map(|wait| wait.words(&name_in(&standing.plan, wait.unit())));
+                let waits: Vec<String> = waits.collect();
                 format!("it waits for {}", waits.join(", "))
             }
         };
@@ -2457,17 +2458,19 @@ fn wait_for_the_join(made: &Made) -> BTreeMap<String, bool> {
     };
     loop {
         let units = standing.plan.units.iter().filter(|unit| {
-            let mut left = unit.waits.iter().filter(|id| {
-                let waited = standing.plan.unit(id);
-                waited.is_none_or(|waited| !standing.plan.base_holds(unit, waited))
+            // A wait for where work runs is left too, which no join ends.
+            let mut left = unit.waits.iter().filter(|wait| {
+                let waited = standing.plan.unit(wait.unit());
+                !wait.is_merged()
+                    || waited.is_none_or(|waited| !standing.plan.base_holds(unit, waited))
             });
             unit.state == UnitState::Queued
                 && !wait.contains_key(&unit.id)
                 && is_open(unit)
                 && !standing.waits_for_planning(unit)
                 && standing.not_known(unit).is_empty()
-                && unit.waits.iter().any(|id| wait.contains_key(id))
-                && left.all(|id| wait.contains_key(id))
+                && unit.waits.iter().any(|each| wait.contains_key(each.unit()))
+                && left.all(|each| each.is_merged() && wait.contains_key(each.unit()))
         });
         let more: Vec<String> = units.map(|unit| unit.id.clone()).collect();
         if more.is_empty() {
@@ -5526,6 +5529,37 @@ mod tests {
                  once the join is given up, go on with: rollway host"
             );
             assert_eq!(world.launched(), ["chore--tidy"]);
+        });
+    }
+
+    /// A unit that waits for where a held unit's work runs waits for more than the join,
+    /// so the join is not all that is left.
+    #[test]
+    fn joining_beside_a_wait_for_where_work_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_at_work(&mut host, &world, support::joining()).await;
+            let mut waits = unit(&id(0xc4), None, "after-it-runs", &[]);
+            waits["waits"] = json!([{
+                "type": "channel", "unit": id(0xc3), "repository": support::ROLLWAY,
+                "component": "rollway", "channel": "stable",
+            }]);
+            let units = [unit(&id(0xc3), None, "first", &[]), waits];
+            approved(&host, id(0xa3), &[], &units).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            let words = left(followed(&mut host).await.1);
+            assert!(
+                words.starts_with("only a person can take the plan further"),
+                "{words}"
+            );
+            assert!(
+                words.contains("first: waits for this drive to join a cloud"),
+                "{words}"
+            );
+            assert!(
+                words.contains("after-it-runs: it waits for first to run"),
+                "{words}"
+            );
         });
     }
 

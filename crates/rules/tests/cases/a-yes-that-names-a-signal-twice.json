@@ -1,0 +1,51 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open"
+        }
+      ],
+      "units": [],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "c0000000000000000000000000000001",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": ["members-sign-every-act@5e6f7a8b9c0d"],
+        "kind": "elaboration",
+        "state": "waiting"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ElaborationAnswered",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ElaborationAnswered",
+      "drive": "local",
+      "elaboration": "c0000000000000000000000000000001",
+      "elaboration_hash": "98e9a4896e399ab0b8e42282bfcc93a1b4631af90424831ba93aa1a29a6544a0",
+      "answer": "approved",
+      "starts": "9a10b92a57dbb8acfd772096099849468ca0840f43c5387836c4b670a4dc4ed6",
+      "notes": "Run it as research first.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-11T09:05:00Z",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "host": "hst-0123456789abcdef0123456789abcdef",
+      "signals": ["a-note#1", "a-note#2", "a-note#1"]
+    }
+  }
+}

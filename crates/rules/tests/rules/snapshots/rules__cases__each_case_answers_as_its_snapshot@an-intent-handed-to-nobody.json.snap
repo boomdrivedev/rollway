@@ -1,0 +1,25 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-intent-handed-to-nobody.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "intent_owners": [
+      {
+        "intent": "checkout-in-under-a-minute",
+        "owner": null
+      },
+      {
+        "intent": "refunds-reach-the-buyer",
+        "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18"
+      }
+    ]
+  }
+}

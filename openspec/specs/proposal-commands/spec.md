@@ -51,6 +51,15 @@ Rollway SHALL refuse, with words that say why and with nothing written, a draft 
 - **WHEN** each case of the draft's table of cases, a standing and a draft, is read
 - **THEN** each answer, the proposal that it makes or the refusal's words, equals its snapshot
 
+### Requirement: A draft that holds a secret is refused by its place
+
+Before it reads the draft as one, `rollway propose` SHALL refuse a draft that holds in any text or key what looks like a key or a password, by the look of the rules' module, with nothing written. The refusal SHALL be the one that the command line gives of any such words, with the JSON Pointer in the draft as its field.
+
+#### Scenario: A secret in each kind of field
+
+- **WHEN** an agent proposes a draft with a made-up token in a unit's words, in a bolt's goal, in a reason, as a unit's name, as a kind, or as the name of a field that no draft has
+- **THEN** each is refused naming its field and its line, no eight letters of the token stand in the text or the JSON, and the store holds no event
+
 ### Requirement: A draft names a new bolt in five words at most
 
 Rollway SHALL refuse a draft that makes a new bolt under a name of more than five words, the words that its hyphens part, naming the bolt, its repository and the count, with nothing written. A bolt that the plan or the waiting proposal holds SHALL be found by its name, however long.
@@ -259,12 +268,12 @@ A sheet SHALL name each open bolt that the person's yes closes, since the yes dr
 
 ### Requirement: The sheet's JSON gives the bolts that the answer closes
 
-The sheet's JSON SHALL give the bolts that the answer closes as `closes`, each by its id and its name. The function of the rules that closes the bolts at the yes SHALL say which they are.
+The sheet's JSON SHALL give the bolts that the answer closes as `closes`, each by its id, its repository and its name, in the form that `closed_bolts` of a drop has. The function of the rules that closes the bolts at the yes SHALL say which they are.
 
 #### Scenario: A plan that moves the only unit of an open bolt
 
 - **WHEN** `rollway show --json` gives a waiting proposal that moves the one unit of an open bolt to another bolt
-- **THEN** `closes` holds the bolt that the unit leaves, by its id and its name, and not the other
+- **THEN** `closes` holds the bolt that the unit leaves, by its id, its repository and its name, and not the other
 
 ### Requirement: A sheet says of the answered part what it closes
 
@@ -611,6 +620,20 @@ A unit of a draft that has the name of a unit that the waiting proposal adds SHA
 
 - **WHEN** a draft with one place gives other words for a unit that a draft with another place, or with none, put in
 - **THEN** it is refused naming the unit, and nothing is written
+
+### Requirement: New words keep what a draft cannot say
+
+A draft names a unit that it waits for by its name alone, and names no milestone. So where a draft gives a unit of the waiting proposal anew, a wait that this unit has for a unit that the draft names SHALL stay whole, with the channel or the installation that it asks for. Each place that the proposal offers a claim in an open milestone SHALL stay while a unit of the proposal names that claim.
+
+#### Scenario: New words for a unit that waits for where work runs
+
+- **WHEN** a unit of the waiting proposal waits for another unit's work to run on a channel, and its proposer's draft gives it other words and names that other unit in `waits`
+- **THEN** the unit has the new words, and still waits for the work to run on that channel
+
+#### Scenario: New words for a unit whose claim has a place
+
+- **WHEN** the proposal offers a unit's claim a place in an open milestone, and its proposer's draft gives that unit other words and the same claim
+- **THEN** the proposal still offers the claim that place
 
 ### Requirement: A proposer takes out their own unit by name
 

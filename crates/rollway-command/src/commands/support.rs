@@ -56,6 +56,16 @@ pub(crate) fn with_a_secret() -> String {
     format!("Use the token ghp_{}", "a1B2".repeat(9))
 }
 
+/// That `said` holds no eight letters in a row of the secret of
+/// [`with_a_secret`].
+pub(crate) fn repeats_no_secret(said: &str) {
+    let words = with_a_secret();
+    let secret = words.rsplit(' ').next().unwrap();
+    for at in 0..=secret.len() - 8 {
+        assert!(!said.contains(&secret[at..at + 8]), "{said}");
+    }
+}
+
 /// Words that name a file and a folder of a computer by their whole paths.
 pub(crate) const WITH_PATHS: &str = "Fix /Users/ada/notes.md, and read /home/ada/plans/ first.";
 
@@ -448,7 +458,7 @@ pub(crate) fn unit(id: &str, bolt: Option<&str>, name: &str, waits: &[&str]) -> 
         "words": format!("The words of {name}."),
         "points": 3,
         "claims": [CLAIM],
-        "waits": waits,
+        "waits": waits.iter().map(|unit| json!({"type": "merged", "unit": unit})).collect::<Vec<_>>(),
     })
 }
 
@@ -485,6 +495,8 @@ pub(crate) fn proposal_made(proposal: &str, bolts: &[Value], units: &[Value]) ->
         "repositories": repositories,
         "place": PLACE,
         "point": 7,
+        "no_work": [],
+        "milestones": {"new": [], "places": []},
         "reasons": [{"why": "asked", "link": "the move of the drive from crew"}],
         "bolts": bolts,
         "units": units,

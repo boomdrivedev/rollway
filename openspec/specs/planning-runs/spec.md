@@ -676,6 +676,15 @@ Where a rule is new, `rollway planning change <brief>` SHALL check `plan.json` a
 - **WHEN** `plan.json` leaves out one of two new rules, and the file that the session writes next does so too
 - **THEN** the command exits 4 and `refused.json` names the rule, then exits 1 with the same words, and the store holds no new event
 
+### Requirement: A planning run commits no secret of its files
+
+Before it reads `plan.json` or an answers file, Rollway SHALL look for a secret in it, by the look of the rules' module. One that holds a secret SHALL be refused as one that does not pass, with words that give the field, the line and the form and no part of the value (`no-tool-repeats-a-secret-or-a-private-name`), since the run commits them.
+
+#### Scenario: A secret in the session's file
+
+- **WHEN** `plan.json` holds a made-up token as a unit's outcome, or where its points stand
+- **THEN** `refused.json` names the field, and holds no eight letters of the token
+
 ### Requirement: The session's file answers each new rule once
 
 The check SHALL refuse a new rule that has no answer, or more than one, of these: new units that name it, an open unit that makes it hold, and a reason why it needs no work. It SHALL refuse a rule that is not new in the repository.

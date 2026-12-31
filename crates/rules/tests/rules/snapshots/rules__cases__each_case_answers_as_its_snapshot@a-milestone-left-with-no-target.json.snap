@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-left-with-no-target.json
+---
+{
+  "refused": {
+    "rule": "milestone-with-no-target",
+    "words": "milestone 000000000000000000000000000000d2 (pages-fast) is left with no target: add one, or drop it",
+    "offer": []
+  }
+}

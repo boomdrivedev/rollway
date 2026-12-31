@@ -1,0 +1,107 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "000000000000000000000000000000c1",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "name-it",
+            "kind": "change",
+            "words": "Do name-it.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          }
+        ],
+        "no_work": [],
+        "milestones": {
+          "new": [],
+          "places": [
+            {
+              "type": "channel",
+              "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+              "milestone": "000000000000000000000000000000d1",
+              "target": "000000000000000000000000000000e3",
+              "repository": "acme/atlas",
+              "component": "site",
+              "channel": "beta"
+            }
+          ]
+        },
+        "changes": [],
+        "state": "waiting"
+      }
+    ],
+    "milestones": [
+      {
+        "milestone": "000000000000000000000000000000d1",
+        "name": "pages-named",
+        "says": "The site reaches pages-named.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "reached"
+      },
+      {
+        "milestone": "000000000000000000000000000000d2",
+        "name": "pages-fast",
+        "says": "The site reaches pages-fast.",
+        "targets": [
+          {
+            "type": "channel",
+            "id": "000000000000000000000000000000e1",
+            "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+            "repository": "acme/atlas",
+            "component": "site",
+            "channel": "stable"
+          }
+        ],
+        "state": "open"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalAnswered",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalAnswered",
+      "drive": "local",
+      "proposal": "000000000000000000000000000000a1",
+      "proposal_hash": "cb77d137fb889773fe89f3b25c50e0dad5ec9c7b7b70870467eef982e4165d19",
+      "answer": "approved",
+      "changes": 0,
+      "units": [
+        {
+          "unit": "000000000000000000000000000000c1",
+          "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"]
+        }
+      ],
+      "notes": "",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

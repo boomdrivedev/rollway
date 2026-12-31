@@ -1,0 +1,49 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "repository": "acme/atlas",
+          "name": "the-first",
+          "goal": "The goal of the-first.",
+          "state": "open"
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "repository": "acme/atlas",
+          "name": "the-next",
+          "goal": "The goal of the-next.",
+          "state": "open",
+          "placed_by_member": true
+        }
+      ],
+      "units": [],
+      "lines": {
+        "acme/atlas": ["000000000000000000000000000000b1", "000000000000000000000000000000b2"]
+      }
+    },
+    "proposals": []
+  },
+  "act": {
+    "name": "v1.BoltMoved",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "BoltMoved",
+      "drive": "local",
+      "bolt": "000000000000000000000000000000b2",
+      "bolt_hash": "6f136725d76082457e978201c8f04dc39b3c04101c544cd38dda0e5ac0f61f5c",
+      "to": {
+        "at": "milestones"
+      },
+      "place": null,
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

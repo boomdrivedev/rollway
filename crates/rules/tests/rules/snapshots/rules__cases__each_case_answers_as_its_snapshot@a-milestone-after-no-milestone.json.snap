@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-milestone-after-no-milestone.json
+---
+{
+  "refused": {
+    "rule": "milestone-unknown",
+    "words": "milestone 000000000000000000000000000000e3 is none of the drive's milestones",
+    "offer": []
+  }
+}

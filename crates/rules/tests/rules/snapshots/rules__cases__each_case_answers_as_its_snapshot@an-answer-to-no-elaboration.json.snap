@@ -6,7 +6,7 @@ input_file: crates/rules/tests/cases/an-answer-to-no-elaboration.json
 {
   "refused": {
     "rule": "elaboration-unknown",
-    "words": "elaboration c0000000000000000000000000000002 is no next elaboration that Rollway proposed",
+    "words": "elaboration c0000000000000000000000000000002 is no elaboration that Rollway holds",
     "offer": []
   }
 }

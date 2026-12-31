@@ -21,6 +21,7 @@ use crate::proposing::{apply, check, not_waiting, read_change, units_agree, unkn
 use crate::signed::{
     counts_always, has_read_each_no, hash_of, part_hash, part_unchanged, proposal_hash, unchanged,
 };
+use crate::tries::{closed, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -70,11 +71,14 @@ fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<Propo
                 .into_iter()
                 .filter_map(|bolt| bolt_of(view, plan, bolt))
                 .collect();
+            let milestones = view.milestones.of_units(&units);
             ProposalPart {
                 owner,
                 intents,
                 bolts,
                 units,
+                no_work: view.no_work.clone(),
+                milestones,
             }
         })
         .collect()
@@ -188,7 +192,7 @@ impl Standing {
         )
     }
 
-    /// The ids of the open bolts that an answer to the waiting proposal
+    /// The open bolts that an answer to the waiting proposal
     /// `proposal`, as its last change leaves it, closes, since it leaves nothing
     /// of them to do and nothing of them merged; none where no such proposal
     /// waits.
@@ -199,7 +203,11 @@ impl Standing {
     /// takes a unit out of, where nothing is left of it once this part and those
     /// approved are applied, and no part that waits puts work in it. With none
     /// given, it is a yes to each part that is not dropped.
-    pub fn closes(&self, proposal: &str, answered: Option<(Answer, Option<&str>)>) -> Vec<String> {
+    pub fn closes(
+        &self,
+        proposal: &str,
+        answered: Option<(Answer, Option<&str>)>,
+    ) -> Vec<ClosedBolt> {
         let mut proposals = self.proposals.iter();
         let index = proposals.position(|each| each.proposal == proposal && each.waits());
         let Some(index) = index else {
@@ -223,9 +231,11 @@ impl Standing {
                 .unwrap_or_default(),
                 read_up_to: Read { number: u64::MAX },
             };
-            let closed = answer_part(&mut after, &act).unwrap_or_default();
+            // One that the rules refuse leaves the proposal waiting, and closes
+            // nothing by itself.
+            let _ = answer_part(&mut after, &act);
             if answer != Answer::Approved || !after.proposals[index].waits() {
-                return closed;
+                return closed(self, &after);
             }
         }
 
@@ -254,7 +264,8 @@ impl Standing {
         let out = units.filter(|id| is_in(&dropped, id) || !is_in(&taken, id));
         let kept = without(&view, &out.collect());
         let mut after = self.clone();
-        let mut closed = apply(&mut after, index, &kept);
+        apply(&mut after, index, &kept);
+        let mut closed = closed(self, &after);
         if answered.is_some() {
             let mut of_part = kept;
             of_part.units.retain(|id, _| own.contains(id));
@@ -263,7 +274,7 @@ impl Standing {
                 let mut stays = waiting.iter().filter(|unit| unit.does != Does::Drop);
                 stays.any(|unit| unit.bolt.as_deref() == Some(bolt))
             };
-            closed.retain(|bolt| takes_from.contains(bolt) && !gets_work(bolt));
+            closed.retain(|each| takes_from.contains(&each.bolt) && !gets_work(&each.bolt));
         }
         closed
     }
@@ -483,12 +494,7 @@ pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
 /// that stands applies the proposal as that change leaves it without the
 /// dropped parts' work, all or none, or ends it dropped where each part is
 /// dropped. Any other answer changes no plan and checks none.
-///
-/// Gives the ids of the bolts that it leaves empty, and so drops.
-pub(crate) fn answer_part(
-    standing: &mut Standing,
-    answer: &AnswerPart,
-) -> Result<Vec<String>, Refusal> {
+pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Result<(), Refusal> {
     let Some(index) = standing
         .proposals
         .iter()
@@ -577,6 +583,7 @@ pub(crate) fn answer_part(
         })
     };
     let mut next = proposal.clone();
+    next.member_signed = true;
     next.take_answer(taken, |yes| match answer.answer {
         Answer::Approved => false,
         Answer::SentBack => true,
@@ -612,12 +619,15 @@ pub(crate) fn answer_part(
         }
     }
     standing.proposals[index] = next;
-    Ok(applies.map_or_else(Vec::new, |kept| apply(standing, index, &kept)))
+    if let Some(kept) = applies {
+        apply(standing, index, &kept);
+    }
+    Ok(())
 }
 
 /// The proposal as `view` holds it without each unit of `dropped`, and
 /// without each bolt that it makes that then holds no unit that it adds
-/// or moves into it.
+/// or moves into it, and each place of a claim that no unit left names.
 fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
     let mut kept = view.clone();
     kept.units
@@ -628,5 +638,6 @@ fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
         .collect();
     kept.bolts
         .retain(|bolt| !bolt.new || filled.contains(&bolt.bolt));
+    kept.keep_places();
     kept
 }

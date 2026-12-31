@@ -78,6 +78,12 @@ input_file: crates/rules/tests/readings/a-yes-beside-a-part-that-waits.json
         "from": null,
         "why": null
       }
-    ]
+    ],
+    "no_work": [],
+    "milestones": {
+      "new": [],
+      "places": []
+    },
+    "left_out": []
   }
 ]

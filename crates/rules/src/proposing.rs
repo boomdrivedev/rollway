@@ -11,41 +11,58 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::act::{Act, Answer, AnswerProposal, AnsweredUnit, ChangeProposal, Propose};
 use crate::changes::{self, Replaced};
 use crate::judge::{
-    bolt_open, bolt_words, circles, name_taken, not_queued, off_scale, take, unit_words,
-    waits_hold, waits_in_reach,
+    bolt_open, bolt_words, name_taken, no_circle, not_queued, off_scale, take, unit_words,
+    waits_hold, waits_in_reach, waits_known,
 };
+use crate::milestones::{self, Offered};
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
     Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
+use crate::reasons::{self, NoWork};
 use crate::signed::{proposal_hash, unchanged};
 use crate::tries::drop_empty;
 use crate::verdict::{Refusal, Rule};
 
 /// A proposal as its changes up to one leave it: the bolts that it makes
-/// or names, in its order, and the units that it touches.
+/// or names, in its order, the units that it touches, and why a claim needs no
+/// work and what it offers the milestones.
 #[derive(Clone, Debug)]
 pub(crate) struct View {
     pub bolts: Vec<ProposedBolt>,
     pub units: BTreeMap<String, ProposedUnit>,
+    pub no_work: Vec<NoWork>,
+    pub milestones: Offered,
 }
 
 impl View {
     /// The proposal as it was made.
-    fn made(bolts: &[ProposedBolt], units: &[ProposedUnit]) -> View {
+    fn made(
+        bolts: &[ProposedBolt],
+        units: &[ProposedUnit],
+        no_work: &[NoWork],
+        milestones: &Offered,
+    ) -> View {
         View {
             bolts: bolts.to_vec(),
             units: units
                 .iter()
                 .map(|unit| (unit.id.clone(), unit.clone()))
                 .collect(),
+            no_work: no_work.to_vec(),
+            milestones: milestones.clone(),
         }
     }
 
     /// `proposal` as its changes up to the one numbered `last` leave it,
     /// each unit or bolt that a change joins read from `plan`.
     pub fn of(proposal: &Proposal, plan: &Plan, last: u64) -> View {
-        let mut view = View::made(&proposal.bolts, &proposal.units);
+        let mut view = View::made(
+            &proposal.bolts,
+            &proposal.units,
+            &proposal.no_work,
+            &proposal.milestones,
+        );
         for change in proposal
             .changes
             .iter()
@@ -54,6 +71,19 @@ impl View {
             view.apply(plan, &change.change);
         }
         view
+    }
+
+    /// The reasons that `proposal` gives as its changes up to the one numbered
+    /// `last` leave them: those of the newest change that gives them, else
+    /// those that it was made with.
+    pub fn reasons_of(proposal: &Proposal, last: u64) -> &[NoWork] {
+        let mut changes = proposal.changes.iter().rev();
+        changes
+            .find_map(|each| match &each.change {
+                Change::NoWork { no_work } if each.number <= last => Some(no_work.as_slice()),
+                _ => None,
+            })
+            .unwrap_or(&proposal.no_work)
     }
 
     /// The bolt that the proposal makes or names whose id is `id`.
@@ -144,12 +174,23 @@ impl View {
                 } else if let Some(unit) = self.join(plan, unit, Does::Change) {
                     unit.does = Does::Drop;
                 }
+                self.keep_places();
             }
             Change::Add { unit } => {
                 self.units
                     .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
             }
+            Change::NoWork { no_work } => self.no_work.clone_from(no_work),
+            Change::Milestones { milestones } => self.milestones.clone_from(milestones),
         }
+    }
+
+    /// Takes out each place of a claim whose last unit the proposal drops
+    /// (a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone).
+    pub fn keep_places(&mut self) {
+        let mut milestones = std::mem::take(&mut self.milestones);
+        milestones.keep_for(self.staying());
+        self.milestones = milestones;
     }
 
     /// The plan as the proposal leaves it: each bolt that it makes open at
@@ -171,7 +212,9 @@ impl View {
                         policy: None,
                         approvals: Vec::new(),
                         came_back: false,
+                        placed_by_member: false,
                         started: false,
+                        entered_event: 0,
                     };
                     left.enqueue(&made);
                     left.bolts.push(made);
@@ -192,7 +235,10 @@ impl View {
                 Does::Change | Does::Move => {
                     if let Some(held) = left.unit_mut(&unit.id) {
                         let state = held.state;
+                        let (waits_set, entered_event) = (held.waits_set, held.entered_event);
                         *held = unit_of(unit, state);
+                        held.waits_set = waits_set;
+                        held.entered_event = entered_event;
                     }
                 }
                 Does::Drop => {
@@ -273,7 +319,9 @@ impl Standing {
         let proposal = self.proposal(proposal)?;
         let before = changes::before(proposal, &self.plan);
         let view = View::of(proposal, before.unwrap_or(&self.plan), changes);
-        Some(changes::read(view, before, &self.plan, replaced))
+        let mut proposed = changes::read(view, before, &self.plan, replaced);
+        proposed.left_out = self.left_out(proposal, &proposed.milestones);
+        Some(proposed)
     }
 }
 
@@ -306,6 +354,8 @@ fn unit_of(unit: &ProposedUnit, state: UnitState) -> Unit {
         claims: unit.claims.clone(),
         waits: unit.waits.clone(),
         state,
+        waits_set: 0,
+        entered_event: 0,
     }
 }
 
@@ -354,21 +404,58 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
             ));
         }
     }
-    let view = View::made(&propose.bolts, &propose.units);
+    waits_as_read(&standing.plan, propose)?;
+    let view = View::made(
+        &propose.bolts,
+        &propose.units,
+        &propose.no_work,
+        &propose.milestones,
+    );
     check(&standing.plan, &view, &propose.repositories)?;
+    milestones::may_offer(standing, &propose.milestones, view.staying())?;
     standing.proposals.push(Proposal {
         must_read: 0,
         proposal: id.clone(),
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),
         units: propose.units.clone(),
+        no_work: propose.no_work.clone(),
+        milestones: propose.milestones.clone(),
+        left_out: Vec::new(),
         changes: Vec::new(),
         state: ProposalState::Waiting,
         parts: Vec::new(),
         answers: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         found: None,
     });
     Ok(())
+}
+
+/// That a proposal holds the waits of each unit that it changes or moves as a
+/// member last set them: none was set after the proposal's point, since its
+/// yes would write the older ones again.
+fn waits_as_read(plan: &Plan, propose: &Propose) -> Result<(), Refusal> {
+    let rewrites = |unit: &&ProposedUnit| matches!(unit.does, Does::Change | Does::Move);
+    let mut rewritten = propose.units.iter().filter(rewrites);
+    let set_since = rewritten.find_map(|unit| {
+        let held = plan.unit(&unit.id)?;
+        (held.waits_set > propose.point).then_some(held)
+    });
+    let Some(unit) = set_since else {
+        return Ok(());
+    };
+    Err(Refusal::new(
+        Rule::WaitsSetSince,
+        format!(
+            "proposal {} was made after event {}, and event {} then set what {} waits for: read the plan again",
+            propose.proposal,
+            propose.point,
+            unit.waits_set,
+            unit_words(unit)
+        ),
+    ))
 }
 
 /// That a proposal, as `view` holds it, applies to `plan` as it stands:
@@ -439,6 +526,7 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
             }
         }
     }
+    reasons::hold(&view.no_work, covered)?;
     let left = view.leaves(plan);
     for proposed in &view.bolts {
         if let Some(other) =
@@ -465,32 +553,14 @@ pub(crate) fn check(plan: &Plan, view: &View, covered: &[String]) -> Result<(), 
         .filter_map(|unit| left.unit(&unit.id))
         .collect();
     for unit in &staying {
-        for wait in &unit.waits {
-            if left.unit(wait).is_none() {
-                return Err(Refusal::new(
-                    Rule::WaitUnknown,
-                    format!(
-                        "{} waits for unit {wait}, which is no unit of the plan or the proposal",
-                        unit_words(unit)
-                    ),
-                ));
-            }
-        }
+        waits_known(&left, unit)?;
     }
     for unit in &staying {
-        if circles(&left, unit) {
-            return Err(Refusal::new(
-                Rule::WaitsCircle,
-                format!(
-                    "{} would wait for itself through the units that it waits for",
-                    unit_words(unit)
-                ),
-            ));
-        }
+        no_circle(&left, unit)?;
     }
     for unit in by_id(&left) {
         let touched = view.units.contains_key(&unit.id)
-            || unit.waits.iter().any(|wait| view.units.contains_key(wait));
+            || (unit.waits.iter()).any(|wait| view.units.contains_key(wait.unit()));
         if unit.state != UnitState::Queued || !touched {
             continue;
         }
@@ -543,7 +613,7 @@ fn by_id(plan: &Plan) -> Vec<&Unit> {
 fn waiter<'a>(plan: &'a Plan, unit: &str) -> Option<&'a Unit> {
     by_id(plan)
         .into_iter()
-        .find(|waiter| waiter.in_work() && waiter.waits.iter().any(|wait| wait == unit))
+        .find(|waiter| waiter.in_work() && waiter.waits_for(unit))
 }
 
 /// A change to a waiting proposal, judged alone against the proposal as
@@ -580,6 +650,9 @@ pub(crate) fn change(
     let plan = &standing.plan;
     let view = View::of(proposal, plan, last);
     touches(plan, &view, proposal, &change.change)?;
+    if let Change::Milestones { milestones } = &change.change {
+        milestones::may_offer(standing, milestones, view.staying())?;
+    }
     let mut next = view.clone();
     next.apply(plan, &change.change);
     let left = next.leaves(plan);
@@ -594,7 +667,9 @@ pub(crate) fn change(
         }
         return Err(refusal);
     }
-    standing.proposals[index].changes.push(NumberedChange {
+    let held = &mut standing.proposals[index];
+    held.member_signed |= change.by_member;
+    held.changes.push(NumberedChange {
         number: change.number,
         change: change.change.clone(),
     });
@@ -605,7 +680,7 @@ pub(crate) fn change(
 /// the proposal touches, or a queued unit or an open bolt of a repository
 /// that it covers, and that what it gives a unit or a bolt is of the
 /// unit's or the bolt's repository, new where it makes one, and on the
-/// scale.
+/// scale. A reason is of a repository that the proposal covers.
 fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Result<(), Refusal> {
     match change {
         Change::Move { unit, bolt } => {
@@ -688,6 +763,10 @@ fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Re
                 Err(off_scale(&named, unit.points))
             }
         }
+        Change::NoWork { no_work } => reasons::hold(no_work, &proposal.repositories),
+        // The drive's milestones, which this does not hold, say which places
+        // it may offer: `milestones::may_offer` asks them.
+        Change::Milestones { .. } => Ok(()),
     }
 }
 
@@ -727,7 +806,8 @@ fn touched_unit(
 }
 
 /// That the plan as `change` leaves it, `left`, holds the rules of the
-/// change's kind: a moved unit's waits are in its bolt or have landed; a
+/// change's kind: a moved unit's waits can end, and the move closes no circle, which
+/// can only pass through that unit; a
 /// name is free; waits name units, make no circle and stay in one bolt; and no
 /// unit that stays waits for a dropped one. `view` is the proposal before
 /// the change, over `plan` as it stands.
@@ -737,6 +817,7 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             let Some(moved) = left.unit(unit) else {
                 return Ok(());
             };
+            no_circle(left, moved)?;
             waits_in_reach(left, moved)
         }
         Change::NewBolt { bolt, .. } | Change::RenameBolt { bolt, .. } => {
@@ -787,11 +868,14 @@ fn holds(left: &Plan, view: &View, plan: &Plan, change: &Change) -> Result<(), R
             Some(waiter) => Err(waited_for(unit, &view.name_of(plan, unit), waiter)),
             None => Ok(()),
         },
-        Change::Kind { .. } | Change::Points { .. } => Ok(()),
+        Change::Kind { .. }
+        | Change::Points { .. }
+        | Change::NoWork { .. }
+        | Change::Milestones { .. } => Ok(()),
     }
 }
 
-/// The moves that take along each unit that the moved `unit` waits for,
+/// The moves that take along each unit that the moved `unit` waits for to merge,
 /// at any remove, and that is neither in the bolt `target` nor merged,
 /// the farthest wait first. A merged unit moves no more, so where its bolt
 /// has not landed no offer helps, and [`offered`] gives none.
@@ -803,7 +887,8 @@ fn move_offer(left: &Plan, unit: &str, target: Option<&str>) -> Vec<Change> {
         seen: &mut BTreeSet<String>,
         offer: &mut Vec<Change>,
     ) {
-        let mut waits = unit.waits.clone();
+        let merged = unit.waits.iter().filter(|wait| wait.is_merged());
+        let mut waits: Vec<String> = merged.map(|wait| wait.unit().to_owned()).collect();
         waits.sort();
         for wait in waits {
             let Some(waited) = left.unit(&wait) else {
@@ -834,10 +919,7 @@ fn move_offer(left: &Plan, unit: &str, target: Option<&str>) -> Vec<Change> {
 fn drop_offer(left: &Plan, unit: &str) -> Vec<Change> {
     fn visit(left: &Plan, unit: &str, seen: &mut BTreeSet<String>, offer: &mut Vec<Change>) {
         for waiter in by_id(left) {
-            if waiter.in_work()
-                && waiter.waits.iter().any(|wait| wait == unit)
-                && seen.insert(waiter.id.clone())
-            {
+            if waiter.in_work() && waiter.waits_for(unit) && seen.insert(waiter.id.clone()) {
                 visit(left, &waiter.id, seen, offer);
                 offer.push(Change::Drop {
                     unit: waiter.id.clone(),
@@ -868,6 +950,7 @@ fn offered(standing: &Standing, change: &ChangeProposal, offer: Vec<Change>) -> 
             number,
             change: each.clone(),
             proposal_hash,
+            by_member: change.by_member,
         });
         if take(&mut trial, &act, false).is_err() {
             return Vec::new();
@@ -949,14 +1032,16 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
 
 /// Approves the proposal at `index` of `standing` as `view` holds it: the plan
 /// is as the view leaves it, but for each bolt that this leaves empty, which is
-/// dropped. Gives the ids of those bolts, in their order. Each yes that changes
-/// the plan does so here, and so does [`Standing::closes`] on a copy, so what a
-/// person reads before their yes is what it does.
-pub(crate) fn apply(standing: &mut Standing, index: usize, view: &View) -> Vec<String> {
+/// dropped, and the drive's milestones take what the view offers them. Each yes
+/// that changes the plan does so here, and so does [`Standing::closes`] on a
+/// copy, so what a person reads before their yes is what it does.
+pub(crate) fn apply(standing: &mut Standing, index: usize, view: &View) {
     let takes_from = view.takes_from(&standing.plan);
     standing.plan = view.leaves(&standing.plan);
+    let left_out = milestones::take_offer(standing, &view.milestones);
+    standing.proposals[index].left_out = left_out;
     standing.proposals[index].state = ProposalState::Approved;
-    drop_empty(standing, takes_from)
+    drop_empty(standing, &takes_from);
 }
 
 /// That a yes names each unit of `staying`, the units that the proposal or
@@ -1043,6 +1128,7 @@ pub(crate) fn not_waiting(proposal: &Proposal) -> Refusal {
         ProposalState::Approved => "approved",
         ProposalState::SentBack => "sent back",
         ProposalState::Dropped => "dropped",
+        ProposalState::Withdrawn => "withdrawn",
     };
     Refusal::new(
         Rule::ProposalNotWaiting,
@@ -1055,7 +1141,7 @@ pub(crate) fn not_waiting(proposal: &Proposal) -> Refusal {
 
 /// The refusal of `named` of `repository`, which the proposal does not
 /// cover.
-fn not_covered(named: &str, repository: &str) -> Refusal {
+pub(crate) fn not_covered(named: &str, repository: &str) -> Refusal {
     Refusal::new(
         Rule::RepositoryNotCovered,
         format!("{named} is of {repository}, which the proposal does not cover"),
@@ -1117,7 +1203,9 @@ mod tests {
             policy: None,
             approvals: Vec::new(),
             came_back: false,
+            placed_by_member: false,
             started: false,
+            entered_event: 0,
         });
         standing
             .plan
@@ -1140,6 +1228,9 @@ mod tests {
         let propose = Act::Propose(Propose {
             proposal: p.clone(),
             repositories: vec![ROLLWAY.to_owned()],
+            no_work: Vec::new(),
+            milestones: Offered::default(),
+            point: 0,
             bolts: Vec::new(),
             units: Vec::new(),
         });
@@ -1161,6 +1252,7 @@ mod tests {
         ];
         for (number, change) in (1..).zip(changes) {
             let act = Act::Change(ChangeProposal {
+                by_member: false,
                 proposal: p.clone(),
                 proposal_hash: proposal_hash(&standing, &p).unwrap(),
                 number,

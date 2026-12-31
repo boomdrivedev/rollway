@@ -15,7 +15,8 @@ use rollway_rules::act::{ChangeProposal, Propose};
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
-    judge, Act, Change, Does, NewUnit, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+    judge, Act, Change, Does, NewUnit, Offered, ProposedBolt, ProposedUnit, Standing, Unit,
+    UnitState, Wait,
 };
 use serde_json::Value;
 
@@ -33,7 +34,7 @@ fn unit(id: &str, name: &str, waits: &[&str]) -> NewUnit {
         words: format!("The words of {name}."),
         points: 3,
         claims: Vec::new(),
-        waits: waits.iter().map(|wait| (*wait).to_owned()).collect(),
+        waits: waits.iter().map(|wait| Wait::merged(*wait)).collect(),
     }
 }
 
@@ -63,7 +64,7 @@ fn points(unit: &str, points: u32) -> Change {
 fn waits(unit: &str, waits: &[&str]) -> Change {
     Change::Waits {
         unit: unit.to_owned(),
-        waits: waits.iter().map(|wait| (*wait).to_owned()).collect(),
+        waits: waits.iter().map(|wait| Wait::merged(*wait)).collect(),
     }
 }
 
@@ -79,6 +80,9 @@ fn since(queued: &[NewUnit], made: &[NewUnit], changes: Vec<(bool, Change)>) -> 
     let propose = Act::Propose(Propose {
         proposal: PROPOSAL.to_owned(),
         repositories: vec![ROLLWAY.to_owned()],
+        point: 0,
+        no_work: Vec::new(),
+        milestones: Offered::default(),
         bolts: Vec::new(),
         units: made.collect(),
     });
@@ -90,6 +94,7 @@ fn since(queued: &[NewUnit], made: &[NewUnit], changes: Vec<(bool, Change)>) -> 
             proposal_hash: proposal_hash(&standing, PROPOSAL).unwrap(),
             number,
             change,
+            by_member: is_signed,
         });
         judge(&mut standing, &act).unwrap_or_else(|refusal| panic!("{act:?}: {refusal:?}"));
         if is_signed {

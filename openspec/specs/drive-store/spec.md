@@ -59,7 +59,7 @@ The store SHALL sync only where the `host.toml` that names its drive lists `roll
 
 ### Requirement: The store's events are the published schema that Rollway pins
 
-The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them.
+The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schemas` that Rollway's devenv shell pins, and the repository SHALL hold no schema folder of its own. The Rust that reads and writes the events SHALL be what weir's generator writes from that copy into Rollway's rules, which the command line takes from them. Each copy of a published example that the rules' tests hold SHALL be the one that the pinned copy gives.
 
 #### Scenario: The pinned copy and its Rust
 
@@ -70,6 +70,11 @@ The store's events SHALL be `stores/rollway/` of the copy of `boomdrivedev/schem
 
 - **WHEN** the pin moves to a commit whose `stores/rollway/` differs, and the Rust is not written again
 - **THEN** `moon run command:test` fails, naming the generated file that differs
+
+#### Scenario: A published example changed and the rules' copy not
+
+- **WHEN** the pin moves to a commit that gives another form of an example that `crates/rules/tests/signed/` or `crates/rules/tests/starts/` holds
+- **THEN** `moon run command:test` fails, naming the event or the case that differs
 
 #### Scenario: Each example reads as Rollway's rules read it
 
@@ -480,6 +485,15 @@ Where a member's signed act counts by the computer's own ledger and no head in t
 - **WHEN** no head covers an event that nobody signed, and one covers each signed act
 - **THEN** `rollway status` says nothing of it, and its JSON holds no `not_for_good`
 
+### Requirement: The resident's log holds timber's words for a head not taken
+
+While timber's last answer to a head of a drive with no cloud is that it did not take it, the log of `rollway host` SHALL hold one line with the drive and timber's own words, once for each cause.
+
+#### Scenario: A refused head over many looks
+
+- **WHEN** timber refused a drive's head as "the host's signer has no key to sign it", and the resident looks at the drive ten times
+- **THEN** its log holds one line with those words
+
 ### Requirement: A computer with no key of its own is said in one line
 
 Where timber did not take the last head as this computer has no key of its own in the ledger, the lines on an act that is not for good yet, and the notice of a terminal, SHALL be "What you signed counts. If you revoke your key, it stops counting: this computer has no key of its own yet." and, on a line of its own, `timber init --key <file>`. They SHALL hold none of timber's words, which `why` keeps whole. Words that Rollway does not know SHALL be no such case.
@@ -610,6 +624,15 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 
 - **WHEN** a proposal that changes a queued unit's words is approved
 - **THEN** the tables give the unit with its new words, and the proposal with the unit's words before
+
+### Requirement: The tables hold the drive's milestones
+
+The store's tables SHALL hold each milestone that the rules leave, by its place in the drive's order, with its targets and its state, a dropped one too. They SHALL hold the word that ended each target in words, with its signature and time, and the targets, each at its version, and the time with which a milestone was reached.
+
+#### Scenario: A milestone reached read back
+
+- **WHEN** a member makes a milestone of a target in words and a claim's target, ends the first with words, and the milestone is reached
+- **THEN** the tables give it reached, with the versions and the time, and the word with its signature
 
 ### Requirement: The tables hold each try that merged nothing
 
@@ -851,6 +874,15 @@ The store's tables SHALL hold the greatest `seq` of the unit runs in the store t
 
 - **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
 - **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer
+
+### Requirement: The tables hold by which event work entered the plan
+
+The store's tables SHALL hold of each bolt and each unit the number, in the store's order, of the event that put it in the plan: the yes that ended its proposal, or the act that added the unit.
+
+#### Scenario: Two yeses read back
+
+- **WHEN** a proposal is made, a second one is made and approved, and then the first is approved
+- **THEN** the tables give the second one's unit a lower number than the first one's
 
 ### Requirement: The store takes each amendment and judges none
 

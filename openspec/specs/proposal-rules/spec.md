@@ -61,7 +61,7 @@ The plan as a proposal leaves it SHALL hold no circle of waits, each unit that i
 - **WHEN** a proposal is made whose unit in one bolt waits for a unit that merged into another bolt, which is open
 - **THEN** the rules refuse it under the rule that a wait is across bolts, and take it once that bolt has closed
 
-#### Scenario: A unit that waits for a chore that has not merged
+#### Scenario: A unit that waits for one in no bolt that has not merged
 
 - **WHEN** a proposal is made whose unit waits for a queued or started unit with no bolt
 - **THEN** the rules take it where the new unit has no bolt and is of the same repository, and otherwise refuse it under the rule that a wait is across bolts
@@ -168,6 +168,102 @@ An added unit SHALL join the waiting proposal whole, judged as a unit that the p
 - **WHEN** new work for a repository that the proposal does not cover is added to it
 - **THEN** the rules refuse it under the rule that a repository is not covered
 
+### Requirement: A proposal says why a claim needs no work
+
+A proposal SHALL hold a list of reasons, empty where it gives none, each of one claim in one repository that the proposal covers, and no two of one claim in one repository. The change `no-work` SHALL give the list anew and whole (`a-planning-run-gives-each-due-claim-work-or-says-why-it-needs-none`).
+
+#### Scenario: One claim given two reasons
+
+- **WHEN** a proposal is made that gives one claim two reasons for one repository
+- **THEN** the rules refuse it under the rule that a proposal names one thing twice
+
+#### Scenario: A reason for a repository that the proposal does not cover
+
+- **WHEN** a change gives a waiting proposal a reason for a repository that the proposal does not cover
+- **THEN** the rules refuse it under the rule that a repository is not covered
+
+### Requirement: A changed reason asks each part again
+
+The hash of a proposal and the hash of each of its parts SHALL hold the proposal's whole list of reasons, in the order of their repositories and then of their claims.
+
+#### Scenario: A reason changed after a part's yes
+
+- **WHEN** a proposal has two parts, one has its yes, and a change gives a reason in other words
+- **THEN** both parts wait
+
+### Requirement: A proposal's reasons stand by its yes
+
+The reasons of a proposal SHALL stand once the proposal has its yes, as its last change leaves them, and never after a send back, a drop or a withdrawal. The reasons that a withdrawal gives SHALL stand with no yes.
+
+#### Scenario: A proposal sent back with a reason
+
+- **WHEN** a member sends back a proposal that gives a reason
+- **THEN** the reason does not stand
+
+### Requirement: A proposal offers its claims places in milestones
+
+A proposal SHALL hold `milestones`: the `new` ones that it makes, and the `places` of its claims, each on a channel, on an installation, or none with its reason. Each place SHALL be of a claim that a unit names which the proposal does not drop, and in an open milestone or a new one. Each new one SHALL have a place. The change `milestones` SHALL give both anew and whole (`a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone`).
+
+#### Scenario: A place for a claim with no unit
+
+- **WHEN** a proposal gives a place to a claim that none of its units names
+- **THEN** the rules refuse it under the rule that a place has work
+
+### Requirement: A place has an id of its own in its milestone
+
+The rules SHALL refuse a place whose id a target of its milestone has, or another place that the proposal offers in that milestone. Targets of two milestones MAY have one id (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once`).
+
+#### Scenario: One id in two milestones
+
+- **WHEN** a proposal offers two places of one id, each in a milestone of its own
+- **THEN** the rules take it
+
+#### Scenario: One id twice in a milestone
+
+- **WHEN** a proposal offers two places of one id in one milestone
+- **THEN** the rules refuse it under the rule that the target exists
+
+### Requirement: A proposal offers no place on a drive with no open milestone
+
+The rules SHALL refuse a place and a new milestone on a drive that has no open milestone: a member makes the first one.
+
+#### Scenario: A drive whose milestones are all reached
+
+- **WHEN** each milestone of a drive was reached, and a proposal offers a claim a place
+- **THEN** the rules refuse it under the rule that no milestone is open
+
+### Requirement: A claim whose last unit is dropped loses its place
+
+A drop of the last unit of a proposal that names a claim SHALL take the claim's places away, and each new milestone that then has none.
+
+#### Scenario: The last unit of a claim dropped
+
+- **WHEN** two units of a proposal name one claim that has a place, and a member drops one and then the other
+- **THEN** the place stands after the first drop, and is gone after the second
+
+### Requirement: A changed place asks the parts of its claim again
+
+The hash of a proposal SHALL hold the whole of its `milestones`. The hash of a part SHALL hold the places of the claims that its units name, and the new milestones that those are in. Both SHALL hold the new ones in the order of the event's own list, which nobody sorts, since the yes gives them that order.
+
+#### Scenario: A place changed after a yes of each part
+
+- **WHEN** two parts hold units of one claim each, and a change moves the place of one claim
+- **THEN** the part of that claim waits for its yes again, and the hash of the other part is as it was
+
+#### Scenario: Two new milestones in the other order
+
+- **WHEN** a member makes a yes over a proposal of two new milestones, and the store holds that proposal with the two in the other order
+- **THEN** its hash is another, and the rules refuse the yes
+
+### Requirement: The yes sets the places
+
+The yes that changes the plan SHALL put each new milestone last in the drive's order, and SHALL give each place to its milestone as a target, but where the milestone has one of the same claim, by name, and the same place. It SHALL leave out each place in a milestone that was reached or dropped since, and the proposal SHALL say which. Nothing that a proposal offers SHALL stand before that yes.
+
+#### Scenario: A milestone reached in the meantime
+
+- **WHEN** a proposal offers a place in an open milestone, the milestone is reached, and a member approves the proposal
+- **THEN** the rules take the yes, the milestone keeps its targets, and the proposal names the place as left out
+
 ### Requirement: A yes applies the proposal as the change that it names leaves it, all or none
 
 A yes SHALL apply the proposal as its change numbered as the yes names leaves it, and the changes after that number SHALL not be part of the yes. Where each bolt and unit of it applies to the plan as it stands, the yes SHALL apply all of them. Where one does not, the rules SHALL refuse the yes and change nothing. An open bolt that the drop of a unit in it, or a unit's move out of it, leaves with nothing to do and nothing merged SHALL be dropped at the yes.
@@ -235,6 +331,43 @@ A whole answer's send back and drop SHALL end a proposal that waits, and SHALL l
 - **WHEN** a member answers a proposal of two changes, naming change 3
 - **THEN** the rules refuse it under the rule that a change is unknown
 
+### Requirement: An agent withdraws a proposal that waits
+
+`v1.ProposalWithdrawn`, which carries no signature, SHALL end a proposal that waits, and SHALL leave the plan as it stood and each of its repositories free. It SHALL name the proposal by `proposal_hash`, and one that names another hash SHALL be refused. The rules SHALL take no answer, no change and no parts of a proposal after it. Of a yes and a withdrawal, the first in the store's order SHALL count, and the other SHALL be refused under the rule that a proposal does not wait.
+
+#### Scenario: A proposal withdrawn
+
+- **WHEN** an agent withdraws a waiting proposal, and a new proposal of one of its repositories is then made
+- **THEN** the rules take both, and the plan stands as before
+
+#### Scenario: A yes and a withdrawal at the same moment
+
+- **WHEN** a member's yes and an agent's withdrawal were each made as the proposal waited
+- **THEN** the first in the store's order counts and the second is refused, whichever comes first
+
+### Requirement: A withdrawal gives a reason for each claim that the plan loses
+
+A withdrawal SHALL give a reason in `no_work` for each claim, in its repository, that a unit of the proposal ever named, as it was made or in one of its changes, also where that unit was dropped from it since. A claim that an open unit of the drive's plan names there without the proposal needs none. The rules SHALL refuse a withdrawal that lacks a reason, in words that name each such claim and its repository.
+
+#### Scenario: A dropped unit's claim
+
+- **WHEN** a change drops a unit from a waiting proposal, and an agent withdraws it with no reason for that unit's claim
+- **THEN** the rules refuse it under the rule that a claim has no reason
+
+#### Scenario: A queued unit that the proposal wanted to drop
+
+- **WHEN** a proposal drops a queued unit of the plan, and an agent withdraws it with no reason for that unit's claim
+- **THEN** the rules take it, since the unit stays queued and holds its claim
+
+### Requirement: An agent ends nothing that a member signed
+
+The rules SHALL refuse a withdrawal once any member answered a part of the proposal, with a yes, a send back or a drop, also where that answer stands no more, and once a member made one of its changes.
+
+#### Scenario: A yes that a change undid
+
+- **WHEN** a member approves one part, an agent's change to that part undoes the yes, and an agent withdraws the proposal
+- **THEN** the rules refuse it under the rule that a member signed the proposal
+
 ### Requirement: A parts set holds the proposal's work at its last change
 
 The rules SHALL take a proposal's parts set only where the proposal waits and the set follows its last change. Each part SHALL have its own owner, a member or none, name each bolt and unit once, and hold a unit. Each unit that the proposal touches SHALL be in a part, each unit that a part names SHALL be one that it touches, and each part's bolts SHALL be those that its units are in. The rules SHALL refuse any other set under the rule that parts differ.
@@ -299,7 +432,7 @@ Where the proposal, as the change that a part's answer read leaves it, has no pa
 
 ### Requirement: A part's newest answer stands while the part is as it read it
 
-A part's answer SHALL replace the part's answer before it. The answer SHALL keep the hash of the part that it read, over the part's owner, intents, bolts and units, and SHALL stand while the part has that hash, whatever change and whatever parts set left it so. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise. A yes that a later send back or drop took away SHALL never stand again.
+A part's answer SHALL replace the part's answer before it. The answer SHALL keep the hash of the part that it read, over all that the part holds, and SHALL stand while the part has that hash, whatever change and whatever parts set left it so. A part SHALL be approved, sent back or dropped while its newest answer, a yes, a send back or a drop, stands, and SHALL wait on a member otherwise. A yes that a later send back or drop took away SHALL never stand again.
 
 #### Scenario: A yes kept through another owner's new work
 

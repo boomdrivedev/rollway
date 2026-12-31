@@ -28,7 +28,7 @@ input_file: crates/rollway-command/tests/drafts/a-bolt-that-waits-under-a-name-o
       "number": 1,
       "place": "d2cc1b95c40d350c9809f8713c480b18",
       "proposal": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
-      "proposal_hash": "dd60136130a803ba7b2552ab1404161a85aa191900db6315495754d5b4ec6b5f",
+      "proposal_hash": "a14c1dd0d11abfab54b5ce7423c6c2b0408b0d8886d5b23089aede97e7bdb14e",
       "read_up_to": {
         "head": "0000000000000000000000000000000000000000000000000000000000000000",
         "number": 4

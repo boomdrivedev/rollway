@@ -1,4 +1,6 @@
-use rollway_rules::{AmendedTry, Approval, BoltState, Does, Proposal, ProposedUnit, Try, TryEnd};
+use rollway_rules::{
+    AmendedTry, Approval, BoltState, Does, Proposal, ProposalState, ProposedUnit, Try, TryEnd,
+};
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Kit, Setup};
 
@@ -115,6 +117,11 @@ fn a_proposal(proposal: &str) -> Proposal {
             claims: Vec::new(),
             waits: Vec::new(),
         }],
+        no_work: Vec::new(),
+        milestones: Default::default(),
+        left_out: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         changes: Vec::new(),
         must_read: 0,
         found: None,

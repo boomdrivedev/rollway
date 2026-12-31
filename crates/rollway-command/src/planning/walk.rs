@@ -23,7 +23,7 @@
 use std::collections::BTreeSet;
 
 use rollway_brief::{Brief, Claim, IntentState, Repository};
-use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState};
+use rollway_rules::{Does, PartState, ProposedUnit, Standing, Unit, UnitState, Wait};
 use serde::{Deserialize, Serialize};
 
 use super::kinds::LeftOut;
@@ -376,13 +376,13 @@ pub fn sent_back(
         let open = || standing.plan.bolt(id).map(|bolt| bolt.name.clone());
         named.or_else(open).unwrap_or_else(|| id.clone())
     };
-    let unit_name = |id: &String| {
+    let unit_name = |id: &str| {
         let mut units = left.iter().flat_map(|left| &left.units);
         let added = units.find(|unit| unit.id == *id);
         let in_plan = standing.plan.unit(id).map(|unit| unit.name.clone());
         in_plan
             .or_else(|| added.map(|unit| unit.name.clone()))
-            .unwrap_or_else(|| id.clone())
+            .unwrap_or_else(|| id.to_owned())
     };
     let whole = |unit: &ProposedUnit| WholeUnit {
         name: unit.name.clone(),
@@ -391,7 +391,9 @@ pub fn sent_back(
         words: unit.words.clone(),
         points: unit.points,
         claims: unit.claims.clone(),
-        waits: unit.waits.iter().map(unit_name).collect(),
+        waits: (unit.waits.iter())
+            .map(|wait| wait.words(&unit_name(wait.unit())))
+            .collect(),
     };
     standing
         .part_standings(proposal, held.last_change())
@@ -489,9 +491,9 @@ pub fn bolts_into(standing: &Standing, repository: &str) -> Vec<BoltLine> {
 
 /// `unit` of the plan whole, as a question gives it.
 pub fn whole_unit(standing: &Standing, unit: &Unit) -> WholeUnit {
-    let name = |id: &String| {
-        let waited = standing.plan.unit(id);
-        waited.map_or_else(|| id.clone(), |waited| waited.name.clone())
+    let words = |wait: &Wait| {
+        let waited = standing.plan.unit(wait.unit());
+        wait.words(waited.map_or(wait.unit(), |waited| &waited.name))
     };
     WholeUnit {
         name: unit.name.clone(),
@@ -500,7 +502,7 @@ pub fn whole_unit(standing: &Standing, unit: &Unit) -> WholeUnit {
         words: unit.words.clone(),
         points: unit.points,
         claims: unit.claims.clone(),
-        waits: unit.waits.iter().map(name).collect(),
+        waits: unit.waits.iter().map(words).collect(),
     }
 }
 
@@ -839,7 +841,9 @@ mod tests {
                     policy: None,
                     approvals: Vec::new(),
                     came_back: false,
+                    placed_by_member: false,
                     started: false,
+                    entered_event: 0,
                 }],
                 units,
                 lines: [(ROLLWAY.to_owned(), vec![id(0xb1)])].into(),
@@ -861,6 +865,8 @@ mod tests {
             claims: claims.iter().map(|claim| (*claim).to_owned()).collect(),
             waits: Vec::new(),
             state,
+            waits_set: 0,
+            entered_event: 0,
         }
     }
 
@@ -944,6 +950,11 @@ mod tests {
                 claims: added.claims,
                 waits: Vec::new(),
             }],
+            no_work: Vec::new(),
+            milestones: Default::default(),
+            left_out: Vec::new(),
+            member_signed: false,
+            withdrawn: None,
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: Vec::new(),
@@ -1125,6 +1136,11 @@ mod tests {
                 claims: added.claims,
                 waits: Vec::new(),
             }],
+            no_work: Vec::new(),
+            milestones: Default::default(),
+            left_out: Vec::new(),
+            member_signed: false,
+            withdrawn: None,
             changes: Vec::new(),
             state: ProposalState::Waiting,
             parts: vec![PartsSet {
@@ -1205,7 +1221,14 @@ mod tests {
                 "members-sign-every-act@0a1b2c3d4e5f".to_owned(),
             ],
             kind: "elaboration".to_owned(),
+            based_on: Vec::new(),
             state: ElaborationState::Waiting,
+            last_event: 1,
+            yes: None,
+            launch: None,
+            ended: None,
+            host: None,
+            signals: Vec::new(),
         });
         let walked = walk(&brief(Vec::new(), intents), &standing, 0, &[]);
         assert_eq!(

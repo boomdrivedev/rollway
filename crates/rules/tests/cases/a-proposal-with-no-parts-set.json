@@ -89,7 +89,12 @@
               "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab",
               "a-units-points-are-a-fibonacci-number-from-1-to-89@0123456789ab"
             ],
-            "waits": ["a0000000000000000000000000000009"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "a0000000000000000000000000000009"
+              }
+            ]
           },
           {
             "does": "move",
@@ -116,8 +121,8 @@
       "act": "ProposalPartAnswered",
       "drive": "local",
       "proposal": "e0000000000000000000000000000001",
-      "proposal_hash": "22a3383e8e608d2594977106815e81dbe4bcc04cdeba871668f21a472dbe715b",
-      "part_hash": "d02f25e1dd80cd5ca25353b0d2103e3794537b5386b0214267cf63fc0c8e2019",
+      "proposal_hash": "e897f60515bc4e3fe90f44ed598ea2419cf433f5398bff6299460aa4f503ae82",
+      "part_hash": "2defc423a716c857292c1dd7dd22dc735cac80eed5327c6bb3301fc4ef794b77",
       "read_up_to": {
         "number": 40,
         "head": "0000000000000000000000000000000000000000000000000000000000000000"

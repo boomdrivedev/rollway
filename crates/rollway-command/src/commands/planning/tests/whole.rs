@@ -375,7 +375,10 @@ fn four_rules_four_ways() {
         assert_eq!(proposed.units.len(), 4);
         assert_eq!(by("greet-in-a-language").bolt, Some(support::id(0xb1)));
         assert_eq!(by("send-again").bolt, Some(support::id(0xb2)));
-        assert_eq!(by("send-again").waits, [support::id(0xc2)]);
+        assert_eq!(
+            by("send-again").waits,
+            [rollway_rules::Wait::merged(support::id(0xc2))]
+        );
         assert_eq!(by("name-the-reader").claims, [NAMES_OLD, STORED]);
         let lacks = "Missing: Which tax a price shows.\n";
         let words = "Once show-the-tax is done, a reader sees it.";
@@ -541,6 +544,16 @@ fn each_refusal() {
         }
         let refused = run.refuses(&kit, &json!({"units": []})).await;
         assert!(refused.contains("the file does not read"), "{refused}");
+        for (at, field) in [
+            ("outcome", "`/work/units/2/outcome`"),
+            ("points", "`/work/units/2/points`"),
+        ] {
+            let mut plan = four_ways();
+            plan["work"]["units"][2][at] = json!(support::with_a_secret());
+            let refused = run.refuses(&kit, &plan).await;
+            assert!(refused.contains(field), "{refused}");
+            support::repeats_no_secret(&refused);
+        }
 
         // A reason takes the last one back, and 400 characters are not over.
         let mut plan = four_ways();
@@ -590,7 +603,7 @@ fn a_chore_that_waits_for_a_chore() {
         let by = |name: &str| units.iter().find(|unit| unit.name == name).unwrap();
         let (waits, waited) = (by("send-again"), by("show-the-tax"));
         assert_eq!((&waits.bolt, &waited.bolt), (&None, &None));
-        assert_eq!(waits.waits, std::slice::from_ref(&waited.id));
+        assert_eq!(waits.waits, [rollway_rules::Wait::merged(&waited.id)]);
     });
 }
 
@@ -1049,7 +1062,10 @@ fn a_rule_on_a_unit_of_a_waiting_proposal() {
             units.find(|unit| unit.name == name).unwrap()
         };
         assert_eq!(by("name-the-reader").claims, [SENDS, STORED]);
-        assert_eq!(by("greet-aloud").waits, [by("name-the-reader").id.clone()]);
+        assert_eq!(
+            by("greet-aloud").waits,
+            [rollway_rules::Wait::merged(&by("name-the-reader").id)]
+        );
         by("greet-in-a-language");
     });
 }

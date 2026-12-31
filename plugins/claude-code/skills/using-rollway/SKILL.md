@@ -104,8 +104,8 @@ The draft's fields:
     there. The draft's name comes first. Each is
     in this unit's own bolt: outside it, a unit waits only for work that
     has landed. So put this unit into that open bolt, or propose it once
-    that bolt has landed. A chore, a unit with no bolt, can also wait for
-    a chore of its repository that has not merged.
+    that bolt has landed. A unit with no bolt can also wait for
+    another of its repository with none that has not merged.
 - `take_out`: a list, which you can leave out, of the units to take out
   of a plan that waits. Each is `{"repository", "name"}`.
 
@@ -421,6 +421,7 @@ flume. One call is one pass:
    plan, with the id of the launch, and then asks flume for that launch by
    the id. A unit's turn comes once each unit that it waits for has merged
    into its own bolt or has landed, while its bolt has a branch.
+   What was approved first starts first, over all repositories.
    Nothing starts from an approval that does not verify: the pass names
    the unit or the bolt, with why and what to do.
 6. It asks for the merge of each bolt whose units have ended, and reads

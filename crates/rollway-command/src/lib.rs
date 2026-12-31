@@ -146,14 +146,26 @@ mod tests {
                     Event::BoltPolicySet(_) => matches!(act, Act::SetPolicy(_)),
                     Event::ElaborationAnswered(_) => matches!(act, Act::AnswerElaboration(_)),
                     Event::ElaborationProposed(_) => matches!(act, Act::ProposeElaboration(_)),
+                    Event::ElaborationEnded(_) => matches!(act, Act::EndElaboration(_)),
+                    Event::ElaborationRenamed(_) => matches!(act, Act::RenameElaboration(_)),
+                    Event::ElaborationStarted(_) => matches!(act, Act::StartElaboration(_)),
+                    Event::IntentJoined(_) => matches!(act, Act::JoinIntent(_)),
+                    Event::IntentLeft(_) => matches!(act, Act::LeaveIntent(_)),
+                    Event::ElaborationSignalsRead(_) => matches!(act, Act::ReadSignals(_)),
+                    Event::IntentOwnerSet(_) => matches!(act, Act::OwnIntent(_)),
+                    Event::MilestoneReached(_) => matches!(act, Act::ReachMilestone(_)),
+                    Event::MilestoneTargetEnded(_) => matches!(act, Act::EndTarget(_)),
+                    Event::MilestonesChanged(_) => matches!(act, Act::ChangeMilestones(_)),
                     Event::ProposalAnswered(_) => matches!(act, Act::Answer(_)),
                     Event::ProposalChanged(_) => matches!(act, Act::Change(_)),
                     Event::ProposalMade(_) => matches!(act, Act::Propose(_)),
                     Event::ProposalPartAnswered(_) => matches!(act, Act::AnswerPart(_)),
                     Event::ProposalPartsSet(_) => matches!(act, Act::SetParts(_)),
+                    Event::ProposalWithdrawn(_) => matches!(act, Act::Withdraw(_)),
                     Event::UnitAdded(_) => matches!(act, Act::AddUnit(_)),
                     Event::UnitMerged(_) => matches!(act, Act::MergeUnit(_)),
                     Event::UnitStarted(_) => matches!(act, Act::StartUnit(_)),
+                    Event::UnitWaitsSet(_) => matches!(act, Act::SetWaits(_)),
                     Event::WorkAttemptStarted(_) => matches!(act, Act::StartTry(_)),
                     Event::WorkAttemptFinished(_) => matches!(act, Act::FinishTry(_)),
                     Event::WorkRemoved(_) => matches!(act, Act::Remove(_)),
@@ -170,7 +182,7 @@ mod tests {
             }
             read.push(*name);
         }
-        assert_eq!(read.len(), 26, "{read:?}");
+        assert_eq!(read.len(), 38, "{read:?}");
 
         let read_as = |is: fn(&Act) -> bool| -> BTreeSet<&str> {
             acts.iter()
@@ -210,5 +222,104 @@ mod tests {
             BTreeSet::from(passed::ON_PROPOSALS),
             "an act passed over is on a proposal where the rules read it as an act on one"
         );
+    }
+
+    /// The folder of the rules' tests, whose copies of the published examples
+    /// the rules are held to, natively and as the browser's module.
+    fn rules_tests() -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../rules/tests")
+    }
+
+    fn json_of(path: &std::path::Path) -> serde_json::Value {
+        let text = std::fs::read(path).unwrap_or_else(|why| panic!("{}: {why}", path.display()));
+        serde_json::from_slice(&text).unwrap_or_else(|why| panic!("{}: {why}", path.display()))
+    }
+
+    /// Each event of the rules' three files of signed acts is an example of the
+    /// event's file in the pinned published copy, byte for byte in RFC 8785's
+    /// JSON. The two events that make the proposal of `published.json` are no
+    /// example there: the copy gives that proposal by the hashes that its
+    /// examples name, which the rules' tests make again from the two
+    /// (a-tool-builds-each-schema-only-from-its-pinned-set).
+    #[test]
+    fn each_signed_example_of_the_rules_is_a_published_one() {
+        use rollway_rules::signed::signed_bytes;
+        use serde_json::Value;
+
+        fn events_in<'a>(value: &'a Value, found: &mut Vec<(&'a str, &'a Value)>) {
+            match value {
+                Value::Array(values) => values.iter().for_each(|one| events_in(one, found)),
+                Value::Object(fields) => match (value["name"].as_str(), fields.get("args")) {
+                    (Some(name), Some(args)) => found.push((name, args)),
+                    _ => fields.values().for_each(|one| events_in(one, found)),
+                },
+                _ => {}
+            }
+        }
+
+        let schema = check::schema().unwrap_or_else(|why| panic!("{why}"));
+        let is_published = |name: &str, args: &Value| {
+            let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
+            let file = json_of(&schema.join(version).join(format!("{event}.schema.json")));
+            let examples = file["examples"].as_array().expect("its examples");
+            examples.iter().any(|example| {
+                example["signature"] == args["signature"]
+                    && signed_bytes(example) == signed_bytes(args)
+            })
+        };
+        let mut unpublished = Vec::new();
+        for file in ["published.json", "elaborations.json", "milestones.json"] {
+            let copy = json_of(&rules_tests().join("signed").join(file));
+            let mut found = Vec::new();
+            events_in(&copy, &mut found);
+            if file == "published.json" {
+                found.push(("v1.ProposalPartAnswered", &copy["of_no_owner"]));
+            }
+            assert!(!found.is_empty(), "{file} holds no event");
+            for (name, args) in found {
+                if !is_published(name, args) {
+                    unpublished.push((file, name.to_owned()));
+                }
+            }
+        }
+        assert_eq!(
+            unpublished,
+            [
+                ("published.json", "v1.ProposalMade".to_owned()),
+                ("published.json", "v1.ProposalPartsSet".to_owned()),
+            ]
+        );
+    }
+
+    /// Each text and digest of the rules' table of what a yes starts and of
+    /// what a member read stands in the description that the pinned published
+    /// copy gives of its hash, and the table lacks no digest given there
+    /// (a-tool-builds-each-schema-only-from-its-pinned-set).
+    #[test]
+    fn each_start_of_the_rules_is_a_published_one() {
+        let version = check::schema()
+            .unwrap_or_else(|why| panic!("{why}"))
+            .join("v1");
+        let answered = json_of(&version.join("ElaborationAnswered.schema.json"));
+        let shared = json_of(&version.join("shared.schema.json"));
+        let table = json_of(&rules_tests().join("starts/cases.json"));
+        for (cases, published) in [
+            ("starts", &answered["properties"]["starts"]),
+            ("elaborations", &shared["$defs"]["elaboration_hash"]),
+        ] {
+            let says = published["description"].as_str().expect("its description");
+            let mut digests = Vec::new();
+            for case in table[cases].as_array().expect("its cases") {
+                let text = case["text"].as_str().expect("its text");
+                let digest = case["digest"].as_str().expect("its digest");
+                assert!(
+                    says.contains(&format!("`{text}` gives `{digest}`")),
+                    "{}",
+                    case["case"]
+                );
+                digests.push(case["digest"].clone());
+            }
+            assert_eq!(published["examples"], serde_json::Value::from(digests));
+        }
     }
 }

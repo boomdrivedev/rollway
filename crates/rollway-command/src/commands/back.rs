@@ -38,7 +38,8 @@ use rollway_rules::act::{Work, WorkType};
 use rollway_rules::records::{End, OfLaunch, Places, Started};
 use rollway_rules::signed::made;
 use rollway_rules::{
-    judge, launch_id, Act, Bolt, BoltState, Refusal, Standing, Try, TryEnd, Unit, UnitState,
+    closed_with, judge, launch_id, Act, Bolt, BoltState, ClosedBolt, Refusal, Standing, Try,
+    TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
@@ -50,7 +51,7 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, goes_on, is_kept, moment, next_command, signing, time_of_day,
+    bolt_named, bolts, goes_on, is_kept, moment, next_command, no_secret, signing, time_of_day,
     waits_for_cloud, Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
@@ -58,6 +59,7 @@ use crate::events::{v1, Event};
 use crate::flume;
 use crate::ledger;
 use crate::pages;
+use crate::sheet::says_closed;
 use crate::sign::{self, PublicKey};
 use crate::store::drive_store::{Reached, Runs};
 
@@ -187,6 +189,7 @@ pub async fn retry(
     repository: Option<&str>,
     words: Option<&str>,
 ) -> Result<Written, Refused> {
+    no_secret("/words", words.unwrap_or_default())?;
     let read = host
         .store
         .reading(|reading| reading.judged().and_then(|()| reading.standing()));
@@ -440,19 +443,14 @@ pub async fn drop(
         (names, WorkType::Unit) => {
             format!("these wait for it and go with it: {}", names.join(", "))
         }
-        (names, WorkType::Bolt) => format!("these units of it go with it: {}", names.join(", ")),
+        (names, WorkType::Bolt) => format!("these units go with it: {}", names.join(", ")),
     };
-    let ends = |bolt: &Bolt| {
-        let held = after.plan.bolt(&bolt.bolt);
-        work.kind == WorkType::Unit && held.is_some_and(|held| held.state == BoltState::Dropped)
+    let closed = closed_with(standing, &after, &work);
+    let last = |bolt: &ClosedBolt| {
+        let named = format!("bolt {} of {}", bolt.name, bolt.repository);
+        format!(" {}", says_closed("drop", &named))
     };
-    let last = bolt.as_ref().filter(|bolt| ends(bolt));
-    let last = last.map_or_else(String::new, |bolt| {
-        format!(
-            " Nothing of bolt {} is left, so it is dropped too.",
-            bolt.name
-        )
-    });
+    let last: String = closed.iter().map(last).collect();
     let unconfirmed = back.as_ref().map_or("", |_| {
         " Flume never confirmed its launch, so the launch is taken back."
     });
@@ -499,15 +497,24 @@ pub async fn drop(
         page.push(Words::new(Weight::Plain, merge));
         args["merge"] = taken.json();
     }
+    args["closed_bolts"] = json!(closed);
     let is_over = |bolt: &&Bolt| {
         let held = after.plan.bolt(&bolt.bolt);
         held.is_some_and(|held| held.state == BoltState::Dropped)
     };
+    // The place of each is flume's, and holds what no plan asks for any more.
     if let Some(bolt) = bolt.as_ref().filter(is_over) {
-        // Its place is flume's, and holds what no plan asks for any more.
         if let Some((words, command)) = bolts::gives_up(host, bolt, &runs) {
             page.push(pages::command(&words, &command));
             args["give_up"] = json!(command);
+        }
+    }
+    for (index, other) in closed.iter().enumerate() {
+        let is_named = bolt.as_ref().is_some_and(|bolt| bolt.bolt == other.bolt);
+        let held = after.plan.bolt(&other.bolt).filter(|_| !is_named);
+        if let Some((words, command)) = held.and_then(|held| bolts::gives_up(host, held, &runs)) {
+            page.push(pages::command(&words, &command));
+            args["closed_bolts"][index]["give_up"] = json!(command);
         }
     }
     Ok(Written::begun(host, Answer::new(page, args)).await)
@@ -807,6 +814,26 @@ mod tests {
             let shown = status(&mut host).await.unwrap().text();
             let line = "queued second waits for this drive to join a cloud";
             assert!(shown.contains(line), "{shown}");
+        });
+    }
+
+    /// Words for the next try that hold a secret are refused by their place, and
+    /// nothing is written.
+    #[test]
+    fn words_that_hold_a_secret() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, _) = three_units(&kit).await;
+            let _ = followed(&mut host).await;
+            let before = logged(&kit).await;
+            let agent = Session::Place(Some(support::PLACE.to_owned()));
+            let words = support::with_a_secret();
+            let given = Named::Unit("second");
+            let asked = retry(&mut host, &agent, given, None, Some(&words)).await;
+            let Err(Refused::Secret(found)) = asked else {
+                panic!("the words are taken");
+            };
+            assert_eq!((found.field.as_str(), found.line), ("/words", 1));
+            assert_eq!(logged(&kit).await, before);
         });
     }
 
@@ -1580,6 +1607,50 @@ mod tests {
         });
     }
 
+    /// A member drops the one unit of a bolt, whose launch flume never confirmed,
+    /// and the one unit of another bolt waits for its work to run: the key's holder
+    /// reads that the launch is taken back and that both bolts close, and the
+    /// answer names both.
+    #[test]
+    fn a_drop_that_takes_a_launch_back_and_closes_two_bolts() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys.clone());
+            // No answer is scripted, so flume does not run.
+            host.run = Box::new(Scripted::default());
+            let (bolt, other, first) = (id(0xb1), id(0xb2), id(0xc1));
+            let mut waits = unit(&id(0xc2), Some(&other), "second", &[]);
+            waits["waits"] = json!([{
+                "type": "channel", "unit": first, "repository": support::ROLLWAY,
+                "component": "rollway", "channel": "stable",
+            }]);
+            let units = [unit(&first, Some(&bolt), "first", &[]), waits];
+            let bolts = [
+                made_bolt(&bolt, "the-bolt"),
+                made_bolt(&other, "other-bolt"),
+            ];
+            approved(&host, id(0xa1), &bolts, &units).await;
+            starts(&host, 1, "bolt/the-bolt").await;
+            let dropped = drop(&mut host, Named::Unit("first"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned(&host);
+            for said in [flat(&keys.told()), flat(&answer.text())] {
+                for part in [
+                    format!("Your drop closes bolt the-bolt of {}", support::ROLLWAY),
+                    format!("Your drop closes bolt other-bolt of {}", support::ROLLWAY),
+                    "so the launch is taken back.".to_owned(),
+                ] {
+                    assert!(said.contains(&part), "{part}: {said}");
+                }
+            }
+            let closed = answer.json["closed_bolts"].as_array().unwrap().iter();
+            let closed: Vec<&Value> = closed.map(|closed| &closed["bolt"]).collect();
+            assert_eq!(closed, [&json!(bolt), &json!(other)]);
+        });
+    }
+
     /// On a drive with the cloud the broker takes an offer back, so the rules
     /// refuse the drop of a started unit: no key signs, and flume is asked
     /// nothing.
@@ -1675,6 +1746,53 @@ mod tests {
             assert!(outcome.unwrap().starts_with("done: "));
             // No launch was taken back, so nothing is looked for once more.
             assert_eq!(world.calls("launches").len(), reads + 1);
+        });
+    }
+
+    /// A bolt dropped takes the one unit of another bolt that waits for its
+    /// work to run, and the answer names the other bolt as closed with it.
+    #[test]
+    fn a_bolt_dropped_that_leaves_nothing_of_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(World::default());
+            let keys = SoftKeys::default();
+            let key = kit.state().join("id_ed25519_sk");
+            keys.make(&key, Made::Ed25519Sk);
+            host.keys = Box::new(keys);
+            let (bolt, other, first) = (id(0xb1), id(0xb2), id(0xc1));
+            let mut waits = unit(&id(0xc2), Some(&other), "second", &[]);
+            waits["waits"] = json!([{
+                "type": "installation", "unit": first, "repository": support::ROLLWAY,
+                "component": "rollway", "installation": "production", "soak_seconds": null,
+            }]);
+            let units = [unit(&first, Some(&bolt), "first", &[]), waits];
+            let bolts = [
+                made_bolt(&bolt, "the-bolt"),
+                made_bolt(&other, "other-bolt"),
+            ];
+            approved(&host, id(0xa1), &bolts, &units).await;
+            let dropped = drop(&mut host, Named::Bolt("the-bolt"), None, Some(&key)).await;
+            let answer = dropped.unwrap().returned(&host);
+            let named = format!(
+                "Your drop closes bolt other-bolt of {}: nothing of it is left.",
+                support::ROLLWAY
+            );
+            let said = flat(&answer.text());
+            assert!(said.contains(&named), "{said}");
+            let closed = answer.json["closed_bolts"].as_array().unwrap();
+            let [closed] = &closed[..] else {
+                panic!("{closed:?}")
+            };
+            assert_eq!(closed["bolt"], other);
+            assert_eq!(closed["name"], "other-bolt");
+            assert_eq!(closed["repository"], support::ROLLWAY);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing
+                .plan
+                .bolts
+                .iter()
+                .all(|bolt| bolt.state == BoltState::Dropped));
         });
     }
 

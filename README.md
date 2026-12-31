@@ -37,9 +37,9 @@ takes the first drive that one of these gives:
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you with the points and why, the intents that the work serves, then each repository's bolts by their goals and their units by number, each with what is missing, two lines of its words, what else the proposal changes of it, its rules by name and the units that it comes after, what goes to main by itself, what agents added, changed or took out since the plan was made, with several owners each part and its answer, and last how to approve it, send it back or drop it. `--full` gives every word, those of before a change too, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its agent asks, or the hold on it with the whole reason and the command that lets it go |
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it; its end says what the touch of the key gives, and that Ctrl-C changes nothing. On a drive with no cloud, `rollway host` starts the work of the answer that approves the proposal at once |
-| `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what runs and what is queued; then each amendment that no place took, with its answer |
+| `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what runs, and what is queued in the order in which it starts, what you approved first before the rest; then each amendment that no place took, with its answer |
 | `rollway retry <unit>`, `retry --bolt <bolt>` | Tries a unit again that came back, by a member, or by an agent with `--place`, or a bolt that came back, by a member alone; `--words` says something for the next try |
-| `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it, signed by a member's own key. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. On a drive with no cloud it also takes out a started unit whose launch flume never confirmed: the same drop takes the launch back, and the next run has flume drop a place that comes later. A started unit whose place flume holds needs `flume drop` first, which ends the place, and the unit then comes back |
+| `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it and each bolt that this leaves empty, signed by a member's own key, and the answer names them. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. On a drive with no cloud it also takes out a started unit whose launch flume never confirmed: the same drop takes the launch back, and the next run has flume drop a place that comes later. A started unit whose place flume holds needs `flume drop` first, which ends the place, and the unit then comes back |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's branch stands now, as flume gives it; on a drive with no cloud, `rollway host` then starts the bolt's merge at once |
 | `rollway bolt policy <bolt> auto\|manual` | A bolt's promotion policy, set by a member, or by an agent with `--place`; `manual` takes back an ask for the bolt's merge that stands, on a drive with no cloud |
 | `rollway run [--recipient <recipient>] [--priority <number>]` | One pass over a drive with no cloud, by hand: it records the end of each unit's launch from flume's store, writes the start of each unit whose turn has come and whose approval verifies into the plan, and then asks flume for the unit's launch by the id that the start names. A unit whose launch flume does not hold yet stays started, and each later pass asks for the same launch again; one whose launch flume refuses comes back, also where flume is too old for the launch or no lock records the kind. The launch of a unit names each of its claims to flume, which gives their text to the stages that ask for it |
@@ -394,8 +394,8 @@ ledger. `rollway show` and `rollway status` say where an act that you
 signed is not for good yet, and why where timber did not take the last
 head, and with `--json` `not_for_good` holds `why`. Where the reason is
 that this computer has no key of its own yet, they say so in one line,
-with `timber init --key <file>` below it, and `why` alone holds timber's
-words. A terminal says once, in front of a command, that timber did not
+with `timber init --key <file>` below it, and timber's own words stand in
+`why` and in the log of `rollway host`. A terminal says once, in front of a command, that timber did not
 take the head of what you signed; `rollway status` says it in its own
 first lines instead. A store that was begun anew or put back from an
 earlier backup is another one to the ledger, and no new act in it counts
@@ -435,7 +435,7 @@ Without `--json`, the reason is text on standard error.
 | `kind` | What it means |
 |---|---|
 | `refused` | Rollway's rules do not take the act on the plan as it stands |
-| `invalid_input` | something that the command was given does not read, or is not of its form, such as a draft, a brief or an id |
+| `invalid_input` | something that the command was given does not read, or is not of its form, such as a draft, a brief or an id, or holds what looks like a key or a password |
 | `not_found` | nothing has the name or the id that the command was given |
 | `ambiguous` | more than one thing has the name that the command was given, or a choice between several is missing |
 | `conflict` | the answers of a planning run contradict each other or the plan, and the run committed each clash |
@@ -444,7 +444,10 @@ Without `--json`, the reason is text on standard error.
 `rule` and `offer` come with `refused` alone, and `offer` is an empty list
 where the rules offer nothing. `clashes`, `written` and `committed` come
 with `conflict` alone: each clash, what the run wrote before it, and the
-file that it committed. A later version can add a kind or a member, so a
+file that it committed. `secret` comes with words that look like a key or a
+password, which Rollway refuses before a key signs them or the store keeps
+them: the `field`, the `line`, `from` and `to`, the letters that hold it, and
+the name of its `form`, with no part of the value. A later version can add a kind or a member, so a
 reader takes a `kind` that it does not know as an error of no known kind,
 and passes over a member that it does not know.
 
@@ -496,6 +499,24 @@ size with its bindings for a JavaScript host:
 - `rollway-brief-wasm.tar.gz`, the composition and the reading of a
   planning run's brief, with the function that says which accepted rules
   wait for a plan: the same four files, named `rollway_brief`.
+
+Before a member's key signs, the rules' `made_act` refuses an act whose own
+fields hold what looks like a key or a password, and its `Error` has the
+same `secret`, so that a page can mark the letters:
+
+```js
+try {
+  return JSON.parse(rules.made_act(standing, act, own, maker));
+} catch (error) {
+  if (!error.secret) throw error;
+  const { field, from, to } = error.secret; // "/notes", 14, 54
+  mark(field, from, to);
+  say(error.message);
+}
+```
+
+`secret_in` gives that place for any other JSON text that somebody is about
+to send, or undefined. What a store holds already is never refused for it.
 
 The page and the cloud take each from a version, by the file's hash. The
 checks of a merge build each module once, on one of GitHub's machines,

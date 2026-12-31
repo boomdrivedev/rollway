@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_brief::Brief;
+use rollway_rules::secret::first_in_json;
 use rollway_rules::{missing, with_missing, Change, Standing, MISSING};
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -215,6 +216,11 @@ pub struct Against<'a> {
 /// Reads `text`, the session's file, and checks it: the new work of each due
 /// repository, with the file, or each refusal.
 pub fn checked(text: &str, against: &Against<'_>) -> Result<(Checked, PlanFile), Vec<String>> {
+    // First, since the words for a file that does not read can repeat a value,
+    // and the run commits them.
+    if let Some(found) = first_in_json(text) {
+        return Err(vec![found.words()]);
+    }
     let file: PlanFile = serde_json::from_str(text)
         .map_err(|error| vec![format!("the file does not read: {error}")])?;
     let mut refused = Vec::new();
@@ -636,7 +642,7 @@ impl<'a> One<'a> {
         }
     }
 
-    /// Each wait is on a unit of the same bolt, or of a chore on a chore. The
+    /// Each wait is on a unit of the same bolt, or of one in no bolt on another. The
     /// plan of the run holds a merged unit only while its bolt is open, so its
     /// work has not landed.
     fn waits(&mut self) {

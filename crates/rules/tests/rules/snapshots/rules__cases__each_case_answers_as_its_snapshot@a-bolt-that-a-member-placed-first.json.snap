@@ -1,0 +1,36 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-bolt-that-a-member-placed-first.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "repository": "acme/atlas",
+          "name": "the-first",
+          "goal": "The goal of the-first.",
+          "state": "open"
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "repository": "acme/atlas",
+          "name": "the-next",
+          "goal": "The goal of the-next.",
+          "state": "open",
+          "placed_by_member": true
+        }
+      ],
+      "units": [],
+      "lines": {
+        "acme/atlas": [
+          "000000000000000000000000000000b2",
+          "000000000000000000000000000000b1"
+        ]
+      }
+    },
+    "proposals": []
+  }
+}

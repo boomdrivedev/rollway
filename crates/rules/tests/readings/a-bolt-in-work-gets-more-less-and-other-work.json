@@ -128,7 +128,12 @@
             "words": "A visitor opens a plant from the guide and reads when it blooms.",
             "points": 3,
             "claims": ["each-plant-has-a-page@444444444444"],
-            "waits": ["a0000000000000000000000000000001"]
+            "waits": [
+              {
+                "type": "merged",
+                "unit": "a0000000000000000000000000000001"
+              }
+            ]
           }
         ],
         "changes": [],

@@ -105,6 +105,12 @@ input_file: crates/rules/tests/readings/a-changed-proposal.json
         "from": null,
         "why": null
       }
-    ]
+    ],
+    "no_work": [],
+    "milestones": {
+      "new": [],
+      "places": []
+    },
+    "left_out": []
   }
 ]

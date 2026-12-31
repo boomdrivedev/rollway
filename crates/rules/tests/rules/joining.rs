@@ -11,7 +11,8 @@ use rollway_rules::joining::{
 };
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::{
-    judge, Act, Change, Does, NewUnit, Proposal, Proposed, ProposedUnit, Refusal, Rule, Standing,
+    judge, Act, Change, Does, Milestone, MilestonePlace, MilestoneState, NewUnit, Offered,
+    Proposal, Proposed, ProposedUnit, Refusal, Rule, Standing, Target, Wait,
 };
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
@@ -37,7 +38,7 @@ fn unit(id: &str, name: &str, waits: &[&str]) -> NewUnit {
         words: format!("The words of {name}."),
         points: 3,
         claims: vec![format!("{name}-holds@0123456789ab")],
-        waits: waits.iter().map(|wait| (*wait).to_owned()).collect(),
+        waits: waits.iter().map(|wait| Wait::merged(*wait)).collect(),
     }
 }
 
@@ -54,7 +55,7 @@ fn drafted(id: &str, name: &str, waits: &[&str]) -> DraftedUnit {
         words: unit.words,
         points: unit.points,
         claims: unit.claims,
-        waits: unit.waits,
+        waits: waits.iter().map(|wait| (*wait).to_owned()).collect(),
     }
 }
 
@@ -70,10 +71,17 @@ fn draft(units: Vec<DraftedUnit>) -> Drafted {
 impl Waiting {
     /// The proposal of [`PLACE`] that adds `units`.
     fn of(units: &[NewUnit]) -> Waiting {
-        let mut standing = Standing::default();
+        Waiting::over(Standing::default(), units, Offered::default())
+    }
+
+    /// The same over `standing`, which offers `milestones`.
+    fn over(mut standing: Standing, units: &[NewUnit], milestones: Offered) -> Waiting {
         let propose = Act::Propose(Propose {
             proposal: PROPOSAL.to_owned(),
             repositories: vec![ROLLWAY.to_owned()],
+            point: 0,
+            no_work: Vec::new(),
+            milestones,
             bolts: Vec::new(),
             units: units
                 .iter()
@@ -96,6 +104,7 @@ impl Waiting {
             proposal_hash: proposal_hash(&self.standing, PROPOSAL).unwrap(),
             number: last + 1,
             change,
+            by_member: signed,
         });
         judge(&mut self.standing, &act)?;
         self.makers.push(ChangeMaker {
@@ -186,9 +195,9 @@ fn new_units_join_in_the_drafts_order() {
     let tin = waiting.unit("a3").unwrap();
     assert_eq!(
         (tin.bolt.as_deref(), tin.waits),
-        (Some("b1"), vec!["a4".to_owned()])
+        (Some("b1"), vec![Wait::merged("a4")])
     );
-    assert_eq!(waiting.unit("a5").unwrap().waits, ["a1"]);
+    assert_eq!(waiting.unit("a5").unwrap().waits, [Wait::merged("a1")]);
 }
 
 /// The first name of a unit and of a bolt that a member renamed finds each:
@@ -245,7 +254,7 @@ fn a_name_finds_what_a_member_renamed() {
     let second = waiting.unit("a2").unwrap();
     assert_eq!(
         (second.bolt.as_deref(), second.waits),
-        (Some("b1"), vec!["a1".to_owned()])
+        (Some("b1"), vec![Wait::merged("a1")])
     );
     assert_eq!(waiting.proposed().bolts.len(), 1);
 }
@@ -283,7 +292,7 @@ fn new_words_for_a_unit_that_another_waits_for() {
     let joining = waiting.join(&draft(both.to_vec()));
     assert_eq!(counts(&joining), (0, 2, 0));
     assert_eq!(waiting.unit("a2").unwrap().kind, "flume/change");
-    assert_eq!(waiting.unit("a2").unwrap().waits, ["a1"]);
+    assert_eq!(waiting.unit("a2").unwrap().waits, [Wait::merged("a1")]);
 
     // A circle is refused by its own rule.
     let circle = draft(vec![drafted("f3", "first", &["second"])]);
@@ -291,6 +300,89 @@ fn new_words_for_a_unit_that_another_waits_for() {
     let mut changes = joining.changes.into_iter();
     let refused = changes.find_map(|change| waiting.change(change, false).err());
     assert_eq!(refused.unwrap().rule, Rule::WaitsCircle);
+}
+
+/// A draft names a unit alone, so a wait for where that unit's work runs stays
+/// whole where the draft gives the one that waits other words.
+#[test]
+fn a_wait_for_where_work_runs_stays_at_new_words() {
+    let runs = Wait::Channel {
+        unit: "a1".to_owned(),
+        repository: ROLLWAY.to_owned(),
+        component: "rollway".to_owned(),
+        channel: "stable".to_owned(),
+    };
+    let second = NewUnit {
+        waits: vec![runs.clone()],
+        ..unit("a2", "second", &[])
+    };
+    let mut waiting = Waiting::of(&[unit("a1", "first", &[]), second]);
+    let same = draft(vec![drafted("f1", "second", &["first"])]);
+    assert_eq!(waiting.joining(&same), Ok(Joining::default()));
+    let reworded = DraftedUnit {
+        words: "Other words.".to_owned(),
+        ..drafted("f1", "second", &["first"])
+    };
+    let joining = waiting.join(&draft(vec![reworded]));
+    assert_eq!(counts(&joining), (0, 1, 0));
+    let second = waiting.unit("a2").unwrap();
+    assert_eq!(
+        (second.words.as_str(), second.waits),
+        ("Other words.", vec![runs])
+    );
+}
+
+/// A unit that is dropped and added again keeps the place that the proposal
+/// offers its claim in a milestone, and one that is taken out loses it.
+#[test]
+fn a_claims_place_stays_at_new_words() {
+    let place = |target: &str, claim: &String| MilestonePlace::Channel {
+        claim: claim.clone(),
+        milestone: "c1".to_owned(),
+        target: target.to_owned(),
+        repository: ROLLWAY.to_owned(),
+        component: "rollway".to_owned(),
+        channel: "stable".to_owned(),
+    };
+    let units = [unit("a1", "first", &[]), unit("a2", "second", &[])];
+    let places = [
+        place("d1", &units[0].claims[0]),
+        place("d2", &units[1].claims[0]),
+    ];
+    let standing = Standing {
+        milestones: vec![Milestone {
+            milestone: "c1".to_owned(),
+            name: "the-start".to_owned(),
+            says: "The start holds.".to_owned(),
+            targets: vec![Target::Words {
+                id: "d0".to_owned(),
+                words: "The start is seen.".to_owned(),
+                by: "a-member".to_owned(),
+            }],
+            state: MilestoneState::Open,
+            ended: BTreeSet::new(),
+        }],
+        ..Standing::default()
+    };
+    let offered = Offered {
+        new: Vec::new(),
+        places: places.to_vec(),
+    };
+    let mut waiting = Waiting::over(standing, &units, offered);
+    let reworded = DraftedUnit {
+        words: "Other words.".to_owned(),
+        ..drafted("f1", "first", &[])
+    };
+    waiting.join(&draft(vec![reworded]));
+    assert_eq!(waiting.proposed().milestones.places, places);
+    waiting.join(&Drafted {
+        take_out: vec![TakenOut {
+            repository: ROLLWAY.to_owned(),
+            name: "first".to_owned(),
+        }],
+        ..draft(Vec::new())
+    });
+    assert_eq!(waiting.proposed().milestones.places, places[1..]);
 }
 
 /// A unit that its place took out and gives again comes back under its id.
@@ -368,7 +460,10 @@ fn unit_named(change: &Change) -> Option<&str> {
         | Change::Points { unit, .. }
         | Change::Waits { unit, .. }
         | Change::Drop { unit } => Some(unit),
-        Change::NewBolt { .. } | Change::RenameBolt { .. } => None,
+        Change::NewBolt { .. }
+        | Change::RenameBolt { .. }
+        | Change::NoWork { .. }
+        | Change::Milestones { .. } => None,
     }
 }
 
@@ -478,6 +573,7 @@ proptest! {
                 proposal_hash: proposal_hash(&after, id).unwrap(),
                 number,
                 change,
+                by_member: false,
             });
             if let Err(refusal) = judge(&mut after, &act) {
                 prop_assert!(OF_A_DRAFT.contains(&refusal.rule), "{act:?}: {refusal:?}");

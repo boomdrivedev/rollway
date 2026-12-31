@@ -21,18 +21,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeProposal,
-    FinishTry, MoveBolt, OnBolt, OnUnit, Outcome, OwnBolt, Propose, ProposeElaboration, Read,
-    Remove, Retry, SetParts, SetPolicy, StartTry, UnownBolt, Work, WorkType,
+    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
+    ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt, MoveTo, OnBolt,
+    OnUnit, Outcome, OwnBolt, OwnIntent, Propose, ProposeElaboration, ReachMilestone, Read,
+    ReadSignals, Remove, RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration,
+    StartTry, UnownBolt, Withdraw, Work, WorkType,
 };
+use crate::elaborations::{elaboration_launch_id, first_elaboration, Cause};
 use crate::events::v1;
+use crate::milestones::{
+    Milestone, MilestoneChange, MilestonePlace, NewMilestone, Offered, OfferedMilestone, Target,
+};
 use crate::proposing::View;
 use crate::records;
-use crate::signed::{elaboration_hash, part_hash, proposal_hash, FORMAT};
+use crate::signed::{elaboration_hash, milestones_hash, part_hash, proposal_hash, FORMAT};
 use crate::tries::Try;
 use crate::{
-    judge_at, launch_id, Act, Bolt, Change, Does, Elaboration, NewUnit, OwnerSource, Part, Policy,
-    Proposal, ProposedBolt, ProposedUnit, Standing, Unit, UnitState,
+    judge_at, launch_id, Act, Bolt, Change, ClosedBy, Does, Elaboration, IntentOutcome, LookedAt,
+    NewUnit, NoWork, OwnerSource, Part, Policy, Proposal, ProposedBolt, ProposedUnit, Standing,
+    Unit, UnitState, Wait,
 };
 
 /// The repositories that the acts are of.
@@ -57,8 +64,12 @@ pub const APPROVERS: [&str; 2] = [MEMBER, "member-91c2"];
 /// The number of heads that a bolt's approvals name, so that two approvers
 /// now and then approve one head.
 const HEADS: u8 = 3;
+/// The drive that each sequence is of: that of a store on no cloud.
+pub const DRIVE: &str = "local";
 /// The names of the intents whose next elaborations are proposed.
 pub const INTENTS: [&str; 2] = ["members-sign-every-act", "a-drive-trusts-its-acts"];
+/// The computer that a yes now and then names.
+const HOST: &str = "hst-0123456789abcdef0123456789abcdef";
 /// The subjects of the next elaborations, one of them at the 80 characters
 /// that a subject has at most.
 const SUBJECTS: [&str; 2] = [
@@ -132,6 +143,7 @@ pub struct Fresh {
     pub bolts: u32,
     pub units: u32,
     pub elaborations: u32,
+    pub milestones: u32,
     pub events: u32,
 }
 
@@ -158,6 +170,12 @@ impl Fresh {
     pub fn elaboration(&mut self) -> String {
         self.elaborations += 1;
         format!("c{:031x}", self.elaborations)
+    }
+
+    /// The id of a milestone or of a target not yet given.
+    pub fn milestone(&mut self) -> String {
+        self.milestones += 1;
+        format!("d{:031x}", self.milestones)
     }
 
     /// A name that another unit or bolt takes now and then.
@@ -220,6 +238,8 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     let came_back = !units_in(standing, UnitState::CameBack).is_empty()
         || open.iter().any(|bolt| bolt.came_back);
     let kind = match seed.kind % 25 {
+        // An intent is handed on with no plan.
+        16 if seed.d >= 0xe0 => 16,
         16 | 19 if standing.plan.bolts.is_empty() && standing.proposals.is_empty() => 0,
         17 | 18 | 20 if !waiting => 0,
         13 if standing.elaborations.is_empty() => 12,
@@ -238,12 +258,22 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     match kind {
         0 | 1 => propose(standing, seed, fresh),
         2 | 3 => change(standing, seed, fresh),
+        4 if seed.d >= 0xd0 => withdraw(standing, seed),
         4 => answer(standing, seed),
+        5 if seed.b >= 0xc0 && queued => set_waits(standing, seed),
         5 => add_unit(standing, seed, fresh),
         6 | 7 => Act::MoveBolt(MoveBolt {
             bolt_hash: bolt_hash_by(standing, seed, &bolt_id(seed.a)),
             bolt: bolt_id(seed.a),
-            after: (!seed.c.is_multiple_of(3)).then(|| bolt_id(seed.b)),
+            to: match seed.c % 6 {
+                0 => MoveTo::First,
+                1 => MoveTo::Milestones,
+                _ => MoveTo::After {
+                    bolt: bolt_id(seed.b),
+                },
+            },
+            // Its event says it, by its signature.
+            by_member: false,
         }),
         8 => Act::CloseBolt(OnBolt {
             bolt: bolt_id(seed.a),
@@ -255,7 +285,9 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         10 | 11 => Act::MergeUnit(OnUnit {
             unit: unit_id(UnitState::Started, seed.a),
         }),
+        12 if seed.b >= 0xa0 => milestones(standing, seed, fresh),
         12 => propose_elaboration(standing, seed, fresh),
+        13 if seed.b >= 0x80 => elaboration_life(standing, seed),
         13 => answer_elaboration(standing, seed),
         14 => Act::SetPolicy(SetPolicy {
             bolt: policy_bolt(standing, seed),
@@ -270,6 +302,10 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
             artifact: format!("{:040x}", 0xa0 + seed.b % HEADS),
             approver: APPROVERS[usize::from(seed.d) % APPROVERS.len()].to_owned(),
         }),
+        16 if seed.d >= 0xe0 => Act::OwnIntent(OwnIntent {
+            intent: INTENTS[usize::from(seed.a) % INTENTS.len()].to_owned(),
+            owner: (!seed.b.is_multiple_of(4)).then(|| MEMBER.to_owned()),
+        }),
         16 => own_bolt(standing, seed),
         17 => set_parts(standing, seed),
         18 | 20 => answer_part(standing, seed, fresh),
@@ -278,6 +314,176 @@ fn act(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         23 => remove(standing, seed),
         _ => unown_bolt(standing, seed),
     }
+}
+
+/// A wait for the unit `unit`, whose shape the highest two bits of `at` pick:
+/// half for its merge, and the rest for where its work runs.
+fn wait_for(unit: &str, at: u8) -> Wait {
+    let (unit, repository) = (unit.to_owned(), REPOSITORIES[1].to_owned());
+    let component = "boom".to_owned();
+    match at >> 6 {
+        2 => Wait::Channel {
+            unit,
+            repository,
+            component,
+            channel: "stable".to_owned(),
+        },
+        3 => Wait::Installation {
+            unit,
+            repository,
+            component,
+            installation: "production".to_owned(),
+            soak_seconds: at.is_multiple_of(2).then_some(86_400),
+        },
+        _ => Wait::merged(unit),
+    }
+}
+
+/// A target under the id `id`, in words or of the claim that each unit makes
+/// hold, by what `at` picks.
+fn target(id: String, at: u8) -> Target {
+    let (claim, repository) = (CLAIM.to_owned(), REPOSITORIES[1].to_owned());
+    let component = "boom".to_owned();
+    match at % 4 {
+        0 => Target::Channel {
+            id,
+            claim,
+            repository,
+            component,
+            channel: "stable".to_owned(),
+        },
+        1 => Target::Installation {
+            id,
+            claim,
+            repository,
+            component,
+            installation: "production".to_owned(),
+        },
+        _ => Target::Words {
+            id,
+            words: "The sender's address is confirmed.".to_owned(),
+            by: MEMBER.to_owned(),
+        },
+    }
+}
+
+/// An act on the drive's milestones: one or two changes of them, a target in
+/// words ended, or one reached.
+fn milestones(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
+    let held: Vec<&Milestone> = standing.milestones.iter().collect();
+    let hash = if seed.d % 16 == 15 {
+        no_hash()
+    } else {
+        milestones_hash(standing)
+    };
+    let named = |at| pick(&held, at).map(|held| held.milestone.clone());
+    let after = named(seed.d).filter(|_| !seed.d.is_multiple_of(3));
+    let Some(milestone) = pick(&held, seed.a).filter(|_| seed.c % 10 > 1) else {
+        let milestone = NewMilestone {
+            milestone: fresh.milestone(),
+            name: format!("{}-milestone", fresh.name(seed.a)),
+            says: "The drive plans in Rollway.".to_owned(),
+            targets: vec![target(fresh.milestone(), seed.a)],
+        };
+        return Act::ChangeMilestones(ChangeMilestones {
+            milestones_hash: hash,
+            changes: vec![MilestoneChange::Make { milestone, after }],
+        });
+    };
+    let id = milestone.milestone.clone();
+    let own = pick(&milestone.targets, seed.d).map_or_else(String::new, |own| own.id().to_owned());
+    let changes = match seed.c % 10 {
+        2 => vec![MilestoneChange::Describe {
+            milestone: id,
+            name: format!("{}-milestone", fresh.name(seed.d)),
+            says: "Each unit is planned.".to_owned(),
+        }],
+        3 => vec![MilestoneChange::AddTarget {
+            milestone: id,
+            target: target(fresh.milestone(), seed.d),
+        }],
+        4 => vec![
+            MilestoneChange::RemoveTarget {
+                milestone: id.clone(),
+                target: own,
+            },
+            MilestoneChange::AddTarget {
+                milestone: id,
+                target: target(fresh.milestone(), seed.d),
+            },
+        ],
+        5 => vec![MilestoneChange::Move {
+            milestone: id,
+            after,
+        }],
+        6 => vec![MilestoneChange::Drop { milestone: id }],
+        7 | 8 => {
+            return Act::EndTarget(EndTarget {
+                milestone: id,
+                target: own,
+                milestones_hash: hash,
+            })
+        }
+        _ => {
+            return Act::ReachMilestone(ReachMilestone {
+                milestone: id,
+                targets: milestone.targets.clone(),
+            })
+        }
+    };
+    Act::ChangeMilestones(ChangeMilestones {
+        milestones_hash: hash,
+        changes,
+    })
+}
+
+/// What a proposal offers the drive's milestones, which `at` picks: nothing
+/// where none is open, and else mostly a place in one of them, now and then
+/// one in a milestone that it makes.
+fn offered(standing: &Standing, at: u8, fresh: &mut Fresh) -> Offered {
+    let open: Vec<&Milestone> = standing
+        .milestones
+        .iter()
+        .filter(|held| held.is_open())
+        .collect();
+    let Some(held) = pick(&open, at).filter(|_| at % 4 != 3) else {
+        return Offered::default();
+    };
+    let new = (at % 4 == 2).then(|| OfferedMilestone {
+        milestone: fresh.milestone(),
+        name: format!("{}-milestone", fresh.name(at)),
+        says: "Each act is signed.".to_owned(),
+    });
+    let milestone = new.as_ref().map_or(&held.milestone, |new| &new.milestone);
+    let place = MilestonePlace::Channel {
+        claim: CLAIM.to_owned(),
+        milestone: milestone.clone(),
+        target: fresh.milestone(),
+        repository: REPOSITORIES[1].to_owned(),
+        component: "boom".to_owned(),
+        channel: "stable".to_owned(),
+    };
+    Offered {
+        new: new.into_iter().collect(),
+        places: vec![place],
+    }
+}
+
+/// A queued unit's waits set, mostly for one unit of the plan, and now and
+/// then for none.
+fn set_waits(standing: &Standing, seed: &Seed) -> Act {
+    let unit = unit_of(standing, &[UnitState::Queued], seed.a).id;
+    let hash = standing.unit_hash(&unit).filter(|_| seed.d % 16 != 15);
+    let every: Vec<&Unit> = standing.plan.units.iter().collect();
+    let waited = pick(&every, seed.d).filter(|_| !seed.b.is_multiple_of(4));
+    Act::SetWaits(SetWaits {
+        unit,
+        work_hash: hash.unwrap_or_else(no_hash),
+        waits: waited
+            .map(|waited| wait_for(&waited.id, seed.c))
+            .into_iter()
+            .collect(),
+    })
 }
 
 /// The unit of the plan in one of `states` that `at` picks, as work.
@@ -720,6 +926,38 @@ fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
     (bolt, repository)
 }
 
+/// An agent's withdrawal of a proposal that waits, with a reason for each claim
+/// that the plan loses, and now and then without one of them.
+fn withdraw(standing: &Standing, seed: &Seed) -> Act {
+    let waiting: Vec<&Proposal> = standing
+        .proposals
+        .iter()
+        .filter(|made| made.waits())
+        .collect();
+    let proposal =
+        pick(&waiting, seed.a).map_or_else(|| "e".repeat(32), |made| made.proposal.clone());
+    let lost = standing.claims_without(&proposal).unwrap_or_default();
+    let no_work = lost
+        .into_iter()
+        .skip(usize::from(seed.c.is_multiple_of(4)))
+        .map(|lost| NoWork {
+            repository: lost.repository,
+            claim: lost.claim,
+            why: "It holds since a merge of yesterday.".to_owned(),
+            looked_at: LookedAt {
+                revision: "4".repeat(40),
+                paths: Vec::new(),
+            },
+        })
+        .collect();
+    Act::Withdraw(Withdraw {
+        proposal_hash: proposal_hash(standing, &proposal).unwrap_or_else(no_hash),
+        proposal,
+        words: "Each claim holds on main.".to_owned(),
+        no_work,
+    })
+}
+
 /// A next elaboration proposed, of one of two intents or of both, each at
 /// one of two versions, now and then under the id of one already proposed.
 fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
@@ -733,14 +971,103 @@ fn propose_elaboration(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> A
     };
     let elaboration = match pick(&standing.elaborations, seed.d) {
         Some(taken) if seed.c.is_multiple_of(8) => taken.elaboration.clone(),
+        // An intent's first one, which the accept of the intent starts.
+        _ if seed.c % 8 == 1 && intents.len() == 1 => first_elaboration(DRIVE, &intents[0]),
         _ => fresh.elaboration(),
     };
+    let based_on = standing.elaborations.iter().take(usize::from(seed.d % 3));
+    let based_on = based_on.map(|held| held.elaboration.clone()).collect();
     Act::ProposeElaboration(ProposeElaboration {
         elaboration,
         subject: SUBJECTS[usize::from(seed.d) % SUBJECTS.len()].to_owned(),
         intents,
         kind: ELABORATION_KINDS[usize::from(seed.d) % ELABORATION_KINDS.len()].to_owned(),
+        based_on,
     })
+}
+
+/// An act on the life of an elaboration that its proposal and its answers do
+/// not hold: mostly its start by what opened it last, and else its end, a new
+/// name, or an intent that joins or leaves it.
+fn elaboration_life(standing: &Standing, seed: &Seed) -> Act {
+    let held = pick(&standing.elaborations, seed.a);
+    let elaboration = held.map_or_else(|| "c".repeat(32), |held| held.elaboration.clone());
+    let cited = |intent: usize, version: usize| {
+        let version = VERSIONS[version % VERSIONS.len()];
+        format!("{}@{version}", INTENTS[intent % INTENTS.len()])
+    };
+    let intent = cited(usize::from(seed.c), usize::from(seed.d));
+    match seed.b % 8 {
+        _ if seed.c >= 0xe0 => Act::ReadSignals(ReadSignals {
+            elaboration,
+            signals: signals(seed.d),
+        }),
+        0..=2 => {
+            let ended = held.and_then(|held| held.ended.as_ref());
+            let yes = held.and_then(|held| held.yes.clone());
+            let first = INTENTS.iter().position(|intent| {
+                first_elaboration(DRIVE, intent) == elaboration && !seed.c.is_multiple_of(8)
+            });
+            let cause = match (ended, yes, first) {
+                (Some(ended), ..) => Cause::Send {
+                    entry: ended.boom_entry + u64::from(seed.c % 4),
+                },
+                (None, Some(act), _) => Cause::Yes { act },
+                (None, None, Some(first)) => Cause::Intent {
+                    intent: cited(first, usize::from(seed.d)),
+                },
+                (None, None, None) => Cause::Yes { act: no_hash() },
+            };
+            Act::StartElaboration(StartElaboration {
+                launch: elaboration_launch_id(DRIVE, &elaboration, &cause),
+                elaboration,
+                cause,
+            })
+        }
+        3 | 4 => Act::EndElaboration(EndElaboration {
+            launch: held.and_then(|held| held.launch.clone()),
+            elaboration,
+            closed_by: match seed.c % 3 {
+                0 => ClosedBy::Intents {
+                    outcome: [
+                        IntentOutcome::Done,
+                        IntentOutcome::Canceled,
+                        IntentOutcome::Rejected,
+                    ][usize::from(seed.d % 3)],
+                },
+                1 => ClosedBy::Kind {
+                    kind: ELABORATION_KINDS[0].to_owned(),
+                },
+                _ => ClosedBy::Member {
+                    member: MEMBER.to_owned(),
+                },
+            },
+            boom_entry: seed.d.into(),
+        }),
+        5 => Act::RenameElaboration(RenameElaboration {
+            elaboration,
+            subject: SUBJECTS[usize::from(seed.d) % SUBJECTS.len()].to_owned(),
+        }),
+        6 => Act::JoinIntent(IntentOf {
+            elaboration,
+            intent,
+            by: Some(MEMBER.to_owned()),
+        }),
+        _ => Act::LeaveIntent(IntentOf {
+            elaboration,
+            intent,
+            by: seed.c.is_multiple_of(2).then(|| MEMBER.to_owned()),
+        }),
+    }
+}
+
+/// One to three signals, now and then the first of them twice.
+fn signals(at: u8) -> Vec<String> {
+    let mut signals: Vec<String> = (0..=at % 3).map(|n| format!("a-note#{n}")).collect();
+    if at % 16 == 15 {
+        signals.push(signals[0].clone());
+    }
+    signals
 }
 
 /// A member's answer to a next elaboration: mostly one that waits, now and
@@ -769,6 +1096,13 @@ fn answer_elaboration(standing: &Standing, seed: &Seed) -> Act {
         elaboration,
         answer,
         starts: (answer == Answer::Approved).then(|| "5".repeat(64)),
+        host: (seed.c % 3 == 1).then(|| HOST.to_owned()),
+        signals: match answer {
+            Answer::Approved if seed.c.is_multiple_of(2) => signals(seed.a),
+            _ => Vec::new(),
+        },
+        // The reading of its event makes it.
+        act: String::new(),
     })
 }
 
@@ -807,7 +1141,7 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         for k in 0..(seed.c % 3 + 1) {
             let id = fresh.unit();
             let waits = if seed.d & (1 << k) != 0 {
-                before.clone().into_iter().collect()
+                before.clone().map(Wait::merged).into_iter().collect()
             } else {
                 Vec::new()
             };
@@ -856,10 +1190,35 @@ fn propose(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
     }
     Act::Propose(Propose {
         proposal: fresh.proposal(),
+        point: read_up_to(seed, fresh),
+        no_work: reasons(&repositories, seed.b),
+        milestones: offered(standing, seed.b, fresh),
         repositories,
         bolts,
         units,
     })
+}
+
+/// The reasons that a claim needs no work in one of `repositories`, which `at`
+/// picks: mostly none, and now and then one for a repository that no proposal
+/// covers.
+fn reasons(repositories: &[String], at: u8) -> Vec<NoWork> {
+    let of_no_plan = "boomdrivedev/weir".to_owned();
+    let repository = match at % 32 {
+        5 => Some(&of_no_plan),
+        at if at % 4 == 1 => pick(repositories, at),
+        _ => None,
+    };
+    let reason = repository.map(|repository| NoWork {
+        repository: repository.clone(),
+        claim: CLAIM.to_owned(),
+        why: "The repository holds no page.".to_owned(),
+        looked_at: LookedAt {
+            revision: "d".repeat(40),
+            paths: Vec::new(),
+        },
+    });
+    reason.into_iter().collect()
 }
 
 /// A change to a waiting proposal, on a unit or a bolt that the proposal
@@ -872,6 +1231,8 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         .collect();
     let Some(proposal) = pick(&waiting, seed.a) else {
         return Act::Change(ChangeProposal {
+            // Its event says it, by its signature.
+            by_member: false,
             proposal: "e".repeat(32),
             proposal_hash: no_hash(),
             number: 1,
@@ -927,6 +1288,12 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
             bolt: bolt.unwrap_or_else(|| "b".repeat(32)),
             name: format!("{}-bolt", fresh.name(seed.d)),
         },
+        5 if seed.d >= 0xe0 => Change::Milestones {
+            milestones: offered(standing, seed.b, fresh),
+        },
+        5 if seed.d >= 0xc0 => Change::NoWork {
+            no_work: reasons(&proposal.repositories, seed.b),
+        },
         5 => Change::Kind {
             unit,
             kind: "spike".to_owned(),
@@ -937,7 +1304,10 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         },
         7 => Change::Waits {
             unit,
-            waits: pick(&units, seed.d).cloned().into_iter().collect(),
+            waits: pick(&units, seed.d)
+                .map(|unit| wait_for(unit, seed.c))
+                .into_iter()
+                .collect(),
         },
         8 => Change::Drop { unit },
         _ => Change::Add {
@@ -950,12 +1320,17 @@ fn change(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
                 words: String::new(),
                 points: POINTS[usize::from(seed.b) % POINTS.len()],
                 claims: vec![CLAIM.to_owned()],
-                waits: pick(&units, seed.d).cloned().into_iter().collect(),
+                waits: pick(&units, seed.d)
+                    .map(|unit| wait_for(unit, seed.c))
+                    .into_iter()
+                    .collect(),
             },
         },
     };
     let number = proposal.last_change() + if seed.a.is_multiple_of(16) { 2 } else { 1 };
     Act::Change(ChangeProposal {
+        // Its event says it, by its signature.
+        by_member: false,
         proposal: proposal.proposal.clone(),
         proposal_hash: hash_by(standing, seed, &proposal.proposal),
         number,
@@ -1025,7 +1400,7 @@ fn add_unit(standing: &Standing, seed: &Seed, fresh: &mut Fresh) -> Act {
         .collect();
     let waits = if seed.c & 1 == 1 {
         pick(&beside, seed.b)
-            .map(|unit| unit.id.clone())
+            .map(|unit| Wait::merged(&unit.id))
             .into_iter()
             .collect()
     } else {
@@ -1080,9 +1455,12 @@ fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, V
         Act::AnswerPart(_) => "ProposalPartAnswered",
         Act::Remove(_) => "WorkRemoved",
         Act::MoveBolt(_) => "BoltMoved",
+        Act::SetWaits(_) => "UnitWaitsSet",
         Act::AddUnit(_) => "UnitAdded",
         Act::AnswerElaboration(_) => "ElaborationAnswered",
         Act::Approve(_) => "BoltApproved",
+        Act::ChangeMilestones(_) => "MilestonesChanged",
+        Act::EndTarget(_) => "MilestoneTargetEnded",
         _ => return Map::new(),
     };
     let signed = by_member || !matches!(act, Act::Change(_) | Act::MoveBolt(_));
@@ -1091,7 +1469,7 @@ fn form(act: &Act, seed: &Seed, fresh: &Fresh, by_member: bool) -> Map<String, V
     let fields = [
         ("format", json!(FORMAT)),
         ("act", json!(name)),
-        ("drive", json!("local")),
+        ("drive", json!(DRIVE)),
         ("read_up_to", read),
         ("signers_last_act", json!(last)),
     ];
@@ -1122,7 +1500,6 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(propose),
             json!({
                 "place": place,
-                "point": fresh.events,
                 "reasons": if by_member {
                     json!([{"why": "asked", "link": null}])
                 } else {
@@ -1141,15 +1518,40 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
+        Act::Withdraw(withdraw) => (
+            v1::ProposalWithdrawn::NAME,
+            read_args(withdraw),
+            json!({"place": place, "at": at}),
+        ),
         Act::AddUnit(add) => (
             v1::UnitAdded::NAME,
             read_args(add),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::SetWaits(set) => (
+            v1::UnitWaitsSet::NAME,
+            read_args(set),
             json!({"signature": SIGNATURE, "at": at}),
         ),
         Act::MoveBolt(moved) => (
             v1::BoltMoved::NAME,
             read_args(moved),
             json!({"place": place, "signature": signature, "at": at}),
+        ),
+        Act::ChangeMilestones(change) => (
+            v1::MilestonesChanged::NAME,
+            read_args(change),
+            json!({"signature": SIGNATURE, "at": at}),
+        ),
+        Act::EndTarget(end) => (
+            v1::MilestoneTargetEnded::NAME,
+            read_args(end),
+            json!({"words": "", "signature": SIGNATURE, "at": at}),
+        ),
+        Act::ReachMilestone(reach) => (
+            v1::MilestoneReached::NAME,
+            read_args(reach),
+            json!({"at": at}),
         ),
         Act::CloseBolt(on) => {
             let name = standing
@@ -1210,6 +1612,33 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
             read_args(answer),
             json!({"notes": "", "signature": SIGNATURE, "at": at}),
         ),
+        Act::StartElaboration(start) => (
+            v1::ElaborationStarted::NAME,
+            read_args(start),
+            json!({"place": PLACE, "at": at}),
+        ),
+        Act::EndElaboration(end) => (
+            v1::ElaborationEnded::NAME,
+            read_args(end),
+            json!({"at": at}),
+        ),
+        Act::RenameElaboration(rename) => (
+            v1::ElaborationRenamed::NAME,
+            read_args(rename),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::JoinIntent(of) => (v1::IntentJoined::NAME, read_args(of), json!({"at": at})),
+        Act::LeaveIntent(of) => (v1::IntentLeft::NAME, read_args(of), json!({"at": at})),
+        Act::ReadSignals(read) => (
+            v1::ElaborationSignalsRead::NAME,
+            read_args(read),
+            json!({"by": MEMBER, "at": at}),
+        ),
+        Act::OwnIntent(own) => (
+            v1::IntentOwnerSet::NAME,
+            read_args(own),
+            json!({"by": MEMBER, "at": at}),
+        ),
         Act::SetPolicy(set) => (
             v1::BoltPolicySet::NAME,
             read_args(set),
@@ -1248,7 +1677,10 @@ fn logged(standing: &Standing, act: &Act, seed: &Seed, fresh: &Fresh) -> Event {
     };
     if let (Value::Object(args), Value::Object(more)) = (&mut args, more) {
         args.extend(more);
-        if matches!(act, Act::StartUnit(_) | Act::MergeUnit(_)) {
+        if matches!(
+            act,
+            Act::StartUnit(_) | Act::MergeUnit(_) | Act::StartElaboration(_)
+        ) {
             args.insert("seq".to_owned(), json!(fresh.events + 1));
         }
         args.extend(form(act, seed, fresh, by_member));

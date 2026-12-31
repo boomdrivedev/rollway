@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-withdrawal-of-a-proposal-that-a-member-signed.json
+---
+{
+  "refused": {
+    "rule": "proposal-signed-by-member",
+    "words": "a member answered a part of proposal 000000000000000000000000000000a1 or made one of its changes, and an agent ends nothing that a member signed: tell the member why, and they drop it",
+    "offer": []
+  }
+}

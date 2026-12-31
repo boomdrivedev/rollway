@@ -293,7 +293,7 @@ mod tests {
             assert_eq!(
                 warned.take(),
                 "Nothing runs on this drive, and 2 units wait for it. \
-                 Start it: rollway run --follow\n"
+                 Start it: rollway host\n"
             );
             assert_eq!(
                 answer.text(),

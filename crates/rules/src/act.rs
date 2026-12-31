@@ -1,15 +1,20 @@
-//! The acts on a drive's plan, on a waiting proposal or on an intent's
-//! next elaboration: twenty events of Rollway's store, each read with
+//! The acts on a drive's plan, on a waiting proposal, on the drive's
+//! milestones or on an elaboration: thirty-two events of Rollway's store, each read with
 //! the arguments that the rules judge, the rest ignored.
 
 use livestore_schema::Event as _;
-use serde::de::DeserializeOwned;
-use serde::{Deserialize, Serialize};
+use serde::de::{DeserializeOwned, IgnoredAny};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
+use crate::elaborations::Cause;
 use crate::events::v1;
-use crate::plan::{present, NewUnit, OwnerSource, Policy};
+use crate::milestones::{MilestoneChange, Offered, Target};
+use crate::plan::ClosedBy;
+use crate::plan::{present, NewUnit, OwnerSource, Policy, Wait};
 use crate::proposal::{Change, Part, ProposedBolt, ProposedUnit};
+use crate::reasons::NoWork;
+use crate::signed::act_hash;
 
 /// One act on a drive's plan, on a waiting proposal or on an intent's next
 /// elaboration.
@@ -21,8 +26,13 @@ pub enum Act {
     Change(ChangeProposal),
     /// `v1.ProposalAnswered`.
     Answer(AnswerProposal),
+    /// `v1.ProposalWithdrawn`: a waiting proposal that an agent took back.
+    Withdraw(Withdraw),
     /// `v1.UnitAdded`: a unit added to an open bolt.
     AddUnit(AddUnit),
+    /// `v1.UnitWaitsSet`: a member's change of what a queued unit waits for
+    /// (a-unit-can-wait-for-where-another-units-work-runs).
+    SetWaits(SetWaits),
     /// `v1.BoltMoved`: a bolt moved in its repository's line.
     MoveBolt(MoveBolt),
     /// `v1.BoltClosed`.
@@ -43,11 +53,26 @@ pub enum Act {
     Retry(Retry),
     /// `v1.WorkRemoved`: a member's removal of work from the plan.
     Remove(Remove),
-    /// `v1.ElaborationProposed`: an intent's next elaboration proposed
+    /// `v1.ElaborationProposed`: an elaboration proposed
     /// (rollway-holds-an-intents-next-elaboration-for-a-members-yes).
     ProposeElaboration(ProposeElaboration),
     /// `v1.ElaborationAnswered`.
     AnswerElaboration(AnswerElaboration),
+    /// `v1.ElaborationStarted`.
+    StartElaboration(StartElaboration),
+    /// `v1.ElaborationEnded`.
+    EndElaboration(EndElaboration),
+    /// `v1.ElaborationRenamed`.
+    RenameElaboration(RenameElaboration),
+    /// `v1.IntentJoined`: an intent that an elaboration covers from now on.
+    JoinIntent(IntentOf),
+    /// `v1.IntentLeft`: an intent that an elaboration covers no more.
+    LeaveIntent(IntentOf),
+    /// `v1.ElaborationSignalsRead`: signals of an elaboration that a member
+    /// left alone.
+    ReadSignals(ReadSignals),
+    /// `v1.IntentOwnerSet`: an intent that a member handed on.
+    OwnIntent(OwnIntent),
     /// `v1.BoltPolicySet`: a bolt's promotion policy set.
     SetPolicy(SetPolicy),
     /// `v1.BoltApproved`: one head of a bolt approved.
@@ -66,6 +91,14 @@ pub enum Act {
     /// the Account
     /// (a-member-who-leaves-leaves-their-open-work-unowned-on-one-card).
     UnownBolt(UnownBolt),
+    /// `v1.MilestonesChanged`: a member's changes of the drive's milestones
+    /// (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once).
+    ChangeMilestones(ChangeMilestones),
+    /// `v1.MilestoneTargetEnded`: a target in words ended
+    /// (a-target-in-words-ends-by-the-word-of-the-member-it-names).
+    EndTarget(EndTarget),
+    /// `v1.MilestoneReached`: each target of a milestone met at one moment.
+    ReachMilestone(ReachMilestone),
 }
 
 /// The arguments of `v1.ProposalMade` that the rules read.
@@ -73,8 +106,14 @@ pub enum Act {
 pub struct Propose {
     pub proposal: String,
     pub repositories: Vec<String>,
+    /// How many events of the store it was made after.
+    pub point: u64,
     pub bolts: Vec<ProposedBolt>,
     pub units: Vec<ProposedUnit>,
+    /// Why a claim needs no work in a repository that it covers.
+    pub no_work: Vec<NoWork>,
+    /// What it offers the drive's milestones.
+    pub milestones: Offered,
 }
 
 /// The arguments of a proposal's change that the rules read.
@@ -85,6 +124,27 @@ pub struct ChangeProposal {
     pub proposal_hash: String,
     pub number: u64,
     pub change: Change,
+    /// Whether a member made it, as its signature says; an agent's has none.
+    #[serde(
+        default,
+        rename = "signature",
+        deserialize_with = "is_signed",
+        skip_serializing
+    )]
+    pub by_member: bool,
+}
+
+/// The arguments of `v1.ProposalWithdrawn` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Withdraw {
+    pub proposal: String,
+    /// The proposal as the agent read it, by [`crate::signed::proposal_hash`].
+    pub proposal_hash: String,
+    /// Why, in words.
+    pub words: String,
+    /// A reason for each claim that the plan then loses, by
+    /// [`Standing::claims_without`](crate::Standing::claims_without).
+    pub no_work: Vec<NoWork>,
 }
 
 /// The arguments of an answer to a whole proposal that the rules read.
@@ -125,6 +185,17 @@ pub struct AddUnit {
     pub unit: NewUnit,
 }
 
+/// The arguments of `v1.UnitWaitsSet` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetWaits {
+    pub unit: String,
+    /// The unit as the act's maker read it, by
+    /// [`Standing::unit_hash`](crate::Standing::unit_hash).
+    pub work_hash: String,
+    /// What it waits for from here on, whole.
+    pub waits: Vec<Wait>,
+}
+
 /// The arguments of `v1.BoltMoved` that the rules read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MoveBolt {
@@ -132,9 +203,63 @@ pub struct MoveBolt {
     /// The bolt as the act's maker read it, by
     /// [`Standing::bolt_hash`](crate::Standing::bolt_hash).
     pub bolt_hash: String,
-    /// The open bolt that it follows, or none for the head of the line.
-    #[serde(deserialize_with = "present")]
-    pub after: Option<String>,
+    pub to: MoveTo,
+    /// Whether a member made it, as its signature says; an agent's has none.
+    #[serde(
+        default,
+        rename = "signature",
+        deserialize_with = "is_signed",
+        skip_serializing
+    )]
+    pub by_member: bool,
+}
+
+/// Where in its repository's line a moved bolt then stands, by its tag `at`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", rename_all = "kebab-case")]
+pub enum MoveTo {
+    /// At the head of the line.
+    First,
+    /// After the open bolt `bolt`.
+    After { bolt: String },
+    /// Where the order of the milestones puts it
+    /// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves).
+    Milestones,
+}
+
+/// Whether an act that a member or an agent can make has a signature, which
+/// only a member's has. [`crate::counted`] checks it.
+fn is_signed<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bool, D::Error> {
+    Option::<IgnoredAny>::deserialize(deserializer).map(|signature| signature.is_some())
+}
+
+/// The arguments of `v1.MilestonesChanged` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeMilestones {
+    /// The drive's milestones as the act's maker read them, by
+    /// [`crate::signed::milestones_hash`].
+    pub milestones_hash: String,
+    /// The changes, in the order in which they apply.
+    pub changes: Vec<MilestoneChange>,
+}
+
+/// The arguments of `v1.MilestoneTargetEnded` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndTarget {
+    pub milestone: String,
+    /// The target in words, by its id.
+    pub target: String,
+    /// The drive's milestones as the act's maker read them, by
+    /// [`crate::signed::milestones_hash`].
+    pub milestones_hash: String,
+}
+
+/// The arguments of `v1.MilestoneReached` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReachMilestone {
+    pub milestone: String,
+    /// Its targets, each claim at the version that it was reached with.
+    pub targets: Vec<Target>,
 }
 
 /// The arguments of an act on one bolt that the rules read.
@@ -255,6 +380,9 @@ pub struct ProposeElaboration {
     pub intents: Vec<String>,
     /// The kind that runs it.
     pub kind: String,
+    /// The elaborations that it is based on, by their ids, in the order that
+    /// its page shows.
+    pub based_on: Vec<String>,
 }
 
 /// The arguments of `v1.ElaborationAnswered` that the rules read.
@@ -269,6 +397,77 @@ pub struct AnswerElaboration {
     /// any other answer.
     #[serde(deserialize_with = "present")]
     pub starts: Option<String>,
+    /// The computer that the member picked, by its id, or none where they
+    /// picked none.
+    #[serde(deserialize_with = "present")]
+    pub host: Option<String>,
+    /// The signals whose words go with a yes, each `<key>#<n>`, in the order
+    /// that the card shows them. Any other answer takes none.
+    pub signals: Vec<String>,
+    /// The hash of the signed act, by which a start names a yes. It is no
+    /// argument of the event: [`Act::from_event`] makes it.
+    #[serde(skip)]
+    pub act: String,
+}
+
+/// The arguments of `v1.ElaborationStarted` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StartElaboration {
+    pub elaboration: String,
+    /// The act that it rests on.
+    pub cause: Cause,
+    /// The launch that runs it, by its id.
+    pub launch: String,
+}
+
+/// The arguments of `v1.ElaborationEnded` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EndElaboration {
+    pub elaboration: String,
+    /// The launch that ran last, or none where none ran.
+    #[serde(deserialize_with = "present")]
+    pub launch: Option<String>,
+    pub closed_by: ClosedBy,
+    /// The newest entry of Boom's log when it closed, or 0.
+    pub boom_entry: u64,
+}
+
+/// The arguments of `v1.ElaborationRenamed` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RenameElaboration {
+    pub elaboration: String,
+    pub subject: String,
+}
+
+/// The arguments of `v1.IntentJoined` and of `v1.IntentLeft` that the rules
+/// read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IntentOf {
+    pub elaboration: String,
+    /// The intent, by its version.
+    pub intent: String,
+    /// The member who did it, or none where no member did, as where the
+    /// intent was rejected.
+    #[serde(deserialize_with = "present")]
+    pub by: Option<String>,
+}
+
+/// The arguments of `v1.ElaborationSignalsRead` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReadSignals {
+    pub elaboration: String,
+    /// The signals that the member left alone, each `<key>#<n>`.
+    pub signals: Vec<String>,
+}
+
+/// The arguments of `v1.IntentOwnerSet` that the rules read.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OwnIntent {
+    /// The intent, by its name with no version.
+    pub intent: String,
+    /// The member who owns it from now on, by their id, or none for nobody.
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
 }
 
 /// The arguments of `v1.BoltPolicySet` that the rules read.
@@ -371,8 +570,10 @@ impl Act {
         Ok(match name {
             v1::ProposalMade::NAME => Act::Propose(read(name, args)?),
             v1::ProposalChanged::NAME => Act::Change(read(name, args)?),
+            v1::ProposalWithdrawn::NAME => Act::Withdraw(read(name, args)?),
             v1::ProposalAnswered::NAME => Act::Answer(read(name, args)?),
             v1::UnitAdded::NAME => Act::AddUnit(read(name, args)?),
+            v1::UnitWaitsSet::NAME => Act::SetWaits(read(name, args)?),
             v1::BoltMoved::NAME => Act::MoveBolt(read(name, args)?),
             v1::BoltClosed::NAME => Act::CloseBolt(read(name, args)?),
             v1::UnitStarted::NAME => Act::StartUnit(read(name, args)?),
@@ -382,13 +583,28 @@ impl Act {
             v1::WorkRetryRequested::NAME => Act::Retry(read(name, args)?),
             v1::WorkRemoved::NAME => Act::Remove(read(name, args)?),
             v1::ElaborationProposed::NAME => Act::ProposeElaboration(read(name, args)?),
-            v1::ElaborationAnswered::NAME => Act::AnswerElaboration(read(name, args)?),
+            v1::ElaborationAnswered::NAME => {
+                // Its hash is of the whole event, and no argument of it.
+                let act = act_hash(&args);
+                let answer = read::<AnswerElaboration>(name, args)?;
+                Act::AnswerElaboration(AnswerElaboration { act, ..answer })
+            }
+            v1::ElaborationStarted::NAME => Act::StartElaboration(read(name, args)?),
+            v1::ElaborationEnded::NAME => Act::EndElaboration(read(name, args)?),
+            v1::ElaborationRenamed::NAME => Act::RenameElaboration(read(name, args)?),
+            v1::IntentJoined::NAME => Act::JoinIntent(read(name, args)?),
+            v1::IntentLeft::NAME => Act::LeaveIntent(read(name, args)?),
+            v1::ElaborationSignalsRead::NAME => Act::ReadSignals(read(name, args)?),
+            v1::IntentOwnerSet::NAME => Act::OwnIntent(read(name, args)?),
             v1::BoltPolicySet::NAME => Act::SetPolicy(read(name, args)?),
             v1::BoltApproved::NAME => Act::Approve(read(name, args)?),
             v1::BoltOwnerSet::NAME => Act::OwnBolt(read(name, args)?),
             v1::ProposalPartsSet::NAME => Act::SetParts(read(name, args)?),
             v1::ProposalPartAnswered::NAME => Act::AnswerPart(read(name, args)?),
             v1::BoltOwnerRemoved::NAME => Act::UnownBolt(read(name, args)?),
+            v1::MilestonesChanged::NAME => Act::ChangeMilestones(read(name, args)?),
+            v1::MilestoneTargetEnded::NAME => Act::EndTarget(read(name, args)?),
+            v1::MilestoneReached::NAME => Act::ReachMilestone(read(name, args)?),
             _ => return Err(Unreadable::NoAct(name.to_owned())),
         })
     }

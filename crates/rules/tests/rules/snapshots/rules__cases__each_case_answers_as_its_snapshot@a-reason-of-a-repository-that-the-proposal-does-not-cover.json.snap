@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-reason-of-a-repository-that-the-proposal-does-not-cover.json
+---
+{
+  "refused": {
+    "rule": "repository-not-covered",
+    "words": "the reason that each-page-loads-in-a-second@5e6f7a8b9c0d needs no work is of acme/globe, which the proposal does not cover",
+    "offer": []
+  }
+}

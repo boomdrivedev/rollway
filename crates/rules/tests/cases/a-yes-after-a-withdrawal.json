@@ -1,0 +1,97 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [
+      {
+        "proposal": "000000000000000000000000000000a1",
+        "repositories": ["acme/atlas"],
+        "bolts": [],
+        "units": [
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000001",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-1",
+            "kind": "change",
+            "words": "Do unit-1.",
+            "points": 3,
+            "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "00000000000000000000000000000002",
+            "repository": "acme/atlas",
+            "bolt": null,
+            "name": "unit-2",
+            "kind": "change",
+            "words": "Do unit-2.",
+            "points": 3,
+            "claims": ["each-page-loads-in-a-second@5e6f7a8b9c0d"],
+            "waits": []
+          }
+        ],
+        "changes": [],
+        "state": "withdrawn",
+        "withdrawn": {
+          "words": "Each claim holds.",
+          "no_work": [
+            {
+              "repository": "acme/atlas",
+              "claim": "each-page-says-what-it-is@0a1b2c3d4e5f",
+              "why": "It holds since yesterday's merge.",
+              "looked_at": {
+                "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "paths": ["src/page.ts"]
+              }
+            },
+            {
+              "repository": "acme/atlas",
+              "claim": "each-page-loads-in-a-second@5e6f7a8b9c0d",
+              "why": "It holds since yesterday's merge.",
+              "looked_at": {
+                "revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "paths": ["src/page.ts"]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalAnswered",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalAnswered",
+      "drive": "local",
+      "proposal": "000000000000000000000000000000a1",
+      "proposal_hash": "f7d9a483aeddbe456feead320e97349c7fc947fe80e4245bd6bbdfaad52c97d0",
+      "answer": "approved",
+      "changes": 0,
+      "units": [
+        {
+          "unit": "00000000000000000000000000000001",
+          "claims": ["each-page-says-what-it-is@0a1b2c3d4e5f"]
+        },
+        {
+          "unit": "00000000000000000000000000000002",
+          "claims": ["each-page-loads-in-a-second@5e6f7a8b9c0d"]
+        }
+      ],
+      "notes": "",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z"
+    }
+  }
+}

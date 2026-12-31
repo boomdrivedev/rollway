@@ -68,6 +68,7 @@ fn the_published_hashes() {
         {"name": "v1.ProposalMade", "args": {
             "proposal": sent_back["proposal"],
             "repositories": ["acme/site"],
+            "point": 38,
             "bolts": [],
             "units": [{
                 "does": "add",
@@ -81,6 +82,7 @@ fn the_published_hashes() {
                 "claims": [],
                 "waits": [],
             }],
+            "no_work": [], "milestones": {"new": [], "places": []},
         }},
         {"name": "v1.ProposalPartAnswered", "args": sent_back},
     ]);
@@ -114,7 +116,7 @@ fn the_published_yes_made_again() {
 }
 
 /// Each elaboration of the cloud's table has the digest that the table gives,
-/// as it waits and once it is answered; and with its intents in the other
+/// as it waits and once it is answered, and with its intents in the other
 /// order it has another.
 #[test]
 fn the_hash_of_an_elaboration() {

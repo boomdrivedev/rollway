@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-made-before-a-units-waits-were-set.json
+---
+{
+  "refused": {
+    "rule": "waits-set-since",
+    "words": "proposal 000000000000000000000000000000a1 was made after event 8, and event 9 then set what unit 000000000000000000000000000000c2 (show-it) waits for: read the plan again",
+    "offer": []
+  }
+}

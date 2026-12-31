@@ -1,24 +1,29 @@
 //! The judge: it takes the standing and one act, and takes the act whole
 //! or refuses it with its rule and changes nothing
 //! (rollways-rules-judge-each-act-against-the-plan-as-it-stands). This
-//! file holds the acts on the plan, on an intent's next elaboration and on
-//! a bolt's owner; `proposing` holds the acts on a proposal, and `parts`
-//! the acts on a proposal's parts.
+//! file holds the acts on the plan and on a bolt's owner; `proposing` holds
+//! the acts on a proposal, `parts` those on a proposal's parts, `milestones`
+//! those on the drive's milestones, and `elaborations` those on an
+//! elaboration.
+
+use std::collections::BTreeSet;
 
 use crate::act::{
-    Act, AddUnit, Answer, AnswerElaboration, Approve, MoveBolt, OwnBolt, ProposeElaboration,
-    SetPolicy, UnownBolt,
+    Act, AddUnit, Approve, MoveBolt, MoveTo, OwnBolt, SetPolicy, SetWaits, UnownBolt,
 };
 use crate::again::{is_answered, is_told};
+use crate::elaborations;
+use crate::milestones;
+use crate::order;
 use crate::parts;
 use crate::plan::{
-    on_scale, Approval, Bolt, BoltState, Elaboration, ElaborationState, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState,
+    on_scale, Approval, Bolt, BoltState, Owner, OwnerSource, Plan, Policy, Standing, Unit,
+    UnitState, Wait,
 };
 use crate::proposing::{self, View};
-use crate::signed;
 use crate::tries;
 use crate::verdict::{Refusal, Rule, Verdict};
+use crate::withdrawing;
 
 /// Judges `act` against `standing`. A taken act leaves `standing` as the
 /// act leaves it, each list in the order of its ids; a refused act leaves
@@ -34,10 +39,25 @@ pub fn judge(standing: &mut Standing, act: &Act) -> Result<(), Refusal> {
 /// Judges `act`, the event numbered `number` in the store's order, as
 /// [`judge`] does. The caller that folds a store's events gives each its
 /// number, by which the rules refuse a yes that a parts set, a send back or a
-/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part).
+/// drop overtook (a-proposal-takes-a-yes-for-each-owners-part), a proposal
+/// that holds the waits which a unit had before a member set them, and an
+/// answer to an elaboration that an event about it overtook. By the same
+/// number the work that a yes puts in the plan has its place in the one order
+/// of all repositories ([`Standing::in_order`]).
 pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), Refusal> {
+    let puts_in = matches!(act, Act::Answer(_) | Act::AnswerPart(_) | Act::AddUnit(_));
+    let before = puts_in.then(|| order::ids(&standing.plan));
     judge(standing, act)?;
+    if let Some(before) = before {
+        order::numbered(&mut standing.plan, &before, number);
+    }
     parts::numbered(standing, act, number);
+    elaborations::numbered(standing, act, number);
+    if let Act::SetWaits(set) = act {
+        if let Some(unit) = standing.plan.unit_mut(&set.unit) {
+            unit.waits_set = number;
+        }
+    }
     Ok(())
 }
 
@@ -45,6 +65,16 @@ pub fn judge_at(standing: &mut Standing, act: &Act, number: u64) -> Result<(), R
 pub fn verdict(standing: &Standing, act: &Act) -> Verdict {
     let mut next = standing.clone();
     match judge(&mut next, act) {
+        Ok(()) => Verdict::Taken(Box::new(next)),
+        Err(refusal) => Verdict::Refused(refusal),
+    }
+}
+
+/// The verdict on `act`, the event numbered `number` in the store's order,
+/// against `standing`, as [`judge_at`] judges it.
+pub(crate) fn verdict_at(standing: &Standing, act: &Act, number: u64) -> Verdict {
+    let mut next = standing.clone();
+    match judge_at(&mut next, act, number) {
         Ok(()) => Verdict::Taken(Box::new(next)),
         Err(refusal) => Verdict::Refused(refusal),
     }
@@ -58,7 +88,9 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::Propose(propose) => proposing::propose(standing, propose),
         Act::Change(change) => proposing::change(standing, change, offering),
         Act::Answer(answer) => proposing::answer(standing, answer),
+        Act::Withdraw(withdraw) => withdrawing::withdraw(standing, withdraw),
         Act::AddUnit(add) => add_unit(standing, add),
+        Act::SetWaits(set) => set_waits(standing, set),
         Act::MoveBolt(moved) => reorder(standing, moved),
         Act::CloseBolt(on) => close(&mut standing.plan, &on.bolt),
         Act::StartUnit(on) => {
@@ -73,14 +105,27 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::FinishTry(end) => tries::finish(standing, end),
         Act::Retry(retry) => tries::retry(standing, retry),
         Act::Remove(remove) => tries::remove(standing, remove),
-        Act::ProposeElaboration(propose) => propose_elaboration(standing, propose),
-        Act::AnswerElaboration(answer) => answer_elaboration(standing, answer),
+        Act::ProposeElaboration(propose) => elaborations::propose(standing, propose),
+        Act::AnswerElaboration(answer) => elaborations::answer(standing, answer),
+        Act::StartElaboration(start) => elaborations::start(standing, start),
+        Act::EndElaboration(end) => elaborations::end(standing, end),
+        Act::RenameElaboration(rename) => elaborations::rename(standing, rename),
+        Act::JoinIntent(join) => elaborations::join(standing, join),
+        Act::LeaveIntent(leave) => elaborations::leave(standing, leave),
+        Act::ReadSignals(read) => elaborations::read_signals(standing, read),
+        Act::OwnIntent(own) => {
+            crate::owners::hand_on(standing, own);
+            Ok(())
+        }
         Act::SetPolicy(set) => set_policy(&mut standing.plan, set),
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
         Act::SetParts(set) => parts::set_parts(standing, set),
-        Act::AnswerPart(answer) => parts::answer_part(standing, answer).map(drop),
+        Act::AnswerPart(answer) => parts::answer_part(standing, answer),
         Act::UnownBolt(unown) => unown_bolt(standing, unown),
+        Act::ChangeMilestones(change) => milestones::change(standing, change),
+        Act::EndTarget(end) => milestones::end_target(standing, end),
+        Act::ReachMilestone(reach) => milestones::reach(standing, reach),
     }
 }
 
@@ -226,114 +271,6 @@ fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
         })
 }
 
-/// An intent's next elaboration proposed, which then waits for a member's
-/// yes, where its id is new and no next elaboration of any of its intents,
-/// each matched by its name at any version, waits; the refusal names each
-/// intent that has one. It touches neither the plan nor the proposals
-/// (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
-/// an-intent-has-at-most-one-next-elaboration-waiting;
-/// planning-objects-are-fixed-in-code).
-fn propose_elaboration(
-    standing: &mut Standing,
-    propose: &ProposeElaboration,
-) -> Result<(), Refusal> {
-    let named = format!(
-        "elaboration {} of {}",
-        propose.elaboration,
-        propose.intents.join(" and ")
-    );
-    if let Some(existing) = standing.elaboration(&propose.elaboration) {
-        return Err(Refusal::new(
-            Rule::ElaborationExists,
-            format!(
-                "{named} takes the id of {}, which is {}",
-                elaboration_words(existing),
-                elaboration_state_words(existing.state)
-            ),
-        ));
-    }
-    let waiting: Vec<String> = propose
-        .intents
-        .iter()
-        .filter_map(|intent| {
-            let waiting = standing.elaboration_waiting(intent)?;
-            Some(format!("{intent} has {}", elaboration_words(waiting)))
-        })
-        .collect();
-    if !waiting.is_empty() {
-        return Err(Refusal::new(
-            Rule::IntentWaits,
-            format!(
-                "{named} comes while {}, which waits for a member's answer",
-                waiting.join(", and ")
-            ),
-        ));
-    }
-    standing.elaborations.push(Elaboration {
-        elaboration: propose.elaboration.clone(),
-        subject: propose.subject.clone(),
-        intents: propose.intents.clone(),
-        kind: propose.kind.clone(),
-        state: ElaborationState::Waiting,
-    });
-    Ok(())
-}
-
-/// A member's answer to a waiting next elaboration, which leaves it
-/// approved, sent back or dropped, and its intents free for a new one. It
-/// touches neither the plan nor the proposals.
-fn answer_elaboration(standing: &mut Standing, answer: &AnswerElaboration) -> Result<(), Refusal> {
-    let Some(elaboration) = standing.elaboration(&answer.elaboration) else {
-        return Err(Refusal::new(
-            Rule::ElaborationUnknown,
-            format!(
-                "elaboration {} is no next elaboration that Rollway proposed",
-                answer.elaboration
-            ),
-        ));
-    };
-    if !elaboration.waits() {
-        return Err(Refusal::new(
-            Rule::ElaborationNotWaiting,
-            format!(
-                "{} is {}, not waiting",
-                elaboration_words(elaboration),
-                elaboration_state_words(elaboration.state)
-            ),
-        ));
-    }
-    signed::elaboration_unchanged(elaboration, &answer.elaboration_hash)?;
-    let state = match answer.answer {
-        Answer::Approved => ElaborationState::Approved,
-        Answer::SentBack => ElaborationState::SentBack,
-        Answer::Dropped => ElaborationState::Dropped,
-    };
-    let mut elaborations = standing.elaborations.iter_mut();
-    if let Some(held) = elaborations.find(|held| held.elaboration == answer.elaboration) {
-        held.state = state;
-    }
-    Ok(())
-}
-
-/// A next elaboration by its id and its intents.
-pub(crate) fn elaboration_words(elaboration: &Elaboration) -> String {
-    format!(
-        "elaboration {} of {}",
-        elaboration.elaboration,
-        elaboration.intents.join(" and ")
-    )
-}
-
-/// Where a next elaboration stands, in words.
-fn elaboration_state_words(state: ElaborationState) -> &'static str {
-    match state {
-        ElaborationState::Waiting => "waiting",
-        ElaborationState::Approved => "approved",
-        ElaborationState::SentBack => "sent back",
-        ElaborationState::Dropped => "dropped",
-    }
-}
-
 /// A unit added to an open bolt of its repository. No proposal is asked
 /// (an-open-bolt-takes-new-units-until-it-lands;
 /// a-repository-is-in-at-most-one-waiting-proposal).
@@ -377,21 +314,62 @@ fn add_unit(standing: &mut Standing, add: &AddUnit) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// What a queued unit waits for, set by a member in place of what it waited
+/// for before, where no waiting proposal touches the unit
+/// (a-unit-can-wait-for-where-another-units-work-runs).
+fn set_waits(standing: &mut Standing, set: &SetWaits) -> Result<(), Refusal> {
+    let unit = known_unit(&standing.plan, &set.unit)?;
+    if unit.state != UnitState::Queued {
+        return Err(not_queued(unit));
+    }
+    let mut waiting = standing.proposals.iter().filter(|each| each.waits());
+    if let Some(proposal) = waiting.find(|proposal| {
+        let view = View::of(proposal, &standing.plan, proposal.last_change());
+        view.units.contains_key(&set.unit)
+    }) {
+        return Err(Refusal::new(
+            Rule::UnitInProposal,
+            format!(
+                "proposal {} touches {} and waits for its answer: change what the unit waits for there",
+                proposal.proposal,
+                unit_words(unit)
+            ),
+        ));
+    }
+    tries::unit_unchanged(standing, &set.unit, &set.work_hash)?;
+    let mut changed = unit.clone();
+    changed.waits.clone_from(&set.waits);
+    if let Some(held) = standing.plan.unit_mut(&set.unit) {
+        *held = changed.clone();
+    }
+    waits_hold(&standing.plan, &changed)
+}
+
 /// An open bolt moved to the head of its repository's line, or after
-/// another open bolt of that repository.
+/// another open bolt of that repository, where a member's move keeps it, or
+/// given back by a member to the order that the milestones give. The last
+/// leaves the line as it is: whoever reads the line works that order out
+/// (a-bolt-stands-in-the-order-of-the-first-milestone-it-serves).
 fn reorder(standing: &mut Standing, moved: &MoveBolt) -> Result<(), Refusal> {
     let plan = &standing.plan;
     let bolt = bolt_open(plan, &moved.bolt)?.clone();
     tries::bolt_unchanged(&bolt, &moved.bolt_hash)?;
-    let place = match &moved.after {
-        None => None,
-        Some(after) if *after == bolt.bolt => {
+    if moved.by_member {
+        if let Some(held) = standing.plan.bolt_mut(&moved.bolt) {
+            held.placed_by_member = moved.to != MoveTo::Milestones;
+        }
+    }
+    let plan = &standing.plan;
+    let place = match &moved.to {
+        MoveTo::Milestones => return Ok(()),
+        MoveTo::First => None,
+        MoveTo::After { bolt: after } if *after == bolt.bolt => {
             return Err(Refusal::new(
                 Rule::LineAfterItself,
                 format!("{} is moved after itself", bolt_words(&bolt)),
             ));
         }
-        Some(after) => {
+        MoveTo::After { bolt: after } => {
             let after = bolt_open(plan, after)?;
             if after.repository != bolt.repository {
                 return Err(Refusal::new(
@@ -475,15 +453,32 @@ pub(crate) fn start_unit(plan: &mut Plan, unit: &str) -> Result<(), Refusal> {
 }
 
 /// That the bolt of `queued` is open, where it has one, and that its base
-/// holds the work of each unit that it waits for. The rules take no wait on
-/// a merge into another bolt, but a standing that an older build wrote can
-/// hold one, and its unit starts only once that bolt has landed.
+/// holds the work of each unit that it waits for to merge. The rules take no
+/// such wait on a merge into another bolt, but a standing that an older build
+/// wrote can hold one, and its unit starts only once that bolt has landed. No
+/// rule reads yet where work runs, so a unit that waits for that goes on
+/// waiting and says so.
 pub(crate) fn turn_has_come(plan: &Plan, queued: &Unit) -> Result<(), Refusal> {
     if let Some(bolt) = &queued.bolt {
         bolt_open(plan, bolt)?;
     }
     for wait in &queued.waits {
-        let waited = match plan.unit(wait) {
+        if let Some(place) = wait.place_words() {
+            let waited = plan.unit(wait.unit()).map_or_else(
+                || format!("unit {}, which is no unit of the plan", wait.unit()),
+                |waited| {
+                    format!(
+                        "{} to run {place}, and nothing says yet that it does",
+                        unit_words(waited)
+                    )
+                },
+            );
+            return Err(Refusal::new(
+                Rule::WaitNotRunning,
+                format!("{} waits for {waited}", unit_words(queued)),
+            ));
+        }
+        let waited = match plan.unit(wait.unit()) {
             Some(waited) if plan.base_holds(queued, waited) => continue,
             Some(waited) if waited.state == UnitState::Merged => format!(
                 "{}, which merged into {}, and that bolt has not landed",
@@ -495,7 +490,7 @@ pub(crate) fn turn_has_come(plan: &Plan, queued: &Unit) -> Result<(), Refusal> {
                 unit_words(waited),
                 unit_state_words(waited.state)
             ),
-            None => format!("unit {wait}, which is no unit of the plan"),
+            None => format!("unit {}, which is no unit of the plan", wait.unit()),
         };
         return Err(Refusal::new(
             Rule::WaitNotMerged,
@@ -530,21 +525,43 @@ pub(crate) fn known_unit<'a>(plan: &'a Plan, id: &str) -> Result<&'a Unit, Refus
     })
 }
 
-/// That the waits of `unit`, as `plan` would hold it, hold: each names a
-/// unit of `plan`, they make no circle, and each unit waited for is in
-/// the unit's own bolt or its work has landed.
+/// That the waits of `unit`, as `plan` would hold it, hold: no two are equal,
+/// each names a unit of `plan`, they make no circle, and each can end.
 pub(crate) fn waits_hold(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
-    for wait in &unit.waits {
-        if plan.unit(wait).is_none() && *wait != unit.id {
+    waits_known(plan, unit)?;
+    no_circle(plan, unit)?;
+    waits_in_reach(plan, unit)
+}
+
+/// That no two waits of `unit` are equal, and that each names a unit of
+/// `plan`.
+pub(crate) fn waits_known(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    for (at, wait) in unit.waits.iter().enumerate() {
+        let waited = wait.unit();
+        if unit.waits[..at].contains(wait) {
+            return Err(Refusal::new(
+                Rule::WaitTwice,
+                format!("{} waits twice for unit {waited} alike", unit_words(unit)),
+            ));
+        }
+        if plan.unit(waited).is_none() && waited != unit.id {
             return Err(Refusal::new(
                 Rule::WaitUnknown,
                 format!(
-                    "{} waits for unit {wait}, which is no unit of the plan or the proposal",
+                    "{} waits for unit {waited}, which is no unit of the plan or the proposal",
                     unit_words(unit)
                 ),
             ));
         }
     }
+    Ok(())
+}
+
+/// That `unit`, as `plan` would hold it, does not reach a circle through what
+/// it waits for. A wait for where a unit of its own bolt runs is one too, and
+/// has a refusal of its own, which says the ways on.
+pub(crate) fn no_circle(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    runs_beyond_its_bolt(plan, unit)?;
     if circles(plan, unit) {
         return Err(Refusal::new(
             Rule::WaitsCircle,
@@ -554,49 +571,103 @@ pub(crate) fn waits_hold(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
             ),
         ));
     }
-    waits_in_reach(plan, unit)
+    Ok(())
 }
 
-/// That each unit of `plan` that `unit` waits for is in the unit's own bolt
-/// or its work has landed.
-pub(crate) fn waits_in_reach(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
-    let mut waited = unit.waits.iter().filter_map(|wait| plan.unit(wait));
-    match waited.find(|waited| !plan.may_wait(unit, waited)) {
-        Some(waited) => Err(across(plan, unit, waited)),
-        None => Ok(()),
+/// That no wait of `unit` is for where a unit of its own bolt runs, which it
+/// cannot before the whole bolt has landed.
+fn runs_beyond_its_bolt(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    if unit.bolt.is_none() {
+        return Ok(());
     }
+    for wait in unit.waits.iter().filter(|wait| wait.unit() != unit.id) {
+        let waited = plan.unit(wait.unit()).filter(|on| on.bolt == unit.bolt);
+        if let (Some(waited), Some(place)) = (waited, wait.place_words()) {
+            return Err(Refusal::new(
+                Rule::WaitWithinBolt,
+                format!(
+                    "{} waits for {} of its own bolt to run {place}, which it cannot before the whole bolt has landed: wait for its merge, or put one of them into another bolt",
+                    unit_words(unit),
+                    unit_words(waited)
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// That each wait of `unit` can end: one for a merge names a unit of `plan`
+/// in the unit's own bolt, or one whose work has landed, and one for where
+/// work runs names a unit that is in another bolt or in none, and that was not
+/// dropped.
+pub(crate) fn waits_in_reach(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
+    runs_beyond_its_bolt(plan, unit)?;
+    for wait in &unit.waits {
+        let Some(waited) = plan.unit(wait.unit()) else {
+            continue;
+        };
+        let can_end = match wait.place_words() {
+            None => plan.may_wait(unit, waited),
+            Some(_) => !never_lands(plan, waited),
+        };
+        if !can_end {
+            return Err(across(plan, unit, waited));
+        }
+    }
+    Ok(())
+}
+
+/// Whether the work of `unit` was dropped, by itself or with its bolt, so that
+/// it lands nowhere.
+fn never_lands(plan: &Plan, unit: &Unit) -> bool {
+    let bolt = unit.bolt.as_ref().and_then(|bolt| plan.bolt(bolt));
+    unit.state == UnitState::Dropped || bolt.is_some_and(|bolt| bolt.state == BoltState::Dropped)
 }
 
 /// Whether `unit`, as `plan` would hold it, reaches a circle through the
-/// units that it waits for.
+/// units that it waits for. Work runs somewhere only once its whole bolt has
+/// landed, so a wait on where a unit's work runs is a wait on each unit of
+/// that unit's bolt (a-unit-can-wait-for-where-another-units-work-runs).
 pub(crate) fn circles(plan: &Plan, unit: &Unit) -> bool {
+    fn on<'a>(plan: &'a Plan, wait: &'a Wait) -> Vec<&'a Unit> {
+        let Some(waited) = plan.unit(wait.unit()) else {
+            return Vec::new();
+        };
+        if wait.is_merged() || waited.bolt.is_none() {
+            return vec![waited];
+        }
+        let of_its_bolt = plan.units.iter().filter(|unit| {
+            unit.id == waited.id || unit.bolt == waited.bolt && unit.state != UnitState::Dropped
+        });
+        of_its_bolt.collect()
+    }
     fn visit<'a>(
         plan: &'a Plan,
-        waits: &'a [String],
+        waits: &'a [Wait],
         path: &mut Vec<&'a str>,
-        done: &mut Vec<&'a str>,
+        done: &mut BTreeSet<&'a str>,
     ) -> bool {
-        for wait in waits {
-            if path.contains(&wait.as_str()) {
+        for waited in waits.iter().flat_map(|wait| on(plan, wait)) {
+            if path.contains(&waited.id.as_str()) {
                 return true;
             }
-            if done.contains(&wait.as_str()) {
+            if done.contains(waited.id.as_str()) {
                 continue;
             }
-            let Some(waited) = plan.unit(wait) else {
-                continue;
-            };
-            path.push(wait);
+            path.push(&waited.id);
             if visit(plan, &waited.waits, path, done) {
                 return true;
             }
             path.pop();
-            done.push(wait);
+            done.insert(&waited.id);
         }
         false
     }
+    if unit.waits_for(&unit.id) {
+        return true;
+    }
     let mut path = vec![unit.id.as_str()];
-    visit(plan, &unit.waits, &mut path, &mut Vec::new())
+    visit(plan, &unit.waits, &mut path, &mut BTreeSet::new())
 }
 
 /// The refusal of a wait of `unit` on `waited`, which is not in its bolt
@@ -611,8 +682,7 @@ fn across(plan: &Plan, unit: &Unit, waited: &Unit) -> Refusal {
         || ", a unit with no bolt".to_owned(),
         |bolt| format!(" of {bolt}"),
     );
-    let is_dropped = waited.state == UnitState::Dropped || state == Some(BoltState::Dropped);
-    let why = if is_dropped {
+    let why = if never_lands(plan, waited) {
         "which was dropped and never lands: take the wait out".to_owned()
     } else if state == Some(BoltState::Closed) {
         format!("which landed without it: plan {named} once that unit's work has landed")

@@ -69,6 +69,8 @@ fn unit(n: u8, name: &str, rule: &str, state: UnitState) -> Unit {
         claims: vec![rule.to_owned()],
         waits: Vec::new(),
         state,
+        waits_set: 0,
+        entered_event: 0,
     }
 }
 
@@ -114,6 +116,11 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
             }],
         }],
         units: vec![touched],
+        no_work: Vec::new(),
+        milestones: Default::default(),
+        left_out: Vec::new(),
+        member_signed: false,
+        withdrawn: None,
         changes: Vec::new(),
         state: rollway_rules::ProposalState::Waiting,
         answers: Vec::new(),
@@ -843,7 +850,7 @@ fn an_ask_for_the_rule_of_a_queued_unit() {
             beside["claims"] = json!([CLAIM]);
             support::approved(&host, id(0xa1), &[], &[waits, beside]).await;
             let planned = json!({
-                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "at": support::AT,
+                "repositories": [ROLLWAY], "place": null, "boom_point": 4725, "no_work": [], "at": support::AT,
             });
             support::write(&host, "v1.RepositoriesPlanned", planned).await;
 

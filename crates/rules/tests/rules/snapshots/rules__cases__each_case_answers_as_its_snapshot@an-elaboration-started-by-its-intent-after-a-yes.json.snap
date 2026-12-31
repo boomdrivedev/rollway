@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-started-by-its-intent-after-a-yes.json
+---
+{
+  "refused": {
+    "rule": "elaboration-not-opened",
+    "words": "the accept of refunds-reach-the-buyer@51f7d3e8a2c6 starts elaboration c849cb26d556588fbf7a3b1807ab3044 of refunds-reach-the-buyer@51f7d3e8a2c6 once, and it has a yes, a start or an end",
+    "offer": []
+  }
+}

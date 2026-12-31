@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-proposal-that-gives-one-claim-two-reasons.json
+---
+{
+  "refused": {
+    "rule": "named-twice",
+    "words": "the reason that each-page-loads-in-a-second@5e6f7a8b9c0d needs no work is given twice for the repository acme/atlas",
+    "offer": []
+  }
+}

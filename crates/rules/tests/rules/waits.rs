@@ -1,5 +1,6 @@
-//! What a unit may wait for: a unit of its own bolt, a chore where it is a
-//! chore of the same repository, or one whose work has landed
+//! What a unit may wait for: a unit of its own bolt to merge, one in no bolt
+//! where it is in none itself, of the same repository, one whose work has landed, or where the
+//! work of a unit of another bolt runs
 //! (a-unit-can-wait-for-where-another-units-work-runs). Each test is
 //! over `base`, a unit that merged into the open bolt `the-first`, beside
 //! `the-next`, an open bolt of the same repository with the unit `other`.
@@ -18,10 +19,15 @@ const NEXT: u8 = 0xb2;
 const BASE: u8 = 0xc1;
 const OTHER: u8 = 0xc2;
 const WAITS: u8 = 0xc3;
-const CHORE: u8 = 0xc4;
+const ALONE: u8 = 0xc4;
 
 fn id(n: u8) -> String {
     format!("{n:032x}")
+}
+
+/// A wait for the unit `n` to merge.
+fn merged(n: u8) -> Value {
+    json!({"type": "merged", "unit": id(n)})
 }
 
 fn bolt(n: u8, name: &str) -> Value {
@@ -35,7 +41,7 @@ fn unit(n: u8, bolt: Option<u8>, name: &str, waits: &[u8]) -> Value {
     json!({
         "id": id(n), "repository": HERE, "bolt": bolt.map(id), "name": name,
         "kind": "change", "words": format!("Do {name}."), "points": 3, "claims": [],
-        "waits": waits.iter().map(|wait| id(*wait)).collect::<Vec<_>>(),
+        "waits": waits.iter().map(|wait| merged(*wait)).collect::<Vec<_>>(),
     })
 }
 
@@ -44,9 +50,9 @@ fn in_state(mut unit: Value, state: &str) -> Value {
     unit
 }
 
-/// A chore of the repository, in `state`.
-fn chore(state: &str) -> Value {
-    in_state(unit(CHORE, None, "chore", &[]), state)
+/// A unit of the repository in no bolt, in `state`.
+fn alone(state: &str) -> Value {
+    in_state(unit(ALONE, None, "chore", &[]), state)
 }
 
 /// The plan, with `more` beside its two units.
@@ -86,7 +92,7 @@ fn proposed(mut unit: Value) -> Value {
     unit["does"] = json!("add");
     json!({
         "proposal": id(0xa1), "repositories": [unit["repository"]], "place": PLACE, "point": 7,
-        "reasons": [], "bolts": [], "units": [unit], "at": AT,
+        "reasons": [], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": [unit], "at": AT,
     })
 }
 
@@ -156,7 +162,7 @@ fn a_wait_on_an_open_bolt_of_another_repository() {
 #[test]
 fn a_change_that_leaves_a_wait_on_an_open_bolt() {
     let waits = |bolt, on: &[u8]| in_state(unit(WAITS, Some(bolt), "waits", on), "queued");
-    let to_wait = json!({"act": "waits", "unit": id(WAITS), "waits": [id(BASE)]});
+    let to_wait = json!({"act": "waits", "unit": id(WAITS), "waits": [merged(BASE)]});
     let to_move = json!({"act": "move", "unit": id(WAITS), "bolt": id(NEXT)});
     for (held, change) in [
         (waits(NEXT, &[]), to_wait),
@@ -165,7 +171,7 @@ fn a_change_that_leaves_a_wait_on_an_open_bolt() {
         let mut standing = planned(&[held]);
         let of_nothing = json!({
             "proposal": id(0xa1), "repositories": [HERE], "place": PLACE, "point": 7,
-            "reasons": [], "bolts": [], "units": [], "at": AT,
+            "reasons": [], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": [], "at": AT,
         });
         takes(&mut standing, "v1.ProposalMade", of_nothing);
         let args = json!({
@@ -182,12 +188,12 @@ fn a_change_that_leaves_a_wait_on_an_open_bolt() {
     }
 }
 
-/// A chore has landed once it merged, so a unit of a bolt and a chore of
+/// A unit in no bolt has landed once it merged, so a unit of a bolt and one of
 /// another repository wait for it only then.
 #[test]
-fn a_wait_on_a_chore() {
-    let in_bolt = unit(WAITS, Some(NEXT), "waits", &[CHORE]);
-    let mut elsewhere = unit(WAITS, None, "waits", &[CHORE]);
+fn a_wait_on_a_unit_in_no_bolt() {
+    let in_bolt = unit(WAITS, Some(NEXT), "waits", &[ALONE]);
+    let mut elsewhere = unit(WAITS, None, "waits", &[ALONE]);
     elsewhere["repository"] = json!(ELSEWHERE);
     for (waits, ways) in [
         (
@@ -197,33 +203,33 @@ fn a_wait_on_a_chore() {
         (elsewhere, "which has not merged: plan"),
     ] {
         let waits = proposed(waits);
-        let merged = &mut planned(&[chore("merged")]);
+        let merged = &mut planned(&[alone("merged")]);
         takes(merged, "v1.ProposalMade", waits.clone());
         for state in ["queued", "started"] {
-            let refusal = refuses(&planned(&[chore(state)]), "v1.ProposalMade", waits.clone());
+            let refusal = refuses(&planned(&[alone(state)]), "v1.ProposalMade", waits.clone());
             assert_eq!(refusal.rule, Rule::WaitAcrossBolts, "{state}");
             assert!(refusal.words.contains(ways), "{}", refusal.words);
         }
     }
 }
 
-/// A chore waits for a chore of its repository that is queued or runs, and
+/// A unit in no bolt waits for another of its repository that is queued or runs, and
 /// its turn comes as that one merges, which is a landing. It waits for a unit
 /// of a bolt only once that bolt has landed.
 #[test]
-fn a_chore_that_waits() {
+fn a_unit_in_no_bolt_that_waits() {
     let waits = |on: u8| proposed(unit(WAITS, None, "waits", &[on]));
     for state in ["queued", "started"] {
-        let standing = &mut planned(&[chore(state)]);
-        takes(standing, "v1.ProposalMade", waits(CHORE));
+        let standing = &mut planned(&[alone(state)]);
+        takes(standing, "v1.ProposalMade", waits(ALONE));
     }
 
-    let held = in_state(unit(WAITS, None, "waits", &[CHORE]), "queued");
-    let mut standing = planned(&[chore("started"), held]);
+    let held = in_state(unit(WAITS, None, "waits", &[ALONE]), "queued");
+    let mut standing = planned(&[alone("started"), held]);
     let refusal = refuses(&standing, "v1.UnitStarted", start(WAITS));
     assert_eq!(refusal.rule, Rule::WaitNotMerged);
     let merged = json!({
-        "unit": id(CHORE), "branch": "main", "revision": "a".repeat(40), "at": AT,
+        "unit": id(ALONE), "branch": "main", "revision": "a".repeat(40), "at": AT,
     });
     takes(&mut standing, "v1.UnitMerged", merged);
     takes(&mut standing, "v1.UnitStarted", start(WAITS));
@@ -274,4 +280,61 @@ fn a_started_unit_goes_on() {
     let unit = standing.plan.unit(&id(WAITS)).unwrap();
     assert_eq!(unit.state, UnitState::Merged);
     closes(&mut standing, NEXT);
+}
+
+/// Waits in one order and the same in another are one unit, by its hash, and
+/// each shape and each place is another.
+#[test]
+fn the_hash_of_waits_holds_them_whole_in_one_order() {
+    let runs = |channel: &str| {
+        json!({
+            "type": "channel", "unit": id(BASE), "repository": HERE,
+            "component": "atlas", "channel": channel,
+        })
+    };
+    let hash = |waits: Value| {
+        let mut held = in_state(unit(WAITS, Some(NEXT), "waits", &[]), "queued");
+        held["waits"] = waits;
+        planned(&[held]).unit_hash(&id(WAITS)).unwrap()
+    };
+    let one = hash(json!([runs("stable"), merged(BASE)]));
+    assert_eq!(hash(json!([merged(BASE), runs("stable")])), one);
+    assert_ne!(hash(json!([merged(BASE), runs("beta")])), one);
+    assert_ne!(hash(json!([merged(BASE)])), one);
+}
+
+/// A move of a unit into the bolt of the one whose work it waits for to run
+/// would leave a wait that no landing ends. A move of the other is taken, as
+/// a member can still move the first, and the yes to it alone is refused.
+#[test]
+fn a_move_beside_a_unit_whose_work_must_run() {
+    let mut held = in_state(unit(WAITS, Some(FIRST), "waits", &[]), "queued");
+    held["waits"] = json!([{
+        "type": "installation", "unit": id(OTHER), "repository": HERE,
+        "component": "atlas", "installation": "production", "soak_seconds": 3600,
+    }]);
+    let mut standing = planned(&[held]);
+    let of_nothing = json!({
+        "proposal": id(0xa1), "repositories": [HERE], "place": PLACE, "point": 7,
+        "reasons": [], "no_work": [], "milestones": {"new": [], "places": []}, "bolts": [], "units": [], "at": AT,
+    });
+    takes(&mut standing, "v1.ProposalMade", of_nothing);
+    let moves = |moved: u8, to: u8| {
+        json!({
+            "proposal": id(0xa1), "proposal_hash": proposal_hash(&standing, &id(0xa1)),
+            "number": 1, "change": {"act": "move", "unit": id(moved), "bolt": id(to)},
+            "place": null, "signature": "", "at": AT,
+        })
+    };
+    let refusal = refuses(&standing, "v1.ProposalChanged", moves(WAITS, NEXT));
+    assert_eq!(refusal.rule, Rule::WaitWithinBolt, "{}", refusal.words);
+    let other = moves(OTHER, FIRST);
+    takes(&mut standing, "v1.ProposalChanged", other);
+    let yes = json!({
+        "proposal": id(0xa1), "proposal_hash": proposal_hash(&standing, &id(0xa1)),
+        "answer": "approved", "changes": 1, "units": [{"unit": id(OTHER), "claims": []}],
+        "notes": "", "signature": "", "at": AT,
+    });
+    let refusal = refuses(&standing, "v1.ProposalAnswered", yes);
+    assert_eq!(refusal.rule, Rule::WaitWithinBolt, "{}", refusal.words);
 }

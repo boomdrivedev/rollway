@@ -292,7 +292,10 @@ mod tests {
             let long = "the-first-of-two-units-whose-name-is-long-on-purpose";
             let other = "the-second-of-two-units-whose-name-is-long-on-purpose";
             let mut waiting = no_bolt(&third, "waits-for-both");
-            waiting["waits"] = json!([second, first]);
+            waiting["waits"] = json!([
+                {"type": "merged", "unit": second},
+                {"type": "merged", "unit": first},
+            ]);
             let words = "Every word of these stands in the sheet, one line under the other. ";
             waiting["words"] = json!(words.repeat(4).trim_end());
             let units = [no_bolt(&first, long), no_bolt(&second, other), waiting];
@@ -793,7 +796,8 @@ mod tests {
             let (first, second) = (id(0xc1), id(0xc2));
             let waits_for = |n: u8, name: &str, waits: &[&String]| {
                 let mut unit = no_bolt(&id(n), name);
-                unit["waits"] = json!(waits);
+                let merged = waits.iter().map(|id| json!({"type": "merged", "unit": id}));
+                unit["waits"] = merged.collect();
                 unit
             };
             let units = [

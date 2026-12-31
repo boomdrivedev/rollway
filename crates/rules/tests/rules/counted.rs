@@ -8,6 +8,7 @@ use rollway_rules::counted::{
     checked, judge_event, judge_shown, Holder, Holders, Judged, Keys, Ledger, MemberKey, Place,
     StoreHead, Uncounted, NAMESPACE,
 };
+use rollway_rules::elaborations::first_elaboration;
 use rollway_rules::signed::{act_hash, made, part_hash, signed_bytes, Maker, ReadUpTo};
 use rollway_rules::{
     judge_event_json, judge_json, unit_brief_json, Act, PartState, ProposalState, Rule, Standing,
@@ -78,7 +79,7 @@ fn making(n: u8, repository: &str) -> Value {
         "repositories": [repository],
         "place": null,
         "point": 0,
-        "reasons": [{"why": "asked", "link": null}],
+        "reasons": [{"why": "asked", "link": null}], "no_work": [], "milestones": {"new": [], "places": []},
         "bolts": [{
             "bolt": id(0xb0 + n), "repository": repository,
             "name": format!("bolt-{n}"), "goal": "Tidy it.", "new": true,
@@ -369,7 +370,13 @@ fn a_ledger_that_does_not_read() {
             &place,
             Keys::of_account(&holders),
         );
-        let taken = judge_shown(&mut store.standing, &act, place.number, checked.as_ref());
+        let taken = judge_shown(
+            &mut store.standing,
+            &act,
+            DRIVE,
+            place.number,
+            checked.as_ref(),
+        );
         assert_eq!(taken.ok().flatten().as_deref(), shown);
         assert_eq!(store.standing.proposals[0].waits(), shown.is_none());
     }
@@ -882,7 +889,7 @@ fn with_a_bolt_and_an_elaboration(key: &SoftKey) -> (Store, Value) {
     let proposed = json!({
         "elaboration": id(0xe1), "subject": "How a reader is greeted",
         "intents": ["readers-feel-greeted@5e6f7a8b9c0d"],
-        "kind": "elaboration", "place": null, "at": "2026-12-10T10:05:00Z",
+        "kind": "elaboration", "based_on": [], "place": null, "at": "2026-12-10T10:05:00Z",
     });
     assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
     let added = json!({
@@ -906,18 +913,19 @@ fn made_by(store: &Store, key: &SoftKey, act: &str, own: &Value) -> Value {
 
 /// A member's unit added, bolt moved, answer to an elaboration and approval
 /// each count in the form `rollway-act/1`, each naming the one before it. A
-/// copy of each is passed over, as its member has acted since, and so is one
-/// with no signature, one whose words changed and one of no form.
+/// copy of each is passed over, as its member has acted since, or as the
+/// elaboration changed by the first, and so is one with no signature, one
+/// whose words changed and one of no form.
 #[test]
 fn each_act_of_the_one_form() {
     let [_, key, _] = keys();
     let (mut store, added) = with_a_bolt_and_an_elaboration(&key);
     let moved = json!({
-        "bolt": id(0xb1), "after": null, "place": null, "at": "2026-12-10T10:01:00Z",
+        "bolt": id(0xb1), "to": {"at": "first"}, "place": null, "at": "2026-12-10T10:01:00Z",
     });
     let answered = json!({
         "elaboration": id(0xe1), "answer": "approved", "starts": "5".repeat(64),
-        "notes": "", "at": "2026-12-10T10:10:00Z",
+        "host": null, "signals": [], "notes": "", "at": "2026-12-10T10:10:00Z",
     });
     let approved = json!({
         "bolt": id(0xb1), "artifact": "a".repeat(40), "approver": ADA,
@@ -947,7 +955,11 @@ fn each_act_of_the_one_form() {
         let of_member = made_by(&store, &key, act, &own);
         assert_eq!(store.takes(&name, &of_member), Ok(()), "{act}");
         assert_eq!(store.last_acts[ADA], act_hash(&of_member), "{act}");
-        store.passes_over(&name, &of_member, "its signer's act before it");
+        let why = match act {
+            "ElaborationAnswered" => "is not as the maker of this answer read it",
+            _ => "its signer's act before it",
+        };
+        store.passes_over(&name, &of_member, why);
     }
     assert!(store.standing.plan.unit(&id(0xd1)).is_some());
     assert!(!store.standing.elaborations[0].waits());
@@ -958,6 +970,43 @@ fn each_act_of_the_one_form() {
     assert_eq!(store.takes(YES, &next), Ok(()));
 }
 
+/// A member's changes of the drive's milestones count by their signature, and a
+/// target in words ends only by the word of the member that it names.
+#[test]
+fn the_acts_on_the_milestones() {
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let words =
+        |n: u8, by: &str| json!({"type": "words", "id": id(n), "words": "It is.", "by": by});
+    let made = json!({
+        "at": "2026-12-10T10:01:00Z",
+        "changes": [{"act": "make", "after": null, "milestone": {
+            "milestone": id(0xd1), "name": "it-is", "says": "It is.",
+            "targets": [words(0xd2, ADA), words(0xd3, SAM)],
+        }}],
+    });
+    let args = made_by(&store, &key, "MilestonesChanged", &made);
+    let mut unsigned = args.clone();
+    unsigned["signature"] = Value::Null;
+    store.passes_over("v1.MilestonesChanged", &unsigned, "carries no signature");
+    assert_eq!(store.takes("v1.MilestonesChanged", &args), Ok(()));
+
+    let ended = |target: u8| {
+        json!({
+            "milestone": id(0xd1), "target": id(target), "words": "",
+            "at": "2026-12-10T10:02:00Z",
+        })
+    };
+    let of_another = made_by(&store, &key, "MilestoneTargetEnded", &ended(0xd3));
+    store.passes_over(
+        "v1.MilestoneTargetEnded",
+        &of_another,
+        "ends by the word of mbr-sam alone",
+    );
+    let own = made_by(&store, &key, "MilestoneTargetEnded", &ended(0xd2));
+    assert_eq!(store.takes("v1.MilestoneTargetEnded", &own), Ok(()));
+}
+
 /// An agent moves a bolt by its place, with no signature and no act before
 /// it, and names the bolt by its hash too.
 #[test]
@@ -965,7 +1014,7 @@ fn a_bolt_moved_by_an_agent() {
     let [_, key, _] = keys();
     let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
     let own = json!({
-        "bolt": id(0xb1), "after": null, "place": "0af7651916cd43dd8448eb211c80319c",
+        "bolt": id(0xb1), "to": {"at": "first"}, "place": "0af7651916cd43dd8448eb211c80319c",
         "at": "2026-12-10T10:01:00Z",
     });
     let args = made(&store.standing, "BoltMoved", own, &store.maker(DRIVE, None)).unwrap();
@@ -983,7 +1032,7 @@ fn a_bolt_moved_by_an_agent() {
 }
 
 /// A yes to an elaboration counts only where it says what it starts, a send
-/// back and a drop only where they say nothing, and each only over the
+/// back and a drop only where they say nothing and take no signal along, and each only over the
 /// elaboration as it stands.
 #[test]
 fn what_an_answer_to_an_elaboration_starts() {
@@ -992,7 +1041,8 @@ fn what_an_answer_to_an_elaboration_starts() {
     let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
     let own = |answer: &str, starts: Value| {
         json!({
-            "elaboration": id(0xe1), "answer": answer, "starts": starts, "notes": "",
+            "elaboration": id(0xe1), "answer": answer, "starts": starts,
+            "host": null, "signals": [], "notes": "",
             "at": "2026-12-10T10:10:00Z",
         })
     };
@@ -1014,9 +1064,41 @@ fn what_an_answer_to_an_elaboration_starts() {
         args["elaboration_hash"] = json!("0".repeat(64));
         store.passes_over(ANSWERED, &signed(&key, args), "is not as the maker");
     }
+    for answer in ["sent-back", "dropped"] {
+        let mut takes_words = own(answer, Value::Null);
+        takes_words["signals"] = json!(["a-note#1"]);
+        let args = made_by(&store, &key, "ElaborationAnswered", &takes_words);
+        store.passes_over(ANSWERED, &args, "it takes signals along");
+    }
     let sent_back = own("sent-back", Value::Null);
     let sent_back = made_by(&store, &key, "ElaborationAnswered", &sent_back);
     assert_eq!(store.takes(ANSWERED, &sent_back), Ok(()));
+}
+
+/// The accept of an intent starts that intent's first elaboration on the
+/// store's drive, and never one that was proposed under another id.
+#[test]
+fn an_intent_starts_its_first_elaboration_alone() {
+    const STARTED: &str = "v1.ElaborationStarted";
+    let intent = "readers-feel-greeted@5e6f7a8b9c0d";
+    let [_, key, _] = keys();
+    let (mut store, _) = with_a_bolt_and_an_elaboration(&key);
+    let first = first_elaboration(DRIVE, intent);
+    let proposed = json!({
+        "elaboration": first, "subject": "Readers feel greeted", "intents": [intent],
+        "kind": "research", "based_on": [], "place": null, "at": "2026-12-10T10:06:00Z",
+    });
+    assert_eq!(store.takes("v1.ElaborationProposed", &proposed), Ok(()));
+    let started = |elaboration: &str| {
+        json!({
+            "elaboration": elaboration, "cause": {"type": "intent", "intent": intent},
+            "launch": "lch-e6ba5e5a62452ca753d075e043efb54d",
+            "place": id(0xf1), "at": "2026-12-10T10:07:00Z", "seq": 3,
+        })
+    };
+    let refused = store.takes(STARTED, &started(&id(0xe1))).unwrap_err();
+    assert_eq!(refused.0, Rule::ElaborationNotOpened);
+    assert_eq!(store.takes(STARTED, &started(&first)), Ok(()));
 }
 
 /// A removal drops a unit only by the signature of a member over that act in

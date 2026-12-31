@@ -81,17 +81,21 @@ A start SHALL be refused, with no key asked and nothing written, where Flume say
 
 ### Requirement: A start that cannot stand is refused before the key is asked
 
-A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words hold a secret.
+A start SHALL be refused, with no key asked and nothing written, where its words are empty, where `--bolt` names no open bolt of the repository, or where Rollway's rules refuse its proposal or its yes. Before the key is told or asked anything, a start SHALL also check its two events, whole but for the signature, by the checks that the store makes at the commit, and SHALL be refused where one of them does not pass, as where its words are too long.
 
 #### Scenario: Each start that cannot stand
 
 - **WHEN** a person starts a unit with words of spaces alone, with a bolt that the repository does not have, and in a repository that a waiting proposal covers
 - **THEN** each is refused with words that say why, the last under `repository-waits` with `rollway proposals` as the command that helps, no key is asked, and the store holds what it held
 
-#### Scenario: Words that the store refuses
+### Requirement: A start's words that hold a secret are refused by their place
 
-- **WHEN** a person starts a unit whose words hold a secret
-- **THEN** it is refused with words that say so and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
+Words that hold what looks like a key or a password SHALL be refused by their place before the store is read, for a person and in a place's session alike.
+
+#### Scenario: Words that hold a secret
+
+- **WHEN** a person, and an agent in a place, start a unit whose words hold a secret
+- **THEN** each is refused with words that name `/words`, the line and the form and do not repeat it, the key is told nothing and signs nothing, and the store holds what it held
 
 ### Requirement: A start's words may name a path
 

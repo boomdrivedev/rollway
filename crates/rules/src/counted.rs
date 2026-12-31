@@ -30,7 +30,9 @@ use serde_json::Value;
 use weir_sign::{fingerprint, signing_key, PublicKey, Touch};
 
 use crate::act::Act;
+use crate::elaborations::is_the_intents_first;
 use crate::judge::judge_at;
+use crate::milestones::Target;
 use crate::plan::Standing;
 use crate::signed::{self, Log};
 use crate::verdict::{Refusal, Rule};
@@ -356,7 +358,8 @@ pub struct Checked {
 }
 
 /// Whether `act` counts only by a member's signature: an answer, a unit
-/// added to an open bolt, a removal of work, and an approval of a bolt. A
+/// added to an open bolt, a unit's waits set, a removal of work, an approval of a bolt, a
+/// change of the drive's milestones and a target in words ended. A
 /// change of a proposal and a move of a bolt can be an agent's, which carries
 /// no signature.
 pub fn takes_a_member(act: &Act) -> bool {
@@ -366,8 +369,11 @@ pub fn takes_a_member(act: &Act) -> bool {
             | Act::AnswerPart(_)
             | Act::AnswerElaboration(_)
             | Act::AddUnit(_)
+            | Act::SetWaits(_)
             | Act::Remove(_)
             | Act::Approve(_)
+            | Act::ChangeMilestones(_)
+            | Act::EndTarget(_)
     )
 }
 
@@ -486,6 +492,21 @@ fn signed_by(
             .into());
         }
     }
+    if let Act::EndTarget(end) = act {
+        let held = standing.milestone(&end.milestone);
+        let mut targets = held.iter().flat_map(|held| &held.targets);
+        let named = targets.find_map(|target| match target {
+            Target::Words { id, by, .. } if *id == end.target => Some(by),
+            _ => None,
+        });
+        if let Some(named) = named.filter(|named| **named != holder.member) {
+            return Err(format!(
+                "the target {} ends by the word of {named} alone, and {} signed it",
+                end.target, holder.member
+            )
+            .into());
+        }
+    }
     match unsure {
         Some(why) => Err(Uncounted::NotJudged { key: by, why }),
         None => Ok(()),
@@ -520,12 +541,13 @@ pub struct Judged {
 }
 
 /// Judges the act `act`, the event numbered `number` in the store's order,
-/// that was `checked` against `standing`: one that
+/// of `drive`, that was `checked` against `standing`: one that
 /// does not count, or that nothing can judge, is refused before any other
 /// rule, and leaves `standing` as it was.
 pub fn judge_checked(
     standing: &mut Standing,
     act: &Act,
+    drive: &str,
     number: u64,
     checked: Option<&Checked>,
 ) -> Result<(), Refusal> {
@@ -538,7 +560,10 @@ pub fn judge_checked(
             Rule::ActNotJudged,
             format!("the act cannot be judged, so it neither counts nor is passed over: {why}"),
         )),
-        Some(Ok(())) | None => judge_at(standing, act, number),
+        Some(Ok(())) | None => {
+            is_the_intents_first(act, drive)?;
+            judge_at(standing, act, number)
+        }
     }
 }
 
@@ -551,6 +576,7 @@ pub fn judge_checked(
 pub fn judge_shown(
     standing: &mut Standing,
     act: &Act,
+    drive: &str,
     number: u64,
     checked: Option<&Checked>,
 ) -> Result<Option<String>, Refusal> {
@@ -558,7 +584,7 @@ pub fn judge_shown(
         Some(Err(Uncounted::NotJudged { why, .. })) => {
             judge_at(standing, act, number).map(|()| Some(why.clone()))
         }
-        _ => judge_checked(standing, act, number, checked).map(|()| None),
+        _ => judge_checked(standing, act, drive, number, checked).map(|()| None),
     }
 }
 
@@ -584,6 +610,6 @@ pub fn judge_event(
         }
     };
     let checked = checked(standing, name, args, place, Keys::of_account(holders));
-    let taken = judge_checked(standing, &act, place.number, checked.as_ref());
+    let taken = judge_checked(standing, &act, &place.drive, place.number, checked.as_ref());
     Judged { checked, taken }
 }

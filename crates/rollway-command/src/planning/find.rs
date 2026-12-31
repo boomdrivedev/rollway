@@ -855,6 +855,8 @@ mod tests {
             claims: claims.iter().map(|&claim| claim.to_owned()).collect(),
             waits: Vec::new(),
             state,
+            waits_set: 0,
+            entered_event: 0,
         }
     }
 
@@ -890,6 +892,11 @@ mod tests {
                 claims: beside.claims,
                 waits: beside.waits,
             }],
+            no_work: Vec::new(),
+            milestones: Default::default(),
+            left_out: Vec::new(),
+            member_signed: false,
+            withdrawn: None,
             parts: Vec::new(),
             changes: Vec::new(),
             state: ProposalState::Waiting,

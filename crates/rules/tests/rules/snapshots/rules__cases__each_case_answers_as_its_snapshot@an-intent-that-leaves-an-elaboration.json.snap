@@ -1,0 +1,27 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-intent-that-leaves-an-elaboration.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "state": "waiting",
+        "last_event": 12
+      }
+    ]
+  }
+}

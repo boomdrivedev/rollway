@@ -1,0 +1,47 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "based_on": [],
+        "state": "approved",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111"
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ElaborationAnswered",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ElaborationAnswered",
+      "drive": "local",
+      "elaboration": "000000000000000000000000000000e1",
+      "elaboration_hash": "f74fb871af632dfc414293c53ad30bbb89e087330aa733adbfc3ffb9e06adf74",
+      "answer": "approved",
+      "starts": "5555555555555555555555555555555555555555555555555555555555555555",
+      "notes": "",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-29T09:00:00Z",
+      "host": null,
+      "signals": []
+    }
+  }
+}

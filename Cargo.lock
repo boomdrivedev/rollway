@@ -2556,6 +2556,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.2.17",
  "insta",
+ "js-sys",
  "livestore-schema",
  "proptest",
  "rollway-rules",
@@ -2567,6 +2568,7 @@ dependencies = [
  "wasm-bindgen",
  "weir-instance",
  "weir-sign",
+ "weir-words",
 ]
 
 [[package]]

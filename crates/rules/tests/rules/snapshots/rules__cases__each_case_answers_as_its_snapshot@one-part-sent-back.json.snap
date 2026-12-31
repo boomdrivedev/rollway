@@ -120,9 +120,10 @@ input_file: crates/rules/tests/cases/one-part-sent-back.json
             "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
             "answer": "sent-back",
             "changes": 0,
-            "part_hash": "e31478361e2f87ed40998ee7d2b1018df6ee92eb44aabd91deb09cd492ccbd78"
+            "part_hash": "7e06ca03d4a08770a9e28ada81d7f5aec9dc21334a512a4cfabc745f7da02fc0"
           }
-        ]
+        ],
+        "member_signed": true
       }
     ]
   }

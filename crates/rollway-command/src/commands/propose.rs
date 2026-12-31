@@ -9,6 +9,7 @@
 use std::path::Path;
 
 use rollway_rules::joining::LeftUnit;
+use rollway_rules::secret::first_in_json;
 use rollway_rules::signed::Maker;
 use rollway_rules::{Refusal, Standing};
 use serde_json::json;
@@ -36,6 +37,11 @@ pub async fn propose(host: &mut Host, place: Option<&str>, file: Option<&Path>) 
             Refused::InvalidInput(format!("the draft on standard input is not read: {error}"))
         })?,
     };
+    // Before the draft is read as one, since that refusal can repeat a value. A
+    // text that is no JSON is refused as such below, in words that repeat none.
+    if let Some(found) = first_in_json(&text) {
+        return Err(Refused::Secret(found));
+    }
     let read = host
         .store
         .reading(|reading| {
@@ -630,7 +636,7 @@ mod tests {
             assert_eq!(makers, [(None, true), by_place, by_place, by_place]);
             let second = unit_of(&standing, &waiting, "second").unwrap();
             let third = unit_of(&standing, &waiting, "third").unwrap();
-            assert_eq!(second.waits, std::slice::from_ref(&third.id));
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(&third.id)]);
             let set = proposal.parts.last().unwrap();
             assert_eq!(set.change, 4);
             let [adas, rest] = &set.parts[..] else {
@@ -672,7 +678,7 @@ mod tests {
             );
             let (standing, _) = host.store.read().await.unwrap();
             let second = unit_of(&standing, &waiting, "second").unwrap();
-            assert_eq!(second.waits, [id(0xc1)]);
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(id(0xc1))]);
             let mut proposals = standing.proposals.iter();
             let new = proposals.find(|each| each.proposal != waiting).unwrap();
             assert_eq!(new.repositories, [FLUME]);
@@ -682,6 +688,50 @@ mod tests {
             let joined = set(standing.proposal(&waiting).unwrap());
             assert_eq!((joined.change, joined.parts[0].units.len()), (1, 2));
         });
+    }
+
+    /// A draft with a secret in a unit's words, in a bolt's goal, in a reason, as
+    /// a unit's name, as a kind and as a field that no draft has: each is
+    /// refused by its place, with no part of the secret, and nothing is written.
+    #[test]
+    fn a_draft_that_holds_a_secret() {
+        kit::run(Setup::default(), |kit| async move {
+            let secret = support::with_a_secret();
+            let bolt = Some("a-new-bolt");
+            let units = [drafted(ROLLWAY, bolt, "one", &[])];
+            let clean: Value = serde_json::from_str(&of(bolt, &units)).unwrap();
+            for (at, field) in [
+                ("/units/0/words", "/units/0/words"),
+                ("/bolts/0/goal", "/bolts/0/goal"),
+                ("/units/0/name", "/units/0/name"),
+                ("/units/0/kind", "/units/0/kind"),
+            ] {
+                let mut draft = clean.clone();
+                *draft.pointer_mut(at).unwrap() = json!(format!("Do this.\n{secret}"));
+                refuses(&kit, &draft, (field, 2)).await;
+            }
+            let mut draft = clean.clone();
+            draft["reasons"] = json!([{"why": secret, "link": null}]);
+            refuses(&kit, &draft, ("/reasons/0/why", 1)).await;
+            let mut draft = clean;
+            draft["units"][0][&secret] = json!(1);
+            refuses(&kit, &draft, ("/units/0", 1)).await;
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
+        });
+    }
+
+    /// Proposes `draft`, which holds a secret in the field and on the line of
+    /// `place`.
+    async fn refuses(kit: &Kit, draft: &Value, place: (&str, usize)) {
+        let refused = proposed(kit, Some(PLACE), &draft.to_string()).await;
+        for as_json in [false, true] {
+            let said = crate::commands::printed(&refused, as_json);
+            support::repeats_no_secret(&format!("{}{}", said.stdout(), said.stderr));
+        }
+        let Err(Refused::Secret(found)) = refused else {
+            panic!("{place:?} is taken");
+        };
+        assert_eq!((found.field.as_str(), found.line), place);
     }
 
     /// Two units that would join, the second under the name of a queued unit
@@ -742,7 +792,7 @@ mod tests {
             let (standing, _) = host.store.read().await.unwrap();
             let second = unit_of(&standing, &waiting, "second").unwrap();
             assert_eq!(second.bolt.as_ref(), Some(&named));
-            assert_eq!(second.waits, std::slice::from_ref(&first.id));
+            assert_eq!(second.waits, [rollway_rules::Wait::merged(&first.id)]);
             let set = standing.proposal(&waiting).unwrap().parts.last().unwrap();
             assert_eq!((set.change, set.parts.len()), (2, 1));
             assert_eq!(

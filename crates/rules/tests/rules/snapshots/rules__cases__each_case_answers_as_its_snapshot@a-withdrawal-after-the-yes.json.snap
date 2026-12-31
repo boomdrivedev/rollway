@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-withdrawal-after-the-yes.json
+---
+{
+  "refused": {
+    "rule": "proposal-not-waiting",
+    "words": "proposal 000000000000000000000000000000a1 is approved, and waits no more",
+    "offer": []
+  }
+}

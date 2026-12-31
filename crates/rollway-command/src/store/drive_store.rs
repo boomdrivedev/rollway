@@ -116,15 +116,16 @@ const LOOKS_EVERY: Duration = Duration::from_millis(100);
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
 pub(crate) const MERGE: &str = v1::UnitMerged::NAME;
 
-/// The names of the unit runs that carry the number of the record of
-/// flume's store that each was read from, by their generated types, each of
-/// which raises the position in the store's tables once the rules took it as
-/// a run of a unit. A test holds them to the names that the rules read as an act and whose schema has `seq`
+/// The names of the runs of a unit or of an elaboration that carry the number
+/// of the record of flume's store that each was read from, by their generated
+/// types, each of which raises the position in the store's tables once the rules
+/// took it. A test holds them to the names that the rules read as an act and whose schema has `seq`
 /// (a-reader-names-each-event-by-its-stores-generated-definition).
-pub(crate) const RUNS: [&str; 3] = [
+pub(crate) const RUNS: [&str; 4] = [
     v1::UnitStarted::NAME,
     v1::UnitMerged::NAME,
     v1::WorkAttemptFinished::NAME,
+    v1::ElaborationStarted::NAME,
 ];
 
 /// The names of the ask for a bolt's merge and of its cancel, by their
@@ -1163,7 +1164,7 @@ impl<'a> Reading<'a> {
     }
 
     /// The position in flume's store of the drive that this store's runs
-    /// were read to, as the tables hold it: the greatest `seq` of the unit
+    /// were read to, as the tables hold it: the greatest `seq` of the
     /// runs that [`RUNS`] names and the rules took, or 0 where the store holds none
     /// (a-reader-keeps-its-own-position).
     pub fn position(&self) -> Result<i64, String> {

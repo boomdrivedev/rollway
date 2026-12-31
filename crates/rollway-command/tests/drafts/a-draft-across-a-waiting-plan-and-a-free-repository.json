@@ -33,7 +33,7 @@
             "words": "The words of the-second.",
             "points": 3,
             "claims": [],
-            "waits": ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+            "waits": [{ "type": "merged", "unit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" }]
           }
         ],
         "changes": [],

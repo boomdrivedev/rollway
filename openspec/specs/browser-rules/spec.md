@@ -7,16 +7,35 @@ Rollway's rules built for the browser: the WebAssembly module that the page and 
 
 ### Requirement: The rules build as a WebAssembly module that speaks JSON text
 
-Rollway's rules SHALL build from the same source for the machine and as a WebAssembly module for a JavaScript host. The module's `judge` SHALL take the plan and its proposals as they stand, and one act, each as JSON text, and SHALL give its verdict as JSON text, in the form that the machine's build gives.
+Rollway's rules SHALL build from the same source for the machine and as a WebAssembly module for a JavaScript host. The module's `judge` SHALL take the plan and its proposals as they stand, and one act, each as JSON text, and SHALL give its verdict as JSON text, in the form that the machine's build gives. Beside the plan that a removal leaves, the verdict SHALL name in `closed_bolts` each bolt that closed with it, by its id, repository and name, and SHALL leave the field out where none did.
+
+#### Scenario: The module names a bolt that a removal closed
+
+- **WHEN** a JavaScript host gives `judge` the removal of a bolt with which the one unit of another bolt goes
+- **THEN** the verdict's `closed_bolts` names the other bolt and not the removed one
 
 #### Scenario: The module judges an act
 
 - **WHEN** a JavaScript host loads the module and gives `judge` a plan with an open bolt and the JSON text of a move of that bolt to the head of its line
 - **THEN** `judge` gives JSON text whose verdict takes the move, with the bolt first in the line of the plan that it gives
 
+### Requirement: The module folds a store's events by their numbers
+
+The module's `judge_at` SHALL judge an act as `judge` does, given its number in the store's order, and the standing that it leaves SHALL keep that number where a later act is held to it: an elaboration's `last_event`, a unit's `waits_set` and a proposal's `must_read`. Whoever folds a store's events SHALL call it, and `judge` SHALL say so. A number that is no whole number from 1 to 9007199254740991 SHALL be thrown as an `Error` that says so.
+
+#### Scenario: An answer over a folded standing
+
+- **WHEN** a JavaScript host folds an elaboration's proposal with `judge_at` as event 7, and a member's answer is made over the standing that it leaves
+- **THEN** that standing gives the elaboration `last_event` 7, and `judge_at` takes the answer as event 8
+
+#### Scenario: A number that is none
+
+- **WHEN** `judge_at` is given 0, 1.5 or no number
+- **THEN** it throws an `Error` that names the numbers that it takes
+
 ### Requirement: An act is an event of Rollway's store as its log holds it
 
-The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge. A proposal's or a part's hash is one. The module's `judge` SHALL judge an event alike whatever its other arguments hold, such as its signature, notes, place, time and `seq`, so it says nothing of whether the act counts.
+The JSON text of an act SHALL be an event of version 1 of Rollway's store as its log holds it: the event's `name`, such as `v1.BoltApproved`, `v1.ProposalChanged` or `v1.BoltOwnerSet`, and its `args`. The rules SHALL read the arguments that they judge, a proposal's hash among them. The module's `judge` SHALL judge an event alike whatever the others hold, such as its notes and time. It SHALL check no signature, and SHALL read only of a bolt's move whether it has one.
 
 #### Scenario: A change with its signature and its time
 
@@ -57,6 +76,42 @@ The module SHALL give `made_act`, which makes an act's arguments and the text th
 - **WHEN** a JavaScript host makes an answer with `made_act`, and gives it to `check_act` with the same standing and log
 - **THEN** the check takes it, and gives the same signed text
 
+### Requirement: The module refuses to make an act that holds a secret
+
+The module's `made_act` SHALL refuse, before any other look at the act's own fields, a text of them that holds what looks like a key or a password, by weir's forms alone (`a-capability-is-built-once-in-the-context-responsible-for-it`). In a field that holds an identifier or a name of a repository, a long run of mixed characters SHALL be none.
+
+#### Scenario: Another refusal
+
+- **WHEN** `made_act` is given a standing that does not read
+- **THEN** the `Error` has no `secret`
+
+### Requirement: The module's refusal for a secret names its place
+
+The `Error` of that refusal SHALL say "This looks like a key or a password, so it isn't kept. Take it out and send again.", and it alone SHALL have `secret`: `field`, the JSON Pointer in the act's own fields, `line`, from 1, `from` and `to`, the letters of the field's text that hold it, as JavaScript's `slice` counts them, and `form`, the form's name. No part of the value SHALL stand in the `Error` (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: A secret in the notes of an answer
+
+- **WHEN** a JavaScript host gives `made_act` an answer whose notes hold, on their second line and behind letters of two UTF-16 units, a made-up token, a mixed run or a private key
+- **THEN** it throws an `Error` whose `secret` names `/notes`, line 2 and the form, `slice` of the notes by `from` and `to` is the secret, and no eight letters of the secret stand in the `Error`
+
+### Requirement: The module looks for a secret in what is about to be sent
+
+The module SHALL give `secret_in`, which takes any JSON text and gives the place of the first secret in it, in the form of `made_act`'s `secret`, or undefined. It SHALL pass over an event's `signature`. The page can ask it of words that no `made_act` takes, and the cloud of an event that it is asked to store and does not hold.
+
+#### Scenario: A signed event
+
+- **WHEN** a JavaScript host gives `secret_in` each event of the published example of a signed answer
+- **THEN** it gives undefined
+
+### Requirement: What a store holds already is never refused for a secret
+
+No reading and no judging of the rules SHALL look for a secret, so that an event of a store's log reads and counts as it did.
+
+#### Scenario: An old answer whose notes hold a secret
+
+- **WHEN** the module's `judge` is given a yes whose notes hold a made-up token
+- **THEN** it takes the yes, with the answers that it gives for other notes
+
 ### Requirement: The module gives what a yes starts
 
 The module SHALL give `starts`, which takes an elaboration as its card shows it and the accepts of intents that count. It SHALL give the text that is hashed, its digest, and each intent of the elaboration that no accept holds with that digest. A text with one of `questions` and `answers` and not the other, or with no intent, SHALL be refused.
@@ -65,6 +120,15 @@ The module SHALL give `starts`, which takes an elaboration as its card shows it 
 
 - **WHEN** a JavaScript host gives `starts` each example of `crates/rules/tests/starts/cases.json` with no accept
 - **THEN** it gives the example's text and digest, byte for byte, and each of the elaboration's intents as waited for
+
+### Requirement: The module gives an elaboration's ids
+
+The module SHALL give `first_elaboration`, the id of an intent's first elaboration on a drive, and `elaboration_launch`, the id of an elaboration's launch by the cause of its start. Both SHALL be the functions that the command line's rules hold.
+
+#### Scenario: The launch of a published start in a JavaScript host
+
+- **WHEN** a JavaScript host gives `elaboration_launch` the drive, the elaboration and the cause of the published example of `v1.ElaborationStarted`
+- **THEN** it gives the example's `launch`
 
 ### Requirement: The module judges a store's event with its signature
 
@@ -166,6 +230,24 @@ The module's `proposed` SHALL take a standing as JSON text and SHALL give JSON t
 
 - **WHEN** a JavaScript host gives the module's `proposed` and its `part_standings` a standing that holds no proposal
 - **THEN** each gives JSON text of an empty list
+
+### Requirement: The module gives what each proposal offers the milestones
+
+Each entry of `proposed` SHALL hold as `milestones` what the proposal offers the drive's milestones at its last change, and as `left_out` each of its places whose milestone was reached or dropped since, which its yes leaves out, or left out.
+
+#### Scenario: A place in a reached milestone
+
+- **WHEN** a JavaScript host gives `proposed` a standing whose waiting proposal offers places in an open milestone and in a reached one
+- **THEN** the entry holds both places in `milestones`, and the second alone in `left_out`
+
+### Requirement: The module says what is left of each milestone
+
+The module's `milestones` SHALL take a standing and a list of the ids of the targets that the caller found met, each as JSON text. It SHALL give the JSON text of a list of the milestones that are not dropped, in the drive's order, each with its `state`, how many targets are `left`, and each target with whether it is `met`. A target in words SHALL be met once it has ended, and each target of a reached milestone SHALL be.
+
+#### Scenario: A milestone with none left
+
+- **WHEN** a JavaScript host gives `milestones` an open milestone whose target in words has ended, and names its other target as met
+- **THEN** it gives the milestone as `open` with 0 `left`
 
 ### Requirement: The module says what each proposal changes of the plan
 
@@ -291,6 +373,15 @@ A part's intents SHALL be those that it names, else those of its units' claims. 
 
 - **WHEN** a proposal has a part for the intent of A and a part for the intent of B
 - **THEN** `owners` gives A and B each as the owner of their part, and no owner of the proposal
+
+### Requirement: The module keeps which event put work in the plan
+
+The standing that `judge_at` and `judge_event` leave SHALL hold the event's number as `entered_event` on each bolt and each unit that the act puts in the plan. By it `due` SHALL give the work of all repositories in the order of their yeses.
+
+#### Scenario: Two yeses folded
+
+- **WHEN** a JavaScript host folds the yes of a bolt of `acme/zephyr` as event 3 and that of a bolt of `acme/atlas` as event 4, and asks what is `due`
+- **THEN** the start of the bolt of `acme/zephyr` comes first
 
 ### Requirement: The module gives what is due of a plan
 

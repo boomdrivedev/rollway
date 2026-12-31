@@ -6,6 +6,11 @@ input_file: crates/rollway-command/tests/drafts/a-chore.json
 {
   "at": "2026-12-11T09:00:00Z",
   "bolts": [],
+  "milestones": {
+    "new": [],
+    "places": []
+  },
+  "no_work": [],
   "place": null,
   "point": 3,
   "proposal": "00000000000000000000000000000002",

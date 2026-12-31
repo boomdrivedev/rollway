@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/waits-set-that-name-one-thing-twice.json
+---
+{
+  "refused": {
+    "rule": "wait-twice",
+    "words": "unit 000000000000000000000000000000c2 (show-it) waits twice for unit 000000000000000000000000000000c1 alike",
+    "offer": []
+  }
+}

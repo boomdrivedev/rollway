@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/waits-set-on-a-unit-that-a-waiting-proposal-touches.json
+---
+{
+  "refused": {
+    "rule": "unit-in-proposal",
+    "words": "proposal 000000000000000000000000000000a1 touches unit 000000000000000000000000000000c2 (show-it) and waits for its answer: change what the unit waits for there",
+    "offer": []
+  }
+}

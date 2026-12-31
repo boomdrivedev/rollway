@@ -68,12 +68,17 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan stands in the order in which it was made
 
-`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give the repositories in the order in which the approved proposals name them, then by name.
+`rollway plan` SHALL give a bolt's units, and a repository's units with no bolt, in the order of their ids, which sort in the order in which Rollway made them. Its text SHALL keep that order among the units that need the same. It SHALL give first the repository whose open work was approved first, those of one yes in the order in which its proposal names them, and those with no open work last.
 
 #### Scenario: An approved draft in the plan
 
 - **WHEN** a draft that names `boomdrivedev/rollway` before `boomdrivedev/flume`, and the unit `zinc` before the unit `iron` of one bolt, is proposed and approved, and `rollway plan` is run
 - **THEN** the plan gives `boomdrivedev/rollway` first, and `zinc` before `iron`
+
+#### Scenario: The repository approved first
+
+- **WHEN** a unit of `boomdrivedev/rollway` was approved before one of `boomdrivedev/flume` that was drafted earlier, and `rollway plan` and `rollway status` are run
+- **THEN** the plan gives `boomdrivedev/rollway` first, and the status its queued unit first
 
 ### Requirement: The plan gives where a bolt's merge stands
 
@@ -318,7 +323,7 @@ With `--json`, a command that gives no answer SHALL print one JSON object on sta
 
 ### Requirement: The kind of an error says what went wrong
 
-The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, `invalid_input` where something that the command was given does not read or is not of its form, `not_found` where nothing has the name or the id that it was given, `ambiguous` where several have it or a choice between several is missing, `conflict` where a planning run's answers clash, and `failed` for any other error.
+The `kind` of an error SHALL be `refused` where Rollway's rules refuse the act, `invalid_input` where something that the command was given does not read, is not of its form or holds a secret, `not_found` where nothing has the name or the id that it was given, `ambiguous` where several have it or a choice between several is missing, `conflict` where a planning run's answers clash, and `failed` for any other error.
 
 #### Scenario: Something given that does not read
 
@@ -710,7 +715,7 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives first what waits for a person
 
-`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for.
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for, in the order in which they start.
 
 #### Scenario: A unit that came back
 
@@ -749,6 +754,24 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 - **WHEN** a pass recorded that a bolt's place was dropped, and `rollway status` is run while flume does not run
 - **THEN** it gives the bolt in one line, that its place was dropped, and both commands
 
+### Requirement: Words that hold a secret are refused by their place
+
+Each command that takes words to keep, the notes of an answer, the words of `rollway start` and those of `rollway retry`, SHALL refuse words that hold what looks like a key or a password, by the look of the rules' module, before anything else, with no key asked and nothing written.
+
+#### Scenario: A retry whose words hold a secret
+
+- **WHEN** an agent with a place runs `rollway retry` on a unit that came back, with `--words` that hold a made-up token
+- **THEN** it is refused naming `/words` and line 1, and the store holds the events that it held before
+
+### Requirement: The refusal for a secret names its place and no part of it
+
+The refusal of words or a draft that hold a secret SHALL say "This looks like a key or a password, so it isn't kept. Take it out and send again.", and in text the field, the line and the form too. With `--json` its error SHALL be of kind `invalid_input` and have `secret` as the module's `made_act` gives it. No part of the value SHALL stand in either (`no-tool-repeats-a-secret-or-a-private-name`).
+
+#### Scenario: Notes that hold a token
+
+- **WHEN** notes with a made-up token on their first line are refused, once in text and once with `--json`
+- **THEN** the text names `/notes`, line 1 and the form, and the JSON's `secret` holds `field`, `line`, `from`, `to` and `form`
+
 ### Requirement: rollway retry tries a unit again
 
 `rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
@@ -774,16 +797,25 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway drop takes work out of the plan
 
-`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and each bolt that the drop ends. The rules SHALL judge the drop before the key is asked. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
 
 #### Scenario: A drop with a unit that waits
 
 - **WHEN** a member drops a unit that came back, and a queued unit waits for it
 - **THEN** the words before the signature name the queued unit, and the store gains one `v1.WorkRemoved` that names it
 
+### Requirement: The answer of a drop names each bolt that closed with it
+
+The answer of `rollway drop --unit` and `rollway drop --bolt` SHALL name each bolt that closed with the work, since the drop left nothing of it. Its JSON SHALL hold them as `closed_bolts`, each with its id, repository and name.
+
+#### Scenario: A drop that leaves nothing of another bolt
+
+- **WHEN** a member drops a bolt, and the one unit of another bolt goes with it
+- **THEN** the words before the signature and the answer say `Your drop closes bolt <name> of <repository>: nothing of it is left.` of the other bolt
+
 ### Requirement: A dropped bolt's place is given up by its command
 
-Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the dropped bolt had started and the place that its launch made still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
+Where the merge of the bolt is asked for, the drop SHALL first take the ask back, as the spec `unit-runs` says. Where the dropped bolt, or one that closed with the drop, had started and the place that its launch made still stands, the answer of the drop SHALL give the `flume drop` that gives it up. On a drive with the cloud, `rollway drop --bolt` of a bolt that did not come back SHALL be refused, as the broker launches its bolts.
 
 #### Scenario: A bolt with a place
 

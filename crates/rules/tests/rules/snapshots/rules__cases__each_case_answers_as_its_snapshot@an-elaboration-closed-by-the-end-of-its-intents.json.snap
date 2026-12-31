@@ -1,0 +1,33 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-closed-by-the-end-of-its-intents.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [],
+        "kind": "ruling",
+        "state": "closed",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111",
+        "ended": {
+          "closed_by": {
+            "by": "intents",
+            "outcome": "done"
+          },
+          "boom_entry": 0
+        }
+      }
+    ]
+  }
+}

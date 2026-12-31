@@ -57,7 +57,12 @@ input_file: crates/rules/tests/readings/a-changed-proposal.json
               ],
               "waits": []
             }
-          ]
+          ],
+          "no_work": [],
+          "milestones": {
+            "new": [],
+            "places": []
+          }
         },
         "state": "waiting",
         "answer": null,

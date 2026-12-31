@@ -12,12 +12,13 @@
 // Each case of crates/rules/tests/due is read by its `due`, and each of
 // crates/rules/tests/briefs by its `unit_brief`, whose answer is Markdown,
 // and each of crates/rules/tests/since by its `since_made`.
+// Each case of crates/rules/tests/milestones is read by its `milestones`.
 // Beside the tables, `proposed` is held to the state that the module's
 // `judge` leaves a proposal in at each answer of the table of cases, and
 // to the repositories that the standing holds for a proposal.
 // held.mjs reads the snapshots and the module's custom sections.
 // The machine's build writes the snapshots (tests/rules/cases.rs,
-// readings.rs, amendments.rs, due.rs, brief.rs and since.rs).
+// readings.rs, amendments.rs, due.rs, brief.rs, since.rs and milestones.rs).
 // crates/rules/test-wasm.sh builds the module and names its folder in
 // ROLLWAY_RULES_WASM.
 
@@ -145,6 +146,19 @@ describe("the module says what is due as the machine's build does", () => {
   }
 });
 
+describe("the module says what is left of each milestone as the machine's build does", () => {
+  for (const file of table("milestones")) {
+    test(file, () => {
+      const { standing, met } = JSON.parse(readFileSync(join(tests, "milestones", file), "utf8"));
+      expectHeld(
+        () => rules.milestones(text(standing), text(met)),
+        snapshot(snapshots, `rules__milestones__milestones@${file}`),
+        refusal,
+      );
+    });
+  }
+});
+
 describe("the module gives a unit's brief as the machine's build does", () => {
   for (const file of table("briefs")) {
     test(file, () => {
@@ -255,6 +269,56 @@ test("the module takes an elaboration's event, and gives the elaboration waiting
   ]);
 });
 
+test("the module folds a store's events by their numbers, and takes an answer over what it leaves", () => {
+  const drive = "local";
+  const head = "0".repeat(64);
+  const fold = (standing, act, number) =>
+    JSON.parse(rules.judge_at(JSON.stringify(standing), JSON.stringify(act), number));
+  /** The signed act `name` of a member who read `standing`, left by event `number`. */
+  const made = (standing, name, own, number) => {
+    const maker = { drive, read_up_to: { number, head }, signers_last_act: null };
+    const texts = [JSON.stringify(own), JSON.stringify(maker)];
+    const { args } = JSON.parse(rules.made_act(JSON.stringify(standing), name, ...texts));
+    return { name: `v1.${name}`, args: { ...args, signature: "signed" } };
+  };
+  const { act: proposed } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const { standing: planned } = read("waits-set-on-a-unit-of-its-own-bolt-to-run.json");
+  const { elaboration } = proposed.args;
+  const unit = planned.plan.units[2].id;
+  const at = "2026-12-29T09:00:00Z";
+
+  const looked = fold(planned, proposed, 7).taken;
+  expect(looked.elaborations[0].last_event).toBe(7);
+  const own = { elaboration, answer: "dropped", starts: null, host: null, signals: [] };
+  const answer = made(looked, "ElaborationAnswered", { ...own, notes: "", at }, 7);
+  const answered = fold(looked, answer, 8).taken;
+  expect(answered.elaborations[0]).toMatchObject({ state: "dropped", last_event: 8 });
+
+  const asked = JSON.parse(rules.judge(JSON.stringify(planned), JSON.stringify(proposed))).taken;
+  expect(asked.elaborations[0]).not.toHaveProperty("last_event");
+  expect(fold(asked, answer, 8).refused.rule).toBe("elaboration-changed-since");
+
+  const waits = made(answered, "UnitWaitsSet", { unit, waits: [], at }, 8);
+  const set = fold(answered, waits, 9).taken;
+  expect(set.plan.units.find(({ id }) => id === unit).waits_set).toBe(9);
+});
+
+test("the module throws an Error for an event's number that is none", () => {
+  const { standing, act } = read("an-elaboration-proposed-beside-a-waiting-proposal.json");
+  const texts = [JSON.stringify(standing), JSON.stringify(act)];
+  const last = Number.MAX_SAFE_INTEGER;
+  for (const number of [0, -1, 1.5, last + 1, Number.NaN, Number.POSITIVE_INFINITY, undefined]) {
+    const error = thrown(() => rules.judge_at(...texts, number));
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toStartWith(
+      `the event's number is a whole number from 1 to ${last}, and `,
+    );
+  }
+  for (const number of [1, last]) {
+    expect(thrown(() => rules.judge_at(...texts, number))).toBeUndefined();
+  }
+});
+
 test("the module takes a yes of one of two parts, and gives the part's yes with the plan as it stood", () => {
   const { standing, act } = read("the-first-of-two-yeses.json");
   expect(act.name).toBe("v1.ProposalPartAnswered");
@@ -306,6 +370,85 @@ test("the module makes the published yes, gives the bytes that its member signs,
   expect(error.message).toContain('signed for the drive "local"');
 });
 
+describe("the module looks for a secret before a member's key signs", () => {
+  // Made up as the test runs, so that no file of the tree holds a secret's form.
+  const letters = (length) =>
+    Array.from({ length }, (_, at) =>
+      at % 3 === 0
+        ? String.fromCharCode(97 + (at % 26))
+        : at % 3 === 1
+          ? String.fromCharCode(65 + (at % 26))
+          : String(at % 10),
+    ).join("");
+  const line = (word) => `-----${word} PRIVATE ${"KEY"}-----`;
+  const secrets = {
+    "a token with a known opening": `ghp_${letters(36)}`,
+    "a long run of mixed characters": letters(40),
+    "a private key": `${line("BEGIN")}\nbm90IGEga2V5\n${line("END")}`,
+  };
+  const { steps } = JSON.parse(readFileSync(join(tests, "signed", "published.json"), "utf8"));
+  const { drive, read_up_to, signers_last_act, ...yes } = steps.at(-1).args;
+  const { proposal, owner, answer, changes, units, at } = yes;
+  const maker = JSON.stringify({ drive, read_up_to, signers_last_act });
+  const standing = JSON.stringify(
+    steps
+      .slice(0, -1)
+      .reduce(
+        (before, step) =>
+          JSON.parse(rules.judge(JSON.stringify(before), JSON.stringify(step))).taken,
+        { plan: { bolts: [], units: [], lines: {} }, proposals: [] },
+      ),
+  );
+  const make = (notes, given = standing) => {
+    const own = JSON.stringify({ proposal, owner, answer, changes, units, notes, at });
+    return rules.made_act(given, "ProposalPartAnswered", own, maker);
+  };
+
+  for (const [form, secret] of Object.entries(secrets)) {
+    test(form, () => {
+      const notes = `Für 🛒:\nuse ${secret} there`;
+      const error = thrown(() => make(notes));
+      expect(error).toBeInstanceOf(Error);
+      expect(error.message).toBe(
+        "This looks like a key or a password, so it isn't kept. Take it out and send again.",
+      );
+      const { field, line, from, to, form: named } = error.secret;
+      expect({ field, line, form: named }).toEqual({ field: "/notes", line: 2, form });
+      expect(notes.slice(from, to)).toBe(secret);
+      const said = `${error.message}${JSON.stringify(error.secret)}`;
+      for (let start = 0; start + 8 <= secret.length; start++) {
+        expect(said).not.toContain(secret.slice(start, start + 8));
+      }
+      expect(JSON.parse(rules.secret_in(JSON.stringify({ notes })))).toEqual(error.secret);
+    });
+  }
+
+  test("another refusal has no place, and words with no secret are made as before", () => {
+    const error = thrown(() => make("Yes.", "{}"));
+    expect(error).toBeInstanceOf(Error);
+    expect(error).not.toHaveProperty("secret");
+    expect(JSON.parse(make("Read /home/ada/plans first.")).args.notes).toBe(
+      "Read /home/ada/plans first.",
+    );
+  });
+
+  test("a signed event with no secret has none, for its signature is no secret", () => {
+    for (const step of steps) {
+      expect(rules.secret_in(JSON.stringify(step))).toBeUndefined();
+    }
+  });
+
+  test("an event of the log is judged as before, whatever its notes hold", () => {
+    const { act, standing: before } = read("the-first-of-two-yeses.json");
+    const judged = (notes) =>
+      JSON.parse(
+        rules.judge(text(before), JSON.stringify({ ...act, args: { ...act.args, notes } })),
+      );
+    const verdict = judged(secrets["a token with a known opening"]);
+    expect(verdict.taken.proposals[0].answers).toEqual(judged("Yes.").taken.proposals[0].answers);
+  });
+});
+
 test("the module gives what each yes starts, and the intents whose accept it waits for", () => {
   const table = JSON.parse(readFileSync(join(tests, "starts", "cases.json"), "utf8"));
   const startsOf = (started, accepts) =>
@@ -318,6 +461,17 @@ test("the module gives what each yes starts, and the intents whose accept it wai
   const accepted = { intent: first, starts: digest };
   expect(startsOf(started, [accepted]).waits_for).toEqual([second]);
   expect(startsOf(started, [accepted, { intent: second, starts: digest }]).waits_for).toEqual([]);
+});
+
+test("the module gives an intent's first elaboration, and one launch for one act", () => {
+  const drive = "7c9e6679-7425-40de-944b-e07fc1f90ae7";
+  const intent = "refunds-reach-the-buyer@51f7d3e8a2c6";
+  const first = "9c978ff430463f2084c97610d0463ce5";
+  expect(rules.first_elaboration(drive, intent)).toBe(first);
+  const launch = (cause) => rules.elaboration_launch(drive, first, JSON.stringify(cause));
+  expect(launch({ type: "intent", intent })).toBe("lch-e6ba5e5a62452ca753d075e043efb54d");
+  expect(launch({ type: "send", entry: 10555 })).toBe("lch-cf7779aa1b6e28f0a6ef0367ef0c7fdf");
+  expect(thrown(() => launch({ type: "send" })).message).toContain("the cause cannot be read");
 });
 
 test("the module reads a changed proposal, with its unit under its new name", () => {

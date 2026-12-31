@@ -52,8 +52,8 @@ use super::signing;
 use super::starts::Starts;
 use super::watch::{self, Follows, Written};
 use super::{
-    moment, next_command, one_waiting, time_of_day, waits_for_cloud, Answer, Host, Refused,
-    PROPOSALS,
+    moment, next_command, no_secret, one_waiting, time_of_day, waits_for_cloud, Answer, Host,
+    Refused, PROPOSALS,
 };
 use crate::events::{v1, Event};
 use crate::flume;
@@ -333,6 +333,7 @@ pub async fn answer(
     key: Option<&Path>,
     full: bool,
 ) -> Result<Written, Refused> {
+    no_secret("/notes", notes.unwrap_or_default())?;
     if answering == Answering::Approve {
         if let Some(idle) = Idle::read(host).await? {
             idle.tell(host);
@@ -793,16 +794,16 @@ mod tests {
         });
     }
 
-    /// Notes that the store refuses at the commit, and notes past their
-    /// length, are refused before the key is told anything or signs, for each
-    /// answer.
+    /// Notes that hold a secret, and notes past their length, are refused
+    /// before the key is told anything or signs, for each answer. The first are
+    /// refused by their place.
     #[test]
     fn notes_that_the_store_refuses() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, keys, path) = host_with_key(&kit);
             waiting(&host).await;
             let cases = [
-                (support::with_a_secret(), "secret"),
+                (support::with_a_secret(), "`/notes`, on line 1: a token"),
                 ("a ".repeat(4001), "/notes"),
             ];
             for given in [Answering::Approve, Answering::SendBack, Answering::Drop] {
@@ -812,6 +813,7 @@ mod tests {
                         answer(&mut host, given, None, None, Some(notes), key, false).await;
                     let said = flat(&crate::commands::printed(&refused, false).stderr);
                     assert!(said.contains(why) && !said.contains(notes), "{said}");
+                    support::repeats_no_secret(&said);
                     let asked = (keys.signatures(), &*keys.told());
                     assert_eq!(asked, (0, ""), "{given:?} {why}");
                 }
@@ -997,7 +999,7 @@ mod tests {
                 json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
             support::write(&host, "v1.UnitStarted", started).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
-            waits["waits"] = json!([first]);
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
@@ -1020,7 +1022,7 @@ mod tests {
                 json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
             support::write(&host, "v1.UnitStarted", started).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
-            waits["waits"] = json!([first]);
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
             let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
@@ -1047,7 +1049,7 @@ mod tests {
             });
             support::write(&host, "v1.WorkAttemptFinished", refused).await;
             let mut waits = support::no_bolt(&id(0xc2), "waits");
-            waits["waits"] = json!([first]);
+            waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
             let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
@@ -1469,11 +1471,12 @@ mod tests {
         assert_eq!(held.answers, []);
     }
 
-    /// A proposal whose second unit names the first twice among its waits:
-    /// each answer to it counts, as the tables give the waits that the log
-    /// gives, and so the same hash; and the plan keeps both.
+    /// A proposal whose second unit waits for the first to run on a channel and
+    /// on an installation, listed in another order than the hash's: each
+    /// answer to it counts, as the tables give the waits that the log gives,
+    /// and so the same hash; and the plan keeps both.
     #[test]
-    fn an_answer_to_a_unit_that_names_a_wait_twice() {
+    fn an_answer_to_a_unit_that_waits_for_where_work_runs() {
         for (answering, state) in [
             (Answering::Approve, ProposalState::Approved),
             (Answering::SendBack, ProposalState::Waiting),
@@ -1482,10 +1485,15 @@ mod tests {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, _, path) = host_with_key(&kit);
                 let (proposal, bolt, first) = (id(0xa1), id(0xb1), id(0xc1));
-                let units = [
-                    unit(&first, Some(&bolt), "first", &[]),
-                    unit(&id(0xc2), Some(&bolt), "second", &[&first, &first]),
-                ];
+                let runs = json!([
+                    {"type": "installation", "unit": first, "repository": "boomdrivedev/rollway",
+                     "component": "api", "installation": "production", "soak_seconds": null},
+                    {"type": "channel", "unit": first, "repository": "boomdrivedev/rollway",
+                     "component": "api", "channel": "stable"},
+                ]);
+                let mut second = unit(&id(0xc2), None, "second", &[]);
+                second["waits"] = runs.clone();
+                let units = [unit(&first, Some(&bolt), "first", &[]), second];
                 support::made(&host, &proposal, &[made_bolt(&bolt, "the-bolt")], &units).await;
                 let given = Some(&*proposal);
                 let notes = Some("As it is.");
@@ -1499,9 +1507,9 @@ mod tests {
                 assert_eq!(tables, log);
                 let held = tables.proposal(&proposal).unwrap();
                 assert_eq!(held.state, state);
-                assert_eq!(held.units[1].waits, [first.clone(), first.clone()]);
+                assert_eq!(json!(held.units[1].waits), runs);
                 if state == ProposalState::Approved {
-                    assert_eq!(tables.plan.units[1].waits, [first.clone(), first]);
+                    assert_eq!(json!(tables.plan.units[1].waits), runs);
                 }
             });
         }
@@ -1938,7 +1946,7 @@ mod tests {
                 }
                 support::a_member_changes(&host, &plan, change).await;
                 let expected = if is_closed {
-                    json!([{"bolt": id(0xb1), "name": "the-bolt"}])
+                    json!([{"bolt": id(0xb1), "repository": support::ROLLWAY, "name": "the-bolt"}])
                 } else {
                     json!([])
                 };

@@ -1,0 +1,6 @@
+---
+source: crates/rules/tests/rules/milestones.rs
+expression: given
+input_file: crates/rules/tests/milestones/a-drive-with-no-milestone.json
+---
+[]

@@ -17,6 +17,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use rollway_rules::secret::{self, Found};
 use rollway_rules::{Bolt, Change, NewWork, Refusal, Rule, Standing};
 use serde::Deserialize as _;
 use serde_json::{json, Value};
@@ -213,6 +214,11 @@ pub enum Refused {
     /// Something that the command was given does not read, or is not of its
     /// form, in words: the kind `invalid_input`.
     InvalidInput(String),
+    /// What the command was given to keep holds what looks like a key or a
+    /// password, at this place: the kind `invalid_input`, with the place as
+    /// `secret` and no part of the value
+    /// (no-tool-repeats-a-secret-or-a-private-name).
+    Secret(Found),
     /// Nothing has the name or the id that the command was given: the kind
     /// `not_found`, with the commands that show what there is.
     NotFound { words: String, next: Vec<String> },
@@ -233,6 +239,16 @@ pub enum Refused {
         json: Value,
         exit: u8,
     },
+}
+
+/// Refuses `words`, which somebody gave a command to keep as `field`, where
+/// they hold what looks like a key or a password. Each command that takes such
+/// words calls it before anything else, since a later answer can repeat them.
+pub(crate) fn no_secret(field: &str, words: &str) -> Result<(), Refused> {
+    match secret::first_in_words(field, words) {
+        Some(found) => Err(Refused::Secret(found)),
+        None => Ok(()),
+    }
 }
 
 impl From<Refusal> for Refused {
@@ -423,6 +439,7 @@ fn text(refused: &Refused) -> String {
         | Refused::NotFound { words, .. }
         | Refused::Ambiguous { words, .. }
         | Refused::Words(words) => format!("rollway: refused: {words}\n"),
+        Refused::Secret(found) => format!("rollway: refused: {}\n", found.words()),
         Refused::Clashes { words, .. } | Refused::Goes { words, .. } => words.clone(),
     }
 }
@@ -431,7 +448,8 @@ fn text(refused: &Refused) -> String {
 /// (every-tool-prints-an-error-in-one-json-form): its `kind`, its `message`
 /// and `next`, the commands that help, each naming the drive `named` where it
 /// is Rollway's. The rules' refusal has its `rule` and its `offer` beside
-/// them, and clashing answers have what the run committed.
+/// them, clashing answers have what the run committed, and a refusal for a
+/// secret has its place as `secret`, in the shape that the rules' module gives.
 fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
     let (kind, message, next) = match refused {
         Refused::Rules(refusal) => {
@@ -444,6 +462,7 @@ fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
             )
         }
         Refused::InvalidInput(words) => ("invalid_input", words.as_str(), Vec::new()),
+        Refused::Secret(_) => ("invalid_input", secret::WORDS, Vec::new()),
         Refused::NotFound { words, next } => ("not_found", words.as_str(), next.clone()),
         Refused::Ambiguous { words, next } => ("ambiguous", words.as_str(), next.clone()),
         Refused::Words(words) => ("failed", words.as_str(), Vec::new()),
@@ -467,6 +486,7 @@ fn error(refused: &Refused, named: Option<&DriveId>) -> Value {
             error["rule"] = json!(refusal.rule);
             error["offer"] = json!(refusal.offer);
         }
+        Refused::Secret(found) => error["secret"] = found.json(),
         Refused::Clashes { json, .. } => {
             for (member, value) in json.as_object().into_iter().flatten() {
                 error[member.as_str()] = value.clone();
@@ -572,7 +592,7 @@ const STATUS: &str = "rollway status";
 /// wildcard, so that a new rule says what helps before it builds.
 fn helping(rule: Rule) -> Option<&'static str> {
     match rule {
-        Rule::RepositoryWaits | Rule::UnitWaitsForPlanning => Some(WAITING),
+        Rule::RepositoryWaits | Rule::UnitInProposal | Rule::UnitWaitsForPlanning => Some(WAITING),
         Rule::ProposalExists
         | Rule::ProposalUnknown
         | Rule::ProposalNotWaiting
@@ -583,7 +603,10 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::AnswerUnitsDiffer
         | Rule::PartsDiffer
         | Rule::PartUnknown
-        | Rule::ProposalHasParts => Some(PROPOSALS),
+        | Rule::ProposalHasParts
+        | Rule::ProposalSignedByMember
+        | Rule::ClaimWithNoReason
+        | Rule::PlaceWithNoWork => Some(PROPOSALS),
         Rule::BoltExists
         | Rule::BoltNotOpen
         | Rule::BoltOfAnotherRepository
@@ -602,7 +625,11 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::NameTaken
         | Rule::WaitUnknown
         | Rule::WaitAcrossBolts
-        | Rule::WaitNotMerged => Some(PLAN),
+        | Rule::WaitTwice
+        | Rule::WaitWithinBolt
+        | Rule::WaitNotMerged
+        | Rule::WaitNotRunning
+        | Rule::WaitsSetSince => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
@@ -613,11 +640,27 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::LineAfterItself
         | Rule::PointsOffScale
         | Rule::WaitsCircle
-        | Rule::IntentWaits
         | Rule::ElaborationExists
         | Rule::ElaborationUnknown
         | Rule::ElaborationNotWaiting
+        | Rule::ElaborationNotOpened
+        | Rule::ElaborationClosed
+        | Rule::ElaborationNameTaken
+        | Rule::IntentCovered
+        | Rule::IntentNotCovered
+        | Rule::IntentLast
         | Rule::ElaborationChangedSince
+        | Rule::MilestoneExists
+        | Rule::MilestoneUnknown
+        | Rule::MilestoneReached
+        | Rule::MilestonesChangedSince
+        | Rule::MilestoneWithNoTarget
+        | Rule::TargetExists
+        | Rule::TargetUnknown
+        | Rule::TargetEnded
+        | Rule::TargetsDiffer
+        | Rule::TargetNotMet
+        | Rule::NoMilestoneOpen
         | Rule::ActNotCounted
         | Rule::ActNotJudged
         | Rule::Unreadable => None,
@@ -937,7 +980,8 @@ mod tests {
 
     /// Each kind of error but `conflict`, by what a command refuses, with
     /// its text, which names no command that helps, and its JSON, of which
-    /// the rules' refusal alone has a rule and an offer.
+    /// the rules' refusal alone has a rule and an offer, and that for a secret
+    /// alone its place.
     #[test]
     fn each_error_has_its_kind() {
         for (refused, stderr, error) in [
@@ -956,6 +1000,22 @@ mod tests {
                 Refused::InvalidInput("the draft is not JSON".into()),
                 "rollway: refused: the draft is not JSON\n",
                 json!({"kind": "invalid_input", "message": "the draft is not JSON", "next": []}),
+            ),
+            (
+                Refused::Secret(secret::first_in_words("/notes", &support::with_a_secret()).unwrap()),
+                "rollway: refused: This looks like a key or a password, so it isn't kept. Take it out and send\n again. It is in `/notes`, on line 1: a token with a known opening\n",
+                json!({
+                    "kind": "invalid_input",
+                    "message": "This looks like a key or a password, so it isn't kept. Take it out and send again.",
+                    "next": [],
+                    "secret": {
+                        "field": "/notes",
+                        "line": 1,
+                        "from": 14,
+                        "to": 54,
+                        "form": "a token with a known opening",
+                    },
+                }),
             ),
             (
                 Refused::NotFound {
@@ -1009,7 +1069,11 @@ mod tests {
             ),
             (
                 Some("rollway proposals"),
-                &["repository-waits", "unit-waits-for-planning"],
+                &[
+                    "repository-waits",
+                    "unit-waits-for-planning",
+                    "unit-in-proposal",
+                ],
             ),
             (
                 Some("rollway proposals --all"),
@@ -1025,6 +1089,9 @@ mod tests {
                     "parts-differ",
                     "part-unknown",
                     "proposal-has-parts",
+                    "proposal-signed-by-member",
+                    "claim-with-no-reason",
+                    "place-with-no-work",
                 ],
             ),
             (
@@ -1049,6 +1116,10 @@ mod tests {
                     "wait-unknown",
                     "wait-across-bolts",
                     "wait-not-merged",
+                    "wait-twice",
+                    "wait-within-bolt",
+                    "wait-not-running",
+                    "waits-set-since",
                 ],
             ),
             (
@@ -1058,14 +1129,30 @@ mod tests {
                     "line-after-itself",
                     "points-off-scale",
                     "waits-circle",
-                    "intent-waits",
                     "elaboration-exists",
                     "elaboration-unknown",
                     "elaboration-not-waiting",
+                    "elaboration-not-opened",
+                    "elaboration-closed",
+                    "elaboration-name-taken",
+                    "intent-covered",
+                    "intent-not-covered",
+                    "intent-last",
                     "elaboration-changed-since",
                     "act-not-counted",
                     "act-not-judged",
                     "unreadable",
+                    "milestone-exists",
+                    "milestone-unknown",
+                    "milestone-reached",
+                    "milestones-changed-since",
+                    "milestone-with-no-target",
+                    "target-exists",
+                    "target-unknown",
+                    "target-ended",
+                    "targets-differ",
+                    "target-not-met",
+                    "no-milestone-open",
                 ],
             ),
         ];

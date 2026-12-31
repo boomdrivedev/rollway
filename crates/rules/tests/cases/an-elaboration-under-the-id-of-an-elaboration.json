@@ -33,6 +33,7 @@
       "subject": "How a drive trusts an act",
       "intents": ["a-drive-trusts-its-acts@1a2b3c4d5e6f"],
       "kind": "research",
+      "based_on": [],
       "place": "0af7651916cd43dd8448eb211c80319c",
       "at": "2026-12-11T09:00:00Z"
     }

@@ -65,9 +65,19 @@
           "words": "Make keep the plan hold.",
           "points": 3,
           "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-          "waits": ["a0000000000000000000000000000001"]
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ]
         }
       ],
+      "no_work": [],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
       "at": "2026-12-11T09:00:00Z"
     }
   }

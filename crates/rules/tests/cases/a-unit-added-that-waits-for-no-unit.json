@@ -33,7 +33,12 @@
         "words": "Make judge each act hold.",
         "points": 3,
         "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
-        "waits": ["a0000000000000000000000000000007"]
+        "waits": [
+          {
+            "type": "merged",
+            "unit": "a0000000000000000000000000000007"
+          }
+        ]
       },
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
       "at": "2026-12-11T09:00:00Z",

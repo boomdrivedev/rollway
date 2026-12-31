@@ -1,0 +1,125 @@
+{
+  "events": [
+    {
+      "number": 4,
+      "name": "v1.ElaborationProposed",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "subject": "Which acts a member signs, and with which key",
+        "intents": ["members-sign-every-act@5e6f7a8b9c0d"],
+        "kind": "elaboration",
+        "based_on": [],
+        "place": "0af7651916cd43dd8448eb211c80319c",
+        "at": "2026-12-10T10:00:00Z"
+      }
+    },
+    {
+      "number": 5,
+      "name": "v1.ElaborationAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ElaborationAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "elaboration_hash": "73e48409c89eff4b193cd53546f85060db2fd6545527f8359198b5cbc950e107",
+        "answer": "approved",
+        "starts": "63a2fb824a06163f74296a01ac0bf377c4136b66612cfb066bf616e0bda56556",
+        "host": null,
+        "signals": ["palette/dlv-3f9c2a7e5b1d4c8a9e0f6b2d7a4c1e85#1"],
+        "notes": "",
+        "read_up_to": {
+          "number": 4,
+          "head": "6f37d5d28dc05a5226faf38b47b06872de23d97fe3015737a20e17164a407a47"
+        },
+        "signers_last_act": null,
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAEDDefclqmKTqhINitMhkycXKVHEB2Wnbwbw1xs7iN4rNYVei80+QjFSZHWFK/\nnaqLXOHMVyBlB+GrLvfbV46QUL\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-10T10:05:00Z"
+      }
+    },
+    {
+      "number": 12,
+      "name": "v1.ElaborationStarted",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "cause": {
+          "type": "yes",
+          "act": "fe0633bc9c9564fe5f526a9dc2ae1845c218366c76f0f831871b31fa2691ea38"
+        },
+        "launch": "lch-d042409958877c573c55b4790a7bee29",
+        "place": "6ead3efd7912a3fe41d808ae5b985226",
+        "at": "2026-12-10T10:06:00Z",
+        "seq": 12
+      }
+    },
+    {
+      "number": 28,
+      "name": "v1.ElaborationRenamed",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "subject": "Which acts a member signs, and what a page says of them",
+        "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "at": "2026-12-16T09:00:00Z"
+      }
+    },
+    {
+      "number": 29,
+      "name": "v1.IntentJoined",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "intent": "a-page-says-who-signed@2c4e6a8b0d1f",
+        "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "at": "2026-12-16T09:05:00Z"
+      }
+    },
+    {
+      "number": 30,
+      "name": "v1.ElaborationEnded",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "launch": "lch-d042409958877c573c55b4790a7bee29",
+        "closed_by": {
+          "by": "member",
+          "member": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+        },
+        "boom_entry": 9120,
+        "at": "2026-12-16T16:00:00Z"
+      }
+    },
+    {
+      "number": 31,
+      "name": "v1.ElaborationAnswered",
+      "args": {
+        "format": "rollway-act/1",
+        "act": "ElaborationAnswered",
+        "drive": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "elaboration_hash": "9d252e2b038c2bab8bcba5fbf07a7d089c1fb0f0d9db7ba92726bcca9f2d0cc8",
+        "answer": "approved",
+        "starts": "e8a4d4d903795d6f8d51366ed761a07353b3e24fe06c4029c3cfb6247449b894",
+        "host": "hst-0123456789abcdef0123456789abcdef",
+        "signals": [
+          "palette/dlv-5c7e9a1b3d5f7092b4d6e8fa1c3e5072#1",
+          "palette/dlv-5c7e9a1b3d5f7092b4d6e8fa1c3e5072#2"
+        ],
+        "notes": "Go on with what a page shows.",
+        "read_up_to": {
+          "number": 30,
+          "head": "eabd7d0db6e908bd237d76a63fd8c010ae7be6936ce39129d72cfcdcc6fdf363"
+        },
+        "signers_last_act": "98135b6176ee87cf7ccadebf9384509891c1381e82863ea0f8c2acd01c94a710",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAgAdCQkPbmuGit9iNQ+OSKaBKyfH\nTgRh2/VJOo6EVEo0oAAAAHcm9sbHdheQAAAAAAAAAGc2hhNTEyAAAAUwAAAAtzc2gtZWQy\nNTUxOQAAAECzPVGm9N0LYZiXlVnlQxppiLxaHAUyn040/tpy6H5qx6zIY+3pS2gmQ+IZ+T\nCLgOTIfsnhSk/bE+J9FlBF3qIL\n-----END SSH SIGNATURE-----\n",
+        "at": "2026-12-17T09:00:00Z"
+      }
+    },
+    {
+      "number": 40,
+      "name": "v1.ElaborationSignalsRead",
+      "args": {
+        "elaboration": "4e6a8c0b2d4f6a8c1e3b5d7f9a0c2e4b",
+        "signals": ["palette/dlv-3f9c2a7e5b1d4c8a9e0f6b2d7a4c1e85#1"],
+        "by": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+        "at": "2026-12-18T09:00:00Z"
+      }
+    }
+  ]
+}

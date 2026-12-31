@@ -1,0 +1,36 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/an-elaboration-closed-by-a-member.json
+---
+{
+  "taken": {
+    "plan": {
+      "bolts": [],
+      "units": [],
+      "lines": {}
+    },
+    "proposals": [],
+    "elaborations": [
+      {
+        "elaboration": "000000000000000000000000000000e1",
+        "subject": "Who checks a refund",
+        "intents": [
+          "refunds-reach-the-buyer@51f7d3e8a2c6",
+          "checkout-in-under-a-minute@7c41d0e2a9b3"
+        ],
+        "kind": "ruling",
+        "state": "closed",
+        "last_event": 12,
+        "launch": "lch-11111111111111111111111111111111",
+        "ended": {
+          "closed_by": {
+            "by": "member",
+            "member": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40"
+          },
+          "boom_entry": 10554
+        }
+      }
+    ]
+  }
+}

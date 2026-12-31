@@ -39,7 +39,12 @@
           "words": "Do second.",
           "points": 3,
           "claims": ["a-greeting-has-a-default@77c1d4e09b2a"],
-          "waits": ["a0000000000000000000000000000001"],
+          "waits": [
+            {
+              "type": "merged",
+              "unit": "a0000000000000000000000000000001"
+            }
+          ],
           "state": "merged"
         },
         {

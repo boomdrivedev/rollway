@@ -5,7 +5,7 @@
     "`intents` stands in the order of the elaboration's own event, also where it holds one. Nobody sorts it, and another order is another digest.",
     "A card whose questions the member left empty has `questions`, and `answers` as an empty object. Both are left out only where the card had none.",
     "`note` is what the member wrote to the agent with their yes, as they wrote it. It is left out only where they wrote nothing.",
-    "`elaborations`: `read` is the object that `elaboration_hash` hashes, with no other key, and `text` and `digest` are made of it the same way. Its `kind` has no version, as the elaboration's own event names it."
+    "`elaborations`: `read` is the object that `elaboration_hash` hashes, with no other key, and `text` and `digest` are made of it the same way. Its `kind` has no version, as the elaboration's own event names it. `based_on` stands in that event's order, and `last_event` is the number of the newest event about the elaboration in the store."
   ],
   "starts": [
     {
@@ -67,8 +67,9 @@
   ],
   "elaborations": [
     {
-      "case": "two intents, in the order of the event",
+      "case": "two intents, in the order of the event, based on another elaboration",
       "read": {
+        "based_on": ["9d1f3b5c7e902a4c6e8b0d2f4a6c8e1b"],
         "elaboration": "0c5e7a1b2d3f4a5b6c7d8e9f00112233",
         "format": "rollway-elaboration/1",
         "intents": [
@@ -76,10 +77,11 @@
           "checkout-in-under-a-minute@7c41d0e2a9b3"
         ],
         "kind": "ruling",
+        "last_event": 112,
         "subject": "Who checks a refund"
       },
-      "text": "{\"elaboration\":\"0c5e7a1b2d3f4a5b6c7d8e9f00112233\",\"format\":\"rollway-elaboration/1\",\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\",\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"ruling\",\"subject\":\"Who checks a refund\"}",
-      "digest": "6f66cf9297a65b1b0a5a4f30fe71794b40e629956b7429b6b80664e4ab08bc55"
+      "text": "{\"based_on\":[\"9d1f3b5c7e902a4c6e8b0d2f4a6c8e1b\"],\"elaboration\":\"0c5e7a1b2d3f4a5b6c7d8e9f00112233\",\"format\":\"rollway-elaboration/1\",\"intents\":[\"refunds-reach-the-buyer@51f7d3e8a2c6\",\"checkout-in-under-a-minute@7c41d0e2a9b3\"],\"kind\":\"ruling\",\"last_event\":112,\"subject\":\"Who checks a refund\"}",
+      "digest": "961bf8b2c1077f1828364d486b8816e673e6c836db4b2592f6604f29a726e413"
     }
   ]
 }

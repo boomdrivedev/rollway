@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/the-last-intent-taken-off-an-elaboration.json
+---
+{
+  "refused": {
+    "rule": "intent-last",
+    "words": "elaboration 000000000000000000000000000000e1 of refunds-reach-the-buyer@51f7d3e8a2c6 covers no other intent: close it, or add one first",
+    "offer": []
+  }
+}
