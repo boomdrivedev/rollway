@@ -479,10 +479,17 @@ many units are `with_turn` and `started`, how many bolts are to merge
 (`merges`), `next`, and `resident`. Where `resident` is null and `next` names
 the command, run it in the background, or tell the member.
 
-`rollway host` is the computer's resident, which the computer's service starts:
-it starts the run of each drive with no cloud that has work due, at once at an
-answer or at the end of a unit, and within a minute otherwise. It holds each
-drive's store, and your commands read and write through it by themselves: there is
+`rollway host` is the computer's resident. The computer's service starts it, as
+`rollway host --managed`, and where no service does, commands start it by
+themselves. A command of a newer version also replaces an older one by itself. Start
+none yourself, and end none. Where a line on standard error says to update the
+service, or to look at it, or that the service starts `rollway host` and none answers
+now, tell the member, and start none yourself, though the line gives the command.
+`No rollway host runs` on a read asks nothing of you: the next command that changes
+something starts one. The resident starts the run of each
+drive with no cloud that has work due, at once at an answer or at the end of a unit,
+and within a minute otherwise. It holds each drive's store, and your commands read
+and write through it by themselves: there is
 nothing to name or to start. The refusal `another process holds rollway_<drive>`
 means that a process other than a resident that answers kept the store for the
 whole wait, such as another command. The command then wrote nothing, so run it

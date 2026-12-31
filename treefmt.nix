@@ -47,6 +47,7 @@ in
     "crates/rollway-command/tests/rollway/snapshots/*.snap"
     "crates/rollway-command/src/snapshots/*.snap"
     "crates/rollway-command/src/commands/snapshots/*.snap"
+    "crates/rollway-command/src/resident/snapshots/*.snap"
     "crates/rollway-command/src/store/snapshots/*.snap"
     "crates/rollway-command/src/commands/plan/glance/snapshots/*.snap"
     # bun's snapshots of the answers of the scripts that build and pack the

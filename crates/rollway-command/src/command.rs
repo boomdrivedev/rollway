@@ -36,12 +36,16 @@ use crate::ledger::Ledger;
 use crate::new_work::{self, AskNewWork};
 use crate::programs::Programs;
 use crate::resident;
+use crate::resident::start::OfProcess;
 use crate::sign::SshKeygen;
+use crate::store::drive_store::Tells;
+use crate::store::reach::{Reaching, Way};
 use crate::store::{open, DriveStore};
 use crate::timber::OnHost;
 use clap::{
     ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
 };
+use rollway_rules::reach::Part;
 use rollway_rules::Policy;
 use time::UtcOffset;
 use weir_resident::store::DriveId;
@@ -223,8 +227,19 @@ enum Command {
     /// Keep running, and go on with the approved work of each drive of this
     /// computer that no cloud leads: once a minute it starts the run of each
     /// drive that has something due and no run. The computer's service starts
-    /// it at your sign-in, and a signal ends it
-    Host,
+    /// it at your sign-in, and where no service does, the first command that
+    /// changes something, whose resident ends again once it is idle. A newer
+    /// command has an older one end, and a signal ends each
+    Host {
+        /// For a service that starts `rollway host` again each time it ends: this one
+        /// then takes the place of one that a command started, does not end for having
+        /// nothing to do, and no command starts another beside it
+        #[arg(long)]
+        managed: bool,
+        /// The resident that a command starts by itself, in a session of its own
+        #[arg(long, hide = true, conflicts_with = "managed")]
+        apart: bool,
+    },
     /// Give timber the head of the drive's store: a write starts it, in the
     /// background
     #[command(name = background::GIVE_HEAD, hide = true)]
@@ -380,24 +395,90 @@ struct Dropping {
 }
 
 /// Runs the command line of this process's arguments for the program whose
-/// build is `build`, prints its answer, and gives the code to exit with.
-pub fn main(build: Build) -> ExitCode {
-    started(build, None)
+/// build is `build`, prints its answer, and gives the code to exit with. Its commands
+/// start the resident, and have an older one end, where it `keeps_a_resident`.
+pub fn main(build: Build, keeps_a_resident: bool) -> ExitCode {
+    started(Program {
+        build,
+        ledger: None,
+        keeps_a_resident,
+    })
 }
 
 /// [`main`], whose stores count each member's act by `ledger` and not by
 /// the drive's own: a test's program, which has no drive with a ledger.
-pub fn main_by_ledger(build: Build, ledger: Arc<dyn Ledger>) -> ExitCode {
-    started(build, Some(ledger))
+pub fn main_by_ledger(build: Build, keeps_a_resident: bool, ledger: Arc<dyn Ledger>) -> ExitCode {
+    started(Program {
+        build,
+        ledger: Some(ledger),
+        keeps_a_resident,
+    })
 }
 
-fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
+/// What the program hands its command line.
+#[derive(Clone)]
+struct Program {
+    build: Build,
+    /// The ledger of its stores, or none for each drive's own.
+    ledger: Option<Arc<dyn Ledger>>,
+    /// Whether its commands start the resident and have an older one end.
+    keeps_a_resident: bool,
+}
+
+impl Program {
+    /// `store`, whose first opening goes the way of a command of `part` to the resident,
+    /// which tells the person by `tells`.
+    fn reaching(&self, store: DriveStore, part: Part, tells: Option<Tells>) -> DriveStore {
+        if !self.keeps_a_resident {
+            return store;
+        }
+        let (Ok(program), Some(state)) = (std::env::current_exe(), store.state()) else {
+            return store;
+        };
+        let state = state.to_path_buf();
+        let version = version::installed(&program);
+        let way = Way::of(Reaching {
+            state: state.clone(),
+            version: version.map_or_else(String::new, |version| version.to_string()),
+            part,
+            starts: Arc::new(OfProcess { program, state }),
+            clock: Arc::new(commands::now),
+            tells,
+        });
+        store.by_way(way)
+    }
+}
+
+/// What `command` can do with a drive's plan.
+fn part_of(command: &Command) -> Part {
+    match command {
+        Command::Run {
+            for_yes: Some(_), ..
+        }
+        | Command::Run { for_host: true, .. }
+        | Command::GiveHead
+        | Command::Host { .. } => Part::Own,
+        Command::Planning(step) => part_of_step(step),
+        command if only_reads(command) => Part::Reads,
+        _ => Part::Changes,
+    }
+}
+
+/// The same of the step `step` of a planning run.
+fn part_of_step(step: &Step) -> Part {
+    match step {
+        Step::Walk { .. } | Step::Find { .. } => Part::Reads,
+        Step::Change { .. } | Step::Propose { .. } => Part::Changes,
+    }
+}
+
+fn started(program: Program) -> ExitCode {
     // The system gives it only while the process has one thread.
     let offset = UtcOffset::current_local_offset().ok();
     let installed = std::env::current_exe()
         .ok()
         .and_then(|executable| version::installed(&executable));
-    let cli = arguments(version::line(build, installed.as_ref()));
+    let cli = arguments(version::line(program.build, installed.as_ref()));
     let follows = matches!(
         cli.command,
         Command::Run { follow: true, .. } | Command::Start { .. }
@@ -410,14 +491,13 @@ fn started(build: Build, ledger: Option<Arc<dyn Ledger>>) -> ExitCode {
             ..
         } | Command::GiveHead
     );
-    if is_background {
+    if is_background || matches!(cli.command, Command::Host { apart: true, .. }) {
         background::leaves_the_terminal();
     }
     let is_for_host = matches!(cli.command, Command::Run { for_host: true, .. });
     let terminal = terminal();
     let (named, outcome) = run(
-        build,
-        ledger,
+        &program,
         offset,
         &terminal,
         cli.drive.as_deref(),
@@ -464,8 +544,7 @@ fn arguments(line: String) -> Cli {
 /// beside the outcome where the command named it. A planning run's step takes
 /// its drive from its brief alone, and the resident takes none, as it keeps each.
 fn run(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    program: &Program,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     drive: Option<&str>,
@@ -473,14 +552,17 @@ fn run(
     command: Command,
 ) -> (Option<DriveId>, Outcome) {
     let command = match command {
-        Command::Planning(step) => return (None, planning(build, step)),
-        Command::Host => return (None, resident(build, ledger, drive)),
+        Command::Planning(step) => return (None, planning(program, step)),
+        Command::Host { managed, .. } => {
+            let ledger = program.ledger.clone();
+            return (None, resident(program.build, ledger, drive, managed));
+        }
         command => command,
     };
     match taken(drive) {
         Ok(taken) => {
             let named = taken.named().cloned();
-            let outcome = run_on(build, ledger, offset, terminal, taken, json, command);
+            let outcome = run_on(program, offset, terminal, taken, json, command);
             (named, outcome)
         }
         Err(refused) => (None, Err(refused)),
@@ -517,14 +599,14 @@ fn programs() -> Programs {
 /// Runs `command`, which is no step of a planning run, on the store of the
 /// drive that it took, `taken`.
 fn run_on(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    program: &Program,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     taken: Taken,
     json: bool,
     command: Command,
 ) -> Outcome {
+    let part = part_of(&command);
     let command = match command {
         Command::Ask {
             repository,
@@ -545,7 +627,7 @@ fn run_on(
             };
             let runtime = runtime()?;
             let drive = taken.drive.clone();
-            let mut host = host(build, ledger, offset, terminal, taken, json)?;
+            let mut host = host(program, part, offset, terminal, taken, json)?;
             let new_work = host.asks_new_work();
             let refused = |repository: &str| {
                 let amended = amendments::asked_in(&host.store, &*host.run, repository);
@@ -563,11 +645,11 @@ fn run_on(
                 commands::as_read(&host.store, outcome)
             });
         }
-        Command::GiveHead => return give_head(build, taken),
+        Command::GiveHead => return give_head(program.build, taken),
         command => command,
     };
     let runtime = runtime()?;
-    let mut host = host(build, ledger, offset, terminal, taken, json)?;
+    let mut host = host(program, part, offset, terminal, taken, json)?;
     let outcome = runtime.block_on(dispatch(&mut host, terminal, json, command));
     // A look for the cloud's address can go on in a thread of its own long
     // after the store is shut, and the answer waits for none.
@@ -735,12 +817,10 @@ fn tell_wait(words: &str) {
 }
 
 /// What a command reads of this host, with the store of the drive that it took,
-/// `taken`, by `ledger`
-/// where one is given. With
-/// `json` it warns a person of nothing.
+/// `taken`, for a command of `part`. With `json` it warns a person of nothing.
 fn host(
-    build: Build,
-    ledger: Option<Arc<dyn Ledger>>,
+    of: &Program,
+    part: Part,
     offset: Option<UtcOffset>,
     terminal: &Terminal,
     taken: Taken,
@@ -756,15 +836,16 @@ fn host(
         plain_look()
     };
     let program = std::env::current_exe();
-    let store = DriveStore::of_host(taken, build.of_store());
-    let store = match ledger {
+    let store = DriveStore::of_host(taken, of.build.of_store());
+    let told: Option<Tells> = (!json).then(|| Arc::new(tell_wait) as Tells);
+    let store = of.reaching(store, part, told.clone());
+    let store = match of.ledger.clone() {
         Some(ledger) => store.by_ledger(ledger),
         None => store,
     };
-    let store = if json {
-        store
-    } else {
-        store.telling(Arc::new(tell_wait))
+    let store = match told {
+        Some(tells) => store.telling(tells),
+        None => store,
     };
     let store = giving(store);
     let folder = store.run();
@@ -823,14 +904,19 @@ fn ask(
 /// Runs a planning run's `step` in the current folder, the place's tree,
 /// on the store of the drive that its brief names, with the place's id that
 /// flume gives the run.
-fn planning(build: Build, step: Step) -> Outcome {
+fn planning(program: &Program, step: Step) -> Outcome {
+    let part = part_of_step(&step);
+    // The run's stores live in its host, and so does what they are made by.
+    let program = program.clone();
     let folder = std::env::current_dir()
         .map_err(|error| Refused::Words(format!("no current folder for the run: {error}")))?;
     let mut planning = Planning {
         folder,
         stores: Box::new(move |drive| {
             let taken = drive::of_brief(&host_folder()?, &drive)?;
-            Ok(giving(DriveStore::of_host(taken, build.of_store())).from_source())
+            let store = DriveStore::of_host(taken, program.build.of_store());
+            let store = program.reaching(store, part, Some(Arc::new(tell_wait)));
+            Ok(giving(store).from_source())
         }),
         clock: Box::new(commands::now),
         ids: Box::new(commands::new_id),
@@ -849,8 +935,14 @@ fn planning(build: Build, step: Step) -> Outcome {
 }
 
 /// Runs the resident `rollway host` until a signal ends it. It takes no drive, so
-/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read.
-fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) -> Outcome {
+/// `drive`, what `--drive` gives, is refused, and `ROLLWAY_DRIVE` is not read. A service
+/// keeps one that is `managed`.
+fn resident(
+    build: Build,
+    ledger: Option<Arc<dyn Ledger>>,
+    drive: Option<&str>,
+    managed: bool,
+) -> Outcome {
     if drive.is_some() {
         return Err(Refused::InvalidInput(
             "`rollway host` keeps each drive of this computer, so it takes no --drive".to_owned(),
@@ -879,6 +971,7 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
             }
         }),
         version: version::installed(&program).map(|version| version.to_string()),
+        managed,
         build,
         program,
         flume: Arc::new(|| {
@@ -1089,7 +1182,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         Command::Planning(_) => Err(Refused::Words(
             "a planning run's step takes its drive from its brief".to_owned(),
         )),
-        Command::Host => Err(Refused::Words(
+        Command::Host { .. } => Err(Refused::Words(
             "the resident keeps each drive, and takes none".to_owned(),
         )),
     }
@@ -1128,6 +1221,111 @@ mod tests {
     /// it.
     fn started(unit: &str, seq: i64) -> Value {
         json!({"unit": unit, "place": PLACE, "branch": "main", "at": AT, "seq": seq})
+    }
+
+    /// The part of each command, whose lists name each of `Command` and of `Step`: one
+    /// that is added fails to build until it is here.
+    #[test]
+    fn each_command_has_its_part() {
+        use Part::{Changes, Own, Reads};
+        fn of(command: &Command) -> Part {
+            match command {
+                Command::Proposals { .. }
+                | Command::Show { .. }
+                | Command::Plan { .. }
+                | Command::Status => Reads,
+                Command::Propose { .. }
+                | Command::Ask { .. }
+                | Command::Start { .. }
+                | Command::Approve(_)
+                | Command::SendBack(_)
+                | Command::Drop(_)
+                | Command::Retry { .. }
+                | Command::Bolt(OnBolt::Policy { .. }) => Changes,
+                Command::Run {
+                    for_yes, for_host, ..
+                } => match for_yes.is_some() || *for_host {
+                    true => Own,
+                    false => Changes,
+                },
+                Command::Host { .. } | Command::GiveHead => Own,
+                Command::Planning(step) => match step {
+                    Step::Walk { .. } | Step::Find { .. } => Reads,
+                    Step::Change { .. } | Step::Propose { .. } => Changes,
+                },
+            }
+        }
+        for (line, part) in [
+            ("proposals", Reads),
+            ("show a", Reads),
+            ("plan", Reads),
+            ("status", Reads),
+            ("propose", Changes),
+            ("ask weir a-claim", Changes),
+            ("start fix weir words", Changes),
+            ("approve", Changes),
+            ("approve --bolt a", Changes),
+            ("send-back", Changes),
+            ("drop", Changes),
+            ("retry a", Changes),
+            ("bolt policy a manual", Changes),
+            ("run", Changes),
+            ("run --follow", Changes),
+            ("run --follow --for-yes 1", Own),
+            ("run --follow --for-host", Own),
+            ("host", Own),
+            ("host --managed", Own),
+            (background::GIVE_HEAD, Own),
+            ("planning walk brief", Reads),
+            ("planning find brief", Reads),
+            ("planning change brief", Changes),
+            ("planning propose brief", Changes),
+        ] {
+            let words = std::iter::once("rollway").chain(line.split(' '));
+            let cli = Cli::try_parse_from(words).unwrap_or_else(|error| panic!("{line}: {error}"));
+            assert_eq!(part_of(&cli.command), part, "{line}");
+            assert_eq!(of(&cli.command), part, "{line}");
+        }
+    }
+
+    /// `--managed` goes with `host` and with no other command.
+    #[test]
+    fn host_alone_is_managed() {
+        let parses = |arguments: &[&str]| {
+            let arguments = std::iter::once(&"rollway").chain(arguments);
+            Cli::try_parse_from(arguments).ok().map(|cli| cli.command)
+        };
+        let managed = |arguments: &[&str]| match parses(arguments) {
+            Some(Command::Host { managed, .. }) => Some(managed),
+            _ => None,
+        };
+        assert_eq!(managed(&["host", "--managed"]), Some(true));
+        assert_eq!(managed(&["host"]), Some(false));
+        assert!(parses(&["--managed", "host"]).is_none());
+        for command in ["plan", "status", "proposals", "show", "approve", "run"] {
+            assert!(parses(&[command]).is_some(), "{command}");
+            assert!(parses(&[command, "--managed"]).is_none(), "{command}");
+        }
+    }
+
+    /// What `rollway host --help` says of the service names no product.
+    #[test]
+    fn host_names_no_product_in_its_help() {
+        let mut cli = Cli::command();
+        let host = cli.find_subcommand_mut("host").unwrap();
+        let help = host.render_long_help().to_string();
+        assert!(help.contains("--managed"), "{help}");
+        for product in [
+            "launchd",
+            "launchctl",
+            "systemd",
+            "nix",
+            "brew",
+            "macos",
+            "linux",
+        ] {
+            assert!(!help.to_lowercase().contains(product), "{product}: {help}");
+        }
     }
 
     /// `rollway show <unit>`, or `rollway plan` where none is given, on the
@@ -1531,7 +1729,22 @@ mod tests {
         };
         let terminal = terminal();
         let drive = Some("local");
-        let (named, outcome) = run(build, None, None, &terminal, drive, false, Command::Host);
+        let program = Program {
+            build,
+            ledger: None,
+            keeps_a_resident: true,
+        };
+        let (named, outcome) = run(
+            &program,
+            None,
+            &terminal,
+            drive,
+            false,
+            Command::Host {
+                managed: false,
+                apart: false,
+            },
+        );
         assert!(named.is_none());
         let Err(Refused::InvalidInput(words)) = outcome else {
             panic!("{outcome:?}");

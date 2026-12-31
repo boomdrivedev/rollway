@@ -303,6 +303,16 @@ impl Lead {
         Some(read.map_err(|panicked| panicked.to_string()).flatten())
     }
 
+    /// How many events of the store wait for the cloud: 0 where the drive has no store
+    /// here, and none where the resident does not hold the one that is here.
+    pub async fn waiting(&self) -> Option<usize> {
+        if let Some(store) = self.store().await {
+            return Some(Held::waiting(&*store));
+        }
+        let is_made = self.of_stores(DriveStore::is_made).await;
+        (is_made == Ok(false)).then_some(0)
+    }
+
     /// Whether the open store is the computer's own, which no account attaches.
     pub async fn is_the_computers(&self) -> bool {
         let turn = self.turn.lock().await;

@@ -1,0 +1,15 @@
+---
+source: crates/rollway-command/src/resident/start.rs
+expression: "heard(&runs, state.path())"
+---
+systemd-run
+  --user
+  --collect
+  --quiet
+  --unit=rollway-host-by-command
+  --setenv=PATH=/tools/a & b/<c>:/usr/bin
+  --property=TimeoutStopSec=20
+  --property=StandardOutput=append:<state>/host.log
+  --property=StandardError=append:<state>/host.log
+  /tools/a & b/<c>/rollway
+  host

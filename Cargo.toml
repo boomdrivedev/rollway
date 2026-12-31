@@ -141,6 +141,9 @@ base64 = "0.22"
 time = { version = "0.3", features = ["parsing"] }
 # The session of its own that a run in the background takes.
 rustix = { version = "1", features = ["process"] }
+# The user's own home folder by the system's list of users, at the version that weir
+# takes.
+nix = { version = "0.31", features = ["user"] }
 # The random bytes of each id that Rollway gives.
 getrandom = "0.3"
 

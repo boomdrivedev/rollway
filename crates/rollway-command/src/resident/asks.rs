@@ -17,6 +17,7 @@ use weir_resident::serve::wire::Code;
 use weir_resident::serve::{Answering, Asks, Caller, Writer};
 use weir_resident::wait::{Ended, Watch};
 
+use super::ending::{Ending, Own};
 use super::lead::{Lead, Leads, NoCopy};
 use super::NAME;
 use crate::store::held::Held;
@@ -33,8 +34,16 @@ const SAYS_AGAIN: Duration = Duration::from_secs(1);
 /// memory alone.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
 
-/// Answers for the stores that these lead.
-pub struct Asked(pub Leads);
+/// Answers for the stores that `leads` lead, and for the resident `own` itself.
+pub struct Asked {
+    pub leads: Leads,
+    pub own: Own,
+}
+
+/// The failure that ends the connection of an ask as the resident ends.
+fn ends() -> io::Error {
+    io::Error::other("the resident ends")
+}
 
 impl Asks for Asked {
     fn answer<'a>(
@@ -44,6 +53,10 @@ impl Asks for Asked {
         lines: Writer<'a>,
     ) -> Answering<'a> {
         Box::pin(async move {
+            // One that comes once the resident ends was not taken.
+            let Some(_begun) = self.own.ending.begins() else {
+                return Err(ends());
+            };
             let mut answer = Answer {
                 lines,
                 stop: &caller.stop,
@@ -52,8 +65,13 @@ impl Asks for Asked {
                 Ok(ask) => ask,
                 Err(misread) => return answer.lines.write(&Line::from(misread)).await,
             };
-            let Some(lead) = self.0.of(ask.store()) else {
-                return answer.unserved(ask.store()).await;
+            if let Ask::GiveWay { version, managed } = ask {
+                return answer
+                    .gives_way(&self.own, version, managed, caller.pid)
+                    .await;
+            }
+            let Some(lead) = ask.store().and_then(|store| self.leads.of(store)) else {
+                return answer.unserved(ask.store().unwrap_or_default()).await;
             };
             match &ask {
                 Ask::Read {
@@ -62,8 +80,10 @@ impl Asks for Asked {
                     within,
                 } => answer.read(&lead, store, ledger, *within).await,
                 Ask::Settle { store, within } => answer.settle(&lead, store, *within).await,
-                Ask::News { store } => answer.news(&lead, store).await,
+                Ask::News { store } => answer.news(&lead, store, &self.own.ending).await,
                 Ask::Lend { store } => answer.lend(&lead, store).await,
+                // It was answered before a lead was looked for.
+                Ask::GiveWay { .. } => Ok(()),
             }
         })
     }
@@ -82,6 +102,31 @@ impl Answer<'_> {
         let why = format!("{NAME} does not hold the store {store}");
         let refused = Line::refused(Code::Unserved, why, Some(store));
         self.lines.write(&refused).await
+    }
+
+    /// Says that the resident `own` ends for the asker, whose process is `pid`, and has
+    /// it end once that was said; or says why it runs on.
+    async fn gives_way(
+        &mut self,
+        own: &Own,
+        version: String,
+        managed: bool,
+        pid: Option<u32>,
+    ) -> io::Result<()> {
+        match own.answers(version, managed, pid) {
+            Ok(why) => {
+                let managed = own.managed;
+                self.lines.write(&Line::GivesWay { managed }).await?;
+                own.ending.set(why);
+                Err(ends())
+            }
+            Err(why) => {
+                // Not the code of an ask that does not read, by which the asker tells a
+                // resident that knows no such ask.
+                let refused = Line::refused(Code::Unserved, why, None);
+                self.lines.write(&refused).await
+            }
+        }
     }
 
     /// Gives the store at one moment, once its copy caught up with the cloud or
@@ -144,9 +189,11 @@ impl Answer<'_> {
 
     /// Says one line once it hears of news, and then one at each piece of it: an event
     /// of the store, what the lead tells, or a change in flume that it tells the runs
-    /// alone. An opening of the store between ends nothing.
-    async fn news(&mut self, lead: &Lead, id: &str) -> io::Result<()> {
+    /// alone. An opening of the store between ends nothing. It repeats the line where
+    /// `ending` asks who is there still, which ends the answer to a caller that went.
+    async fn news(&mut self, lead: &Lead, id: &str, ending: &Ending) -> io::Result<()> {
         let mut heard = Heard::default();
+        let mut who_is_there = ending.who_is_there();
         let mut changes = lead.changes();
         loop {
             changes.mark_unchanged();
@@ -160,6 +207,7 @@ impl Answer<'_> {
                 () = self.stop.cancelled() => return Ok(()),
                 () = heard.more(self.stop) => {}
                 Ok(()) = changes.changed() => {}
+                Ok(()) = who_is_there.changed() => {}
             }
         }
     }
@@ -283,6 +331,7 @@ pub(crate) mod tests {
     use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
     use tokio::net::UnixStream;
     use weir_resident::kit::{self, Kit, Setup};
+    use weir_resident::run::{Run, Why};
     use weir_resident::serve::{About, Serving};
     use weir_resident::store::DriveId;
 
@@ -320,21 +369,32 @@ pub(crate) mod tests {
         }
 
         /// The same, whose hello names another build or another protocol.
-        pub(crate) async fn by(
+        pub(crate) async fn by(kit: &Kit, build: (&str, &str), protocol: u32) -> Served {
+            Served::with(kit, build, protocol, "1.0.0", Own::none()).await
+        }
+
+        /// The same, of the version `version`, which ends as `own` says.
+        async fn with(
             kit: &Kit,
             (revision, built_by): (&str, &str),
             protocol: u32,
+            version: &str,
+            own: Own,
         ) -> Served {
             tokio::time::resume();
             let folder = tempfile::tempdir().unwrap();
             let leads = Leads::default();
             let about = About {
-                version: "1.0.0".to_owned(),
+                version: version.to_owned(),
                 revision: revision.to_owned(),
                 build: built_by.to_owned(),
                 protocol,
             };
-            let serving = Serving::new(about, kit.tasks()).asks(Asked(leads.clone()));
+            let asked = Asked {
+                leads: leads.clone(),
+                own,
+            };
+            let serving = Serving::new(about, kit.tasks()).asks(asked);
             let socket = led::socket(folder.path());
             serving.listen(&socket).await.unwrap();
             Served {
@@ -673,6 +733,149 @@ pub(crate) mod tests {
         });
     }
 
+    /// A resident of `version`, which a service keeps where it is `managed`, with a run
+    /// in the state folder of the kit, and its log.
+    async fn running(kit: &Kit, version: &str, managed: bool) -> (Served, Own, Kept) {
+        let kept = Kept::default();
+        let clock = weir_resident::tasks::Clock::system();
+        let log = Box::new(kept.clone());
+        let run = Run::start(kit.state(), NAME, version, clock, log).unwrap();
+        let own = Own::of(run, managed);
+        let served = Served::with(kit, BUILT, led::PROTOCOL, version, own.clone()).await;
+        (served, own, kept)
+    }
+
+    fn give_way(version: &str, managed: bool) -> Value {
+        json!({"ask": "give_way", "version": version, "managed": managed})
+    }
+
+    /// Has the resident of `served` give way to an asker of `version`, and gives the
+    /// line that it ends with.
+    async fn gives_way(
+        (served, own, kept): (Served, Own, Kept),
+        version: &str,
+        managed: bool,
+    ) -> String {
+        let mut talk = Talk::to(&served.socket).await;
+        let answer = talk.ask(give_way(version, managed)).await;
+        assert_eq!(answer, json!({"gives_way": {"managed": own.managed}}));
+        assert_eq!(talk.hear().await, Value::Null, "the connection ends");
+        let why = own.ending.comes().await;
+        own.takes().unwrap().end(why).unwrap();
+        kept.lines().pop().unwrap()
+    }
+
+    /// A command of a newer version has the resident end, which says whether a service
+    /// keeps it, and the resident's line names that version.
+    #[test]
+    fn give_way_to_a_newer_command() {
+        for managed in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let of = running(&kit, "0.8.0", managed).await;
+                assert_eq!(
+                    gives_way(of, "0.9.0", false).await,
+                    "ends: 0.9.0 takes over"
+                );
+            });
+        }
+    }
+
+    /// Clients that are older, of the same version and of none are refused, and so are
+    /// starts of a service of an older version and of none. The resident runs on.
+    #[test]
+    fn give_way_to_no_other() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, own, kept) = running(&kit, "0.8.0", false).await;
+            let mut talk = Talk::to(&served.socket).await;
+            let asks = [
+                (
+                    "0.7.0",
+                    false,
+                    "0.7.0 is refused: it is not newer than 0.8.0",
+                ),
+                (
+                    "0.8.0",
+                    false,
+                    "0.8.0 is refused: it is not newer than 0.8.0",
+                ),
+                ("", false, "a client that gives no version"),
+                ("0.7.0", true, "is refused: it is older than 0.8.0"),
+                ("", true, "a client that gives no version"),
+            ];
+            for (version, managed, words) in asks {
+                let refused = talk.ask(give_way(version, managed)).await;
+                assert_eq!(code(&refused), "unserved", "{refused}");
+                let why = refused["refused"]["why"].as_str().unwrap();
+                assert!(why.contains(words), "{why}");
+            }
+            assert!(own.ending.begins().is_some(), "it runs on");
+            assert_eq!(kept.lines(), Vec::<String>::new());
+        });
+    }
+
+    /// Any version takes over from a resident of none, and no version does not.
+    #[test]
+    fn give_way_of_a_resident_of_no_version() {
+        kit::run(Setup::default(), |kit| async move {
+            let of = running(&kit, "", false).await;
+            let mut talk = Talk::to(&of.0.socket).await;
+            assert_eq!(code(&talk.ask(give_way("", false)).await), "unserved");
+            assert_eq!(
+                gives_way(of, "0.1.0", false).await,
+                "ends: 0.1.0 takes over"
+            );
+        });
+    }
+
+    /// The start of a service has a command's resident of its own version end, and the
+    /// line names it and its process.
+    #[test]
+    fn give_way_to_a_service() {
+        kit::run(Setup::default(), |kit| async move {
+            let of = running(&kit, "0.8.0", false).await;
+            let id = std::process::id();
+            assert_eq!(
+                gives_way(of, "0.8.0", true).await,
+                format!("ends: asked to end by 0.8.0, pid {id}")
+            );
+        });
+    }
+
+    /// A resident that a service keeps ends for no other start of a service, also of a
+    /// newer version, and then still for a newer command.
+    #[test]
+    fn give_way_of_a_services_resident() {
+        kit::run(Setup::default(), |kit| async move {
+            let of = running(&kit, "0.8.0", true).await;
+            let mut talk = Talk::to(&of.0.socket).await;
+            for version in ["0.8.0", "0.9.0"] {
+                let refused = talk.ask(give_way(version, true)).await;
+                assert_eq!(code(&refused), "unserved", "{refused}");
+                let why = refused["refused"]["why"].as_str().unwrap();
+                assert!(why.contains("a service keeps this rollway host"), "{why}");
+            }
+            assert_eq!(
+                gives_way(of, "0.9.0", false).await,
+                "ends: 0.9.0 takes over"
+            );
+        });
+    }
+
+    /// An ask that comes once the resident ends for a reason gets no answer but the end
+    /// of its connection, and that reason stays.
+    #[test]
+    fn give_way_once_the_end_was_set() {
+        kit::run(Setup::default(), |kit| async move {
+            let (served, own, _) = running(&kit, "0.8.0", false).await;
+            let mut asks = Talk::to(&served.socket).await;
+            let mut reads = Talk::to(&served.socket).await;
+            own.ending.set(Why::Signal(15));
+            assert_eq!(asks.ask(give_way("0.9.0", false)).await, Value::Null);
+            assert_eq!(reads.ask(read(ID, Duration::ZERO)).await, Value::Null);
+            assert_eq!(own.ending.comes().await, Why::Signal(15));
+        });
+    }
+
     /// Where the socket's path holds a file, the resident does not start, names the
     /// path and has opened no store, and the file is as it was.
     #[test]
@@ -688,13 +891,16 @@ pub(crate) mod tests {
                 new_work: Arc::new(|_| panic!("no look is made")),
                 program: PathBuf::from("rollway"),
                 version: None,
+                managed: false,
                 flume: Arc::new(|| panic!("flume is not asked for")),
                 build: crate::version::Build {
                     tree: BUILT.0,
                     built_by: BUILT.1,
                 },
             };
-            let refused = host.hosting(kit.tasks()).await.err().unwrap();
+            let log = Box::new(Kept::default());
+            let hosting = host.hosting(kit.tasks(), Own::none(), log).await;
+            let refused = hosting.err().unwrap();
             assert!(refused.contains(socket.to_str().unwrap()), "{refused}");
             assert_eq!(std::fs::read_to_string(&socket).unwrap(), "a file");
         });

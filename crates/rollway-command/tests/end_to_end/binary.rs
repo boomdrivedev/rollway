@@ -178,6 +178,8 @@ fn a_proposal_read_back_refused_and_answered_with_no_security_key() {
 
     let still = rollway(home, &["--json", "proposals"], "");
     assert_eq!(printed(&still)["proposals"][0]["state"], "waiting");
+    // Its commands start no resident, whose process would outlive the test.
+    assert!(!home.join("state/rollway/host.log").exists());
 }
 
 /// The errors of a command line with `--json`: one that does not read
@@ -592,6 +594,12 @@ esac
 /// Writes a plan of one unit, `first`, of the bolt `the-bolt`, approved, to
 /// the drive `local`'s store of the scratch folder `home`.
 pub fn approved_plan(home: &Path) {
+    let proposal = waiting_plan(home);
+    approve(home, &proposal);
+}
+
+/// The same, which waits for its answer, and gives its proposal.
+pub fn waiting_plan(home: &Path) -> String {
     let (proposal, bolt, unit) = ("a1".repeat(16), "b1".repeat(16), "c1".repeat(16));
     let at = "2026-12-10T09:00:00Z";
     let events = [(
@@ -625,7 +633,7 @@ pub fn approved_plan(home: &Path) {
         }),
     )];
     write(home, &events);
-    approve(home, &proposal);
+    proposal
 }
 
 /// Writes `events`, each by its name and its arguments, to the drive
