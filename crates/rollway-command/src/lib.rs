@@ -30,6 +30,7 @@ mod pages;
 pub mod passed;
 pub mod planning;
 pub mod programs;
+pub mod resident;
 pub mod settings;
 pub mod sheet;
 pub mod sign;

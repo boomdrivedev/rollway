@@ -18,7 +18,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 
 ## 3. The resident
 
-- [ ] 3.1 `resident/lock.rs` (decision 1): one lock for each user in Rollway's state folder, with the process ID in it. A second taker is refused with that ID. A command's look at it never refuses a start. Done when tests of a second one, of the end of the first and of a look at the same moment pass: `sluice exec main -- moon run command:test-files -- --lib resident::lock`
+- [x] 3.1 `resident/lock.rs` (decision 1): one lock for each user in Rollway's state folder, with the process ID in it. A second taker is refused with that ID. A command's look at it never refuses a start. Done when tests of a second one, of the end of the first and of a look at the same moment pass: `sluice exec main -- moon run command:test-files -- --lib resident::lock`
 - [ ] 3.2 `resident/drive.rs`, one drive's look and its child, on `Hosting` with a made-up child on Weir's kit (decisions 4 and 5). It asks no tool but Timber, at an opening, with the stop's halt (`no-wait-on-another-tool-holds-a-resident-past-its-bounds@0e646af9467f`), and each child goes through the seam `Run` (`each-process-a-tool-starts-goes-through-weir-residents-child-call@b238a3f99eb0`). Done when these pass with `sluice exec main -- moon run command:test-files -- --lib resident::drive`:
   - a unit has landed, the next has its turn, and the run is killed: one run is started, and the flume of the tests holds one launch of each unit. The made-up child is a run in this process, stopped at a step;
   - a yes at the moment of a look, in both orders, forced and not timed: the lock decides, one run makes passes, one launch;
