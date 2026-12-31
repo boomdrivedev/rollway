@@ -40,7 +40,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 ## 6. What a reader is told
 
 - [x] 6.1 `README.md`, under **The resident** and in the row of `rollway host`: who starts it on a computer with a service and on one with none, that an update takes over at the next command, when it ends for being idle, where its log is, and that a service runs `rollway host --managed`. The help of `host` in `command.rs` says the same in a sentence, and the first paragraph of `CLAUDE.md` says that a command starts the resident where no service does. In `plugins/claude-code/skills/using-rollway/SKILL.md`, the paragraph on `rollway host` tells an agent that commands start and replace the resident by themselves, to start none itself, and to tell the member where a line says to update the service. Done when `git grep -l -e '--managed' -- README.md plugins/claude-code/skills/using-rollway/SKILL.md` gives both files and `sluice exec main -- moon run root:format` passes.
-- [ ] 6.2 The skill is still valid. Done when `sluice exec main -- moon run claude-code:lint claude-code:format` passes.
+- [x] 6.2 The skill is still valid. Done when `sluice exec main -- moon run claude-code:lint claude-code:format` passes.
 
 ## 7. The checks of what the change touches
 
