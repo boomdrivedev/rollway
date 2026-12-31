@@ -243,6 +243,47 @@ A sheet SHALL say of a bolt whose policy is `manual` that it needs approval. Of 
 - **WHEN** a proposal is shown that adds a unit to an open bolt whose policy is `manual`
 - **THEN** the sheet says under the bolt that it needs approval, and not that it goes to main by itself
 
+### Requirement: A sheet names each bolt that the answer closes
+
+A sheet SHALL name each open bolt that the person's yes closes, since the yes drops or moves its last unit out and nothing of it merged, and SHALL say under it `Your yes closes this bolt: nothing of it is left.` in place of what goes to main. A bolt whose last unit moves out SHALL stand on the sheet for that line.
+
+#### Scenario: The only unit of an open bolt goes
+
+- **WHEN** a proposal drops the one unit of an open bolt, or moves it to another bolt, and a member approves it
+- **THEN** the sheet names the bolt with that line before the key signs, and `closes` in its JSON holds the bolt
+
+#### Scenario: A bolt that keeps a unit
+
+- **WHEN** a proposal drops or moves a unit out of an open bolt that holds another unit, queued or merged
+- **THEN** no line of the sheet says that the bolt closes, and `closes` is empty
+
+### Requirement: The sheet's JSON gives the bolts that the answer closes
+
+The sheet's JSON SHALL give the bolts that the answer closes as `closes`, each by its id, its repository and its name, in the form that `closed_bolts` of a drop has. The function of the rules that closes the bolts at the yes SHALL say which they are.
+
+#### Scenario: A plan that moves the only unit of an open bolt
+
+- **WHEN** `rollway show --json` gives a waiting proposal that moves the one unit of an open bolt to another bolt
+- **THEN** `closes` holds the bolt that the unit leaves, by its id, its repository and its name, and not the other
+
+### Requirement: A sheet says of the answered part what it closes
+
+Where a member answers one part of several, the sheet SHALL name the bolts that this answer closes. A yes that ends the proposal closes each that the proposal then closes. A yes beside which another part still waits closes those that its own part takes a unit out of, where nothing of them is left once it and the approved parts are applied and no waiting part puts work in them.
+
+#### Scenario: One of two parts takes a bolt's last unit
+
+- **WHEN** a proposal has two parts, of which one drops the only unit of an open bolt, and a member approves that part first
+- **THEN** its sheet says that the yes closes the bolt
+
+### Requirement: A sheet says nothing false of a bolt that another answer closes
+
+A sheet SHALL NOT say that a bolt goes to main where the answers to the other parts close it. The sheet of a drop that ends the proposal approved SHALL say of each bolt that it closes `Your drop closes this bolt: nothing of it is left.`
+
+#### Scenario: The part beside the one that takes a bolt's last unit
+
+- **WHEN** a proposal has two parts, of which one drops the only unit of an open bolt, and a member approves the other part first
+- **THEN** its sheet says neither that the yes closes the bolt nor that the bolt goes to main
+
 ### Requirement: A sheet shows what changed in a unit's words
 
 Where a proposal, waiting or answered, gives a unit another title or other words, the sheet SHALL give the unit's new title and two lines at most of its new words, and SHALL say that its words are new too and that `rollway show --full` shows both. The full sheet SHALL give the whole of the title and the words, as they were and as they are now, and the sheet's JSON the name and the words before the proposal.

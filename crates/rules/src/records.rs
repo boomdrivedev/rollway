@@ -5,7 +5,9 @@
 //! never by a name, a kind, a repository or a time
 //! (a-launch-belongs-to-the-unit-whose-start-names-its-id). The plan holds that
 //! start before flume is asked for the launch
-//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It reads the plan and flume's records as its caller gives
+//! (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). It says too
+//! where each canceled launch of a unit stands, which a member took back before
+//! flume answered for it. It reads the plan and flume's records as its caller gives
 //! them, and calls nothing. The caller words each answer.
 
 use std::collections::BTreeMap;
@@ -112,7 +114,8 @@ pub enum UnitEnd<'a> {
     Other(&'a str),
 }
 
-/// Where the launch of a bolt's start stands in flume's store.
+/// Where the launch of a bolt's start, or a unit's canceled one, stands in
+/// flume's store.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OfLaunch<'a> {
     /// flume's store holds no such launch.
@@ -217,6 +220,23 @@ pub fn unread_unit<'a>(
     in_place(standing, started, places, place).map(|(unit, _)| unit)
 }
 
+/// Each launch of a unit of `standing` that ended `canceled`, by its id, with its
+/// unit and where it stands in `places` now, whatever became of the unit since.
+/// flume can still make a place for a launch that a member took back before flume
+/// answered for it
+/// (a-unit-ends-with-its-launch-and-comes-back-where-nothing-merged).
+pub fn canceled_launches<'a>(
+    standing: &'a Standing,
+    places: &'a Places,
+) -> Vec<(&'a Unit, &'a str, OfLaunch<'a>)> {
+    let units = standing.plan.units.iter();
+    let tries = units.flat_map(|unit| standing.tries(&unit.id).iter().map(move |ran| (unit, ran)));
+    let canceled = tries.filter(|(_, ran)| ran.outcome == TryEnd::Canceled);
+    canceled
+        .map(|(unit, ran)| (unit, ran.launch.as_str(), places.of_launch(&ran.launch)))
+        .collect()
+}
+
 /// The places of a drive as flume's records give them, of which some are the
 /// bolts'.
 #[derive(Default)]
@@ -256,8 +276,7 @@ pub enum Head {
     /// flume names nothing that left the branch there, so it can hold work
     /// that the plan does not know.
     Unknown(String),
-    /// The base is being taken into the branch, and flume names nothing that
-    /// left the branch where it stands meanwhile.
+    /// The base is being taken into the branch, which moves once that lands.
     Taking,
     /// flume does not say it yet.
     Unsaid,
@@ -437,14 +456,16 @@ impl Places {
     /// it. The commit that flume gives counts as it is where it is a landing,
     /// also an earlier one: the ends say when flume read them, and not in
     /// which order the work landed. An ask at a commit that the branch has
-    /// left is turned away, and made again once flume gives the new one.
+    /// left is turned away, and made again once flume gives the new one. While
+    /// the base is being taken in, no commit counts, also none that is named:
+    /// the branch moves once that lands.
     pub fn head(&self, bolt: &Bolt, said: &Said) -> Head {
         let named = |head: &str| {
             [said.taken, said.asked].contains(&Some(head)) || self.has_landing(bolt, head)
         };
         match said.head {
-            Some(head) if named(head) => Head::At(head.to_owned()),
             _ if said.is_taking => Head::Taking,
+            Some(head) if named(head) => Head::At(head.to_owned()),
             Some(head) => Head::Unknown(head.to_owned()),
             None => Head::Unsaid,
         }
@@ -468,6 +489,13 @@ impl Places {
                 && launch.repository.as_deref() == Some(repository)
         })?;
         newest.2.as_ref()
+    }
+
+    /// The launch of the place `place`, by its id in flume's store, or none where
+    /// its record does not read.
+    pub fn launch(&self, place: &str) -> Option<&Launched> {
+        let held = self.places.iter().find(|(held, _, _)| held == place)?;
+        Some(&held.1)
     }
 
     /// The branch that the place that `ran` ran in made, where flume gives it.
@@ -540,7 +568,7 @@ mod tests {
 
     /// The head of a bolt's branch by what flume says of it: a landing or a
     /// take left it there, a copy at an earlier landing is behind the newest,
-    /// and any other commit is unknown, or not said while a take is under way.
+    /// any other commit is unknown, and none counts while a take is under way.
     #[test]
     fn the_head_of_a_bolts_branch() {
         let bolt: Bolt = serde_json::from_value(serde_json::json!({
@@ -588,7 +616,7 @@ mod tests {
             (Some("a"), None, false, Some("a"), at("a")),
             (Some("e"), None, false, None, at("e")),
             (Some("f"), None, false, None, at("f")),
-            (Some("b"), None, true, None, at("b")),
+            (Some("b"), None, true, Some("b"), Head::Taking),
             (Some("c"), Some("c"), false, None, at("c")),
             (Some("c"), None, false, Some("c"), at("c")),
             (Some("c"), None, true, None, Head::Taking),

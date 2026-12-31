@@ -3,7 +3,7 @@
 //! elaborations and the bolts' owners as they stand (plan;
 //! planning-objects-are-fixed-in-code).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Deserializer, Serialize};
 
@@ -66,6 +66,13 @@ pub struct Standing {
     /// has none, as `elaborations` is, and an empty list is not.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub newest: Option<Vec<Newest>>,
+    /// The names of the rules that stand for a repository and that a member can ask
+    /// for there, by the repository, as the host knows them. One that is not here is
+    /// one of which the host does not know it. They choose only the command that lets a
+    /// unit go on ([`Standing::goes_on`]), and hold no unit back. No act puts one here,
+    /// and it is left out of the text of a standing that has none, as `elaborations` is.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub stands_for: BTreeMap<String, BTreeSet<String>>,
 }
 
 /// A bolt's owner: a member or none, where it came from, and the intent

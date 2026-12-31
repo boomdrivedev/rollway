@@ -1418,6 +1418,7 @@ pub fn standing<E: Display>(
         amended: Vec::new(),
         // A start that the log holds stays taken, whatever is in force since.
         newest: None,
+        stands_for: BTreeMap::new(),
     };
     standing.normalize();
     Ok(standing)
