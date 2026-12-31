@@ -175,6 +175,10 @@ impl Hosting {
     async fn looks(&self, drive: &DriveId, known: &mut Known) -> bool {
         match self.look(drive, known).await {
             Some(Look::Due(yes)) if known.can_start(&yes) => {
+                // A file can have changed since the reading of the last minute.
+                if !self.listed().await.1.is_empty() || self.tasks.token().is_cancelled() {
+                    return false;
+                }
                 known.yes = Some(yes);
                 self.run(drive, known).await;
                 true
