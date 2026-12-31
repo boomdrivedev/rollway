@@ -53,4 +53,4 @@ Write each test first and see it fail. `design.md` says how, and the files under
 ## 8. The lints of what the change touches
 
 - [x] 8.1 The rules keep to their lints for the machine and the browser, and to their format. Done when `sluice exec main -- moon run rules:lint rules:format` passes.
-- [ ] 8.2 The library keeps to its lints and its format after all of it. Done when `sluice exec main -- moon run command:lint command:format` passes.
+- [x] 8.2 The library keeps to its lints and its format after all of it. Done when `sluice exec main -- moon run command:lint command:format` passes.
