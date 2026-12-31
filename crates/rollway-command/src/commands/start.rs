@@ -937,27 +937,48 @@ mod tests {
         });
     }
 
-    /// No resident answers: the yes stands, and the command says that nothing started
-    /// and gives the command that starts it.
+    /// No resident answers, or one does whose run does not begin: the yes stands, and the
+    /// command exits 0, says so and gives the command that starts the resident or that
+    /// shows its run.
     #[test]
     fn a_run_that_does_not_start() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world, _) = host(&kit);
-            support::wakes(&mut host, false);
-            let starting = starting(&kit, "chore", WORDS);
-            let (mut screen, told) = screen(pending());
-            let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
-            let answer = answer.unwrap();
-            let end = "Nothing started: no rollway host runs.\nStart it: rollway host\n";
-            assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
-            assert!(answer.text().ends_with(&flat(end)), "{}", answer.text());
-            assert_eq!(answer.json["not_begun"], "no rollway host runs");
-            assert_eq!(answer.json["next"], json!(["rollway host"]));
-            assert_eq!(told.lock().unwrap().len(), 0);
-            assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
-            let units = units(&host).await;
-            assert_eq!(units[0].state, UnitState::Queued);
-        });
+        for (answers, why, end, next) in [
+            (
+                false,
+                "no rollway host runs",
+                "Nothing started: no rollway host runs. Start it: rollway host",
+                "rollway host",
+            ),
+            (
+                true,
+                "no run has said yet that it read the approval",
+                "No run has said yet that it read it. See it: rollway run --follow",
+                "rollway run --follow",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, world, _) = host(&kit);
+                support::wakes(&mut host, answers);
+                let _resident = match answers {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let starting = starting(&kit, "chore", WORDS);
+                let (mut screen, told) = screen(pending());
+                let answer = start(&mut host, &Session::Person, &starting, &mut screen).await;
+                assert_eq!(printed(&answer, false).exit, 0);
+                let answer = answer.unwrap();
+                assert!(answer.text().contains(&flat(TYPO)), "{}", answer.text());
+                assert!(answer.text().ends_with(end), "{}", answer.text());
+                assert_eq!(answer.json["not_begun"], why);
+                assert_eq!(answer.json["next"], json!([next]));
+                // The window says the signed start before it waits for the run.
+                assert_eq!(told.lock().unwrap().len(), usize::from(answers));
+                assert_eq!(world.calls("launch"), Vec::<Vec<String>>::new());
+                let units = units(&host).await;
+                assert_eq!(units[0].state, UnitState::Queued);
+            });
+        }
     }
 
     /// A cloud that takes the start: the command says that the cloud starts it,

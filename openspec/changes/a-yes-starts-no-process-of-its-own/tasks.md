@@ -20,7 +20,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 - [x] 3.4 The answers of a proposal keep their other words. The tests that count the yeses of `begin` count the calls of `wakes`. Done when `sluice exec main -- moon run command:test-files -- --lib commands::answer` passes, with `a_drop_that_approves_starts_no_run` ending in `Start it: rollway host` and in `See it: rollway run --follow`, and a yes whose one unit waits for a unit that came back, which waits for no run.
 - [x] 3.5 The same of a bolt's approval. Done when `sluice exec main -- moon run command:test-files -- --lib commands::approval` passes.
 - [x] 3.6 The same of a retry and a drop of work, and of the words of a refused drop, which give `rollway host` where none runs. Done when `sluice exec main -- moon run command:test-files -- --lib commands::back` passes.
-- [ ] 3.7 A start shows the resident's run, exits 0 where no resident answers or no run read its yes, and else ends as the run ends. Done when `sluice exec main -- moon run command:test-files -- --lib commands::start` passes, with `a_run_that_does_not_start` for a computer with no resident and for a resident whose run does not begin.
+- [x] 3.7 A start shows the resident's run, exits 0 where no resident answers or no run read its yes, and else ends as the run ends. Done when `sluice exec main -- moon run command:test-files -- --lib commands::start` passes, with `a_run_that_does_not_start` for a computer with no resident and for a resident whose run does not begin.
 
 ## 4. A person's follow only shows the work
 
