@@ -117,7 +117,7 @@ The resident SHALL ask Flume and Timber only on the sockets of their residents, 
 
 ### Requirement: A tool that does not answer holds up nothing else
 
-While Flume or Timber takes a connection and answers nothing, the resident SHALL look at each other drive on time, SHALL answer each ask of a client within its bound for a line, and SHALL end within its bound for a stop. It SHALL say once in its log that a tool does not answer, and SHALL ask again each minute.
+While Flume or Timber takes a connection and answers nothing, the resident SHALL look at each other drive on time, SHALL answer each ask of a client within its bound for a line, and SHALL end within its bound for a stop. It SHALL say once in its log that a tool does not answer. It SHALL ask Flume again each minute, and Timber at the next opening of a store that counts by the computer's own ledger.
 
 #### Scenario: Flume takes the connection and says nothing
 
@@ -128,6 +128,11 @@ While Flume or Timber takes a connection and answers nothing, the resident SHALL
 
 - **WHEN** Timber answers no line while the resident opens one of two drives, and the other has a unit whose turn has come
 - **THEN** the other's run is started without that wait
+
+#### Scenario: Timber says nothing at two openings
+
+- **WHEN** Timber takes the connection and answers no line at two openings of a store that holds a signed yes, and a command then hands over Timber's answer
+- **THEN** the resident asks at each opening, its log names Timber once, the yes is one that cannot be judged until the command's answer comes, and it counts by that answer
 
 ### Requirement: A store is opened again as its attachment changes
 

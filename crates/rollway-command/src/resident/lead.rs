@@ -32,6 +32,13 @@ const HELD_FOR: Duration = Duration::from_secs(5);
 /// How often it tries.
 const LOOKS_EVERY: Duration = Duration::from_millis(100);
 
+/// What fails, in the log, where timber says nothing: one for all drives, since one
+/// process answers for each.
+const TIMBER: &str = "this computer's own ledger";
+
+/// What the log says of it.
+const SAYS_NOTHING: &str = "timber host took the connection and gave no answer; it is asked again as a store is opened next";
+
 /// The leads of the resident's drives, by the ids of their stores.
 #[derive(Clone, Default)]
 pub struct Leads(Arc<Mutex<BTreeMap<String, Arc<Lead>>>>);
@@ -400,9 +407,11 @@ impl Lead {
     }
 
     /// Reads the drive's ledger by timber's answer that was `handed`, else by the
-    /// resident's own ask, on a thread and a runtime of its own, until the stop.
+    /// resident's own ask, on a thread and a runtime of its own, until the stop. The
+    /// log says once that timber says nothing to that ask.
     async fn read(&self, handed: Option<Handed>) -> Result<Arc<dyn Ledger>, String> {
         let (stores, drive) = (self.stores.clone(), self.drive.clone());
+        let is_own_ask = handed.is_none();
         let read = self.tasks.core_caught(move |halt| {
             let store = match handed {
                 Some(Handed::Own(answer)) => stores(&drive, halt).by_answer(answer),
@@ -416,11 +425,18 @@ impl Lead {
                 tokio::select! {
                     biased;
                     () = halt.wait() => Err("the resident stops".to_owned()),
-                    ledger = store.ledger_at_hand() => Ok(ledger),
+                    ledger = store.ledger_at_hand() => Ok((ledger, store.met_silence())),
                 }
             })
         });
-        read.await.map_err(|panicked| panicked.to_string())?
+        let (ledger, silence) = read.await.map_err(|panicked| panicked.to_string())??;
+        // What a stop cut off says nothing of timber.
+        let is_stopped = self.tasks.token().is_cancelled();
+        if let Some(is_silent) = silence.filter(|_| is_own_ask && !is_stopped) {
+            let why = is_silent.then(|| SAYS_NOTHING.to_owned());
+            self.log.fails(TIMBER, why.as_slice());
+        }
+        Ok(ledger)
     }
 
     /// Reads what `read` reads of the files of the drive's store.
@@ -451,8 +467,8 @@ pub(crate) mod tests {
     use crate::ledger::own::{plain, Log as Entries};
     use crate::store::drive_store::Clock;
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
-    use crate::timber::script::Script;
-    use crate::timber::Answer;
+    use crate::timber::script::{Script, Silent};
+    use crate::timber::{Answer, OnHost};
 
     fn d1() -> DriveId {
         DriveId::new("d1").unwrap()
@@ -722,6 +738,59 @@ pub(crate) mod tests {
             assert!(unread.ledger.contains("timber is gone"));
             lead.ends().await;
             assert!(is_shut(&store, kit.data()));
+        });
+    }
+
+    /// timber takes the connection and says nothing: each opening asks it, the log names
+    /// it once, and nothing judges the store's yes, which is neither passed over nor
+    /// counted, until a command hands timber's answer over.
+    #[test]
+    fn a_silent_timber_at_two_openings() {
+        kit::run(Setup::default(), |kit| async move {
+            let kept = Kept::default();
+            let (owner, mut timber) = (plain(1), Silent::new());
+            let entries = Entries::made(&owner);
+            let by_script = Script::default();
+            by_script.ledger(entries.given());
+            let store = stores(&kit)(&local(), &Default::default());
+            let host = support::host_of(store.by_timber(Arc::new(by_script)), "");
+            support::made(&host, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let yes = support::yes_of(&host, &id(0xa1), &owner).await;
+            support::write(&host, "v1.ProposalAnswered", yes).await;
+
+            let (of, state) = (stores(&kit), timber.state());
+            let silent: Stores = Arc::new(move |drive, halt| {
+                let timber = OnHost::socket_alone(Some(&state), halt);
+                of(drive, halt).by_timber(Arc::new(timber))
+            });
+            let lead = lead(&kit, &local(), silent, &kept);
+            let judged = async || {
+                let read = lead.reads(|reading| {
+                    assert_eq!(reading.passed_over()?, []);
+                    reading.not_judged()
+                });
+                read.await.unwrap().unwrap()
+            };
+            lead.keeps().await;
+            assert_eq!(timber.calls(), 1);
+            // With the store open, nothing asks again.
+            lead.keeps().await;
+            assert_eq!(timber.calls(), 1);
+            assert!(lead.lends().await);
+            lead.takes_back().await;
+            assert_eq!(timber.calls(), 2);
+            let lines = kept.lines();
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert!(lines[0].contains("timber"), "{lines:?}");
+            let acts = judged().await;
+            assert_eq!(acts.len(), 1, "{acts:?}");
+            assert!(acts[0].words.contains("gave no answer"), "{acts:?}");
+
+            let handed = Handed::Own(entries.given());
+            assert!(lead.copy(&handed).await.is_ok());
+            assert_eq!(judged().await, []);
+            assert_eq!(timber.calls(), 2);
+            lead.ends().await;
         });
     }
 

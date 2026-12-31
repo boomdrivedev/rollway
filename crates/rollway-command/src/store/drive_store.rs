@@ -1467,6 +1467,12 @@ impl DriveStore {
         }
     }
 
+    /// Whether a read of the ledger met a timber that says nothing, or none where it
+    /// asked timber nothing ([`Source::met_silence`]).
+    pub(crate) fn met_silence(&self) -> Option<bool> {
+        self.ledger.met_silence()
+    }
+
     /// The drive's ledger as it reads now, or one that says why it does not.
     pub async fn ledger(&self) -> Arc<dyn Ledger> {
         match &self.folders {

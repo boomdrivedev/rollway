@@ -697,6 +697,15 @@ impl Source {
         }
     }
 
+    /// Whether timber was asked for the computer's own ledger, and if so whether it
+    /// took the connection and said nothing.
+    pub fn met_silence(&self) -> Option<bool> {
+        match self {
+            Source::Given(_) => None,
+            Source::Host { timber, .. } => timber.said().map(|answer| answer.is_silence()),
+        }
+    }
+
     /// Has the next read read the ledger anew, however short ago the last one was.
     pub fn forgets(&self) {
         if let Source::Host { read, .. } = self {

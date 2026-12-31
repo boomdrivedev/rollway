@@ -61,6 +61,10 @@ const LOOKS_AT_THE_HALT: Duration = Duration::from_millis(100);
 /// Why timber gave no answer to a caller that starts no program.
 const NOT_ON_SOCKET: &str = "timber's process on this computer gave no answer on its socket";
 
+/// Why it gave none where its process took the connection and said nothing.
+const SILENT: &str =
+    "timber's process on this computer took the connection on its socket and gave no answer";
+
 /// How long timber has to take a head, by each way: it can wait half a minute
 /// for its ledger while another process holds it.
 const TAKES_FOR: Duration = Duration::from_secs(60);
@@ -113,6 +117,14 @@ pub enum Answer {
     /// timber did not answer, refused, or could not read it, with why. There
     /// may be one.
     Unread(String),
+}
+
+impl Answer {
+    /// Whether timber's process took the connection of a caller that starts no
+    /// program, and said nothing.
+    pub fn is_silence(&self) -> bool {
+        matches!(self, Answer::Unread(why) if why == SILENT)
+    }
 }
 
 /// The seam through which a command asks timber.
@@ -224,16 +236,20 @@ impl OnHost {
     }
 
     /// What timber's process answers to the line `asked` within `within`.
-    fn on_socket(&self, asked: &Value, within: Duration) -> Option<Value> {
-        on_socket(self.socket.as_deref()?, asked, within, &self.halt)
+    fn on_socket(&self, asked: &Value, within: Duration) -> Result<Value, NoLine> {
+        let socket = self.socket.as_deref().ok_or(NoLine::NotThere)?;
+        on_socket(socket, asked, within, &self.halt)
     }
 
-    /// Why the socket alone gave no answer to what a person asks by `what`.
-    fn not_on_socket(&self, what: &str) -> String {
+    /// Why the socket alone, which gave `line`, gave no answer to what a person
+    /// asks by `what`.
+    fn not_on_socket(&self, what: &str, line: &Result<Value, NoLine>) -> String {
         if self.halt.halted() {
-            weir_bounded::halted(what, HOST)
-        } else {
-            NOT_ON_SOCKET.to_owned()
+            return weir_bounded::halted(what, HOST);
+        }
+        match line {
+            Err(NoLine::Silent) => SILENT.to_owned(),
+            Ok(_) | Err(NoLine::NotThere) => NOT_ON_SOCKET.to_owned(),
         }
     }
 }
@@ -246,11 +262,11 @@ fn socket_beside(state: Option<&Path>) -> Option<PathBuf> {
 impl Ask for OnHost {
     fn ask(&self, question: Question) -> Answer {
         let asked = json!({"question": question.word()});
-        let answer = self.on_socket(&asked, SOCKET_FOR);
-        let answer = answer.as_ref().and_then(read);
+        let line = self.on_socket(&asked, SOCKET_FOR);
+        let answer = line.as_ref().ok().and_then(read);
         answer.unwrap_or_else(|| match &self.run {
             Some(run) => by_command(&**run, question),
-            None => Answer::Unread(self.not_on_socket(question.command())),
+            None => Answer::Unread(self.not_on_socket(question.command(), &line)),
         })
     }
 }
@@ -260,11 +276,11 @@ impl Give for OnHost {
     /// takes it where the socket's answer did not come.
     fn give(&self, head: &StoreHead) -> Taken {
         let asked = json!({"store_head": head});
-        let answer = self.on_socket(&asked, TAKES_FOR);
-        let answer = answer.as_ref().and_then(taken);
+        let line = self.on_socket(&asked, TAKES_FOR);
+        let answer = line.as_ref().ok().and_then(taken);
         answer.unwrap_or_else(|| match &self.run {
             Some(run) => given_to_command(&**run, head),
-            None => Taken::Unread(self.not_on_socket(HEAD)),
+            None => Taken::Unread(self.not_on_socket(HEAD, &line)),
         })
     }
 }
@@ -313,23 +329,34 @@ impl Read for Until {
     }
 }
 
+/// Why no line came from a socket.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NoLine {
+    /// Nothing listens there that speaks [`PROTOCOL`].
+    NotThere,
+    /// What listens there took the connection, and it or the halt ended it, or
+    /// its time passed, before the line came.
+    Silent,
+}
+
 /// What the process that serves on `socket` answers to the line `asked`
-/// within `within`, its greeting counted in, or none where nothing listens
-/// there, its protocol is older than [`PROTOCOL`], or it or `halt` ended first.
-fn on_socket(socket: &Path, asked: &Value, within: Duration, halt: &Halt) -> Option<Value> {
+/// within `within`, its greeting counted in, or why no line came.
+fn on_socket(socket: &Path, asked: &Value, within: Duration, halt: &Halt) -> Result<Value, NoLine> {
     let started = Instant::now();
-    let stream = UnixStream::connect(socket).ok()?;
-    stream.set_write_timeout(Some(within)).ok()?;
+    let stream = UnixStream::connect(socket).map_err(|_| NoLine::NotThere)?;
+    let silent = |_: io::Error| NoLine::Silent;
+    stream.set_write_timeout(Some(within)).map_err(silent)?;
     let ends = started + within.min(SOCKET_FOR);
     let halt = halt.clone();
     let mut lines = BufReader::new(Until { stream, ends, halt });
-    let hello = line(&mut lines)?;
-    if hello["hello"] != TIMBER || hello["protocol"].as_u64()? < PROTOCOL {
-        return None;
+    let hello = line(&mut lines).ok_or(NoLine::Silent)?;
+    let protocol = hello["protocol"].as_u64();
+    if hello["hello"] != TIMBER || protocol.is_none_or(|protocol| protocol < PROTOCOL) {
+        return Err(NoLine::NotThere);
     }
-    writeln!(lines.get_mut().stream, "{asked}").ok()?;
+    writeln!(lines.get_mut().stream, "{asked}").map_err(silent)?;
     lines.get_mut().ends = started + within;
-    line(&mut lines)
+    line(&mut lines).ok_or(NoLine::Silent)
 }
 
 /// The next line of `lines` as JSON; none where it did not come whole or is
@@ -637,9 +664,15 @@ pub(crate) mod script {
 
         /// Whether a call came.
         pub(crate) fn is_called(&mut self) -> bool {
-            let taken = self.listener.accept().ok();
-            self.taken.extend(taken.map(|(stream, _)| stream));
-            !self.taken.is_empty()
+            self.calls() > 0
+        }
+
+        /// How many calls came.
+        pub(crate) fn calls(&mut self) -> usize {
+            while let Ok((stream, _)) = self.listener.accept() {
+                self.taken.push(stream);
+            }
+            self.taken.len()
         }
     }
 }
@@ -969,7 +1002,7 @@ mod tests {
         let started = Instant::now();
         let timber = OnHost::socket_alone(Some(&state), &Halt::default());
         let answer = timber.ask(Question::Ledger);
-        assert_eq!(answer, Answer::Unread(NOT_ON_SOCKET.to_owned()));
+        assert!(answer.is_silence(), "{answer:?}");
         assert!(started.elapsed() >= Duration::from_secs(5));
         drop(ends);
     }
@@ -1089,7 +1122,7 @@ mod tests {
             within,
             &Halt::default(),
         );
-        assert_eq!(answer, None);
+        assert_eq!(answer, Err(NoLine::Silent));
         serves.join().unwrap();
     }
 
