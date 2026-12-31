@@ -22,6 +22,11 @@
 //! comes from flume's store, the clone and Rollway's store, so one stopped at
 //! any point and started again starts no unit twice.
 //!
+//! A stage that a restart of the computer or a sign-out cut off waits for no
+//! person: the follow has flume start it again ([`Reads::start_again`]) and says
+//! once that the work goes on. Only where flume keeps refusing that, or the
+//! question stands for 30 minutes, does the place wait for the person, with why.
+//!
 //! One follow of a drive makes passes at a time, under the drive's lock
 //! ([`crate::background`]), whoever started it: a person, the service
 //! manager, or a yes, which starts it in the background. It writes what it
@@ -46,6 +51,7 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
 
+use rollway_rules::cut_off::CutOff;
 use rollway_rules::records::branch;
 use rollway_rules::{waits_for_approval, BoltStage, Due, Unit, UnitState};
 use serde::{Deserialize, Serialize};
@@ -59,7 +65,7 @@ use super::amendments::Became;
 use super::back;
 use super::bolts::{approval_awaited, as_told, drops, goal_of, is_unasked, Bolts, OfMerge};
 use super::idle::Idle;
-use super::places::{Endings, Found, Reads};
+use super::places::{self, Endings, Found, Reads};
 use super::plan::name_in;
 use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
 use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade};
@@ -70,7 +76,7 @@ use super::{
 };
 use crate::background::{Folder, Lines, Lock, Read, Yes};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, stage_name, Fix, Held, Place, Queued, Waiting};
+use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
 use crate::pages;
 use crate::sheet::title_of;
 use crate::store::drive_store::Reading;
@@ -691,6 +697,9 @@ pub struct Told {
     doing: Option<Doing>,
     queued: Option<(String, Queued)>,
     waits: Option<Change>,
+    /// The stage that a stop cut off of which it was last said that it goes
+    /// on.
+    goes_on: Option<CutOffStage>,
     /// Why the unit could not be read or landed.
     failed: Option<String>,
     /// The launch after which it was last said that the unit or the bolt came
@@ -1305,6 +1314,37 @@ fn asks(unit: &Followed, waiting: &Waiting) -> Change {
         drop_command: unit.drop_command.clone().filter(|_| is_of_its_merge),
         ..unit.change(What::Waits).with_words(words)
     }
+}
+
+/// The record that the stage `question` of `unit`, which a stop cut off, goes
+/// on by itself.
+fn goes_on(unit: &Followed, question: &CutOffStage) -> Change {
+    let words = match question.by {
+        CutOff::ComputerStopped => "the computer was restarted while its agent worked",
+        CutOff::UserSignedOut => "you signed out while its agent worked",
+    };
+    Change {
+        stage: Some(stage_name(&question.stage).to_owned()),
+        ..unit.change(What::GoesOn).with_words(words)
+    }
+}
+
+/// `place`, whose stage a stop cut off, as a person reads it while the run has
+/// flume start that stage again: it waits for no person, and no agent works
+/// there.
+pub(super) fn as_going_on(mut place: Place) -> Place {
+    (place.waiting_on, place.agent) = (None, None);
+    place
+}
+
+/// `place`, whose stage a stop cut off, once that stage is left to the person,
+/// with `why` flume did not start it behind the words of its question.
+fn as_left(mut place: Place, why: &str) -> Place {
+    if let Some(waiting) = &mut place.waiting_on {
+        let words = waiting.words.as_deref().unwrap_or(&waiting.why);
+        waiting.words = Some(format!("{words} {why}"));
+    }
+    place
 }
 
 /// Follows the plan of the host's drive to its end, as the drive's one run,
@@ -2191,7 +2231,8 @@ async fn look(
 /// Looks at `unit`, named `name` in the `reads`, and adds to `looked` what
 /// changed. It gives the place, with whether nobody asked for its merge, or
 /// none where flume gives no place of it, or none yet. `of` is what the store
-/// holds of the merge of a bolt.
+/// holds of the merge of a bolt. A stage that a stop cut off is asked for
+/// again, and the look waits for no answer to that.
 async fn read(
     host: &Host,
     name: &str,
@@ -2201,6 +2242,7 @@ async fn read(
     reads: &mut Reads,
     looked: &mut Looked,
 ) -> Option<(Place, bool)> {
+    reads.hear(name).await;
     let place = match reads.look(name, unit).await {
         Found::Place { place, is_late } => {
             looked.is_whole &= !is_late;
@@ -2243,8 +2285,23 @@ async fn read(
             return None;
         }
     };
+    let drive = host.store.drive().as_str();
+    let again = reads.start_again(name, unit, drive, &place);
     let shown = as_told((*place).clone(), is_unasked);
+    let shown = match &again {
+        None => shown,
+        Some(places::Again {
+            left: Some(why), ..
+        }) => as_left(shown, why),
+        Some(_) => as_going_on(shown),
+    };
     looked.said.extend(changed(host, unit, told, &shown));
+    if let Some(places::Again { question, .. }) = again {
+        if told.goes_on.as_ref() != Some(&question) {
+            looked.said.push(goes_on(unit, &question));
+            told.goes_on = Some(question);
+        }
+    }
     Some((*place, is_unasked))
 }
 
@@ -3820,8 +3877,8 @@ mod tests {
             assert_eq!(
                 logged,
                 [
-                    "v1.UnitStarted",
-                    "v1.UnitStarted",
+                    "v1.WorkAttemptStarted",
+                    "v1.WorkAttemptStarted",
                     "v1.UnitMerged",
                     "v1.UnitMerged"
                 ]
