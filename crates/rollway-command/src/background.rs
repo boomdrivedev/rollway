@@ -211,10 +211,16 @@ impl Read {
     }
 }
 
+/// Whether `flume` is the number of no event, which a run gives that read none.
+fn is_none_read(flume: &i64) -> bool {
+    *flume == 0
+}
+
 /// The state of Rollway's store in which nothing of the plan goes on before a new
 /// event: how many events its log holds, and the store, by the first of them; and
 /// whether new work was held back then. The end of a join writes no event, so such an end
-/// counts only while that is as it was.
+/// counts only while that is as it was. A later launch or end of the plan's in flume's
+/// store ends it too.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settled {
     pub count: u64,
@@ -222,6 +228,10 @@ pub struct Settled {
     /// Left out of the text where nothing was held back, as an earlier version wrote it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub held: bool,
+    /// The number of the last event of flume's store that the run had read, or 0 in a
+    /// line of an earlier Rollway, which kept none. Left out of the text where it is 0.
+    #[serde(default, skip_serializing_if = "is_none_read")]
+    pub flume: i64,
 }
 
 /// What an agent does, as a line holds it.
@@ -1166,6 +1176,30 @@ mod tests {
         });
     }
 
+    /// What an earlier Rollway settled names no number of flume's and no work that was
+    /// held back. Each of the two stands in the text only where there is one.
+    #[test]
+    fn a_settled_value_of_an_earlier_rollway() {
+        let of = |held, flume| Settled {
+            count: 3,
+            store: "a".into(),
+            held,
+            flume,
+        };
+        for (settled, text) in [
+            (of(false, 0), json!({"count": 3, "store": "a"})),
+            (of(true, 0), json!({"count": 3, "store": "a", "held": true})),
+            (of(false, 9), json!({"count": 3, "store": "a", "flume": 9})),
+            (
+                of(true, 9),
+                json!({"count": 3, "store": "a", "held": true, "flume": 9}),
+            ),
+        ] {
+            assert_eq!(serde_json::to_value(&settled).unwrap(), text);
+            assert_eq!(serde_json::from_value::<Settled>(text).unwrap(), settled);
+        }
+    }
+
     /// The same end leaves the file alone, and so does a run that died with its
     /// lines kept. One that settled further on in the store has another end.
     #[test]
@@ -1179,6 +1213,7 @@ mod tests {
                     count: 14,
                     store: "first".into(),
                     held: false,
+                    flume: 0,
                 });
                 lines.ends(done());
             });
@@ -1197,6 +1232,7 @@ mod tests {
                 count: 14,
                 store: "first".into(),
                 held,
+                flume: 0,
             };
             let old = json!({
                 "done": true, "shown": {"settled": {"count": 14, "store": "first"}},

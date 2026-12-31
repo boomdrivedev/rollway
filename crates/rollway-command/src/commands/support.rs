@@ -564,6 +564,27 @@ pub(crate) async fn made(host: &Host, proposal: &str, bolts: &[Value], units: &[
     .await;
 }
 
+/// The plan of `first`, and of each of `more`, once a member dropped `first`,
+/// whose launch flume never confirmed. Gives that launch.
+pub(crate) async fn taken_back(host: &Host, more: &[Value]) -> String {
+    let (bolt, first) = (id(0xb1), id(0xc1));
+    let mut units = vec![unit(&first, Some(&bolt), "first", &[])];
+    units.extend_from_slice(more);
+    approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+    super::run::scripts::starts(host, 1, "bolt/the-bolt").await;
+    let launch = rollway_rules::launch_id("local", rollway_rules::act::WorkType::Unit, &first, 1);
+    let work = json!({"type": "unit", "id": first});
+    let end = json!({
+        "work": work, "launch": launch, "outcome": "canceled",
+        "words": "Flume never confirmed the launch: it did not run",
+        "branch": null, "revision": null, "head": null, "seq": null, "at": NOW,
+    });
+    write(host, "v1.WorkAttemptFinished", end).await;
+    let removal = removal(host, work, json!(launch)).await;
+    host.store.write(&removal).await.unwrap();
+    launch
+}
+
 /// The resident of the computer of `host`, which runs until this is dropped.
 pub(crate) async fn resident(host: &Host) -> crate::resident::lock::Lock {
     let state = host.store.state().unwrap();

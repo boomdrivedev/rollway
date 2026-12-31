@@ -101,6 +101,9 @@ weir-words = { git = "https://github.com/boomdrivedev/weir", rev = "0b7ebf94dbe8
 # that a build holds one copy
 # (each-tool-takes-livestores-rust-crates-at-weirs-source-and-revision).
 livestore-schema = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
+# LiveStore's client, whose query of the tables names what `rollway host` has weir
+# watch in an open store, at the same source and revision.
+livestore = { git = "https://github.com/afterthought/livestore-contrib", rev = "e25663e62255c4c09cedadc5088c56ec6d2f4d22" }
 # The runtime that each read and each write of the store runs on, one
 # current-thread runtime a call, at the version weir takes.
 tokio = { version = "1", features = ["net", "rt", "signal", "sync", "time"] }
@@ -121,10 +124,14 @@ serde_json_canonicalizer = "=0.4.1"
 # The SHA-256 of a proposal, a part and a signed act, at the version that
 # weir takes.
 sha2 = "0.11"
+# The SHA-1 of the path of flume's state folder, which names the socket of its
+# resident, at the version that the lock holds for another crate.
+sha1 = "0.11"
 # The settings file that Rollway once had, which is TOML.
 toml = "1"
-# A test's own write to a store's tables, at the version that LiveStore
-# takes so that one build holds one copy of SQLite.
+# The copy of a store in memory that a command reads, and a test's own write to
+# a store's tables, at the version that LiveStore takes so that one build holds
+# one copy of SQLite.
 rusqlite = "0.37"
 # The root of a store's head, which the ledger holds in base64, at the
 # version that weir takes so that one build holds one copy.

@@ -7,7 +7,13 @@
 //! module's `due` is held to the same snapshots in bun
 //! (tests/wasm/cases.test.mjs).
 
-use rollway_rules::{due, for_a_run, BoltPlace, BoltStage, Due, ForARun, NewWork, Standing};
+use std::collections::BTreeSet;
+
+use rollway_rules::act::WorkType;
+use rollway_rules::{
+    due, for_a_run, is_of_the_plan, launch_id, BoltPlace, BoltStage, Due, ForARun, NewWork,
+    Standing,
+};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 
@@ -217,6 +223,41 @@ fn what_waits_for_the_person_is_for_no_run() {
         let found = for_a_run(&standing, &places);
         assert_eq!(found, ForARun::default(), "{what}");
         assert!(!found.is_any(), "{what}");
+    }
+}
+
+/// A record of flume's store is of the plan where its launch is one that a start in the
+/// plan names, of a try that stands or of one that ended.
+#[test]
+fn a_record_is_of_the_plan_by_its_launch() {
+    let of = |work, id, attempt| launch_id("local", work, id, attempt);
+    let unit = |attempt| of(WorkType::Unit, UNIT, attempt);
+    let bolt = |attempt| of(WorkType::Bolt, BOLT, attempt);
+    let ended = |launch: String, outcome: &str| json!({"launch": launch, "outcome": outcome});
+    let mut standing = planned(json!({}), "started");
+    let tries = json!({UNIT: [ended(unit(1), "dropped"), ended(unit(2), "canceled")]});
+    standing.tries = serde_json::from_value(tries).unwrap();
+    let tries = json!({BOLT: [ended(bolt(1), "refused")]});
+    standing.bolt_tries = serde_json::from_value(tries).unwrap();
+    let launches = BTreeSet::from([unit(3), bolt(2)]);
+    let another = "a0000000000000000000000000000002";
+    for (what, record, is_of) in [
+        ("the unit's launch", Some(unit(3)), true),
+        ("an earlier try of the unit", Some(unit(1)), true),
+        ("one that a member took back", Some(unit(2)), true),
+        ("the bolt's launch", Some(bolt(2)), true),
+        ("an earlier try of the bolt", Some(bolt(1)), true),
+        ("a try that has not started", Some(unit(4)), false),
+        ("another's", Some(of(WorkType::Unit, another, 1)), false),
+        (
+            "another drive's",
+            Some(launch_id("d1", WorkType::Unit, UNIT, 3)),
+            false,
+        ),
+        ("none", None, false),
+    ] {
+        let found = is_of_the_plan(&standing, &launches, record.as_deref());
+        assert_eq!(found, is_of, "{what}");
     }
 }
 

@@ -480,7 +480,15 @@ many units are `with_turn` and `started`, how many bolts are to merge
 the command, run it in the background, or tell the member.
 
 `rollway host` is the computer's resident, which the computer's service starts:
-it starts the run of each drive with no cloud that has work due, within a minute.
+it starts the run of each drive with no cloud that has work due, at once at an
+answer or at the end of a unit, and within a minute otherwise. It holds each
+drive's store, and your commands read and write through it by themselves: there is
+nothing to name or to start. The refusal `another process holds rollway_<drive>`
+means that a process other than a resident that answers kept the store for the
+whole wait, such as another command. The command then wrote nothing, so run it
+again, and end no process for it. Where the refusal says first that nobody knows
+yet whether the store took your event, look with `rollway show` before you repeat
+it. Where it stays so, tell the member.
 Where it runs, `resident` is an object, `next` is empty and no command says that
 nothing runs. Start no run then, and no `rollway host` yourself: the work goes on
 by itself, and `rollway run --follow` is for a member who wants to see it. Where the drive's run ends

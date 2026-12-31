@@ -83,6 +83,7 @@ use crate::new_work;
 use crate::pages;
 use crate::sheet::title_of;
 use crate::store::drive_store::Reading;
+use crate::store::through::News;
 
 /// How long a look waits for the next where something changed.
 const SOON: Duration = Duration::from_secs(2);
@@ -164,6 +165,9 @@ pub struct Screen {
     /// The drive's file of a run's lines, which the windows that watch it
     /// print, or none where the command is no run.
     pub lines: Option<Lines>,
+    /// The news of the drive that a resident tells, or none where the command hears
+    /// none.
+    pub news: Option<News>,
     /// Ends once the person stops the waiting.
     pub stop: Pin<Box<dyn Future<Output = ()>>>,
 }
@@ -209,17 +213,56 @@ impl Screen {
         line: &dyn Fn() -> Option<Live>,
     ) -> bool {
         let end = Instant::now() + time;
+        self.stopped_by(end, end, line).await
+    }
+
+    /// The same, before the next look at the plan's work, which news brings on: it then
+    /// comes [`SOON`] after the last at the earliest. News decides nothing but when the
+    /// look is made (news-from-outside-wakes-a-tool-and-decides-nothing).
+    async fn stopped_before_a_look(
+        &mut self,
+        time: Duration,
+        line: &dyn Fn() -> Option<Live>,
+    ) -> bool {
+        let now = Instant::now();
+        let stopped = self.stopped_by(now + time, now + time.min(SOON), line);
+        let stopped = stopped.await;
+        // What comes during the look brings the next one on.
+        if let Some(news) = &mut self.news {
+            news.is_heard();
+        }
+        stopped
+    }
+
+    /// Waits until `end`, or until `soonest` once there is news.
+    async fn stopped_by(
+        &mut self,
+        mut end: Instant,
+        soonest: Instant,
+        line: &dyn Fn() -> Option<Live>,
+    ) -> bool {
         loop {
             let mut next = end;
             if let Some(last) = &mut self.last {
                 last(line().as_ref());
                 next = end.min(Instant::now() + TICK);
             }
-            if tokio::time::timeout_at(next, &mut self.stop).await.is_ok() {
-                return true;
-            }
-            if next == end {
-                return false;
+            let hears = end > soonest;
+            let comes = async {
+                match &mut self.news {
+                    Some(news) if hears => news.comes().await,
+                    _ => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                () = &mut self.stop => return true,
+                () = comes => end = soonest,
+                () = tokio::time::sleep_until(next) => {
+                    if next == end {
+                        return false;
+                    }
+                }
             }
         }
     }
@@ -1454,6 +1497,7 @@ async fn run_under(
 ) -> Outcome {
     screen.lines = Some(lines);
     let outcome = passes(host, recipient, screen).await;
+    screen.news = None;
     if let Some(mut lines) = screen.lines.take() {
         lines.ends(last_value(&outcome, host.store.named()));
     }
@@ -1499,13 +1543,15 @@ impl StoreRead {
 
     /// Has the run's file say beside its last value that nothing of the plan goes on
     /// before the store holds another event than those that the run knows, where `held`
-    /// says whether new work was held back.
-    fn settles(&self, screen: &mut Screen, held: bool) {
+    /// says whether new work was held back, or flume's store another launch or end of the
+    /// plan past `flume`, the last that it read.
+    fn settles(&self, screen: &mut Screen, held: bool, flume: i64) {
         if let Some(lines) = &mut screen.lines {
             lines.settles(Settled {
                 count: self.count,
                 store: self.store.clone(),
                 held,
+                flume,
             });
         }
     }
@@ -1600,6 +1646,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
     let mut idle_since = None;
     let mut wait = SOON;
     let mut store = StoreRead::of(host, screen).await?;
+    screen.news = host.store.news();
     'passes: loop {
         let made = match pass(host, recipient, &mut clones, &mut bolts).await {
             Ok(made) => made,
@@ -1709,7 +1756,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     let outcome = over(host, &made, &bolts);
                     if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
                         let held = made.plan.new_work != NewWork::Starts;
-                        store.settles(screen, held);
+                        store.settles(screen, held, cursor);
                     }
                     return outcome;
                 }
@@ -1777,7 +1824,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     ..line
                 })
             };
-            if screen.stopped_within(wait, &line).await {
+            if screen.stopped_before_a_look(wait, &line).await {
                 return Ok(stopped(host));
             }
             has_hurried = false;
@@ -3612,6 +3659,7 @@ pub(crate) mod world {
             head: None,
             last: None,
             lines: None,
+            news: None,
             stop: Box::pin(stop),
         };
         (screen, told)
@@ -3652,6 +3700,7 @@ pub(crate) mod world {
                 }
             })),
             lines: None,
+            news: None,
             stop: Box::pin(stop),
         };
         (screen, shown)
@@ -3675,8 +3724,7 @@ mod tests {
     use std::future::pending;
     use std::sync::{Arc, Mutex};
 
-    use rollway_rules::act::WorkType;
-    use rollway_rules::{launch_id, NewWork};
+    use rollway_rules::NewWork;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::world::{
@@ -5250,27 +5298,6 @@ mod tests {
         });
     }
 
-    /// The plan of `first`, and of each of `more`, once a member dropped `first`,
-    /// whose launch flume never confirmed. Gives that launch.
-    async fn taken_back(host: &Host, more: &[Value]) -> String {
-        let (bolt, first) = (id(0xb1), id(0xc1));
-        let mut units = vec![unit(&first, Some(&bolt), "first", &[])];
-        units.extend_from_slice(more);
-        approved(host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-        run::scripts::starts(host, 1, "bolt/the-bolt").await;
-        let launch = launch_id("local", WorkType::Unit, &first, 1);
-        let work = json!({"type": "unit", "id": first});
-        let end = json!({
-            "work": work, "launch": launch, "outcome": "canceled",
-            "words": "Flume never confirmed the launch: it did not run",
-            "branch": null, "revision": null, "head": null, "seq": null, "at": support::NOW,
-        });
-        support::write(host, "v1.WorkAttemptFinished", end).await;
-        let removal = support::removal(host, work, json!(launch)).await;
-        host.store.write(&removal).await.unwrap();
-        launch
-    }
-
     const DROPPED: &str = "dropped   first  Flume made a place for its launch, which you took back, so the place is dropped\n";
 
     /// flume holds no place of a launch that a member took back, and then one at
@@ -5279,7 +5306,7 @@ mod tests {
     fn a_place_that_shows_at_the_second_look() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 2);
             let (said, outcome) = followed(&mut host).await;
             assert_eq!(said, DROPPED);
@@ -5297,7 +5324,7 @@ mod tests {
         for why in ["the store is held", NOT_UP] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, world) = host(&kit);
-                taken_back(&host, &[]).await;
+                support::taken_back(&host, &[]).await;
                 world.0.lock().unwrap().unanswered = vec![("launches", 1..2, why)];
                 let (said, outcome) = followed(&mut host).await;
                 assert_eq!(said, format!("not read  flume's store  {why}\n"));
@@ -5314,7 +5341,7 @@ mod tests {
     fn a_place_that_flume_does_not_drop() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[]).await;
+            let launch = support::taken_back(&host, &[]).await;
             world.makes("first", &launch, 1);
             let why = "the merge queue holds its branch";
             world.0.lock().unwrap().keeps = Some(why);
@@ -5334,7 +5361,7 @@ mod tests {
     fn a_landing_after_the_drop_is_said_once() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, world) = host(&kit);
-            let launch = taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
+            let launch = support::taken_back(&host, &[no_bolt(&id(0xc2), "tidy")]).await;
             world.makes("first", &launch, 1);
             let _ = crate::flume::launches(&world, "local", 0).unwrap();
             {
@@ -5644,6 +5671,11 @@ mod tests {
             assert!(!is_settled(&host).await);
             done(followed(&mut host).await.1);
             assert!(is_settled(&host).await);
+            // It read each record of flume's.
+            let settled = host.store.run().unwrap().settled().unwrap();
+            let records = world.0.lock().unwrap().records.len();
+            assert_eq!(settled.flume, i64::try_from(records).unwrap());
+            assert!(records > 0);
         });
     }
 
@@ -8276,6 +8308,189 @@ mod tests {
                 );
                 assert!(said.ends_with(&end), "{said}");
             }
+        });
+    }
+}
+
+/// A run beside a resident that holds the drive's store, and hears of news there.
+#[cfg(test)]
+mod hears_news {
+    use std::sync::Arc;
+
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::world::{screen, works, Step, World};
+    use super::*;
+    use crate::commands::support::{self, approved, id, no_bolt};
+    use crate::drive::local;
+    use crate::resident::asks::tests::{stores, Served};
+    use crate::resident::lead::Lead;
+    use crate::store::through::clock;
+
+    const A: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const B: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+
+    /// A plan of the unit `tidy`, whose place works until a test ends it, and the
+    /// resident that holds its store.
+    struct Beside {
+        host: Host,
+        world: World,
+        lead: Arc<Lead>,
+        served: Served,
+    }
+
+    impl Beside {
+        async fn of(kit: &Kit) -> Beside {
+            clock::stands_while_connected(true);
+            let world = World::default();
+            let mut host = support::host(kit, "");
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1)]);
+            let served = Served::of(kit).await;
+            // Each end is on this runtime, so the clock can stand while they meet.
+            tokio::time::pause();
+            let lead = served.leads(kit, &local(), stores(kit)).await;
+            assert!(lead.store().await.is_some());
+            host.store = stores(kit)(&local(), &Default::default()).through(&served.socket);
+            host.run = Box::new(world.clone());
+            Beside {
+                host,
+                world,
+                lead,
+                served,
+            }
+        }
+
+        /// Follows the plan to its end beside `test`, which is given how many looks at
+        /// the place of `tidy` were made.
+        async fn follows(self, test: impl AsyncFnOnce(&dyn Fn() -> usize, &Lead)) {
+            let Beside {
+                mut host,
+                world,
+                lead,
+                served,
+            } = self;
+            let (mut quiet, _) = screen(std::future::pending());
+            let looks = || world.calls("status").len();
+            let follows = follow(&mut host, None, &mut quiet);
+            let (outcome, ()) = tokio::join!(follows, test(&looks, &lead));
+            outcome.unwrap();
+            lead.ends().await;
+            drop(served);
+        }
+    }
+
+    /// Returns right after the next look, which `looks` counts.
+    async fn next_of(looks: &dyn Fn() -> usize) {
+        let before = looks();
+        while looks() == before {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        // One look can ask twice.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+
+    /// Returns right after a look once the looks come each ten seconds.
+    async fn is_late(looks: &dyn Fn() -> usize) {
+        tokio::time::sleep(Duration::from_secs(60)).await;
+        next_of(looks).await;
+    }
+
+    async fn seconds(seconds: u64) {
+        tokio::time::sleep(Duration::from_secs(seconds)).await;
+    }
+
+    /// The unit ends 3 seconds after a look: the look comes with the news of it, and
+    /// not 7 seconds later.
+    #[test]
+    fn an_end_that_a_run_hears_news_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    let before = looks();
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                    lead.tells();
+                    seconds(1).await;
+                    assert!(looks() > before, "a look at once");
+                })
+                .await;
+        });
+    }
+
+    /// A yes to another unit 3 seconds after a look. Its proposal is news too and has a
+    /// look made, so the launch comes with the next, 2 seconds later, and not after 7.
+    #[test]
+    fn a_yes_that_a_run_hears_news_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            let another = beside.host.store.clone();
+            world.goes("chore--later", &[Step::Lands(B)]);
+            beside
+                .follows(async |looks, _| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    let member = support::host_of(another, "");
+                    let later = [no_bolt(&id(0xc2), "later")];
+                    approved(&member, id(0xa2), &[], &later).await;
+                    seconds(3).await;
+                    assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                })
+                .await;
+        });
+    }
+
+    /// News that comes ten times a second brings a look each 2 seconds and no more.
+    #[test]
+    fn a_run_that_hears_news_all_the_time() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    let before = looks();
+                    next_of(looks).await;
+                    let each = looks() - before;
+                    let before = looks();
+                    for _ in 0..600 {
+                        lead.tells();
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                    let made = (looks() - before) / each;
+                    assert!((25..=31).contains(&made), "{made} looks in a minute");
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                })
+                .await;
+        });
+    }
+
+    /// The resident goes while the run waits: the run looks each 10 seconds as before,
+    /// opens the store by itself, and comes to its end.
+    #[test]
+    fn a_run_that_hears_news_until_the_resident_goes() {
+        kit::run(Setup::default(), |kit| async move {
+            let beside = Beside::of(&kit).await;
+            let world = beside.world.clone();
+            beside
+                .follows(async |looks, lead| {
+                    is_late(looks).await;
+                    seconds(3).await;
+                    lead.ends().await;
+                    for _ in 0..3 {
+                        let waited = Instant::now();
+                        next_of(looks).await;
+                        assert!(waited.elapsed() <= Duration::from_secs(11));
+                    }
+                    world.goes("chore--tidy", &[Step::Lands(A)]);
+                    assert!(lead.store().await.is_none());
+                })
+                .await;
         });
     }
 }

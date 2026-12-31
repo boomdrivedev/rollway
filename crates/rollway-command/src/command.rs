@@ -681,6 +681,7 @@ fn screen(terminal: &Terminal, offset: Option<UtcOffset>, json: bool) -> Screen 
         head,
         last,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }
@@ -710,6 +711,7 @@ fn unseen() -> Screen {
         head: None,
         last: None,
         lines: None,
+        news: None,
         stop: ctrl_c(),
     }
 }
@@ -877,7 +879,11 @@ fn resident(build: Build, ledger: Option<Arc<dyn Ledger>>, drive: Option<&str>) 
             }
         }),
         version: version::installed(&program).map(|version| version.to_string()),
+        build,
         program,
+        flume: Arc::new(|| {
+            crate::flume::host_socket(|name| std::env::var_os(name).map(PathBuf::from))
+        }),
     };
     host.runs().map_err(Refused::Words)?;
     Ok(Answer {

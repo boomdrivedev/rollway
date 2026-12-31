@@ -1938,7 +1938,7 @@ pub(crate) mod tests {
 
     /// The first example of the published file of the event `name`, as the
     /// pinned published copy holds it.
-    fn example(name: &str) -> Value {
+    pub(crate) fn example(name: &str) -> Value {
         let (version, event) = name.split_once('.').expect("a name v<N>.<Name>");
         let path = crate::check::schema()
             .unwrap_or_else(|why| panic!("{why}"))

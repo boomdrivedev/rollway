@@ -371,12 +371,15 @@ pub(crate) mod tests {
     /// The stores of a drive that holds Rollway's.
     pub(crate) const ROLLWAYS: &[&str] = &[STORE];
 
+    /// The tree and the compiler of [`build`].
+    pub(crate) const BUILT: (&str, &str) = (
+        "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
+        "rustc 0.0.0 for a-test",
+    );
+
     /// The build that a test opens a store with.
     pub(crate) fn build() -> Build {
-        Build::new(
-            "4b825dc642cb6eb9a060e54bf8d69288fbee4904",
-            "rustc 0.0.0 for a-test",
-        )
+        Build::new(BUILT.0, BUILT.1)
     }
 
     /// The kit's data folder and state folder, as Rollway's.

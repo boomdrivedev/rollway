@@ -2,11 +2,16 @@
 //! computer's service manager keeps running
 //! (rollway-has-a-resident-rollway-host, the-service-manager-starts-each-resident).
 //! On each drive with no cloud it starts the drive's run as its child where
-//! something is due and nothing runs it, as after a restart of the computer.
+//! something is due and nothing runs it, as after a restart of the computer. It holds
+//! each drive's store open and serves it on its socket
+//! (each-resident-serves-its-stores-to-a-caller-on-the-host).
 
+pub mod asks;
 pub mod drive;
+pub mod lead;
 pub mod lock;
 pub mod log;
+pub mod news;
 pub mod note;
 
 use std::collections::BTreeMap;
@@ -24,13 +29,19 @@ use tokio_util::sync::CancellationToken;
 use weir_attach::{read_host_drives, HostDrives};
 use weir_resident::children::Children;
 use weir_resident::run::{Run, Why};
+use weir_resident::serve::{About, Serving};
 use weir_resident::store::DriveId;
 use weir_resident::tasks::{self, Tasks};
 
 use crate::new_work::AskNewWork;
 use crate::store::drive_store::Clock;
+use crate::store::led;
+use crate::version::Build;
+use asks::Asked;
 use drive::{Hosting, Stores, EVERY};
+use lead::Leads;
 use log::Log;
+use news::Socket;
 
 /// The resident's name in its log and its refusals.
 const NAME: &str = "rollway host";
@@ -64,6 +75,10 @@ pub struct Host {
     pub program: PathBuf,
     /// The version that Rollway's installer wrote, or none.
     pub version: Option<String>,
+    /// What this program names its build by, which its hello gives.
+    pub build: Build,
+    /// The socket of flume's resident.
+    pub flume: Socket,
 }
 
 impl Host {
@@ -93,7 +108,7 @@ impl Host {
                 let id = std::process::id();
                 hosting.log.line(&format!("starts as process {id}"));
                 let quit = tasks.token().child_token();
-                let mut keeps = tasks.spawn(|_| hosting.keep_each(quit));
+                let mut keeps = tasks.spawn(|_| hosting.serves(quit));
                 tokio::select! {
                     number = signals.next() => (Why::Signal(number), None),
                     ended = &mut keeps => {
@@ -117,13 +132,30 @@ impl Host {
     }
 
     /// Takes the resident's children, and with them ends each run that a killed
-    /// resident left, whose lock is then free.
+    /// resident left, whose lock is then free. Then it listens on its socket, before
+    /// a store is opened: with none, each command would wait for a store that nobody
+    /// serves.
     async fn hosting(self, tasks: &Tasks) -> Result<Hosting, String> {
         let children = Children::own(&self.state, tasks, BLOCKING).await;
         let children = children.map_err(|error| error.to_string())?;
         let clock: Clock = Arc::new(OffsetDateTime::now_utc);
+        let leads = Leads::default();
+        let version = self.version.unwrap_or_default();
+        let about = About {
+            version: version.clone(),
+            revision: self.build.tree.to_owned(),
+            build: self.build.built_by.to_owned(),
+            protocol: led::PROTOCOL,
+        };
+        let serving = Serving::new(about, tasks).asks(Asked(leads.clone()));
+        let listens = serving.listen(&led::socket(&self.state)).await;
+        listens.map_err(|error| error.to_string())?;
         Ok(Hosting {
+            serving,
+            leads,
             configuration: self.configuration,
+            flume: self.flume,
+            version,
             stores: self.stores,
             new_work: self.new_work,
             runs: Arc::new(children),
@@ -169,6 +201,12 @@ struct Keeping {
 }
 
 impl Hosting {
+    /// Keeps each drive, and hears flume's news of them beside that, until `quit`.
+    async fn serves(self, quit: CancellationToken) {
+        let hears = self.clone().hears_flume(quit.clone());
+        tokio::join!(self.keep_each(quit), hears);
+    }
+
     /// Keeps each drive that the computer's `host.toml` files list until `quit`, and
     /// reads the files again each minute: a drive that comes into them is kept from
     /// then on, and one that goes gets no new run. While a file does not read, no
@@ -244,11 +282,14 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
+    use super::news::tests::{Flume, Mood};
     use super::*;
     use crate::commands::follow::world::World;
     use crate::commands::support::{self, approved, id, no_bolt};
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
     use crate::store::DriveStore;
+    use crate::timber::script::Silent;
+    use crate::timber::{Answer, Ask, OnHost, Question};
 
     fn config(kit: &Kit) -> PathBuf {
         kit.state().join("config")
@@ -296,7 +337,7 @@ mod tests {
     fn a_drive_that_an_account_attaches() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let own = hosting(&kit, &runs, &kept);
+            let own = hosting(&kit, &runs, &kept).await;
             has_work(&own, "d1").await;
             has_work(&own, "local").await;
             lists(&kit, &["local"]);
@@ -326,7 +367,7 @@ mod tests {
     fn an_accounts_file_that_does_not_read() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             lists(&kit, &["local"]);
             let folder = config(&kit).join("accounts");
@@ -361,7 +402,7 @@ mod tests {
     fn a_drive_that_is_added_and_one_that_goes() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             has_work(&hosting, "d1").await;
             keeps(&kit, hosting);
@@ -390,7 +431,7 @@ mod tests {
     fn a_drive_that_fails_beside_another() {
         kit::run(Setup::default(), |kit| async move {
             let (runs, kept) = (failing(&kit), Kept::default());
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             let d1 = DriveId::new("d1").unwrap();
             let store = (hosting.stores)(&d1, &weir_bounded::Halt::default());
@@ -411,6 +452,131 @@ mod tests {
         });
     }
 
+    /// Returns once `is` holds, by the real clock.
+    async fn comes(what: &str, mut is: impl AsyncFnMut() -> bool) {
+        let comes = async {
+            while !is().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let within = tokio::time::timeout(Duration::from_secs(60), comes);
+        within.await.unwrap_or_else(|_| panic!("{what}"));
+    }
+
+    /// timber's process, asked on its socket alone and again until `until`, so that it is
+    /// silent for as long as a test needs.
+    struct StillAsked {
+        timber: OnHost,
+        until: weir_bounded::Halt,
+        halt: weir_bounded::Halt,
+    }
+
+    impl Ask for StillAsked {
+        fn ask(&self, question: Question) -> Answer {
+            loop {
+                let answer = self.timber.ask(question);
+                if self.until.halted() || self.halt.halted() {
+                    return answer;
+                }
+            }
+        }
+    }
+
+    /// The timber of one drive takes the call and says nothing: the store of the other
+    /// opens meanwhile, and it gets its run. The first gets its own once the resident
+    /// asks no more.
+    #[test]
+    fn a_silent_timber_beside_another_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let (runs, kept) = (failing(&kit), Kept::default());
+            let own = hosting(&kit, &runs, &kept).await;
+            has_work(&own, "d1").await;
+            has_work(&own, "local").await;
+            lists(&kit, &["d1", "local"]);
+            let mut timber = Silent::new();
+            let (stores, state) = (own.stores.clone(), timber.state());
+            let until = weir_bounded::Halt::default();
+            let ends = until.clone();
+            let silent = move |drive: &DriveId, halt: &weir_bounded::Halt| {
+                let store = stores(drive, halt);
+                if drive.as_str() != "d1" {
+                    return store;
+                }
+                store.by_timber(Arc::new(StillAsked {
+                    timber: OnHost::socket_alone(Some(&state), halt),
+                    until: until.clone(),
+                    halt: halt.clone(),
+                }))
+            };
+            let hosting = Hosting {
+                stores: Arc::new(silent),
+                ..own
+            };
+            let leads = hosting.leads.clone();
+            // The call that never ends would hold a paused clock.
+            tokio::time::resume();
+            keeps(&kit, hosting);
+            comes("d1's timber is asked", async || timber.is_called()).await;
+            comes("local gets its run", async || {
+                runs.drives().contains(&"local".to_owned())
+            })
+            .await;
+            for lead in leads.each() {
+                let is_open = lead.store().await.is_some();
+                assert_eq!(is_open, lead.drive.as_str() == "local");
+            }
+            assert!(!runs.drives().contains(&"d1".to_owned()));
+
+            ends.halt();
+            comes("d1 gets its run", async || {
+                runs.drives().contains(&"d1".to_owned())
+            })
+            .await;
+        });
+    }
+
+    /// flume takes the resident's call and says nothing: a client reads and writes
+    /// through the resident meanwhile, and the drive gets its run.
+    #[test]
+    fn a_silent_flume_while_a_client_reads_and_writes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (runs, kept) = (failing(&kit), Kept::default());
+            let flume = Flume::of(&kit);
+            flume.is(Mood::Silent);
+            let hosting = Hosting {
+                flume: flume.socket(),
+                ..hosting(&kit, &runs, &kept).await
+            };
+            has_work(&hosting, "local").await;
+            lists(&kit, &["local"]);
+            let leads = hosting.leads.clone();
+            tokio::time::resume();
+            crate::store::through::clock::stands_while_connected(false);
+            let quit = kit.tasks().token().child_token();
+            kit.tasks().spawn(|_| hosting.serves(quit));
+            comes("flume is called", async || flume.is_called()).await;
+            comes("the store is open", async || {
+                let lead = leads.each().into_iter().next();
+                match lead {
+                    Some(lead) => lead.store().await.is_some(),
+                    None => false,
+                }
+            })
+            .await;
+
+            let local = DriveId::new("local").unwrap();
+            let store = (runs.stores)(&local, &weir_bounded::Halt::default());
+            let client = support::host_of(store, "");
+            let later = [no_bolt(&id(0xc2), "later")];
+            approved(&client, id(0xa2), &[], &later).await;
+            let (standing, _) = client.store.read().await.unwrap();
+            assert!(standing.plan.unit(&id(0xc2)).is_some());
+            assert!(leads.each()[0].store().await.is_some());
+            assert!(flume.is_called());
+            comes("the drive gets its run", async || !runs.drives().is_empty()).await;
+        });
+    }
+
     /// The join of one drive holds back no other.
     #[test]
     fn joining_of_one_drive_beside_another() {
@@ -420,7 +586,7 @@ mod tests {
                 "d1" => support::joining(),
                 _ => NewWork::Starts,
             }));
-            let hosting = hosting(&kit, &runs, &kept);
+            let hosting = hosting(&kit, &runs, &kept).await;
             has_work(&hosting, "local").await;
             has_work(&hosting, "d1").await;
             lists(&kit, &["d1", "local"]);
@@ -438,7 +604,7 @@ mod tests {
     fn the_log_says_a_cause_once() {
         kit::run(Setup::default(), |kit| async move {
             let kept = Kept::default();
-            let log = hosting(&kit, &failing(&kit), &kept).log;
+            let log = hosting(&kit, &failing(&kit), &kept).await.log;
             let at = |minute: u32, folder: &str| {
                 vec![format!(
                     "/T/.tmp{folder}/a: gone at 2026-01-01T00:0{minute}:00Z,\n  no route"
@@ -470,7 +636,7 @@ mod tests {
     fn the_log_says_no_secret() {
         kit::run(Setup::default(), |kit| async move {
             let kept = Kept::default();
-            let log = hosting(&kit, &failing(&kit), &kept).log;
+            let log = hosting(&kit, &failing(&kit), &kept).await.log;
             let secret = format!("ghp_{}", "a1B2".repeat(9));
             log.fails("the drive d1", &[format!("401 with {secret}")]);
             log.fails(

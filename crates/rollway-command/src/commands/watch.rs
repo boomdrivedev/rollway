@@ -766,6 +766,7 @@ mod tests {
                 count: 12,
                 store: Read::default().store,
                 held: true,
+                flume: 7,
             };
             run.lines.settles(settled.clone());
             run.lines.ends(json!({"done": true}));

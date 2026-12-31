@@ -3,15 +3,19 @@
 //! the scratch folder's drive as its child, with the stand-in `flume` of
 //! [`crate::background`].
 
-use std::path::PathBuf;
-use std::process::{Child, ExitStatus, Stdio};
+use std::io::{BufRead as _, BufReader, Write as _};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
+use rollway_command::flume;
+use rollway_command::store::led;
 use rustix::process::{kill_process, kill_process_group, test_kill_process, Pid, Signal};
-use serde_json::json;
+use serde_json::{json, Value};
 
 use crate::background::{until, Runs};
-use crate::binary::program;
+use crate::binary::{draft, printed, program, rollway, scratch, stand_in};
 
 /// How long the resident has to end.
 const ENDS_WITHIN: Duration = Duration::from_secs(12);
@@ -71,9 +75,13 @@ fn logged(runs: &Runs) -> String {
 
 impl Resident {
     fn starts(runs: &Runs) -> Resident {
+        Resident::starts_by(runs, runs.command(&program()))
+    }
+
+    /// The same, which `command` starts.
+    fn starts_by(runs: &Runs, mut command: Command) -> Resident {
         let mut options = std::fs::OpenOptions::new();
         let log = options.create(true).append(true).open(log(runs)).unwrap();
-        let mut command = runs.command(&program());
         let command = command.arg("host").stdin(Stdio::null()).stderr(log);
         Resident {
             process: command.spawn().unwrap(),
@@ -150,4 +158,129 @@ fn a_resident_that_is_killed_twice() {
     assert_eq!(runs.ended()["done"], json!(true));
     assert_eq!(runs.merged(), "the-bolt");
     assert_eq!(runs.launched(), ["the-bolt", "first"]);
+}
+
+/// A caller that hears the news of the store `rollway_local` on `socket`.
+struct Caller(BufReader<UnixStream>);
+
+impl Caller {
+    fn of(socket: &Path) -> Caller {
+        let stream = until("the resident's socket answers", || {
+            UnixStream::connect(socket).ok()
+        });
+        let minute = Some(Duration::from_secs(60));
+        stream.set_read_timeout(minute).unwrap();
+        let mut caller = Caller(BufReader::new(stream));
+        caller.says(&json!({"hello": "a-test/1.0.0"}));
+        assert!(caller.hears()["hello"].is_object());
+        caller
+    }
+
+    fn says(&mut self, line: &Value) {
+        writeln!(self.0.get_mut(), "{line}").unwrap();
+    }
+
+    fn hears(&mut self) -> Value {
+        let mut line = String::new();
+        self.0.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|error| panic!("{error}: {line:?}"))
+    }
+}
+
+/// The resident holds the store while flume takes its call and says nothing: a write
+/// and a read of the program go through its socket, and a caller hears of the write.
+/// SIGTERM ends it in time with that caller there, and the program then answers by
+/// itself.
+#[test]
+fn a_resident_that_serves_the_store() {
+    let runs = Runs::new();
+    let home = runs.home.path();
+    let state = home.join("state");
+    std::fs::create_dir_all(state.join("flume")).unwrap();
+    // A short path, which a socket needs.
+    let scratch = tempfile::tempdir().unwrap();
+    let of_flume = flume::host_socket(|name| match name {
+        "XDG_STATE_HOME" => Some(state.clone()),
+        "FLUME_USER_SCRATCH" => Some(scratch.path().to_owned()),
+        _ => None,
+    });
+    let silent = UnixListener::bind(of_flume.unwrap()).unwrap();
+    silent.set_nonblocking(true).unwrap();
+    let mut command = runs.command(&program());
+    command.env("FLUME_USER_SCRATCH", scratch.path());
+    let mut resident = Resident::starts_by(&runs, command);
+    let _called = until("the resident calls flume", || silent.accept().ok());
+
+    let mut caller = Caller::of(&led::socket(&state.join("rollway")));
+    let news = json!({"ask": "news", "store": "rollway_local"});
+    caller.says(&news);
+    assert_eq!(caller.hears(), json!({"news": {}}));
+    let run = resident.runs_one(&runs, None);
+    // It answers this of a store that it holds alone.
+    let mut reads = Caller::of(&led::socket(&state.join("rollway")));
+    let settles = json!({"ask": "settle", "store": "rollway_local", "within_ms": 0});
+    reads.says(&settles);
+    assert_eq!(reads.hears(), json!({"settled": {"waiting": 0}}));
+
+    let made = rollway(home, &["--json", "propose"], &draft("another-plan"));
+    assert_eq!(made.status.code(), Some(0), "{made:?}");
+    let proposal = printed(&made)["proposal"].clone();
+    // What the run wrote is news too.
+    assert_eq!(caller.hears(), json!({"news": {}}));
+    let is_told = || {
+        let plan = rollway(home, &["--json", "plan"], "");
+        assert_eq!(plan.status.code(), Some(0), "{plan:?}");
+        let listed = printed(&rollway(home, &["--json", "proposals"], ""));
+        assert_eq!(listed["proposals"][0]["proposal"], proposal, "{listed}");
+        printed(&plan)
+    };
+    let through = is_told();
+    reads.says(&settles);
+    assert_eq!(reads.hears(), json!({"settled": {"waiting": 0}}));
+
+    let (ended, took) = resident.ends(Signal::TERM);
+    assert!(ended.success(), "{ended}: {}", logged(&runs));
+    assert!(took < ENDS_WITHIN, "{took:?}");
+    assert!(!lives(run), "its run goes on");
+    assert_eq!(is_told()["repositories"], through["repositories"]);
+}
+
+/// No timber is on its socket, and a stand-in that keeps each of its starts is the one
+/// on `PATH`: the resident opens the store of a drive with nothing due, by the stores
+/// that the program itself builds, and never starts it. A command, which may, does.
+#[test]
+fn a_resident_starts_no_timber() {
+    let runs = Runs { home: scratch() };
+    let home = runs.home.path();
+    // What waits for the person starts no run, whose own ask would be kept too.
+    let made = rollway(home, &["--json", "propose"], &draft("a-plan"));
+    assert_eq!(made.status.code(), Some(0), "{made:?}");
+    let bin = home.join("bin");
+    std::fs::create_dir_all(&bin).unwrap();
+    let starts = bin.join("starts");
+    let script = format!("#!/bin/sh\necho \"$*\" >> '{}'\nexit 1\n", starts.display());
+    stand_in(&bin, "timber", &script);
+
+    let asks_timber = || {
+        let mut command = runs.command(&program());
+        command.env("ROLLWAY_TESTS_TIMBER", "1");
+        command
+    };
+    let mut resident = Resident::starts_by(&runs, asks_timber());
+    let socket = led::socket(&home.join("state/rollway"));
+    // It asks for the ledger before it opens the store.
+    until("the resident holds the store", || {
+        let mut caller = Caller::of(&socket);
+        caller.says(&json!({"ask": "settle", "store": "rollway_local", "within_ms": 0}));
+        caller.hears().get("settled").is_some().then_some(())
+    });
+    let (ended, _) = resident.ends(Signal::TERM);
+    assert!(ended.success(), "{ended}: {}", logged(&runs));
+    let started = std::fs::read_to_string(&starts).unwrap_or_default();
+    assert_eq!(started, "", "the resident started timber");
+
+    let plan = asks_timber().args(["--json", "plan"]).output().unwrap();
+    assert_eq!(plan.status.code(), Some(0), "{plan:?}");
+    let started = std::fs::read_to_string(&starts).unwrap_or_default();
+    assert!(started.contains("ledger entries --json"), "{started:?}");
 }
