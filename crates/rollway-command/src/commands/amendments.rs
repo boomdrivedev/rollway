@@ -1127,8 +1127,8 @@ mod tests {
     use super::*;
     use crate::commands::ask::{ask, Asked, Asking};
     use crate::commands::back;
-    use crate::commands::follow::world::screen;
-    use crate::commands::follow::{follow, passed, Told, What};
+    use crate::commands::follow::world::{follows, screen};
+    use crate::commands::follow::{passed, Told, What};
     use crate::commands::idle::Idle;
     use crate::commands::plan::plan;
     use crate::commands::run::{pass, run, scripts::plan_now, scripts::says_yes};
@@ -3386,7 +3386,7 @@ mod tests {
                 accepted.state().not_accepted.clear();
                 tokio::time::sleep(Duration::from_secs(100)).await;
             });
-            follow(&mut host, None, &mut screen).await.unwrap();
+            follows(&mut host, None, &mut screen).await.unwrap();
             let told = told.lock().unwrap();
             let said = told
                 .iter()

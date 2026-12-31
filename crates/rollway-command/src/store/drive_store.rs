@@ -46,7 +46,8 @@ use livestore_schema::Event as _;
 use rollway_rules::counted::{takes_a_member, Checked};
 use rollway_rules::records::Started;
 use rollway_rules::{
-    judge, Act, Bolt, BoltPlace, BoltStage, Refusal, Standing, UnitState, Unreadable,
+    for_a_run, judge, Act, Bolt, BoltPlace, BoltStage, ForARun, NewWork, Refusal, Standing,
+    UnitState, Unreadable,
 };
 use serde_json::{Map, Value};
 use time::format_description::well_known::Rfc3339;
@@ -70,7 +71,7 @@ use super::reach::{Arrived, Way};
 use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
 use super::through::{Answered, Broken, Connection, News};
 use super::{fields, query, spoken, SPOKEN, STORE};
-use crate::background::Folder;
+use crate::background::{Folder, Yes};
 use crate::commands::{command_on, moment, now};
 use crate::drive::Taken;
 use crate::events::{v1, Event};
@@ -509,6 +510,15 @@ pub enum NotYet {
 /// `root` as the ledger holds it.
 fn root_text(root: weir_tree::TreeHash) -> String {
     STANDARD.encode(root.0)
+}
+
+/// What a run of a drive would take further.
+#[derive(Debug)]
+pub struct Left {
+    /// The plan, with what was said of new work.
+    pub standing: Standing,
+    pub runs: Runs,
+    pub due: ForARun,
 }
 
 /// The store of one drive: in Rollway's data folder or its state folder,
@@ -1059,6 +1069,29 @@ impl<'a> Reading<'a> {
         ))?;
         let newest = rows.first().and_then(|row| row["newest"].as_i64());
         Ok(newest.unwrap_or_default())
+    }
+
+    /// The newest yes of the store, which a run and a window name it by.
+    pub fn yes(&self) -> Result<Yes, String> {
+        Ok(Yes {
+            number: self.newest_yes()?,
+            store: self.first()?,
+        })
+    }
+
+    /// What a run of the drive would take further, by the store and by `new_work`,
+    /// whether new work may start: the resident starts a run by it, and an answer says by
+    /// it whether one comes.
+    pub fn for_a_run(&self, new_work: NewWork) -> Result<Left, String> {
+        let mut standing = self.standing()?;
+        standing.new_work = new_work;
+        let runs = self.runs()?;
+        let due = for_a_run(&standing, &runs.places(&standing));
+        Ok(Left {
+            standing,
+            runs,
+            due,
+        })
     }
 
     /// Each unit's last start, by its launch or by its place, by the unit's
@@ -1691,6 +1724,16 @@ impl DriveStore {
     pub fn run(&self) -> Result<Folder, String> {
         let folders = self.folders.as_ref().map_err(String::clone)?;
         Ok(Folder::of(&folders.state, &self.drive))
+    }
+
+    /// Whether a resident answers after a write of this command, whose way was gone
+    /// before its first read: one can have ended since, while a key waited, and then
+    /// another is started where the command may start one.
+    pub async fn wakes(&self) -> bool {
+        match &self.way {
+            Some(way) => way.wakes(self.state()).await,
+            None => false,
+        }
     }
 
     /// The store's drive.

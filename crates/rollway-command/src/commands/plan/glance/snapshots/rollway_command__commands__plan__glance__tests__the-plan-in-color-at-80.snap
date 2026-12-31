@@ -6,7 +6,7 @@ expression: color(80)
 
  <yellow>?</> <bold>8 wait on you</>
    Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for
-   it  <cyan>rollway run --follow</>
+   it  <cyan>rollway host</>
    Build this unit?                <cyan>rollway approve</>
    Send this to main? A chain holds in a storm  <cyan>rollway approve --bolt a-chain</>
    An agent asks a question        <cyan>rollway show an-oil</>

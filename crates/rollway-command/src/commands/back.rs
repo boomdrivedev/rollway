@@ -18,8 +18,8 @@
 //! key signs. A dropped bolt whose merge is asked for has the ask taken back
 //! first, and stays in the plan where the merge came before that
 //! ([`super::bolts::take_ask_back`]). Where the plan changed meanwhile, the
-//! refusal says what became of the ask. On a drive with no cloud each then starts the drive's run in
-//! the background, as an approval does ([`super::watch`]).
+//! refusal says what became of the ask. On a drive with no cloud the resident hears of either
+//! and starts the drive's run, as after an approval ([`super::watch`]).
 //!
 //! On a drive with no cloud a member also drops a started unit whose launch
 //! flume never confirmed. The drop reads flume's launches once, by the id that
@@ -50,8 +50,8 @@ use super::run::{finished, Clones};
 use super::start::Session;
 use super::watch::Written;
 use super::{
-    bolt_named, bolts, is_kept, moment, next_command, signing, time_of_day, waits_for_cloud,
-    Answer, Host, Refused, RUN, STATUS,
+    bolt_named, bolts, goes_on, is_kept, moment, next_command, signing, time_of_day,
+    waits_for_cloud, Answer, Host, Refused, RUN, STATUS,
 };
 use crate::draft::is_id;
 use crate::events::{v1, Event};
@@ -245,7 +245,7 @@ pub async fn retry(
     };
     let why = waits.map_or_else(String::new, |why| format!(" Now it {why}"));
     let answer = Answer::new(pages::plain(&format!("{name} is tried again.{why}")), args);
-    Ok(goes_on(host, answer).await)
+    Ok(Written::begun(host, answer).await)
 }
 
 /// Why the unit `id`, which is now tried again, waits for planning, for Boom or for the
@@ -510,7 +510,7 @@ pub async fn drop(
             args["give_up"] = json!(command);
         }
     }
-    Ok(goes_on(host, Answer::new(page, args)).await)
+    Ok(Written::begun(host, Answer::new(page, args)).await)
 }
 
 /// Writes `event`, the drop of `bolt` that `key` signed, once the ask for the
@@ -560,11 +560,7 @@ async fn bolt_removed(
 async fn asked_back(host: &Host, bolt: &Bolt) -> Result<Option<TakenBack>, Refused> {
     let words = match bolts::take_ask_back(host, bolt).await {
         Ok(Some(taken @ TakenBack::TooLate)) => {
-            format!(
-                "{}; {}",
-                taken.words(),
-                super::goes_on(host, "go on with: ")
-            )
+            format!("{}; {}", taken.words(), goes_on(host, "go on with: "))
         }
         Ok(Some(taken @ TakenBack::Unsure)) => unsure(host, bolt, &taken.words()),
         Ok(taken) => return Ok(taken),
@@ -586,9 +582,9 @@ fn unsure(host: &Host, bolt: &Bolt, words: &str) -> String {
     let otherwise =
         "or keep the bolt, and have its merge asked for again where the ask was taken back: ";
     let keeps = if is_kept(host) {
-        format!("or keep the bolt: {}", super::goes_on(host, otherwise))
+        format!("or keep the bolt: {}", goes_on(host, otherwise))
     } else {
-        super::goes_on(host, otherwise)
+        goes_on(host, otherwise)
     };
     format!("{words}; go on with: {again}; {keeps}")
 }
@@ -624,15 +620,6 @@ fn judged(standing: &Standing, name: &str, args: &Value) -> Result<Standing, Ref
     Ok(after)
 }
 
-/// The written answer `answer`, whose work goes on in the drive's run where
-/// the drive has no cloud.
-async fn goes_on(host: &Host, answer: Answer) -> Written {
-    if host.store.syncing().is_some() {
-        return Written::alone(answer);
-    }
-    Written::begun(host, answer).await
-}
-
 /// The person who asks for a retry: the member whom the drive's ledger holds
 /// the key for that timber names, which signs nothing
 /// (who-signed-is-read-from-the-key).
@@ -656,9 +643,8 @@ mod tests {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
-    use crate::commands::follow::follow;
     use crate::commands::follow::world::{
-        queued, screen, under_test, withdrawn, works, Step, World,
+        follows, queued, screen, under_test, withdrawn, works, Step, World,
     };
     use crate::commands::run;
     use crate::commands::run::scripts::{launch_of_bolt, starts, starts_bolt};
@@ -704,7 +690,7 @@ mod tests {
     /// What a follow says, as text, and its last words.
     async fn followed(host: &mut Host) -> (String, Result<String, String>) {
         let (mut screen, told) = screen(pending());
-        let outcome: Outcome = follow(host, None, &mut screen).await;
+        let outcome: Outcome = follows(host, None, &mut screen).await;
         let told = told.lock().unwrap();
         let said = support::records(&told);
         let outcome = match outcome {
@@ -1136,10 +1122,7 @@ mod tests {
     #[test]
     fn a_plan_that_changes_while_the_ask_is_taken_back() {
         for (meanwhile, says) in [
-            (
-                Meanwhile::Joins,
-                "and where none is at work: rollway run --follow",
-            ),
+            (Meanwhile::Joins, "and where none is at work: rollway host"),
             (Meanwhile::IsAskedAgain, "it was asked for again since"),
             (Meanwhile::Closes, "has landed all the same"),
         ] {
@@ -1151,7 +1134,7 @@ mod tests {
                 };
                 assert!(refusal.words.contains("nothing is dropped"));
                 assert!(refusal.words.contains(says), "{}", refusal.words);
-                let is_gone = refusal.words.contains("rollway run --follow");
+                let is_gone = refusal.words.contains("rollway host");
                 assert_eq!(is_gone, meanwhile == Meanwhile::Joins);
                 let left = match meanwhile {
                     Meanwhile::Closes => BoltState::Closed,
@@ -1249,7 +1232,7 @@ mod tests {
                 "nothing is dropped",
                 "not known whether the ask for its merge stands",
                 "rollway drop --bolt the-bolt",
-                "rollway run --follow",
+                "rollway host",
             ] {
                 assert!(why.contains(part), "{part}: {why}");
             }
@@ -1712,13 +1695,13 @@ mod tests {
     }
 
     /// A drop that is refused for the ask for the bolt's merge says how the bolt goes
-    /// on: by a follow of the person's, or by the resident.
+    /// on: by a resident that the person starts, or by the one that runs.
     #[test]
     fn a_refused_drop_while_the_resident_runs() {
         let landed = "it has landed; ";
         let unsure = "go on with: rollway drop --bolt the-bolt --repository boomdrivedev/rollway; or keep the bolt";
         for (lands, is_kept, words) in [
-            (true, false, format!("{landed}go on with: rollway run --follow")),
+            (true, false, format!("{landed}go on with: rollway host")),
             (
                 true,
                 true,
@@ -1727,7 +1710,7 @@ mod tests {
             (
                 false,
                 false,
-                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway run --follow"),
+                format!("{unsure}, and have its merge asked for again where the ask was taken back: rollway host"),
             ),
             (
                 false,

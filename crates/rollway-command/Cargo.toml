@@ -70,7 +70,7 @@ toml.workspace = true
 # `local-offset` gives the host's clock, on which an approval says when it
 # was signed.
 time = { workspace = true, features = ["formatting", "local-offset"] }
-# The session of its own of a run that a yes starts in the background.
+# The session of its own of the resident that a command starts.
 rustix.workspace = true
 # The home of the user, by which a command knows whether the service manager may run
 # the resident.

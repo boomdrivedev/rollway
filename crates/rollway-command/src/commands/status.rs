@@ -57,7 +57,7 @@ pub async fn status(host: &mut Host) -> Outcome {
     if waits.is_empty() {
         pages.push(pages::plain("nothing came back"));
     }
-    let run = idle.map_or(Value::Null, |idle| idle.json(host));
+    let run = idle.map_or(Value::Null, |idle| idle.json());
     let mut json = json!({"waiting": waits, "run": run});
     json["new_work"] = new_work_json(host, standing);
     let plan = &standing.plan;

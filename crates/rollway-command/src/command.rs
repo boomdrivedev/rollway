@@ -7,9 +7,9 @@
 //! live line. JSON goes to the standard output past it, since a page would
 //! break it.
 //!
-//! In a terminal an approval goes on with the lines of the run that it
-//! started. That run is this same program, `run --follow` with the hidden
-//! `--for-yes`, in a session of its own ([`crate::background`]).
+//! In a terminal an approval goes on with the lines of the run that takes it
+//! up. The resident starts that run, as its child: this same program, `run --follow`
+//! with the hidden `--for-host` ([`crate::background`]). A command starts none.
 
 use std::cell::RefCell;
 use std::future::Future;
@@ -202,31 +202,31 @@ enum Command {
     /// come into the plan, and ask flume to run it
     Run {
         /// The recipient of each place's ends, a terminal's session or a
-        /// role's address, else the one that flume finds, else rollway
+        /// role's address, else the one that flume finds, else rollway. With
+        /// --follow it changes nothing, since that launches nothing
         #[arg(long)]
         recipient: Option<String>,
         /// How early flume gives each place an agent, the higher number
-        /// first, else as flume orders a launch that names none
+        /// first, else as flume orders a launch that names none. With --follow
+        /// it changes nothing, since that launches nothing
         #[arg(long, allow_negative_numbers = true)]
         priority: Option<i64>,
-        /// Go on until nothing of the plan is left to run, make each bolt's
-        /// branch and ask for its landing, and say each change of a unit
-        /// under its title, or who holds it back and why. A program reads
-        /// --json, which gives each change as one object on a line
+        /// Show the work and make no pass: each change of a unit under its
+        /// title, or who holds it back and why, as the run that `rollway host`
+        /// started says it, until that run ends. Where none is at work, it waits
+        /// for one that is due, or says why nothing runs. A program reads --json,
+        /// which gives each change as one object on a line
         #[arg(long)]
         follow: bool,
-        /// The number of the yes that this run was started for, in the
-        /// background
-        #[arg(long, hide = true, requires = "follow")]
-        for_yes: Option<i64>,
         /// The run that `rollway host` starts as its child: where another run is
         /// at work it ends at once, and it prints nothing but why it is refused
-        #[arg(long, hide = true, requires = "follow", conflicts_with = "for_yes")]
+        #[arg(long, hide = true, requires = "follow")]
         for_host: bool,
     },
     /// Keep running, and go on with the approved work of each drive of this
-    /// computer that no cloud leads: once a minute it starts the run of each
-    /// drive that has something due and no run. The computer's service starts
+    /// computer that no cloud leads: it alone starts the run of a drive, at
+    /// once after a yes, and once a minute where something is due and no run
+    /// is at work. The computer's service starts
     /// it at your sign-in, and where no service does, the first command that
     /// changes something, whose resident ends again once it is idle. A newer
     /// command has an older one end, and a signal ends each
@@ -452,12 +452,7 @@ impl Program {
 /// What `command` can do with a drive's plan.
 fn part_of(command: &Command) -> Part {
     match command {
-        Command::Run {
-            for_yes: Some(_), ..
-        }
-        | Command::Run { for_host: true, .. }
-        | Command::GiveHead
-        | Command::Host { .. } => Part::Own,
+        Command::Run { for_host: true, .. } | Command::GiveHead | Command::Host { .. } => Part::Own,
         Command::Planning(step) => part_of_step(step),
         command if only_reads(command) => Part::Reads,
         _ => Part::Changes,
@@ -484,14 +479,8 @@ fn started(program: Program) -> ExitCode {
         Command::Run { follow: true, .. } | Command::Start { .. }
     );
     let lines = cli.json && follows;
-    let is_background = matches!(
-        cli.command,
-        Command::Run {
-            for_yes: Some(_),
-            ..
-        } | Command::GiveHead
-    );
-    if is_background || matches!(cli.command, Command::Host { apart: true, .. }) {
+    let gives_head = matches!(cli.command, Command::GiveHead);
+    if gives_head || matches!(cli.command, Command::Host { apart: true, .. }) {
         background::leaves_the_terminal();
     }
     let is_for_host = matches!(cli.command, Command::Run { for_host: true, .. });
@@ -505,9 +494,8 @@ fn started(program: Program) -> ExitCode {
         cli.command,
     );
     let printed = printed_on(&outcome, cli.json, named.as_ref());
-    if is_background {
-        // A run's last words are in the drive's file, and a head that was not
-        // taken is in the drive's folder of them.
+    if gives_head {
+        // A head that was not taken is in the drive's folder of them.
         return ExitCode::from(printed.exit);
     }
     if is_for_host {
@@ -786,7 +774,7 @@ fn ctrl_c() -> Pin<Box<dyn Future<Output = ()>>> {
     })
 }
 
-/// The screen of a run in the background, which nobody sees.
+/// The screen of the resident's run, which nobody sees.
 fn unseen() -> Screen {
     Screen {
         say: Box::new(|_| ()),
@@ -826,7 +814,6 @@ fn host(
     taken: Taken,
     json: bool,
 ) -> Result<Host, Refused> {
-    let drive = taken.drive.clone();
     let warns = Rc::clone(terminal);
     // A file that takes the standard error holds no code.
     let look = terminal.borrow().look();
@@ -835,7 +822,6 @@ fn host(
     } else {
         plain_look()
     };
-    let program = std::env::current_exe();
     let store = DriveStore::of_host(taken, of.build.of_store());
     let told: Option<Tells> = (!json).then(|| Arc::new(tell_wait) as Tells);
     let store = of.reaching(store, part, told.clone());
@@ -848,7 +834,7 @@ fn host(
         None => store,
     };
     let store = giving(store);
-    let folder = store.run();
+    let wakes = store.clone();
     let programs = Programs::new(store.state().map(Path::to_path_buf));
     let timber = OnHost::beside(store.state());
     Ok(Host {
@@ -865,10 +851,9 @@ fn host(
         run: Box::new(programs),
         offset,
         new_work: new_work::of_computer(host_folder()?),
-        begin: Box::new(move |yes| {
-            let unknown = |error| format!("this program's own file is unknown: {error}");
-            let program = program.as_ref().map_err(unknown)?;
-            background::begin(program, &drive, folder.as_ref()?, yes)
+        wakes: Box::new(move || {
+            let store = wakes.clone();
+            Box::pin(async move { store.wakes().await })
         }),
         priority: None,
         warn: Box::new(move |page| {
@@ -1010,7 +995,15 @@ async fn dispatch(host: &mut Host, terminal: &Terminal, json: bool, command: Com
 fn only_reads(command: &Command) -> bool {
     matches!(
         command,
-        Command::Proposals { .. } | Command::Show { .. } | Command::Plan { .. } | Command::Status
+        Command::Proposals { .. }
+            | Command::Show { .. }
+            | Command::Plan { .. }
+            | Command::Status
+            | Command::Run {
+                follow: true,
+                for_host: false,
+                ..
+            }
     )
 }
 
@@ -1149,18 +1142,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             recipient,
             priority,
             follow: true,
-            for_yes: Some(yes),
-            ..
-        } => {
-            host.priority = priority;
-            commands::follow::follow_for(host, recipient.as_deref(), yes, &mut unseen()).await
-        }
-        Command::Run {
-            recipient,
-            priority,
-            follow: true,
             for_host: true,
-            ..
         } => {
             host.priority = priority;
             commands::follow::follow_for_host(host, recipient.as_deref(), &mut unseen()).await
@@ -1169,12 +1151,11 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             recipient,
             priority,
             follow: true,
-            for_yes: None,
             for_host: false,
         } => {
             host.priority = priority;
             let mut screen = screen(terminal, host.offset, json);
-            commands::follow::follow(host, recipient.as_deref(), &mut screen).await
+            commands::watch::follow(host, recipient.as_deref(), &mut screen).await
         }
         Command::GiveHead => Err(Refused::Words(
             "a head is given by a process of its own".to_owned(),
@@ -1243,10 +1224,11 @@ mod tests {
                 | Command::Retry { .. }
                 | Command::Bolt(OnBolt::Policy { .. }) => Changes,
                 Command::Run {
-                    for_yes, for_host, ..
-                } => match for_yes.is_some() || *for_host {
-                    true => Own,
-                    false => Changes,
+                    follow, for_host, ..
+                } => match (follow, for_host) {
+                    (_, true) => Own,
+                    (true, false) => Reads,
+                    (false, false) => Changes,
                 },
                 Command::Host { .. } | Command::GiveHead => Own,
                 Command::Planning(step) => match step {
@@ -1270,8 +1252,7 @@ mod tests {
             ("retry a", Changes),
             ("bolt policy a manual", Changes),
             ("run", Changes),
-            ("run --follow", Changes),
-            ("run --follow --for-yes 1", Own),
+            ("run --follow", Reads),
             ("run --follow --for-host", Own),
             ("host", Own),
             ("host --managed", Own),
@@ -1654,23 +1635,16 @@ mod tests {
         }
     }
 
-    /// `--for-yes` goes with `--follow` alone, and no help names it.
+    /// No command starts a run of its own for a yes, and a resident of an earlier
+    /// version starts this program by the line of its run.
     #[test]
-    fn a_run_for_yes_is_hidden() {
-        assert!(parses(&["run", "--follow", "--for-yes", "9"]));
-        assert!(!parses(&["run", "--for-yes", "9"]));
-        assert!(!parses(&["run", "--follow", "--for-yes"]));
-        let mut command = Cli::command();
-        let run = command.find_subcommand_mut("run").unwrap();
-        let help = run.render_long_help().to_string();
-        assert!(
-            help.contains("--follow") && !help.contains("for-yes"),
-            "{help}"
-        );
+    fn for_yes_is_gone() {
+        assert!(!parses(&["run", "--follow", "--for-yes", "9"]));
+        let line = ["run", "--follow", "--recipient", "local", "--for-host"];
+        assert!(parses(&line));
     }
 
-    /// `--for-host` goes with `--follow`, never with `--for-yes`, and no help names
-    /// it.
+    /// `--for-host` goes with `--follow`, and no help names it.
     #[test]
     fn a_run_for_the_host_is_hidden() {
         assert!(parses(&["run", "--follow", "--for-host"]));
@@ -1684,13 +1658,6 @@ mod tests {
             "--for-host"
         ]));
         assert!(!parses(&["run", "--for-host"]));
-        assert!(!parses(&[
-            "run",
-            "--follow",
-            "--for-host",
-            "--for-yes",
-            "9"
-        ]));
         let mut command = Cli::command();
         let run = command.find_subcommand_mut("run").unwrap();
         let help = run.render_long_help().to_string();

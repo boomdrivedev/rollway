@@ -385,12 +385,12 @@ A command line that Rollway does not understand SHALL print why and its usage as
 
 ### Requirement: A command that reads the drive says first where nothing runs its work
 
-On a drive with no cloud, where approved work waits, no run is at work and no resident runs, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway run --follow`, which itself SHALL say that it goes on. With `--json` none SHALL print it, and the plan and the proposals SHALL give it as `run`.
+On a drive with no cloud, where approved work waits, no run is at work and no resident runs, `rollway proposals`, `rollway approve` and `rollway run --follow` SHALL say so first, and `rollway plan` first of what waits for the person. Each SHALL give since when, with the day where that is not today, how many units and bolts wait, and `rollway host`, which starts the work. With `--json` none SHALL print it, and the plan and the proposals SHALL give it as `run`.
 
 #### Scenario: Two units and a run that died
 
 - **WHEN** a run was last at work at 3:51 PM, one unit has started, another has its turn, and `rollway plan` is run
-- **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway run --follow`
+- **THEN** the first of what waits is `Nothing runs on this drive since 3:51 PM, and 2 units wait for it` with the command `rollway host`
 
 #### Scenario: Three units and no run ever
 
@@ -404,8 +404,8 @@ On a drive with no cloud, where approved work waits, no run is at work and no re
 
 #### Scenario: A follow after a run that died
 
-- **WHEN** a run died while a unit's agent worked, and `rollway run --follow` is started
-- **THEN** its first line says since when nothing runs and ends with `This goes on with it.`, and the unit lands
+- **WHEN** a run died while a unit's agent worked, no resident runs, and `rollway run --follow` is started, and then `rollway host`
+- **THEN** the first says since when nothing runs and ends with `Start it: rollway host`, and the second takes the unit to its landing
 
 #### Scenario: A run at work, and a plan with nothing to do
 
@@ -425,7 +425,7 @@ On a drive with no cloud, where approved work waits, no run is at work and no re
 #### Scenario: The resident runs
 
 - **WHEN** a run died a moment ago with a unit in work, `rollway host` runs, and `rollway plan`, `rollway status`, `rollway proposals` and `rollway --json plan` are run
-- **THEN** none says that nothing runs or gives `rollway run --follow` to start it, and the JSON's `run` gives an empty `next`
+- **THEN** none says that nothing runs or gives `rollway host` to start it, and the JSON's `run` gives an empty `next`
 
 ### Requirement: Work waits for a run where a run would take it further
 
@@ -466,7 +466,7 @@ After its counts, the plan's text SHALL give how many things wait for the person
 
 ### Requirement: What waits is answered by the command beside it
 
-The command of what waits SHALL be `rollway approve` for a proposal, with the start of its id only where several wait, `rollway approve --bolt <name>` for a manual bolt, `rollway run --follow` where nothing runs, `rollway status` for a unit or a bolt that came back, and else `rollway show <name>` of the unit, or of the bolt's first unit, which gives the words whole with the command that answers them. Each SHALL name the drive that `--drive` gave, and SHALL run as it stands.
+The command of what waits SHALL be `rollway approve` for a proposal, with the start of its id only where several wait, `rollway approve --bolt <name>` for a manual bolt, `rollway host` where nothing runs, `rollway status` for a unit or a bolt that came back, and else `rollway show <name>` of the unit, or of the bolt's first unit, which gives the words whole with the command that answers them. Each but `rollway host` SHALL name the drive that `--drive` gave, and each SHALL run as it stands.
 
 #### Scenario: One proposal, then two
 
@@ -751,7 +751,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway retry tries a unit again
 
-`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway retry` SHALL ask for a unit that came back to be tried again, with the words of `--words` for its next try. It SHALL need no signature, and SHALL name who asks: the member for whom the drive's ledger holds the key that timber names, or an agent's place. A key of no member and an agent with no place's id SHALL be refused. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
 
 #### Scenario: An agent tries a unit again
 
@@ -774,7 +774,7 @@ After the units that came back, `rollway status` SHALL give each bolt that the s
 
 ### Requirement: rollway drop takes work out of the plan
 
-`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. On a drive with no cloud it SHALL start the drive's run in the background, as an approval does.
+`rollway drop --unit` and `rollway drop --bolt` SHALL drop work of the plan that is queued or came back, and a unit whose launch flume never confirmed, signed by the member's own key. Before the key signs, the command SHALL name each unit that goes with the work, and the bolt that the drop ends. The rules SHALL judge the drop before the key is asked. It SHALL start no run: on a drive with no cloud the resident does, and the answer SHALL say what an approval's does.
 
 #### Scenario: A drop with a unit that waits
 

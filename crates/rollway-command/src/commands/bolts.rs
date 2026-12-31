@@ -2014,7 +2014,7 @@ mod tests {
     }
 
     /// A bolt whose head nothing names yet, and one whose ask was taken back for a drop
-    /// that is refused, say what looks again: the person's follow, or the resident.
+    /// that is refused, say what looks again: a resident that the person starts, or the one that runs.
     #[test]
     fn a_bolt_that_waits_while_the_resident_runs() {
         kit::run(Setup::default(), |kit| async move {
@@ -2032,7 +2032,7 @@ mod tests {
                 let expected = if is_kept {
                     format!("so its merge is not asked for; {itself}")
                 } else {
-                    "so its merge is not asked for; the next pass looks again, and where it lasts, this says what to do: rollway run --follow".to_owned()
+                    "so its merge is not asked for; the next pass looks again, and where it lasts, this says what to do: rollway host".to_owned()
                 };
                 let passes = passes.unwrap();
                 assert!(passes.ends_with(&expected), "{passes}");
@@ -2041,7 +2041,7 @@ mod tests {
                 let expected = if is_kept {
                     format!("does not land by that ask; {itself}")
                 } else {
-                    "does not land by that ask; a run asks for it again once it is due, and where none is at work: rollway run --follow".to_owned()
+                    "does not land by that ask; a run asks for it again once it is due, and where none is at work: rollway host".to_owned()
                 };
                 assert!(refused.ends_with(&expected), "{refused}");
             }

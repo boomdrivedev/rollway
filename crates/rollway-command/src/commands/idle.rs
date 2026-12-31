@@ -1,7 +1,8 @@
 //! What each command that reads the drive says first where approved work is
 //! left and nothing runs it, as after a restart of the computer or the
 //! death of the drive's run ([`crate::background`]): since when nothing
-//! runs, how much waits for a run, and the command that starts one. The plan
+//! runs, how much waits for a run, and the command that starts the resident,
+//! which starts one. The plan
 //! gives it as the first of what waits for the person, and the plan and the
 //! list of the proposals give the same as JSON.
 //!
@@ -12,11 +13,11 @@ use rollway_rules::{for_a_run, Standing};
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
-use weir_terminal::{Weight, Words};
+use weir_terminal::Weight;
 
 use super::amendments;
 use super::follow::{Change, What};
-use super::{is_kept, moment, next_command, time_of_day, Host, Refused, FOLLOW};
+use super::{is_kept, moment, time_of_day, Host, Refused, RESIDENT};
 use crate::pages;
 use crate::resident::note::Note;
 
@@ -138,28 +139,20 @@ impl Idle {
     }
 
     /// Tells the person at once where approved work is left and nothing runs
-    /// it, with the command that starts a run.
+    /// it, with the command that starts the resident.
     pub(super) fn tell(&self, host: &Host) {
         if let Some(words) = self.words(host) {
-            let next = next_command(host, FOLLOW);
-            let start = pages::command(&format!("{words}. Start it: "), &next);
+            let start = pages::command(&format!("{words}. Start it: "), RESIDENT);
             (host.warn)(&pages::one(start.label_weight(Weight::Bold)));
         }
     }
 
-    /// The same, of a command that now runs the work itself.
-    pub(super) fn tell_that_it_goes_on(&self, host: &Host) {
-        if let Some(words) = self.words(host) {
-            let words = format!("{words}. This goes on with it.");
-            (host.warn)(&pages::one(Words::new(Weight::Bold, words)));
-        }
-    }
-
-    pub(super) fn json(&self, host: &Host) -> Value {
-        let next = self
+    pub(super) fn json(&self) -> Value {
+        let next: Vec<&str> = self
             .waits_for_a_person()
-            .then(|| next_command(host, FOLLOW));
-        let next: Vec<String> = next.into_iter().collect();
+            .then_some(RESIDENT)
+            .into_iter()
+            .collect();
         json!({
             "at_work": self.at_work,
             "since_at": self.since.map(moment),
@@ -175,19 +168,32 @@ impl Idle {
     /// ends at once, with the next try, or which file is to read first. None where no
     /// resident runs, a run is at work or the drive's runs go well.
     pub(super) fn held_back(&self, host: &Host) -> Option<String> {
-        let note = self.resident.as_ref()?;
-        let why = note.why.as_deref()?.trim_end_matches('.');
-        let time = |at: &Option<String>| {
-            let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
-            Some(when(at, (host.clock)(), host.offset))
-        };
-        Some(match (time(&note.since_at), time(&note.next_at)) {
-            (Some(since), Some(next)) => format!(
-                "Rollway's run ends at once since {since}: {why}. The next try is at {next}."
-            ),
-            _ => format!("Rollway starts nothing until this file reads: {why}."),
-        })
+        words_of(self.resident.as_ref()?, host)
     }
+}
+
+/// [`Idle::held_back`] of the drive of `host`, for a command that does not read the plan.
+pub(super) fn held_back(host: &Host) -> Option<String> {
+    let folder = host.store.run().ok()?;
+    if folder.is_held() || !is_kept(host) {
+        return None;
+    }
+    words_of(&Note::read(&folder)?, host)
+}
+
+/// What `note` says, or none where it says nothing.
+fn words_of(note: &Note, host: &Host) -> Option<String> {
+    let why = note.why.as_deref()?.trim_end_matches('.');
+    let time = |at: &Option<String>| {
+        let at = OffsetDateTime::parse(at.as_deref()?, &Rfc3339).ok()?;
+        Some(when(at, (host.clock)(), host.offset))
+    };
+    Some(match (time(&note.since_at), time(&note.next_at)) {
+        (Some(since), Some(next)) => {
+            format!("Rollway's run ends at once since {since}: {why}. The next try is at {next}.")
+        }
+        _ => format!("Rollway starts nothing until this file reads: {why}."),
+    })
 }
 
 /// The time of day of `at` on a clock at `offset`, with its day where that
@@ -228,21 +234,35 @@ mod tests {
             host.warn = Box::new(move |page| kept.borrow_mut().push(page.clone()));
             let idle = Idle::read(&host).await.unwrap().unwrap();
             idle.tell(&host);
-            idle.tell_that_it_goes_on(&host);
             let told = told.take();
             let words = "Nothing runs on this drive, and 2 units wait for it.";
-            let start = "rollway run --follow";
+            let start = "rollway host";
             assert_eq!(
-                support::tagged(&told[..1], 96),
+                support::tagged(&told, 96),
                 format!(" <bold>{words} Start it: </><cyan>{start}</>\n")
-            );
-            assert_eq!(
-                support::tagged(&told[1..], 96),
-                format!(" <bold>{words} This goes on with it.</>\n")
             );
             let plain = support::plain(&told);
             assert!(plain.starts_with(" Nothing runs"), "{plain}");
             assert!(!plain.contains('\u{1b}'), "{plain:?}");
+        });
+    }
+
+    /// The resident goes on with each drive of the computer, so its command names none
+    /// where the command that says it was given one.
+    #[test]
+    fn nothing_runs_on_a_named_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            host.store = host.store.clone().naming(Some(crate::drive::local()));
+            let follow = crate::commands::next_command(&host, crate::commands::FOLLOW);
+            assert!(follow.contains("--drive"), "{follow}");
+            let warned = support::warned(&mut host);
+            let idle = Idle::read(&host).await.unwrap().unwrap();
+            idle.tell(&host);
+            let words = "Nothing runs on this drive, and 1 unit waits for it.";
+            assert_eq!(warned.take(), format!("{words} Start it: rollway host\n"));
+            assert_eq!(idle.json()["next"], json!(["rollway host"]));
         });
     }
 
@@ -261,17 +281,10 @@ mod tests {
                 let idle = Idle::read(&host).await.unwrap().unwrap();
                 idle.tell(&host);
                 let words = "Nothing runs on this drive, and 1 unit waits for it.";
-                let start = format!("{words} Start it: rollway run --follow\n");
+                let start = format!("{words} Start it: rollway host\n");
                 assert_eq!(warned.take(), if is_kept { "" } else { &start });
-                idle.tell_that_it_goes_on(&host);
-                let goes_on = format!("{words} This goes on with it.\n");
-                assert_eq!(warned.take(), if is_kept { "" } else { &goes_on });
-                let json = idle.json(&host);
-                let next: &[&str] = if is_kept {
-                    &[]
-                } else {
-                    &["rollway run --follow"]
-                };
+                let json = idle.json();
+                let next: &[&str] = if is_kept { &[] } else { &["rollway host"] };
                 assert_eq!(json["next"], json!(next));
                 assert_eq!(
                     (&json["at_work"], &json["with_turn"]),
@@ -367,12 +380,12 @@ mod tests {
                 // What a resident left that has ended is nothing that holds now.
                 let idle = Idle::read(&host).await.unwrap().unwrap();
                 assert_eq!(idle.held_back(&host), None);
-                assert_eq!(idle.json(&host)["resident"], json!(null));
+                assert_eq!(idle.json()["resident"], json!(null));
 
                 let resident = support::resident(&host).await;
                 let idle = Idle::read(&host).await.unwrap().unwrap();
                 assert_eq!(idle.held_back(&host).as_deref(), words);
-                assert_eq!(idle.json(&host)["resident"], expected);
+                assert_eq!(idle.json()["resident"], expected);
                 let shown = status(&mut host).await.unwrap();
                 assert_eq!(shown.json["run"]["resident"], expected);
                 let listed = proposals(&mut host, false).await.unwrap();
@@ -381,7 +394,7 @@ mod tests {
                 let held = folder.take().await.unwrap();
                 let idle = Idle::read(&host).await.unwrap().unwrap();
                 assert_eq!(idle.held_back(&host), None);
-                assert_eq!(idle.json(&host)["resident"], none);
+                assert_eq!(idle.json()["resident"], none);
                 drop((held, resident));
             }
         });

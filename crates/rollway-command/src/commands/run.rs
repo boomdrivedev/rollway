@@ -42,8 +42,9 @@
 //! Rollway names the branch that a unit starts from, and no field of
 //! flume's names the bolt (flume-never-names-a-bolt).
 //!
-//! `rollway run --follow`, in [`super::follow`], makes this same pass again
-//! and again. Whichever makes passes holds the drive's lock
+//! The drive's one run, in [`super::follow`], which the resident alone starts,
+//! makes this same pass again and again; a person's `rollway run --follow` only
+//! shows it ([`super::watch`]). Whichever makes passes holds the drive's lock
 //! ([`crate::background`]), so a `rollway run` beside one says that a run is
 //! at work, and makes none.
 
@@ -138,7 +139,7 @@ pub async fn run(host: &mut Host, recipient: Option<&str>) -> Outcome {
         page.push(pages::command("See it: ", &next));
         let mut answer = Answer::new(page, json);
         if let Some(priority) = host.priority {
-            let change = not_given(priority, AT_WORK).answer();
+            let change = not_given(&format!("priority {priority}"), AT_WORK).answer();
             answer.pages.extend(change.pages);
             answer.json["bolts"] = json!([change.json]);
         }
@@ -378,7 +379,10 @@ pub(super) async fn pass(
     let refused = bolts.no_priority.take().or(asked.no_priority.take());
     if let Some((priority, why)) = host.priority.zip(refused) {
         let words = format!("flume refuses it, so each launch goes without one: {why}");
-        pass.of_bolt("priority", not_given(priority, &words));
+        pass.of_bolt(
+            "priority",
+            not_given(&format!("priority {priority}"), &words),
+        );
     }
     // The launches read the plan again, so a merge that was due before them
     // is asked for only where it still is.

@@ -24,7 +24,7 @@ use crate::members::key;
 const ENDS_WITHIN: Duration = Duration::from_secs(12);
 
 /// The runs that a resident of a scratch folder has started, by their records.
-struct Records(PathBuf);
+pub struct Records(PathBuf);
 
 impl Records {
     fn of(runs: &Runs) -> Records {
@@ -32,7 +32,7 @@ impl Records {
     }
 
     /// The process of each run that has a record. It leads its process group.
-    fn runs(&self) -> Vec<Pid> {
+    pub fn runs(&self) -> Vec<Pid> {
         let files = std::fs::read_dir(&self.0).into_iter().flatten().flatten();
         let is_run = |file: &std::fs::DirEntry| {
             let record = std::fs::read_to_string(file.path()).unwrap_or_default();
@@ -47,9 +47,9 @@ impl Records {
 
 /// A resident that a test started. It ends with the test, and its runs with it, also
 /// where the test fails.
-struct Resident {
-    process: Child,
-    records: Records,
+pub struct Resident {
+    pub process: Child,
+    pub records: Records,
 }
 
 impl Drop for Resident {
@@ -63,7 +63,7 @@ impl Drop for Resident {
     }
 }
 
-fn lives(process: Pid) -> bool {
+pub fn lives(process: Pid) -> bool {
     test_kill_process(process).is_ok()
 }
 
@@ -77,12 +77,12 @@ fn logged(runs: &Runs) -> String {
 }
 
 impl Resident {
-    fn starts(runs: &Runs) -> Resident {
+    pub fn starts(runs: &Runs) -> Resident {
         Resident::starts_by(runs, runs.command(&program()))
     }
 
     /// The same, which `command` starts.
-    fn starts_by(runs: &Runs, mut command: Command) -> Resident {
+    pub fn starts_by(runs: &Runs, mut command: Command) -> Resident {
         let mut options = std::fs::OpenOptions::new();
         let log = options.create(true).append(true).open(log(runs)).unwrap();
         let command = command.arg("host").stdin(Stdio::null()).stderr(log);
@@ -94,7 +94,7 @@ impl Resident {
 
     /// Waits until its one run is at work, other than `before`, and gives the run's
     /// process.
-    fn runs_one(&self, runs: &Runs, before: Option<Pid>) -> Pid {
+    pub fn runs_one(&self, runs: &Runs, before: Option<Pid>) -> Pid {
         let run = until("the resident's run is at work", || {
             let started = self.records.runs();
             let mut started = started.into_iter().filter(|run| Some(*run) != before);
@@ -106,7 +106,7 @@ impl Resident {
     }
 
     /// Sends it `signal`, and gives its end and how long that took.
-    fn ends(&mut self, signal: Signal) -> (ExitStatus, Duration) {
+    pub fn ends(&mut self, signal: Signal) -> (ExitStatus, Duration) {
         let start = Instant::now();
         kill_process(Pid::from_child(&self.process), signal).unwrap();
         let ended = until("the resident ends", || self.process.try_wait().unwrap());
@@ -312,12 +312,6 @@ impl Drop for Versions {
         for run in left.into_iter().filter(|run| lives(*run)) {
             let _ = kill_process_group(run, Signal::KILL);
         }
-        // The run of a yes is no child of a resident: it ends with its plan.
-        self.runs.lands("first");
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(30) && self.runs.folder().is_held() {
-            std::thread::sleep(Duration::from_millis(100));
-        }
     }
 }
 
@@ -476,8 +470,9 @@ const GIVES: &str = "#!/bin/sh\ncase \"$1\" in *passphrase*) echo only-for-this-
 /// What a read says where none runs.
 const NONE_RUNS: &str = "No rollway host runs. The next command that changes something starts one.";
 
-/// None runs, and each command that only reads says so and starts none. A member's yes,
-/// signed by a stand-in for a security key, starts one, and its unit has one launch.
+/// None runs, and each command that only reads, a person's follow among them, says so and
+/// starts none. A member's yes, signed by a stand-in for a security key, starts one, whose
+/// child is the only run, and its unit has one launch.
 #[test]
 fn a_first_yes_starts_the_resident() {
     let of = Versions::of(Runs::of_no_plan());
@@ -488,7 +483,14 @@ fn a_first_yes_starts_the_resident() {
     let file = key().write(home, "id_ed25519_sk", "a test's key");
     names_the_key(&of.runs, &file);
 
-    for read in [&["proposals"][..], &["show"], &["plan"], &["status"]] {
+    let reads = [
+        &["proposals"][..],
+        &["show"],
+        &["plan"],
+        &["status"],
+        &["run", "--follow"],
+    ];
+    for read in reads {
         let (answer, said) = of.says(NEW, read, "");
         assert!(!answer.trim().is_empty(), "{read:?} has no answer");
         assert_eq!(said.matches(NONE_RUNS).count(), 1, "{read:?}: {said}");
@@ -509,8 +511,11 @@ fn a_first_yes_starts_the_resident() {
     assert_eq!(getsid(Some(resident)).unwrap(), resident);
     let (_, said) = of.says(NEW, &["plan"], "");
     assert!(!said.contains(NONE_RUNS), "{said}");
-    of.runs.first_works();
+    of.is_at_work();
     of.ends_the_plan();
+    assert_eq!(of.answers(), (NEW.to_owned(), resident));
+    let starts = of.logged().matches(" rollway host: starts").count();
+    assert_eq!(starts, 1, "{}", of.logged());
 }
 
 /// Has a stand-in `timber` name the tests' key in `file`.
