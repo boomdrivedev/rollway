@@ -1498,12 +1498,14 @@ impl StoreRead {
     }
 
     /// Has the run's file say beside its last value that nothing of the plan goes on
-    /// before the store holds another event than those that the run knows.
-    fn settles(&self, screen: &mut Screen) {
+    /// before the store holds another event than those that the run knows, where `held`
+    /// says whether new work was held back.
+    fn settles(&self, screen: &mut Screen, held: bool) {
         if let Some(lines) = &mut screen.lines {
             lines.settles(Settled {
                 count: self.count,
                 store: self.store.clone(),
+                held,
             });
         }
     }
@@ -1706,7 +1708,8 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 if looked_again.len() == count {
                     let outcome = over(host, &made, &bolts);
                     if outcome.is_ok() || waits_for_the_store(&made, &bolts) {
-                        store.settles(screen);
+                        let held = made.plan.new_work != NewWork::Starts;
+                        store.settles(screen, held);
                     }
                     return outcome;
                 }
@@ -5680,6 +5683,31 @@ mod tests {
             assert!(words.contains("rollway retry first"), "{words}");
             assert!(words.contains("second: it waits for first"), "{words}");
             assert!(is_settled(&host).await);
+        });
+    }
+
+    /// Whether the file of the last run says that new work was held back.
+    fn was_held(host: &Host) -> bool {
+        host.store.run().unwrap().settled().unwrap().held
+    }
+
+    /// A run that ends with one unit left, which waits for the join, says so, and that
+    /// new work was held back then. One that ends after the join does not.
+    #[test]
+    fn a_run_that_ends_during_a_join_is_settled() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            let says = one_at_work(&mut host, &world, support::joining()).await;
+            world.goes("chore--tidy", &[works(1), Step::Lands(A)]);
+            left(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+            assert!(was_held(&host));
+
+            *says.lock().unwrap() = NewWork::Starts;
+            world.goes("chore--later", &[Step::Lands(B)]);
+            done(followed(&mut host).await.1);
+            assert!(is_settled(&host).await);
+            assert!(!was_held(&host));
         });
     }
 

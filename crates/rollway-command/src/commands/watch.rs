@@ -765,6 +765,7 @@ mod tests {
             let settled = Settled {
                 count: 12,
                 store: Read::default().store,
+                held: true,
             };
             run.lines.settles(settled.clone());
             run.lines.ends(json!({"done": true}));

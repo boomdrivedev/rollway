@@ -405,6 +405,7 @@ fn look_at(store: &DriveStore, halt: &Halt, found: &mut Option<Found>) -> Result
     let settled = Settled {
         count: found.count,
         store: found.yes.store.clone(),
+        held: false,
     };
     if !found.has_work || folder.settled() == Some(settled) {
         return Ok(Look::Rests);
