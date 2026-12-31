@@ -64,7 +64,7 @@ Not taken: to keep the connection open over the touch, so that the resident is n
 
 ### 3. A window's words
 
-- `UNREAD` stays, and a window says it too. `watch` with `Since::Yes` whose yes no run has read `BEGINS_WITHIN` after the lock was last held gives a result of its own and not `dead`. `Written` answers it by its `unread` pages, exit 0, for an approval and for a start.
+- `UNREAD` stays, and a window says it too. `watch` with `Since::Yes` whose yes no run has read within `BEGINS_WITHIN` of the start of the window, whatever holds the lock meanwhile, gives a result of its own and not `dead`. An answer with no window counts the same. `Written` answers it by its `unread` pages, exit 0, for an approval and for a start.
 - Where the resident has a `Note` for the drive, the answer adds `Idle::held_back`, which says since when and why, or which file does not read.
 - `returned` gives `See it: rollway run --follow` where a run is at work or a resident answers, and else `Start it: rollway host`.
 - `dead`, for a run that began and died, gives `go on with: rollway host` where no resident runs, and stays as it is where one does.

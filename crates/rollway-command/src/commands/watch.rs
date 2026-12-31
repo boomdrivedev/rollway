@@ -41,7 +41,7 @@ const LOOKS_EVERY: Duration = Duration::from_secs(1);
 /// How often a command with no window looks whether a run read its yes.
 const PROVES_EVERY: Duration = Duration::from_millis(100);
 
-/// What an approval with no window says where no run said in time that it read
+/// What an approval says, in a window too, where no run said in time that it read
 /// its yes. A pass that is under way can have read it, and started its work,
 /// before the run says so.
 pub(super) const UNREAD: &str = "No run has said yet that it read it.";
@@ -209,13 +209,15 @@ pub async fn watch(host: &Host, since: Since, screen: &mut Screen) -> Outcome {
     seen.ok_or_else(|| dead(host))
 }
 
-/// The same, or none where no run has read the yes of `since` for
-/// [`BEGINS_WITHIN`] after anything last held the lock.
+/// The same, or none where no run gave it a line to begin at within [`BEGINS_WITHIN`].
+/// A window of a yes counts that from its start, whatever holds the lock meanwhile. One
+/// with no yes of its own counts it from the last look at which the lock was held.
 async fn seen(host: &Host, since: Since, screen: &mut Screen) -> Result<Option<Answer>, Refused> {
     let folder = host.store.run().map_err(Refused::Words)?;
     let mut reader = Reader::of(&folder);
+    let has_yes = matches!(since, Since::Yes(_));
     let mut window = Window::new(since);
-    let mut free_since = Instant::now();
+    let mut waits_since = Instant::now();
     let mut was_dead = false;
     loop {
         // The lock before the file: a run writes its last value first, and
@@ -224,16 +226,17 @@ async fn seen(host: &Host, since: Since, screen: &mut Screen) -> Result<Option<A
         let lines = reader.new_lines();
         let is_still = lines.is_empty();
         window.takes(lines, screen);
-        if is_held {
-            free_since = Instant::now();
-        } else if window.has_begun {
+        if is_held && !has_yes {
+            waits_since = Instant::now();
+        }
+        if window.has_begun && !is_held {
             if let Some(Line::Last(value)) = &window.last {
                 return outcome_of(host, &with_no_shown(value)).map(Some);
             }
             if was_dead && is_still {
                 return Err(dead(host));
             }
-        } else if free_since.elapsed() >= BEGINS_WITHIN {
+        } else if !window.has_begun && waits_since.elapsed() >= BEGINS_WITHIN {
             return Ok(None);
         }
         was_dead = !is_held && window.has_begun;
@@ -1572,6 +1575,52 @@ mod tests {
                     let next = end.rsplit(": ").next();
                     assert_eq!(answer.json["next"], json!([next]));
                     assert_eq!(text(&told), if has_window { "Yes.\n" } else { "" });
+                }
+            });
+        }
+    }
+
+    /// A window beside something that holds the drive's lock for a minute counts its 30
+    /// seconds from the yes: it says that no run read it, and shows the lines of a run
+    /// that read it in time for as long as that run goes on.
+    #[test]
+    fn a_window_beside_a_held_lock() {
+        for reads_it in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (host, _) = host(&kit);
+                approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+                let mut run = Run::of(&host, 9).await;
+                let written = written(&host).await;
+                let yes = written.run.clone().unwrap();
+                let holds = async {
+                    seconds(20).await;
+                    if reads_it {
+                        run.reads_yes(yes);
+                    }
+                    seconds(40).await;
+                    run.says("tidy", What::Landed);
+                    run.ends();
+                };
+                let (mut window, told) = screen(pending());
+                let start = Instant::now();
+                let watches = async {
+                    let outcome = written.goes_on(&host, Some(&mut window)).await;
+                    (outcome, start.elapsed())
+                };
+                let ((outcome, took), ()) = tokio::join!(watches, holds);
+                assert_eq!(printed(&outcome, false).exit, 0);
+                let answer = outcome.unwrap();
+                if reads_it {
+                    assert!(took >= Duration::from_secs(60), "{took:?}");
+                    assert_eq!(answer.text(), flat(DONE));
+                    assert_eq!(text(&told), "Yes.\nlanded    tidy\n");
+                } else {
+                    let most = BEGINS_WITHIN + LOOKS_EVERY * 2;
+                    assert!(took >= BEGINS_WITHIN && took < most, "{took:?}");
+                    let end = "Yes, unread.\nSee it: rollway run --follow\n";
+                    assert_eq!(answer.text(), flat(end));
+                    assert_eq!(answer.json.get("starts"), Some(&Value::Null));
+                    assert_eq!(text(&told), "Yes.\n");
                 }
             });
         }

@@ -96,7 +96,7 @@ Where `rollway approve` prints text to a terminal and its yes leaves something d
 
 ### Requirement: An approval says where no run has read it
 
-Where no run has read the yes within 30 seconds, an approval SHALL say, in a window too, that none has said yet that it read it, never that nothing started, and why the resident starts none where it says so. It SHALL give the first in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work or the resident runs, and else `rollway host` after `Start it:`.
+Where no run has read the yes within 30 seconds of it, whatever holds the drive's lock meanwhile, an approval SHALL say, in a window too, that none has said yet that it read it, never that nothing started, and why the resident starts none where it says so. It SHALL give the first in the JSON's `not_begun`, and exit 0. It SHALL then give `rollway run --follow` after `See it:` where a run is at work or the resident runs, and else `rollway host` after `Start it:`.
 
 #### Scenario: A run that has not read the yes
 
@@ -112,6 +112,11 @@ Where no run has read the yes within 30 seconds, an approval SHALL say, in a win
 
 - **WHEN** the same is approved in a terminal while `rollway host` runs, and no run begins within 30 seconds
 - **THEN** the window says that no run has said yet that it read it, gives `See it: rollway run --follow`, and exits 0
+
+#### Scenario: A window beside a held lock
+
+- **WHEN** the same is approved in a terminal while something holds the drive's lock for a minute, once where no run reads the yes meanwhile and once where the run that holds the lock reads it after 20 seconds
+- **THEN** the first window says after 30 seconds that no run has said yet that it read it, gives `See it: rollway run --follow` and exits 0, and the second prints that run's lines until the run ends
 
 ### Requirement: No yes is lost to a run that ends
 

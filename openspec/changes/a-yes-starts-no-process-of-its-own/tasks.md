@@ -21,6 +21,7 @@ Write each test first and see it fail. `design.md` says how, and the files under
 - [x] 3.5 The same of a bolt's approval. Done when `sluice exec main -- moon run command:test-files -- --lib commands::approval` passes.
 - [x] 3.6 The same of a retry and a drop of work, and of the words of a refused drop, which give `rollway host` where none runs. Done when `sluice exec main -- moon run command:test-files -- --lib commands::back` passes.
 - [x] 3.7 A start shows the resident's run, exits 0 where no resident answers or no run read its yes, and else ends as the run ends. Done when `sluice exec main -- moon run command:test-files -- --lib commands::start` passes, with `a_run_that_does_not_start` for a computer with no resident and for a resident whose run does not begin.
+- [x] 3.8 A window counts its 30 seconds from the yes, whatever holds the drive's lock meanwhile, as an answer with no window does, by decision 3. Done when `a_window_beside_a_held_lock` in `commands/watch.rs` passes, beside a lock that is held for a minute: a yes that no run reads, whose window says so within 32 seconds and exits 0, and one that the run reads after 20 seconds, whose window shows that run's lines to its end; and the module's other tests pass with it: `sluice exec main -- moon run command:test-files -- --lib commands::watch`
 
 ## 4. A person's follow only shows the work
 
