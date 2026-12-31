@@ -117,9 +117,9 @@ mod tests {
             assert_eq!(
                 warned.take(),
                 "Nothing runs on this drive since 8:51 AM UTC, and 1 unit waits for it. \
-                 Start it: rollway run --follow\n"
+                 Start it: rollway host\n"
             );
-            assert_eq!(listed.json["run"]["next"], json!(["rollway run --follow"]));
+            assert_eq!(listed.json["run"]["next"], json!(["rollway host"]));
             assert_eq!(listed.json["run"]["since_at"], "2026-12-11T08:51:00Z");
             let _held = host.store.run().unwrap().take().await.unwrap();
             let listed = proposals(&mut host, false).await.unwrap();
