@@ -182,6 +182,10 @@ pub async fn start(
     let told = format!("your key starts {kind} in {repository}, {of_bolt}: {words}");
     // Read for the plan after the yes, which holds the unit that it starts.
     let known = amendments::known(host, &yes.after).await?;
+    // The join can have begun since the start was asked for.
+    if let Some(why) = new_work::refusal(&known.standing.new_work) {
+        return Err(Refused::Words(why));
+    }
     let (before, after) = (known.given_to(standing), &known.standing);
     let starts = Starts::of(host, (&before, after), Some(&proposal));
     let ledger_page = ledger_page(&of_ledger);
@@ -321,7 +325,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
-    use rollway_rules::{Rule, Unit, UnitState};
+    use rollway_rules::{NewWork, Rule, Unit, UnitState};
     use serde_json::Value;
     use weir_resident::kit::{self, Kit, Setup};
     use weir_resident::store::DriveId;
@@ -491,6 +495,31 @@ mod tests {
                 assert!(told.lock().unwrap().is_empty());
                 assert!(!host.store.is_there());
             }
+        });
+    }
+
+    /// A join that begins once the start is asked for refuses it too, before the key signs.
+    #[test]
+    fn joining_that_begins_during_a_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, keys) = host(&kit);
+            let asked = Mutex::new(false);
+            host.new_work =
+                Arc::new(
+                    move |_| match std::mem::replace(&mut *asked.lock().unwrap(), true) {
+                        false => NewWork::Starts,
+                        true => support::joining(),
+                    },
+                );
+            let (mut screen, _) = screen(pending());
+            let starting = starting(&kit, "flume/chore", WORDS);
+            let outcome = start(&mut host, &Session::Person, &starting, &mut screen).await;
+            let Err(Refused::Words(why)) = outcome else {
+                panic!("{outcome:?}");
+            };
+            assert!(why.starts_with("This drive is joining a cloud."), "{why}");
+            assert_eq!(keys.signatures(), 0);
+            assert_eq!(support::logged(&kit).await, Vec::<String>::new());
         });
     }
 
