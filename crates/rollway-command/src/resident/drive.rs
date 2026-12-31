@@ -2,10 +2,11 @@
 //! drive's run as a child of the resident where something is due and nothing runs it.
 //! Each drive is a task of its own, so what fails or hangs in one holds no other.
 //!
-//! A look reads Rollway's store alone, and opens it only where its log changed since
-//! the last look. The one other tool that it waits on is timber, for the drive's
-//! ledger, and the stop of the resident ends that wait
-//! (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
+//! A look asks whether new work may start in the drive, since a drive that joins a
+//! cloud finishes its work under way alone. It then reads Rollway's store, and opens it
+//! only where its log or that answer changed since the last look. The one other tool
+//! that it waits on is timber, for the drive's ledger, and the stop of the resident ends
+//! that wait (no-wait-on-another-tool-holds-a-resident-past-its-bounds).
 
 use std::fs::Metadata;
 use std::future::pending;
@@ -16,8 +17,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use rollway_rules::for_a_run;
 use rollway_rules::pace::{next_start, Ended as Stood, SOON};
+use rollway_rules::{for_a_run, NewWork};
 use time::OffsetDateTime;
 use tokio::sync::watch;
 use tokio::time::{sleep_until, Instant};
@@ -30,6 +31,7 @@ use weir_resident::tasks::Tasks;
 use super::log::Log;
 use super::note::Note;
 use crate::background::{run_for_host, Settled, Yes};
+use crate::new_work::AskNewWork;
 use crate::store::drive_store::Clock;
 use crate::store::DriveStore;
 
@@ -49,6 +51,8 @@ pub struct Hosting {
     /// Flume's configuration folder, which holds the computer's `host.toml` files.
     pub configuration: PathBuf,
     pub stores: Stores,
+    /// What says whether new work may start in a drive.
+    pub new_work: AskNewWork,
     /// What starts each run, as a child of the resident.
     pub runs: Arc<dyn Run>,
     /// The program of each run: this one.
@@ -96,6 +100,8 @@ struct Found {
     /// The log's file before the opening, so an event that is written right after the
     /// read is seen at the next look.
     stamp: Option<Stamp>,
+    /// What was said of new work at the read, by which `has_work` holds.
+    new_work: NewWork,
     has_work: bool,
     count: u64,
     yes: Yes,
@@ -106,6 +112,8 @@ struct Found {
 #[derive(Default)]
 struct Known {
     found: Option<Found>,
+    /// Whether new work might start at the last look, or none before the first.
+    may_start: Option<bool>,
     /// The runs that ended soon, one after the other.
     ends: Vec<Stood>,
     /// Before when no run is started, or none where the next look can start one.
@@ -124,6 +132,16 @@ impl Known {
         self.ends.clear();
         self.starts_from = None;
         self.held_back = None;
+    }
+
+    /// Takes it that new work may start by `new_work`, or may not. Where that changed
+    /// since the last read of the store, what is due did too, so nothing waits for the
+    /// runs that ended soon before.
+    fn hears(&mut self, new_work: &NewWork) {
+        let may_start = *new_work == NewWork::Starts;
+        if self.may_start.replace(may_start) == Some(!may_start) {
+            self.is_well();
+        }
     }
 
     /// Whether a run can start now for what is due with the newest yes `yes`.
@@ -264,14 +282,22 @@ impl Hosting {
     /// then says.
     async fn look(&self, drive: &DriveId, known: &mut Known) -> Option<Look> {
         let (stores, of) = (self.stores.clone(), drive.clone());
+        let new_work = self.new_work.clone();
         let mut found = known.found.take();
         let looked = self.tasks.core_caught(move |halt| {
-            let looked = look_at(&stores(&of, halt), halt, &mut found);
-            (looked, found)
+            let store = stores(&of, halt);
+            // The broker of a drive with the cloud starts its work.
+            let new_work = match store.syncing() {
+                Some(_) => NewWork::Starts,
+                None => new_work(&of),
+            };
+            let looked = look_at(&store, halt, &new_work, &mut found);
+            (looked, found, new_work)
         });
         let looked = match looked.await {
-            Ok((looked, found)) => {
+            Ok((looked, found, new_work)) => {
                 known.found = found;
+                known.hears(&new_work);
                 looked
             }
             Err(panicked) => Err(panicked.to_string()),
@@ -380,9 +406,15 @@ fn how_it_ended(ended: &Ended) -> Option<String> {
     })
 }
 
-/// Looks at the drive of `store`, whose waits end at `halt`. `found` is what the last
-/// opening read, and what this one reads where the log changed since.
-fn look_at(store: &DriveStore, halt: &Halt, found: &mut Option<Found>) -> Result<Look, String> {
+/// Looks at the drive of `store`, whose waits end at `halt`, where `new_work` says
+/// whether new work may start there. `found` is what the last opening read, and what this
+/// one reads where the log or that answer changed since.
+fn look_at(
+    store: &DriveStore,
+    halt: &Halt,
+    new_work: &NewWork,
+    found: &mut Option<Found>,
+) -> Result<Look, String> {
     if store.syncing().is_some() {
         return Ok(Look::Rests);
     }
@@ -394,14 +426,17 @@ fn look_at(store: &DriveStore, halt: &Halt, found: &mut Option<Found>) -> Result
         return Ok(Look::Rests);
     }
     let stamp = store.log_file().as_deref().and_then(Stamp::of);
-    let is_known = |found: &Found| found.stamp.is_some() && found.stamp == stamp;
+    let is_known = |found: &Found| {
+        found.stamp.is_some() && found.stamp == stamp && found.new_work == *new_work
+    };
     let found = match found.take().filter(is_known) {
         Some(known) => found.insert(known),
-        None => found.insert(read(store, halt, stamp)?),
+        None => found.insert(read(store, halt, new_work, stamp)?),
     };
     let settled = Settled {
         count: found.count,
         store: found.yes.store.clone(),
+        held: *new_work != NewWork::Starts,
     };
     if !found.has_work || folder.settled() == Some(settled) {
         return Ok(Look::Rests);
@@ -410,17 +445,24 @@ fn look_at(store: &DriveStore, halt: &Halt, found: &mut Option<Found>) -> Result
 }
 
 /// Opens `store` on a runtime of its own, as a command does, and reads what a run
-/// would take further, with the log as it stood before, `stamp`.
-fn read(store: &DriveStore, halt: &Halt, stamp: Option<Stamp>) -> Result<Found, String> {
+/// would take further by `new_work`, with the log as it stood before, `stamp`.
+fn read(
+    store: &DriveStore,
+    halt: &Halt,
+    new_work: &NewWork,
+    stamp: Option<Stamp>,
+) -> Result<Found, String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .map_err(|error| format!("no runtime starts: {error}"))?;
     let reading = store.reading(|reading| {
-        let standing = reading.standing()?;
+        let mut standing = reading.standing()?;
+        standing.new_work = new_work.clone();
         let places = reading.runs()?.places(&standing);
         Ok(Found {
             stamp,
+            new_work: new_work.clone(),
             has_work: for_a_run(&standing, &places).is_any(),
             count: reading.count()?,
             yes: Yes {
@@ -497,6 +539,8 @@ pub(crate) mod tests {
         pub(crate) world: World,
         stores: Stores,
         does: Does,
+        /// What says whether new work may start, to the resident and to each run.
+        new_work: AskNewWork,
         /// The drive of each run that was started, and when.
         starts: Arc<Mutex<Vec<(String, Instant)>>>,
     }
@@ -509,6 +553,7 @@ pub(crate) mod tests {
                 world: world.clone(),
                 stores: stores(kit),
                 does: Arc::new(Runs::follows),
+                new_work: Arc::new(|_| NewWork::Starts),
                 starts: Arc::default(),
             }
         }
@@ -532,6 +577,19 @@ pub(crate) mod tests {
             }
         }
 
+        /// The same runs on drives of which `new_work` says whether new work may start.
+        pub(crate) fn asking(self, new_work: AskNewWork) -> Runs {
+            Runs { new_work, ..self }
+        }
+
+        /// The same, by the value that this gives, which begins as `first`.
+        fn saying(self, first: NewWork) -> (Runs, Arc<Mutex<NewWork>>) {
+            let says = Arc::new(Mutex::new(first));
+            let said = Arc::clone(&says);
+            let runs = self.asking(Arc::new(move |_| said.lock().unwrap().clone()));
+            (runs, says)
+        }
+
         /// Has `act` act on the store of `drive` on a runtime of its own, whose paused
         /// clock leaves the kit's alone.
         fn on<T>(&self, drive: &DriveId, act: impl AsyncFnOnce(Host) -> T) -> T {
@@ -543,6 +601,7 @@ pub(crate) mod tests {
             let store = (self.stores)(drive, &Halt::default());
             let mut host = support::host_of(store, "");
             host.run = Box::new(self.world.clone());
+            host.new_work = self.new_work.clone();
             // One that never ends fails at once, on its own clock.
             let day = Duration::from_secs(86_400);
             let acts = async { tokio::time::timeout(day, act(host)).await };
@@ -620,6 +679,7 @@ pub(crate) mod tests {
         Hosting {
             configuration: kit.state().join("config"),
             stores: stores(kit),
+            new_work: runs.new_work.clone(),
             runs: Arc::new(runs.clone()),
             program: PathBuf::from("rollway"),
             tasks: kit.tasks().clone(),
@@ -692,12 +752,16 @@ pub(crate) mod tests {
     /// Looks ten times at the kit's drive, whose store can be opened at the first look
     /// alone, and gives the runs that were started and the log.
     async fn ten_looks(kit: &Kit, world: &World) -> (Vec<String>, Vec<String>) {
-        let runs = Runs::of(kit, world);
+        ten_looks_of(kit, Runs::of(kit, world)).await
+    }
+
+    /// The same, where each run is one of `runs`.
+    async fn ten_looks_of(kit: &Kit, runs: Runs) -> (Vec<String>, Vec<String>) {
         let kept = Kept::default();
         let hosting = hosting(kit, &runs, &kept);
         let mut known = Known::default();
         hosting.looks(&local(), &mut known).await;
-        opens_no_more(&host(kit, world));
+        opens_no_more(&host(kit, &runs.world));
         for _ in 1..10 {
             hosting.looks(&local(), &mut known).await;
         }
@@ -955,6 +1019,115 @@ pub(crate) mod tests {
                     assert!(!tools.join(made).exists(), "{made}");
                 }
             }
+        });
+    }
+
+    /// Keeps the kit's drive until the kit ends, and gives the log.
+    fn keeps(kit: &Kit, runs: &Runs) -> Kept {
+        let kept = Kept::default();
+        let (_, unread) = watch::channel(Vec::new());
+        let quit = kit.tasks().token().child_token();
+        let keeps = hosting(kit, runs, &kept).keep(local(), unread, quit);
+        kit.tasks().spawn(|_| keeps);
+        kept
+    }
+
+    async fn minutes(minutes: u64) {
+        tokio::time::sleep(Duration::from_secs(minutes * 60 + 1)).await;
+    }
+
+    /// The unit `tidy` at work, whose run died, and `later`, which is approved since.
+    async fn tidy_at_work(kit: &Kit, world: &World) {
+        let mut killed = host(kit, world);
+        says_yes(&killed, world, "tidy").await;
+        let (mut quiet, _) = screen(pending());
+        tokio::select! {
+            outcome = follow(&mut killed, None, &mut quiet) => panic!("{outcome:?}"),
+            () = tokio::time::sleep(Duration::from_secs(1)) => {}
+        }
+        assert_eq!(world.launched(), ["chore--tidy"]);
+        says_yes(&killed, world, "later").await;
+    }
+
+    #[test]
+    fn joining_starts_no_run_for_what_never_started() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            says_yes(&host(&kit, &world), &world, "tidy").await;
+            let (runs, _) = Runs::of(&kit, &world).saying(support::joining());
+            assert_eq!(ten_looks_of(&kit, runs).await, NOTHING);
+        });
+    }
+
+    /// The end of a join, and an answer that was not known and comes, write nothing to
+    /// the store, and a run is started within a minute of each.
+    #[test]
+    fn joining_that_is_given_up_with_no_run_before() {
+        for held in [support::joining(), support::not_known()] {
+            kit::run(Setup::default(), move |kit| async move {
+                let world = World::default();
+                says_yes(&host(&kit, &world), &world, "tidy").await;
+                let (runs, says) = Runs::of(&kit, &world).saying(held);
+                let kept = keeps(&kit, &runs);
+                minutes(10).await;
+                assert_eq!(runs.drives(), Vec::<String>::new());
+                *says.lock().unwrap() = NewWork::Starts;
+                minutes(1).await;
+                assert_eq!(runs.drives(), ["local"]);
+                assert_eq!(world.launched(), ["chore--tidy"]);
+                minutes(10).await;
+                assert_eq!(runs.drives(), ["local"]);
+                assert_eq!(kept.lines(), Vec::<String>::new());
+            });
+        }
+    }
+
+    /// A run that died while a unit was at work is started again during the join, starts
+    /// nothing new, and ends with its file settled. Within a minute of the end of the
+    /// join one run starts what waited.
+    #[test]
+    fn joining_that_is_given_up_after_a_run_ended_during_it() {
+        for held in [support::joining(), support::not_known()] {
+            kit::run(Setup::default(), move |kit| async move {
+                let world = World::default();
+                tidy_at_work(&kit, &world).await;
+                let (runs, says) = Runs::of(&kit, &world).saying(held);
+                let kept = keeps(&kit, &runs);
+                minutes(10).await;
+                assert_eq!(runs.drives(), ["local"]);
+                assert_eq!(world.launched(), ["chore--tidy"]);
+                let folder = host(&kit, &world).store.run().unwrap();
+                assert!(folder.settled().unwrap().held);
+
+                *says.lock().unwrap() = NewWork::Starts;
+                minutes(1).await;
+                assert_eq!(runs.drives(), ["local", "local"]);
+                assert_eq!(world.launched(), ["chore--tidy", "chore--later"]);
+                minutes(10).await;
+                assert_eq!(runs.drives().len(), 2);
+                assert_eq!(kept.lines(), Vec::<String>::new());
+            });
+        }
+    }
+
+    /// Runs that die at once during the join have the resident wait longer and longer.
+    /// The end of the join ends that wait, as a new yes does.
+    #[test]
+    fn joining_that_is_given_up_after_runs_that_died() {
+        kit::run(Setup::default(), |kit| async move {
+            let world = World::default();
+            tidy_at_work(&kit, &world).await;
+            let dies = |_: &Runs, _: &DriveId| Ok(of_status(FAILED, "no flume"));
+            let (runs, says) = Runs::of(&kit, &world)
+                .doing(dies)
+                .saying(support::joining());
+            keeps(&kit, &runs);
+            // The run at 25 minutes failed too, and the next one would come at 35.
+            minutes(26).await;
+            let before = runs.drives().len();
+            *says.lock().unwrap() = NewWork::Starts;
+            minutes(1).await;
+            assert_eq!(runs.drives().len(), before + 1);
         });
     }
 

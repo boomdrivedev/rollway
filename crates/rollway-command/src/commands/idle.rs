@@ -192,7 +192,7 @@ impl Idle {
 
 /// The time of day of `at` on a clock at `offset`, with its day where that
 /// is not the day of `now`.
-fn when(at: OffsetDateTime, now: OffsetDateTime, offset: Option<UtcOffset>) -> String {
+pub(crate) fn when(at: OffsetDateTime, now: OffsetDateTime, offset: Option<UtcOffset>) -> String {
     let time = time_of_day(at, offset);
     let day = |of: OffsetDateTime| of.to_offset(offset.unwrap_or(UtcOffset::UTC)).date();
     let date = day(at);
@@ -277,6 +277,48 @@ mod tests {
                     (&json["at_work"], &json["with_turn"]),
                     (&json!(false), &json!(1))
                 );
+            }
+        });
+    }
+
+    /// The status of a drive that joins says so first, with the day where the join began
+    /// on another. Its unit waits for the join and not for a run.
+    #[test]
+    fn a_status_whose_unit_waits_for_a_join() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let units = [
+                no_bolt(&id(0xc1), "tidy"),
+                support::unit(&id(0xc2), None, "next", &[&id(0xc1)]),
+            ];
+            support::approved(&host, id(0xa1), &[], &units).await;
+            let warned = support::warned(&mut host);
+            for (new_work, since) in [
+                (support::joining(), "8:15 AM UTC"),
+                (
+                    support::joining_since(support::JOINED_BEFORE),
+                    "8:15 AM UTC on 10 December",
+                ),
+            ] {
+                support::new_work(&mut host, new_work);
+                let shown = status(&mut host).await.unwrap();
+                assert_eq!(
+                    shown.text(),
+                    format!(
+                        "This drive is joining a cloud since {since}. What has started goes on, \
+                         and nothing new starts here. nothing came back \
+                         queued tidy waits for this drive to join a cloud \
+                         queued next waits for tidy"
+                    )
+                );
+                assert_eq!(warned.take(), "");
+                assert_eq!(shown.json["run"]["with_turn"], 0);
+                assert_eq!(shown.json["run"]["next"], json!([]));
+                let queued = &shown.json["queued"];
+                assert_eq!(queued[0]["waits_for_join"], true);
+                assert_eq!(queued[0]["waits"], json!([]));
+                assert_eq!(queued[1]["waits_for_join"], false);
+                assert_eq!(queued[1]["waits"], json!(["tidy"]));
             }
         });
     }

@@ -3,12 +3,13 @@
 //! starts takes up both, so the person reads the second kind by name before
 //! their key signs, whichever command asks for the yes.
 
-use rollway_rules::{turns, Standing};
+use rollway_rules::{held_back, turns, Standing};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
 
 use super::answer::units;
 use super::Host;
+use crate::new_work;
 use crate::sheet;
 
 /// A unit that was approved before the yes that starts it.
@@ -26,6 +27,9 @@ pub(super) struct Starts {
     /// How many of them the yes's own proposal names.
     own: usize,
     earlier: Vec<Earlier>,
+    /// That nothing new starts yet, where a unit would start but for the drive's join to
+    /// a cloud.
+    not_yet: Option<String>,
 }
 
 impl Starts {
@@ -49,7 +53,12 @@ impl Starts {
             let mut units = proposed.iter().flat_map(|proposed| &proposed.units);
             units.any(|unit| unit.id == id)
         };
-        let mut starts = Starts::default();
+        let is_held = !held_back(after).is_empty();
+        let not_yet = is_held.then(|| new_work::not_yet(&after.new_work, host.now()));
+        let mut starts = Starts {
+            not_yet: not_yet.flatten(),
+            ..Starts::default()
+        };
         for unit in turns(after) {
             if running.iter().any(|each| each.id == unit.id) {
                 continue;
@@ -72,9 +81,18 @@ impl Starts {
         self.own + self.earlier.len()
     }
 
-    /// Adds to `page` the words that name the earlier units before the key
-    /// signs, or nothing where there are none.
+    /// That nothing new starts yet, or none where no unit waits for the drive's join to
+    /// a cloud alone.
+    pub(super) fn not_yet(&self) -> Option<&str> {
+        self.not_yet.as_deref()
+    }
+
+    /// Adds to `page` the words before the key signs: that nothing new starts yet, and
+    /// those that name the earlier units, each where it is so.
     pub(super) fn ask(&self, page: &mut Page) {
+        if let Some(words) = &self.not_yet {
+            page.push(Words::new(Weight::Plain, words));
+        }
         if self.earlier.is_empty() {
             return;
         }

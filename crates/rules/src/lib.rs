@@ -73,14 +73,14 @@ pub use judge::{judge, judge_at, verdict};
 pub use missing::{missing, with_missing, MISSING};
 pub use parts::{parts_to_set, OwnedIntent};
 pub use plan::{
-    Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, Owner, OwnerSource, Plan,
-    Policy, Standing, Unit, UnitState,
+    Approval, Bolt, BoltState, Elaboration, ElaborationState, NewUnit, NewWork, Owner, OwnerSource,
+    Plan, Policy, Standing, Unit, UnitState,
 };
 pub use proposal::{
     Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use tries::{launch_id, Try, TryEnd};
-pub use turns::turns;
+pub use turns::{held_back, turns};
 pub use verdict::{Refusal, Rule, Verdict};
 pub use written::{Note, On, Written};

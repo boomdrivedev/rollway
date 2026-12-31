@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::plan::{Bolt, Plan, Policy, Standing, Unit, UnitState};
+use crate::plan::{Bolt, NewWork, Plan, Policy, Standing, Unit, UnitState};
 use crate::records::{canceled_launches, Places};
 use crate::turns::turns;
 
@@ -77,9 +77,15 @@ impl Plan {
 /// ask is due to be taken back, and the unit once no ask stands. Of a held
 /// bolt nothing is due, nor of one that came back, until a member's retry.
 /// Its place is then due again.
+///
+/// While new work may not start in the drive ([`Standing::new_work`]), no unit is
+/// due, nor the place of a bolt of which nothing has started. What has started goes
+/// on to its landing, so an ask for a merge stands: taken back, it would leave the
+/// bolt open with a unit that can't start.
 pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
     let plan = &standing.plan;
     let turns = turns(standing);
+    let may_start = standing.new_work == NewWork::Starts;
     let start = |unit: &&Unit| Due::StartUnit(unit.id.clone());
     let lines = plan.lines.keys().map(String::as_str);
     let repositories: BTreeSet<&str> = lines
@@ -95,7 +101,9 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
             match place.map(|place| place.stage) {
                 None => {
                     let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    if units.any(|unit| unit.state != UnitState::Dropped) {
+                    if (may_start || is_under_way(plan, bolt))
+                        && units.any(|unit| unit.state != UnitState::Dropped)
+                    {
                         due.push(Due::StartBolt(id.clone()));
                     }
                 }
@@ -109,7 +117,7 @@ pub fn due(standing: &Standing, places: &[BoltPlace]) -> Vec<Due> {
                 }
                 Some(BoltStage::MergeRequested) => {
                     let mut units = plan.units.iter().filter(|unit| is_in(unit, id));
-                    if units.any(|unit| unit.state == UnitState::Queued) {
+                    if may_start && units.any(|unit| unit.state == UnitState::Queued) {
                         due.push(Due::CancelMerge(id.clone()));
                     }
                 }
@@ -190,6 +198,13 @@ pub fn for_a_run(standing: &Standing, places: &[BoltPlace]) -> ForARun {
 /// no answer.
 fn is_at_work(bolt: &Bolt) -> bool {
     bolt.is_open() && !bolt.came_back
+}
+
+/// Whether work of `bolt` has started: its own try, or a unit of it, which may have
+/// merged since.
+fn is_under_way(plan: &Plan, bolt: &Bolt) -> bool {
+    let mut units = plan.units.iter().filter(|unit| is_in(unit, &bolt.bolt));
+    bolt.started || units.any(|unit| matches!(unit.state, UnitState::Started | UnitState::Merged))
 }
 
 fn is_in(unit: &Unit, bolt: &str) -> bool {

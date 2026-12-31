@@ -27,6 +27,7 @@ use weir_resident::run::{Run, Why};
 use weir_resident::store::DriveId;
 use weir_resident::tasks::{self, Tasks};
 
+use crate::new_work::AskNewWork;
 use crate::store::drive_store::Clock;
 use drive::{Hosting, Stores, EVERY};
 use log::Log;
@@ -57,6 +58,8 @@ pub struct Host {
     /// Flume's configuration folder, which holds the `host.toml` files.
     pub configuration: PathBuf,
     pub stores: Stores,
+    /// What says whether new work may start in a drive.
+    pub new_work: AskNewWork,
     /// This program, which runs each drive too.
     pub program: PathBuf,
     /// The version that Rollway's installer wrote, or none.
@@ -122,6 +125,7 @@ impl Host {
         Ok(Hosting {
             configuration: self.configuration,
             stores: self.stores,
+            new_work: self.new_work,
             runs: Arc::new(children),
             program: self.program,
             tasks: tasks.clone(),
@@ -236,6 +240,7 @@ impl Hosting {
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::NewWork;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
@@ -403,6 +408,27 @@ mod tests {
                 .iter()
                 .filter(|line| line.starts_with("the drive d1: "));
             assert_eq!(named.count(), 1, "{lines:?}");
+        });
+    }
+
+    /// The join of one drive holds back no other.
+    #[test]
+    fn joining_of_one_drive_beside_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let kept = Kept::default();
+            let runs = failing(&kit).asking(Arc::new(|drive| match drive.as_str() {
+                "d1" => support::joining(),
+                _ => NewWork::Starts,
+            }));
+            let hosting = hosting(&kit, &runs, &kept);
+            has_work(&hosting, "local").await;
+            has_work(&hosting, "d1").await;
+            lists(&kit, &["d1", "local"]);
+            keeps(&kit, hosting);
+            minutes(10).await;
+            let drives = runs.drives();
+            assert!(!drives.is_empty());
+            assert!(drives.iter().all(|drive| drive == "local"), "{drives:?}");
         });
     }
 

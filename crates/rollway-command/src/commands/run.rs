@@ -58,8 +58,8 @@ use rollway_rules::records::{
     Started, UnitEnd,
 };
 use rollway_rules::{
-    due, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace, BoltStage, Due,
-    Serves, Standing, TryEnd, Unit, UnitState,
+    due, held_back, judge, launch_id, unit_brief, waits_for_approval, Act, Bolt, BoltPlace,
+    BoltStage, Due, NewWork, Serves, Standing, TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
 use weir_bounded::{Halt, TRY_FOR};
@@ -79,6 +79,7 @@ use crate::commits;
 use crate::events::{v1, Event};
 use crate::flume::{self, Launch};
 use crate::intents::Intents;
+use crate::new_work;
 use crate::pages;
 use crate::sheet::{lands_under, title_of};
 use crate::store::drive_store::{MergeAsk, Runs, WriteError};
@@ -245,6 +246,7 @@ pub(super) async fn pass(
         drive: drive.clone(),
         standing,
         runs,
+        new_work: host.new_work(),
         refused: BTreeSet::new(),
         in_force: None,
         stands_for: BTreeMap::new(),
@@ -359,7 +361,7 @@ pub(super) async fn pass(
     }
     let next = plan.due(&places);
     pass.not_started.extend(plan.landed());
-    pass.not_started.extend(plan.wait_for_planning(host));
+    pass.not_started.extend(plan.wait_before_they_start(host));
     let asking = Asking {
         host,
         recipient,
@@ -471,6 +473,19 @@ pub(super) async fn pass(
                 let change = change.with_words(why);
                 pass.of_bolt("", change);
             }
+        }
+    }
+    // The join can have begun since the pass said what waits, or the last read have
+    // brought a unit its turn.
+    for unit in held_back(&plan.standing) {
+        if !pass
+            .not_started
+            .iter()
+            .any(|(each, _)| each.unit == unit.id)
+        {
+            let why = plan.why_waits(host, unit);
+            pass.not_started
+                .extend(why.map(|why| (Named::of(unit), why)));
         }
     }
     pass.end(host, bolts, &plan, &places);
@@ -797,6 +812,8 @@ pub(super) struct Plan {
     pub(super) drive: String,
     pub(super) standing: Standing,
     pub(super) runs: Runs,
+    /// Whether new work may start, as the host said it at the last read of the plan.
+    pub(super) new_work: NewWork,
     /// The ids of the amendments of ended tries that were refused for what they
     /// are, as the pass read them once. Each other one has its unit wait for
     /// planning, also one that was written since.
@@ -812,7 +829,7 @@ pub(super) struct Plan {
 /// Why flume is not asked for a bolt that was due.
 enum Unasked {
     /// The bolt is due no more.
-    Over(&'static str),
+    Over(String),
     /// Something that the ask needs did not answer, for these words.
     Fails(String),
 }
@@ -995,9 +1012,11 @@ impl Named {
 }
 
 impl Plan {
-    /// Gives the plan the amendments of its ended tries and the versions in force,
-    /// so that the rules start no unit that waits for planning or for Boom.
+    /// Gives the plan the amendments of its ended tries, the versions in force and
+    /// whether new work may start, so that the rules start no unit that waits for
+    /// planning, for Boom or for the drive's join to a cloud.
     fn amended(&mut self) {
+        self.standing.new_work = self.new_work.clone();
         let amended = self
             .standing
             .amended_tries(&self.runs.amended, &self.refused);
@@ -1057,14 +1076,15 @@ impl Plan {
         })
     }
 
-    /// Why the queued `unit` waits for planning or for Boom before it starts, or
-    /// none where it waits for neither.
+    /// Why the queued `unit` waits for planning, for Boom or for the drive's join to a
+    /// cloud before it starts, or none where it waits for none of them.
     pub(super) fn why_waits(&self, host: &Host, unit: &Unit) -> Option<String> {
         let for_planning = amendments::waits_for_planning(host, &self.standing, unit);
-        for_planning.or_else(|| {
+        let why = for_planning.or_else(|| {
             let unread = &self.in_force.as_ref()?.unread;
             amendments::waits_for_boom(&self.standing, unread, unit)
-        })
+        });
+        why.or_else(|| new_work::why_waits(&self.standing, unit))
     }
 
     /// What is due, where `places` is what is known of the bolts.
@@ -1085,9 +1105,10 @@ impl Plan {
             .collect()
     }
 
-    /// Each queued unit that waits for planning or for Boom before it starts, in a
-    /// bolt that is open or in none, with what a person does about it.
-    fn wait_for_planning(&self, host: &Host) -> Vec<(Named, String)> {
+    /// Each queued unit that waits for planning, for Boom or for the drive's join to a
+    /// cloud before it starts, in a bolt that is open or in none, with what a person
+    /// does about it.
+    fn wait_before_they_start(&self, host: &Host) -> Vec<(Named, String)> {
         let plan = &self.standing.plan;
         let units = plan.units.iter().filter(|unit| {
             let bolt = unit.bolt.as_deref().and_then(|bolt| plan.bolt(bolt));
@@ -1441,8 +1462,11 @@ impl Plan {
             return Ok(());
         }
         let bolt = self.standing.plan.bolt(id);
-        let is_open = bolt.is_some_and(Bolt::is_open);
-        Err(Unasked::Over(if is_open { NOT_DUE } else { DROPPED }))
+        if !bolt.is_some_and(Bolt::is_open) {
+            return Err(Unasked::Over(DROPPED.to_owned()));
+        }
+        let waits = new_work::wait(&self.new_work);
+        Err(Unasked::Over(waits.unwrap_or_else(|| NOT_DUE.to_owned())))
     }
 
     /// Writes the start of the next try of the bolt `id`, from `branch`, which
@@ -1464,13 +1488,15 @@ impl Plan {
     }
 
     /// Reads the plan again, as it stands right before flume is asked for
-    /// work: another command writes to the store beside a run. Boom is asked, with
+    /// work: another command writes to the store beside a run, and the drive can have
+    /// begun to join a cloud. Boom is asked, with
     /// the store shut, for each version that a unit queued since then names, and
     /// the plan is read once more after it.
     async fn read_again(&mut self, host: &Host) -> Result<(), String> {
         loop {
             let read = host.store.reading(|reading| reading.plan()).await?;
             (self.standing, self.runs) = read;
+            self.new_work = host.new_work();
             self.amended();
             let mut named = amendments::named_by_queued(&self.standing);
             named.retain(|claim| !self.has_asked(claim));
@@ -2040,11 +2066,21 @@ fn record_words(number: Option<i64>) -> String {
 
 #[cfg(test)]
 pub(super) mod tests {
-    use rollway_rules::records::Launched;
-    use rollway_rules::BoltState;
+    use std::io;
+    use std::sync::{Arc, Mutex};
 
+    use rollway_rules::records::Launched;
+    use rollway_rules::{BoltState, NewWork};
+    use weir_resident::children::{Call, Ended};
+    use weir_resident::kit::{self, Kit, Setup};
+
+    use super::scripts::{launch_of_unit, starts};
     use super::*;
-    use crate::commands::support::{id, CLAIM, ROLLWAY};
+    use crate::commands::follow::world::{under_test, works, Step, World};
+    use crate::commands::support::{
+        self, approved, id, joining, logged, made_bolt, new_work, no_bolt, not_known, CLAIM,
+        ROLLWAY,
+    };
 
     /// A moment after the tests' units entered the plan.
     pub(super) const LATER: &str = "2026-12-12T10:00:00Z";
@@ -2095,6 +2131,7 @@ pub(super) mod tests {
             drive: "local".into(),
             standing,
             runs: Runs::default(),
+            new_work: NewWork::Starts,
             refused: BTreeSet::new(),
             in_force: None,
             stands_for: BTreeMap::new(),
@@ -2139,6 +2176,200 @@ pub(super) mod tests {
                 head: None,
             }),
         }
+    }
+
+    /// The host of a test over the kit's store and a made-up flume, whose drive says
+    /// `first` of new work until the test changes it.
+    fn on_a_world(kit: &Kit, first: NewWork) -> (Host, World, Arc<Mutex<NewWork>>) {
+        let mut host = support::host(kit, "");
+        let world = World::default();
+        host.run = Box::new(world.clone());
+        let says = new_work(&mut host, first);
+        (host, world, says)
+    }
+
+    /// The name of each unit that `answer` says did not start, with why.
+    fn not_started(answer: &Answer) -> Vec<(&str, &str)> {
+        fn of<'a>(each: &'a Value, field: &str) -> &'a str {
+            each[field].as_str().unwrap()
+        }
+        let listed = answer.json["not_started"].as_array().unwrap().iter();
+        listed
+            .map(|each| (of(each, "name"), of(each, "why")))
+            .collect()
+    }
+
+    const FOR_THE_JOIN: &str = "waits for this drive to join a cloud";
+
+    /// A queued unit of a bolt that never started and one in none: neither starts, nor
+    /// does the bolt, and the pass names each unit with the join.
+    #[test]
+    fn joining_holds_back_what_never_started() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = on_a_world(&kit, joining());
+            let bolt = id(0xb1);
+            let units = [
+                support::unit(&id(0xc1), Some(&bolt), "first", &[]),
+                no_bolt(&id(0xc2), "tidy"),
+            ];
+            approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+            let before = logged(&kit).await;
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(
+                not_started(&answer),
+                [("first", FOR_THE_JOIN), ("tidy", FOR_THE_JOIN)]
+            );
+            let text = answer.text();
+            for name in ["first", "tidy"] {
+                let line = format!("not started {ROLLWAY} {name}: {FOR_THE_JOIN}");
+                assert_eq!(text.matches(&line).count(), 1, "{text}");
+            }
+            assert_eq!(world.launched(), Vec::<String>::new());
+            assert_eq!(logged(&kit).await, before);
+        });
+    }
+
+    /// A flume whose drive begins to join a cloud once it took the launch of `name`.
+    struct JoinsAt {
+        world: World,
+        name: &'static str,
+        says: Arc<Mutex<NewWork>>,
+    }
+
+    impl Run for JoinsAt {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            let arguments: Vec<_> = call
+                .command()
+                .get_args()
+                .map(|each| each.to_owned())
+                .collect();
+            let ended = self.world.output(call, halt);
+            if arguments[0] == "launch" && arguments.iter().any(|each| each == self.name) {
+                *self.says.lock().unwrap() = joining();
+            }
+            ended
+        }
+    }
+
+    #[test]
+    fn joining_that_begins_during_a_pass() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, says) = on_a_world(&kit, NewWork::Starts);
+            host.run = Box::new(JoinsAt {
+                world: world.clone(),
+                name: "tidy",
+                says,
+            });
+            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "later")];
+            approved(&host, id(0xa1), &[], &units).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            assert_eq!(not_started(&answer), [("later", FOR_THE_JOIN)]);
+        });
+    }
+
+    /// A join that begins once a bolt was launched holds back the bolt after it, whose
+    /// unit then says the join too.
+    #[test]
+    fn joining_that_begins_between_two_bolts() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, says) = on_a_world(&kit, NewWork::Starts);
+            host.run = Box::new(JoinsAt {
+                world: world.clone(),
+                name: "one-bolt",
+                says,
+            });
+            let (one, other) = (id(0xb1), id(0xb2));
+            let bolts = [made_bolt(&one, "one-bolt"), made_bolt(&other, "other-bolt")];
+            let units = [
+                support::unit(&id(0xc1), Some(&one), "first", &[]),
+                support::unit(&id(0xc2), Some(&other), "second", &[]),
+            ];
+            approved(&host, id(0xa1), &bolts, &units).await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), ["bolt--one-bolt"]);
+            assert_eq!(
+                not_started(&answer),
+                [("first", FOR_THE_JOIN), ("second", FOR_THE_JOIN)]
+            );
+            let bolts = answer.json["bolts"].to_string();
+            assert!(!bolts.contains(NOT_DUE), "{bolts}");
+        });
+    }
+
+    #[test]
+    fn joining_that_nobody_knows_of() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, says) = on_a_world(&kit, NewWork::Starts);
+            approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            world.goes("chore--tidy", &[works(1)]);
+            run(&mut host, None).await.unwrap();
+            approved(&host, id(0xa2), &[], &[no_bolt(&id(0xc2), "later")]).await;
+
+            *says.lock().unwrap() = not_known();
+            let answer = run(&mut host, None).await.unwrap();
+            let why = "waits until it is known whether this drive is joining a cloud: \
+                       host.toml does not read";
+            assert_eq!(not_started(&answer), [("later", why)]);
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let state = |n: u8| standing.plan.unit(&id(0xc0 + n)).unwrap().state;
+            assert_eq!(
+                (state(1), state(2)),
+                (UnitState::Started, UnitState::Queued)
+            );
+        });
+    }
+
+    /// A start that the plan holds is work under way, so flume is asked for its launch
+    /// by its id.
+    #[test]
+    fn joining_leaves_a_start_that_flume_never_had() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world, _) = on_a_world(&kit, joining());
+            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "later")];
+            approved(&host, id(0xa1), &[], &units).await;
+            starts(&host, 1, "main").await;
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(world.launched(), ["chore--tidy"]);
+            let launch = &world.calls("launch")[0];
+            let id = launch.iter().position(|each| each == "--id").unwrap();
+            assert_eq!(launch[id + 1], launch_of_unit(1, 1));
+            assert_eq!(not_started(&answer), [("later", FOR_THE_JOIN)]);
+        });
+    }
+
+    /// A unit that joins a bolt whose merge is asked for takes the ask back at any other
+    /// time. During a join the merge goes on, and the bolt lands without the unit.
+    #[test]
+    fn joining_takes_no_merge_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = under_test(&kit, true).await;
+            new_work(&mut host, joining());
+            let asked = world.calls("merge");
+            assert_eq!(asked.len(), 1);
+            let second = support::unit(&id(0xc2), Some(&id(0xb1)), "second", &[]);
+            approved(&host, id(0xa2), &[], &[second]).await;
+            let before = logged(&kit).await;
+
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(not_started(&answer), [("second", FOR_THE_JOIN)]);
+            assert_eq!(world.calls("merge"), asked);
+            assert_eq!(world.calls("withdraw").len(), 0);
+            assert_eq!(logged(&kit).await, before);
+
+            world.goes(
+                "bolt--the-bolt",
+                &[Step::Lands("cccccccccccccccccccccccccccccccccccccccc")],
+            );
+            let _ = crate::flume::status(&world, "/clones/rollway".as_ref(), "bolt--the-bolt");
+            let answer = run(&mut host, None).await.unwrap();
+            assert_eq!(not_started(&answer), [("second", LANDED)]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let bolt = standing.plan.bolt(&id(0xb1)).unwrap();
+            assert_eq!(bolt.state, BoltState::Closed);
+        });
     }
 }
 

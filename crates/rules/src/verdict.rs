@@ -12,7 +12,7 @@ use crate::proposal::Change;
 #[serde(rename_all = "kebab-case")]
 pub enum Verdict {
     /// The act is taken, and leaves this standing.
-    Taken(Standing),
+    Taken(Box<Standing>),
     /// The act is refused, and the standing is as it was.
     Refused(Refusal),
 }

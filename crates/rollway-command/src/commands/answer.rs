@@ -529,6 +529,8 @@ pub async fn answer(
                 written.run = run;
                 let from_before = starts.words_of_earlier();
                 match (count, has_cloud) {
+                    // The words before these say it with why.
+                    (0, _) if starts.not_yet().is_some() => String::new(),
                     (0, _) => "No unit starts yet.".to_owned(),
                     (_, true) => format!("The cloud starts {}.", units(count)),
                     (1, false) => format!("1 unit starts now{from_before}."),
@@ -536,8 +538,14 @@ pub async fn answer(
                 }
             }
         };
-        line = format!("Approved, signed at {time}. {words}");
-        unread = format!("Approved, signed at {time}. {}", watch::UNREAD);
+        let said = |words: &str| {
+            let words = [starts.not_yet().unwrap_or_default(), words];
+            let words = words.into_iter().filter(|words| !words.is_empty());
+            let words: Vec<&str> = words.collect();
+            format!("Approved, signed at {time}. {}", words.join(" "))
+        };
+        line = said(&words);
+        unread = said(watch::UNREAD);
     } else {
         line = format!(
             "Signed at {time}: {whose} {done}, and {}.",
@@ -960,6 +968,79 @@ mod tests {
                 assert_eq!(answer.json["starts"], u64::from(own) + earlier as u64);
             });
         }
+    }
+
+    /// A yes during a join, with a unit of its own and one from before that never
+    /// started: it is written, the words before the key signs and the answer each say
+    /// that nothing new starts yet, and neither counts or names a unit that starts.
+    #[test]
+    fn joining_takes_a_yes_that_starts_nothing_yet() {
+        for (new_work, why) in [
+            (
+                support::joining(),
+                "this drive is joining a cloud since 8:15 AM UTC",
+            ),
+            (
+                support::joining_since(support::JOINED_BEFORE),
+                "this drive is joining a cloud since 8:15 AM UTC on 10 December",
+            ),
+            (
+                support::not_known(),
+                "it is not known whether this drive is joining a cloud: host.toml does not read",
+            ),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let (mut host, keys, path) = host_with_key(&kit);
+                support::new_work(&mut host, new_work);
+                let gate = support::no_bolt(&id(0xd1), "gate");
+                support::approved(&host, id(0xa1), &[], &[gate]).await;
+                let own = support::no_bolt(&id(0xc1), "tidy");
+                support::made(&host, &id(0xa2), &[], &[own]).await;
+                let before = support::logged(&kit).await.len();
+                let yes = Answering::Approve;
+                let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+                let answer = answer.unwrap();
+                let says = format!("Nothing new starts yet: {why}.");
+                let told = flat(&keys.told());
+                assert!(
+                    told.starts_with(&format!("{says} Build this unit?")),
+                    "{told}"
+                );
+                assert!(!told.contains("also starts"), "{told}");
+                let text = answer.text();
+                let line = format!("Approved, signed at 9:00 AM UTC. {says} ");
+                assert!(text.starts_with(&line), "{text}");
+                assert!(!text.contains("starts now"), "{text}");
+                assert_eq!(answer.json["starts"], 0);
+                assert_eq!(answer.json["from_before"], json!([]));
+                let logged = support::logged(&kit).await;
+                assert_eq!(logged.len(), before + 1);
+                assert_eq!(logged.last().unwrap(), v1::ProposalPartAnswered::NAME);
+            });
+        }
+    }
+
+    /// A yes whose one unit waits for a unit that runs says that during a join too, since
+    /// the join holds nothing back that would start.
+    #[test]
+    fn joining_is_not_said_where_nothing_would_start() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::new_work(&mut host, support::joining());
+            let first = id(0xc1);
+            support::approved(&host, id(0xa1), &[], &[support::no_bolt(&first, "tidy")]).await;
+            let started =
+                json!({"unit": first, "place": PLACE, "branch": "main", "at": AT, "seq": 20});
+            support::write(&host, "v1.UnitStarted", started).await;
+            let mut waits = support::no_bolt(&id(0xc2), "waits");
+            waits["waits"] = json!([first]);
+            support::made(&host, &id(0xa2), &[], &[waits]).await;
+            let yes = Answering::Approve;
+            let answer = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let text = answer.unwrap().text();
+            assert!(text.contains("No unit starts yet."), "{text}");
+            assert!(!keys.told().contains("a cloud"), "{}", keys.told());
+        });
     }
 
     /// A yes whose one unit waits for a unit that runs: no unit starts, and
