@@ -344,6 +344,11 @@ pub(crate) mod tests {
             self.stands.send_modify(|stands| stands.1 += 1);
         }
 
+        /// Whether a caller waits on it now.
+        pub(crate) fn is_called(&self) -> bool {
+            self.stands.receiver_count() > 0
+        }
+
         /// Its store of `drive` takes an end of `launch`, which gets `number`.
         pub(crate) fn ends(&self, drive: &str, number: i64, launch: Option<&str>) {
             let end =

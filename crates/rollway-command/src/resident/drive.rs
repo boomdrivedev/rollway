@@ -1107,7 +1107,7 @@ pub(crate) mod tests {
     }
 
     /// timber's command, which never answers. It says once that it was asked.
-    struct Silent(std::sync::mpsc::Sender<()>);
+    pub(crate) struct Silent(pub(crate) std::sync::mpsc::Sender<()>);
 
     impl Run for Silent {
         fn output(&self, _: Call, halt: &Halt) -> io::Result<Ended> {

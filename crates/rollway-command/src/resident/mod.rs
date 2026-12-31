@@ -276,12 +276,15 @@ impl Hosting {
 mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
-    use super::drive::tests::{hosting, of_status, Kept, Runs, FAILED};
+    use super::drive::tests::{hosting, of_status, Kept, Runs, Silent, FAILED};
+    use super::news::tests::{Flume, Mood};
     use super::*;
     use crate::commands::follow::world::World;
     use crate::commands::support::{self, approved, id, no_bolt};
+    use crate::programs::HaltedBy;
     use crate::store::open::tests::{accounts, attach, build, ROLLWAYS};
     use crate::store::DriveStore;
+    use crate::timber::OnHost;
 
     fn config(kit: &Kit) -> PathBuf {
         kit.state().join("config")
@@ -441,6 +444,103 @@ mod tests {
                 .iter()
                 .filter(|line| line.starts_with("the drive d1: "));
             assert_eq!(named.count(), 1, "{lines:?}");
+        });
+    }
+
+    /// Returns once `is` holds, by the real clock.
+    async fn comes(what: &str, mut is: impl AsyncFnMut() -> bool) {
+        let comes = async {
+            while !is().await {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        };
+        let within = tokio::time::timeout(Duration::from_secs(60), comes);
+        within.await.unwrap_or_else(|_| panic!("{what}"));
+    }
+
+    /// The timber of one drive never answers: the store of the other opens, and it gets
+    /// its run.
+    #[test]
+    fn a_silent_timber_beside_another_drive() {
+        kit::run(Setup::default(), |kit| async move {
+            let (runs, kept) = (failing(&kit), Kept::default());
+            let own = hosting(&kit, &runs, &kept).await;
+            has_work(&own, "d1").await;
+            has_work(&own, "local").await;
+            lists(&kit, &["d1", "local"]);
+            let (asks, asked) = std::sync::mpsc::channel();
+            let stores = own.stores.clone();
+            let silent = move |drive: &DriveId, halt: &weir_bounded::Halt| {
+                let store = stores(drive, halt);
+                if drive.as_str() != "d1" {
+                    return store;
+                }
+                let run = HaltedBy {
+                    run: Silent(asks.clone()),
+                    halt: halt.clone(),
+                };
+                store.by_timber(Arc::new(OnHost::by(None, Box::new(run))))
+            };
+            let hosting = Hosting {
+                stores: Arc::new(silent),
+                ..own
+            };
+            let leads = hosting.leads.clone();
+            // The call that never ends would hold a paused clock.
+            tokio::time::resume();
+            keeps(&kit, hosting);
+            comes("d1's timber is asked", async || asked.try_recv().is_ok()).await;
+            comes("local gets its run", async || {
+                runs.drives().contains(&"local".to_owned())
+            })
+            .await;
+            for lead in leads.each() {
+                let is_open = lead.store().await.is_some();
+                assert_eq!(is_open, lead.is_the_computers().await);
+            }
+            assert!(!runs.drives().contains(&"d1".to_owned()));
+        });
+    }
+
+    /// flume takes the resident's call and says nothing: a client reads and writes
+    /// through the resident meanwhile, and the drive gets its run.
+    #[test]
+    fn a_silent_flume_while_a_client_reads_and_writes() {
+        kit::run(Setup::default(), |kit| async move {
+            let (runs, kept) = (failing(&kit), Kept::default());
+            let flume = Flume::of(&kit);
+            flume.is(Mood::Silent);
+            let hosting = Hosting {
+                flume: flume.socket(),
+                ..hosting(&kit, &runs, &kept).await
+            };
+            has_work(&hosting, "local").await;
+            lists(&kit, &["local"]);
+            let leads = hosting.leads.clone();
+            tokio::time::resume();
+            crate::store::through::clock::stands_while_connected(false);
+            let quit = kit.tasks().token().child_token();
+            kit.tasks().spawn(|_| hosting.serves(quit));
+            comes("flume is called", async || flume.is_called()).await;
+            comes("the store is open", async || {
+                let lead = leads.each().into_iter().next();
+                match lead {
+                    Some(lead) => lead.store().await.is_some(),
+                    None => false,
+                }
+            })
+            .await;
+
+            let local = DriveId::new("local").unwrap();
+            let store = (runs.stores)(&local, &weir_bounded::Halt::default());
+            let client = support::host_of(store, "");
+            let later = [no_bolt(&id(0xc2), "later")];
+            approved(&client, id(0xa2), &[], &later).await;
+            let (standing, _) = client.store.read().await.unwrap();
+            assert!(standing.plan.unit(&id(0xc2)).is_some());
+            assert!(leads.each()[0].store().await.is_some());
+            assert!(flume.is_called());
+            comes("the drive gets its run", async || !runs.drives().is_empty()).await;
         });
     }
 
