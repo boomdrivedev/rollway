@@ -1012,6 +1012,33 @@ mod tests {
         }
     }
 
+    /// Approved work with no run is not among what waits for the person where the
+    /// resident goes on with it.
+    #[test]
+    fn the_plan_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let nothing = "Nothing runs on this drive, and 1 unit waits for it";
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let answer = plan(&mut host, false).await.unwrap();
+                let text = answer.text();
+                assert_eq!(text.contains(nothing), !is_kept, "{text}");
+                assert_eq!(text.contains("rollway run --follow"), !is_kept, "{text}");
+                let next: &[&str] = if is_kept {
+                    &[]
+                } else {
+                    &["rollway run --follow"]
+                };
+                assert_eq!(answer.json["run"]["next"], json!(next));
+            }
+        });
+    }
+
     /// A started unit, then its bolt's merge that is to come: of a manual
     /// bolt only once an approval of it verifies. An open bolt whose merge
     /// is not due gives no line.

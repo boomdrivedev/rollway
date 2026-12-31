@@ -214,7 +214,7 @@ mod tests {
         key: Option<&Path>,
     ) -> Outcome {
         let written = super::approve(host, given, artifact, repository, key).await;
-        written.map(Written::returned)
+        written.map(|written| written.returned(host))
     }
 
     /// The host of a test with a security key made in software, which the
@@ -356,7 +356,7 @@ mod tests {
                     (!fails && !has_cloud).then_some(4)
                 );
                 assert_eq!(begun.take(), if has_cloud { vec![] } else { vec![4] });
-                let text = written.returned().text();
+                let text = written.returned(&host).text();
                 assert_eq!(
                     text.contains("Nothing started: no program."),
                     fails,

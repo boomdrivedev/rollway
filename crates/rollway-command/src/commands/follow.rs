@@ -65,8 +65,8 @@ use super::record::{rules, Again, Asks, Doing, Now, Shown, Works};
 use super::run::{has_canceled, has_no_cloud, pass, Clones, Made, Named, Unmade, LANDED};
 use super::watch::{self, Beside};
 use super::{
-    last_value, moment, next_command, refused_of, time_of_day, Answer, Host, Outcome, Refused,
-    FOLLOW, WAITING,
+    goes_on, is_kept, last_value, moment, next_command, refused_of, time_of_day, Answer, Host,
+    Outcome, Refused, FOLLOW, WAITING,
 };
 use crate::background::{Lines, Lock, Read, Settled, Yes};
 use crate::commits::{self, Commit, Span};
@@ -1803,10 +1803,15 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
         ))
     });
     let held: String = held.collect();
+    let nothing_starts = if is_kept(host) {
+        ""
+    } else {
+        ", and nothing more of the plan starts"
+    };
     Refused::Words(format!(
-        "{}, so what it did since is not recorded, and nothing more of the plan starts. What runs goes on.{held} Follow it again: {}",
+        "{}, so what it did since is not recorded{nothing_starts}. What runs goes on.{held} {}",
         silence(),
-        next_command(host, FOLLOW)
+        goes_on(host, "Follow it again: ")
     ))
 }
 
@@ -1814,11 +1819,16 @@ fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
 /// long for the head of their branch, with what was said last of each.
 fn headless(host: &Host, overdue: &[&Change]) -> Refused {
     let left: Vec<String> = overdue.iter().map(|change| left_of(change)).collect();
+    let until = if is_kept(host) {
+        ""
+    } else {
+        ", so nothing asks for it until the next follow"
+    };
     Refused::Words(format!(
-        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge, so nothing asks for it until the next follow:\n  {}\nFollow it again: {}",
+        "nothing else is at work, and for {} minutes there was no commit at which to ask for this merge{until}:\n  {}\n{}",
         SILENT.as_secs() / 60,
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "Follow it again: ")
     ))
 }
 
@@ -2373,9 +2383,9 @@ fn over(host: &Host, made: &Made, bolts: &Bolts) -> Outcome {
         return Ok(done(waits.then(|| next_command(host, WAITING))));
     }
     Err(Refused::Words(format!(
-        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, go on with: {}",
+        "only a person can take the plan further, and this is left:\n  {}\nonce that is answered, {}",
         left.join("\n  "),
-        next_command(host, FOLLOW)
+        goes_on(host, "go on with: ")
     )))
 }
 
@@ -7242,6 +7252,63 @@ mod tests {
                 "words": SLOWLY.trim_end(), "asks_again_at": "2026-12-11T09:00:30Z",
             }));
             assert_eq!(told.lock().unwrap()[0].json, expected);
+        });
+    }
+
+    /// The three ends of a follow that leave work say who goes on with it: the
+    /// person's next follow, or the resident.
+    #[test]
+    fn the_ends_of_a_follow_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = host(&kit);
+            one_unit(&host).await;
+            world.goes("change--first", &[works(1), Step::Drops]);
+            let itself = "Rollway goes on with it by itself. See it: rollway run --follow";
+            let words = |refused: Refused| match refused {
+                Refused::Words(words) => words,
+                refused => panic!("{refused:?}"),
+            };
+            let waits = Change::of(&id(0xb1), "the-bolt", What::Waits);
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let ends = |person: &str, resident: &str| {
+                    if is_kept {
+                        format!("{resident}{itself}")
+                    } else {
+                        format!("{person}rollway run --follow")
+                    }
+                };
+                let said = words(silent(&host, &BTreeMap::new()));
+                let end = ends(
+                    "is not recorded, and nothing more of the plan starts. What runs goes on. Follow it again: ",
+                    "is not recorded. What runs goes on. ",
+                );
+                assert!(said.ends_with(&end), "{said}");
+
+                let said = words(headless(&host, &[&waits]));
+                let middle = if is_kept {
+                    "ask for this merge:\n  "
+                } else {
+                    "ask for this merge, so nothing asks for it until the next follow:\n  "
+                };
+                assert!(said.contains(middle), "{said}");
+                assert!(said.ends_with(&ends("\nFollow it again: ", "\n")), "{said}");
+
+                let (_, outcome) = followed(&mut host).await;
+                let said = words(outcome.unwrap_err());
+                let end = ends(
+                    "once that is answered, go on with: ",
+                    "once that is answered, ",
+                );
+                assert!(
+                    said.starts_with("only a person can take the plan further"),
+                    "{said}"
+                );
+                assert!(said.ends_with(&end), "{said}");
+            }
         });
     }
 }

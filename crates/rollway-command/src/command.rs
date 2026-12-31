@@ -970,7 +970,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         }
         Command::SendBack(answering) => answer(host, Given::SendBack, answering)
             .await
-            .map(Written::returned),
+            .map(|written| written.returned(host)),
         Command::Drop(Dropping {
             answering,
             unit,
@@ -986,7 +986,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                     commands::back::drop(host, work, repository.as_deref(), key).await
                 }
             };
-            dropped.map(Written::returned)
+            dropped.map(|written| written.returned(host))
         }
         Command::Status => commands::status::status(host).await,
         Command::Retry {
@@ -1003,7 +1003,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                 (None, unit) => Named::Unit(unit.as_deref().unwrap_or_default()),
             };
             let asked = commands::back::retry(host, &session, work, repository, words);
-            asked.await.map(Written::returned)
+            asked.await.map(|written| written.returned(host))
         }
         Command::Bolt(OnBolt::Policy {
             bolt,

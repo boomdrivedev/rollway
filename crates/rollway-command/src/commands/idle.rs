@@ -15,7 +15,7 @@ use weir_terminal::{Weight, Words};
 
 use super::amendments;
 use super::follow::{Change, What};
-use super::{moment, next_command, time_of_day, Host, Refused, FOLLOW};
+use super::{is_kept, moment, next_command, time_of_day, Host, Refused, FOLLOW};
 use crate::pages;
 
 /// Whether a run is at work on the drive, and the approved work that waits
@@ -31,6 +31,8 @@ pub(super) struct Idle {
     started: usize,
     /// How many bolts have ended units and a merge that is let through.
     merges: usize,
+    /// Whether the resident runs, which goes on with what is left by itself.
+    is_kept: bool,
 }
 
 impl Idle {
@@ -51,6 +53,7 @@ impl Idle {
             with_turn: left.with_turn,
             started: left.started,
             merges: left.merges,
+            is_kept: is_kept(host),
         })
     }
 
@@ -70,10 +73,15 @@ impl Idle {
         !self.at_work && self.with_turn + self.started + self.merges > 0
     }
 
+    /// Whether a person is to start what is left.
+    fn waits_for_a_person(&self) -> bool {
+        self.is_left() && !self.is_kept
+    }
+
     /// That nothing runs and what waits for a run, with no full stop, or none
-    /// where a run is at work or no approved work is left.
+    /// where a run is at work, no approved work is left or the resident runs.
     pub(super) fn words(&self, host: &Host) -> Option<String> {
-        if !self.is_left() {
+        if !self.waits_for_a_person() {
             return None;
         }
         let since = self.since.map(|since| {
@@ -141,7 +149,9 @@ impl Idle {
     }
 
     pub(super) fn json(&self, host: &Host) -> Value {
-        let next = self.is_left().then(|| next_command(host, FOLLOW));
+        let next = self
+            .waits_for_a_person()
+            .then(|| next_command(host, FOLLOW));
         let next: Vec<String> = next.into_iter().collect();
         json!({
             "at_work": self.at_work,
@@ -209,6 +219,41 @@ mod tests {
         });
     }
 
+    /// Work that nothing runs waits for no person where the resident goes on with it.
+    #[test]
+    fn nothing_is_said_of_a_run_while_the_resident_runs() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let warned = support::warned(&mut host);
+            for is_kept in [false, true] {
+                let _resident = match is_kept {
+                    true => Some(support::resident(&host).await),
+                    false => None,
+                };
+                let idle = Idle::read(&host).await.unwrap().unwrap();
+                idle.tell(&host);
+                let words = "Nothing runs on this drive, and 1 unit waits for it.";
+                let start = format!("{words} Start it: rollway run --follow\n");
+                assert_eq!(warned.take(), if is_kept { "" } else { &start });
+                idle.tell_that_it_goes_on(&host);
+                let goes_on = format!("{words} This goes on with it.\n");
+                assert_eq!(warned.take(), if is_kept { "" } else { &goes_on });
+                let json = idle.json(&host);
+                let next: &[&str] = if is_kept {
+                    &[]
+                } else {
+                    &["rollway run --follow"]
+                };
+                assert_eq!(json["next"], json!(next));
+                assert_eq!(
+                    (&json["at_work"], &json["with_turn"]),
+                    (&json!(false), &json!(1))
+                );
+            }
+        });
+    }
+
     #[test]
     fn a_time_of_today_and_of_another_day() {
         let of = |text: &str| OffsetDateTime::parse(text, &Rfc3339).unwrap();
@@ -238,6 +283,8 @@ mod tests {
                 with_turn,
                 started,
                 merges,
+                // It is the resident's run that says so.
+                is_kept: true,
             };
             for (idle, left) in [
                 (idle(1, 0, 0), "1 unit"),
