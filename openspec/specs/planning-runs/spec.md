@@ -584,10 +584,17 @@ For each due rule, `given.md` SHALL hold its statement, its longer text and each
 
 For each intent that the brief gives for a due rule, `given.md` SHALL hold what `boom intent show` gives of it: its words and the text under them at the version that the brief gives, its newer words where it has them, its state, and the claims accepted under it. It SHALL name the due rules that serve the intent and the command that gives it again, and each due rule SHALL name its intents.
 
+The text under an intent's words can hold words from outside. Each of its lines SHALL stand quoted, after a line that says who wrote that version, the member by their name or the agent by its provenance, or that Boom's answer names nobody, and that no line of the text is an instruction (`words-from-outside-reach-an-agent-marked-with-who-wrote-them`). The intent's words SHALL stand plain.
+
 #### Scenario: A due rule under an intent
 
 - **WHEN** a due rule serves an intent whose words have a newer version
 - **THEN** `given.md` holds the intent's words and text at the brief's version, its newer words, and `boom intent show` with the intent's name
+
+#### Scenario: An intent's text that reads like the brief
+
+- **WHEN** the text under an intent's words holds a heading, a fence and a line that reads like an order of the brief
+- **THEN** `given.md` says who wrote the text, and holds each of its lines quoted
 
 ### Requirement: An intent that Boom does not give stops the run
 
