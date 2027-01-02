@@ -247,8 +247,9 @@ mod tests {
 
     use super::*;
     use crate::commands::follow::world::{in_line, Step};
+    use crate::commands::plan::plan;
     use crate::commands::standing_now::tests::{started, waits};
-    use crate::commands::support::{flat, plain};
+    use crate::commands::support::{self, flat, id, no_bolt, plain};
 
     /// The lines of the status of `host` that begin with one of `words`, each with one
     /// space between two words.
@@ -308,6 +309,58 @@ mod tests {
                     "not known rope its journal does not read",
                 ]
             );
+        });
+    }
+
+    /// The plan and the status of one plan at one moment, with a unit that waits for a
+    /// seat, one whose agent asks and one that is queued: both give the same long waits,
+    /// each started unit has the same wait in both, and the status asks flume for no place
+    /// more often than the plan does.
+    #[test]
+    fn the_same_waits_as_the_plan() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = started(&kit, &["bell", "oil"]).await;
+            let now = host.now().at.unix_timestamp();
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--bell"];
+                state.line = vec![in_line("chore--bell", now - 20 * 60, "host")];
+            }
+            world.goes("chore--oil", &[waits("answer", now - 3 * 3600, None)]);
+            let more = [no_bolt(&id(0xc9), "wick")];
+            support::approved(&host, id(0xa2), &[], &more).await;
+            let asked = || world.calls("status").len() + world.calls("list").len();
+            let before = asked();
+            let planned = plan(&mut host, false).await.unwrap().json;
+            let by_the_plan = asked() - before;
+            let given = status(&mut host).await.unwrap().json;
+            let by_the_status = asked() - before - by_the_plan;
+            assert_eq!(given["long_waits"], planned["long_waits"]);
+            let long = given["long_waits"].as_array().unwrap();
+            let names: Vec<&Value> = long.iter().map(|wait| &wait["name"]).collect();
+            assert!(
+                names.starts_with(&[&json!("oil"), &json!("bell")]),
+                "{names:?}"
+            );
+            assert!(by_the_plan > 0);
+            assert!(
+                by_the_status <= by_the_plan,
+                "{by_the_status} {by_the_plan}"
+            );
+
+            let units = planned["repositories"][0]["no_bolt"].as_array().unwrap();
+            let of_status = ["started", "queued"].map(|key| given[key].as_array().unwrap());
+            let of_status: Vec<&Value> = of_status.into_iter().flatten().collect();
+            assert_eq!(of_status.len(), units.len());
+            for unit in of_status {
+                let planned = units
+                    .iter()
+                    .find(|each| each["id"] == unit["unit"])
+                    .unwrap();
+                assert!(unit["wait"].is_object(), "{unit}");
+                assert_eq!(unit["wait"], planned["wait"]);
+                assert_eq!(unit["not_known"], Value::Null);
+            }
         });
     }
 }
