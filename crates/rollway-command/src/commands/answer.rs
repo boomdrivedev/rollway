@@ -890,7 +890,7 @@ async fn end_place(host: &Host) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -2690,6 +2690,146 @@ mod tests {
                 .collect();
             let [_, second, third, last] = support::FOUR;
             assert_eq!(waits, [(second, 2), (third, 5), (last, 2)]);
+        });
+    }
+
+    /// Keys that get `touches` touches and then none. Another process can read the
+    /// drive's store while each is waited for.
+    struct Touches {
+        keys: SoftKeys,
+        touches: Cell<usize>,
+        store: DriveStore,
+    }
+
+    struct Touched<'a>(Box<dyn Signer + 'a>, &'a Touches);
+
+    impl Keys for Touches {
+        fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
+            Ok(Box::new(Touched(self.keys.signer(key)?, self)))
+        }
+    }
+
+    impl Signer for Touched<'_> {
+        fn public_key(&self) -> &PublicKey {
+            self.0.public_key()
+        }
+
+        fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+            let store = self.1.store.clone();
+            let read = std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let (standing, _) = runtime.block_on(store.read()).unwrap();
+                standing.plan.units.len()
+            });
+            assert_eq!(read.join().unwrap(), 0);
+            let Some(left) = self.1.touches.get().checked_sub(1) else {
+                return Err(SignError::NotSigned {
+                    program: "a key".into(),
+                    why: "nobody touched it".to_owned(),
+                });
+            };
+            self.1.touches.set(left);
+            self.0.sign(namespace, act)
+        }
+
+        fn tell(&self, words: &str) {
+            self.0.tell(words);
+        }
+    }
+
+    /// The host of a test whose key gets `touches` touches, over the four bolts of `ADA`,
+    /// of `SAM` and of no owner.
+    async fn host_of_owners(kit: &Kit, touches: usize) -> (Host, SoftKeys, PathBuf) {
+        let (mut host, keys, path) = host_with_key(kit);
+        support::four_bolts(&host, Some([ADA, SAM])).await;
+        host.keys = Box::new(Touches {
+            keys: keys.clone(),
+            touches: Cell::new(touches),
+            store: support::store(kit),
+        });
+        (host, keys, path)
+    }
+
+    /// A bolt of `ADA`'s part and one of no owner's: the key signs twice, each time told
+    /// which of how many it is, and the log holds both answers, the second naming the
+    /// first as its signer's last act. Both bolts are work.
+    #[test]
+    fn only_of_parts_two_bolts_of_two_owners() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 2).await;
+            let [first, _, third, _] = support::FOUR;
+            let answer = approve_only(&mut host, &[first, third], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(keys.signatures(), 2);
+            let yeses = answers(&kit).await;
+            let owners: Vec<&Value> = yeses.iter().map(|yes| &yes["owner"]).collect();
+            assert_eq!(owners, [&json!(ADA), &Value::Null]);
+            assert_eq!(yeses[0]["signers_last_act"], Value::Null);
+            assert_eq!(yeses[1]["signers_last_act"], json!(act_hash(&yeses[0])));
+            assert_eq!(answer.json["answers"], json!(yeses));
+            let (mut work, waits) = work_and_waits(&host).await;
+            work.sort_unstable();
+            assert_eq!(work, [third, first]);
+            assert_eq!(waits, [support::FOUR[1], support::FOUR[3]]);
+            let told = flat(&keys.told());
+            let touch = |at: usize, whose: &str| {
+                flat(&format!(
+                    "Touch your key to approve: {at} of 2, for {whose}."
+                ))
+            };
+            assert!(
+                told.contains(&touch(1, &format!("the part of {ADA}"))),
+                "{told}"
+            );
+            assert!(told.contains(&touch(2, "the part of no owner")), "{told}");
+        });
+    }
+
+    /// The second touch does not come: the command is refused, and the store holds the
+    /// events that it held, though the key signed the first.
+    #[test]
+    fn only_of_parts_with_no_second_touch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 1).await;
+            let before = support::events(&kit).await;
+            let [first, _, third, _] = support::FOUR;
+            let refused = approve_only(&mut host, &[first, third], None, &path).await;
+            let Err(Refused::Words(words)) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains("nobody touched it"), "{words}");
+            assert_eq!(keys.signatures(), 1);
+            assert_eq!(support::events(&kit).await, before);
+        });
+    }
+
+    /// A bolt of two parts with no `--part` is refused naming both owners, and with a
+    /// part that it is not in, naming them too. No key is asked. With `--part` the yes
+    /// is for that part.
+    #[test]
+    fn only_of_parts_a_bolt_of_two_owners() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 1).await;
+            let both = &support::FOUR[3..];
+            for (part, kind) in [(None, "ambiguous"), (Some("none"), "not_found")] {
+                let refused = approve_only(&mut host, both, part, &path).await;
+                let printed = crate::commands::printed(&refused, false).stderr;
+                assert!(printed.contains(ADA) && printed.contains(SAM), "{printed}");
+                assert_eq!(support::kind(refused).0, kind);
+            }
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+            approve_only(&mut host, both, Some(SAM), &path)
+                .await
+                .unwrap();
+            let yeses = answers(&kit).await;
+            assert_eq!(yeses[0]["owner"], SAM);
+            assert_eq!(yeses[0]["units"].as_array().unwrap().len(), 1);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units, []);
         });
     }
 
