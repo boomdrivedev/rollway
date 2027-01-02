@@ -33,9 +33,10 @@ signer = "forge"
 runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 setup = "proto"
 
-# A merge into a bolt checks format, lint, types and specs, so a unit merges
-# fast. A merge into main checks those and runs the tests, tagged check-fast, so
-# a bolt reaches main only with its tests passed. In a merge into a bolt the two
+# The gates ask what the preset of .config/policy.toml asks. A merge into a bolt
+# asks for the static checks alone, the specs' among them, so a unit merges fast.
+# A merge into main asks for the unit and the subcutaneous tests too. No gate here
+# asks for check-contract or check-e2e by name. In a merge into a bolt the two
 # modules' tasks alone run cases of a test, since each packs the module that
 # passed them.
 #
@@ -46,7 +47,6 @@ setup = "proto"
 [branches."bolt/*"]
 require = [
   "#check-static",
-  "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
   # runs. Then they come back here, all together.
   # "rollway:dist-x86_64-linux",
@@ -73,8 +73,11 @@ remote = "origin"
 [branches.main]
 require = [
   "#check-static",
+  "#check-unit",
+  "#check-subcutaneous",
+  # nix:test holds main to this older tag. Each task that bears it bears one of the
+  # two above, so it adds no check.
   "#check-fast",
-  "#check-openspec",
   # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
   # runs. Then they come back here, all together.
   # "rollway:dist-x86_64-linux",
@@ -104,8 +107,9 @@ reviews = 0
 # A key names a check as a branch requires it, a tag or a task.
 [place]
 "#check-static" = ["hosts"]
+"#check-unit" = ["hosts"]
+"#check-subcutaneous" = ["hosts"]
 "#check-fast" = ["hosts"]
-"#check-openspec" = ["hosts"]
 "rollway:dist-x86_64-linux" = ["forge"]
 "rollway:dist-aarch64-linux" = ["forge"]
 "rollway:dist-aarch64-darwin" = ["forge"]
