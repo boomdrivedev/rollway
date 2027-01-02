@@ -16,6 +16,7 @@
 //! Nothing starts by any of these acts, so no command looks for a run.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::iter;
 use std::path::Path;
 
 use livestore_schema::Event as _;
@@ -32,6 +33,7 @@ use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_terminal::Page;
 
+use super::follow::quoted;
 use super::run::Clones;
 use super::start::Session;
 use super::{moment, next_command, signing, time_of_day, Host, Outcome, Refused};
@@ -64,6 +66,17 @@ pub struct Typed {
 }
 
 impl Typed {
+    /// The command `rollway` with `arguments`, as a shell reads it back, in
+    /// `session`.
+    pub fn of(session: Session, arguments: impl Iterator<Item = String>) -> Typed {
+        let words = arguments.map(|one| quoted(Path::new(&one)));
+        let words: Vec<String> = iter::once("rollway".to_owned()).chain(words).collect();
+        Typed {
+            session,
+            command: words.join(" "),
+        }
+    }
+
     /// Refuses an agent's session, with the command for a person to run. It
     /// stands in the words alone, so that no program runs it.
     fn is_a_persons(&self, host: &Host) -> Result<(), Refused> {

@@ -26,6 +26,7 @@ use crate::commands::answer::Answering as Given;
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Named;
 use crate::commands::follow::{Followed, Head, Last, Screen};
+use crate::commands::milestone::{Described, Typed};
 use crate::commands::planning::{Planning, FLUME_PLACE_ID};
 use crate::commands::record::Scroll;
 use crate::commands::start::{Session, Starting, FLUME_PLACE};
@@ -45,6 +46,7 @@ use crate::timber::OnHost;
 use clap::{
     ArgGroup, Args, CommandFactory as _, FromArgMatches as _, Parser, Subcommand, ValueEnum,
 };
+use rollway_rules::changing::Place;
 use rollway_rules::reach::Part;
 use rollway_rules::Policy;
 use time::UtcOffset;
@@ -177,6 +179,10 @@ enum Command {
     /// ones, each with its targets, which of them are met, and why the others
     /// are not or are not known
     Milestones,
+    /// Make, change, order or drop the drive's milestones, or end a target in
+    /// words, signed once by your key. An agent's session signs none
+    #[command(subcommand)]
+    Milestone(OnMilestone),
     /// Try a unit again that came back, with what is known of it, or with
     /// --bolt a bolt. In a session with a place, an agent's, the place asks,
     /// for a unit alone
@@ -274,6 +280,87 @@ enum OnBolt {
         #[arg(long)]
         repository: Option<String>,
     },
+}
+
+/// The acts on the milestones.
+#[derive(Subcommand)]
+enum OnMilestone {
+    /// Make and change milestones as one file asks, all of it by one signature
+    Make {
+        /// The TOML file, with each [[milestones]] to make and each [[changes]]
+        /// of one that stands
+        file: PathBuf,
+        /// Your private key file, else the key that timber names on this
+        /// computer
+        #[arg(long)]
+        key: Option<PathBuf>,
+    },
+    /// Give a milestone another name, another sentence or other targets
+    Describe(Describing),
+    /// Put a milestone in another place of the drive's order
+    Move(Moving),
+    /// Drop a milestone
+    Drop {
+        /// The milestone, by its name or its id
+        milestone: String,
+        /// Your private key file, else the key that timber names on this
+        /// computer
+        #[arg(long)]
+        key: Option<PathBuf>,
+    },
+    /// End a target in words that names you as the member who ends it
+    End {
+        /// The milestone, by its name or its id
+        milestone: String,
+        /// The target's sentence or the start of it, else the one that is open
+        words: Option<String>,
+        /// What you add to it
+        #[arg(long)]
+        says: Option<String>,
+        /// Your private key file, else the key that timber names on this
+        /// computer
+        #[arg(long)]
+        key: Option<PathBuf>,
+    },
+}
+
+/// What a milestone is given from now on, one part of it or more.
+#[derive(Args)]
+#[command(group(ArgGroup::new("described").args(["name", "says", "targets"]).required(true).multiple(true)))]
+struct Describing {
+    /// The milestone, by its name or its id
+    milestone: String,
+    /// Its name from now on
+    #[arg(long)]
+    name: Option<String>,
+    /// Its sentence from now on
+    #[arg(long)]
+    says: Option<String>,
+    /// A TOML file with its whole list of targets from now on, under `targets`
+    #[arg(long, value_name = "FILE")]
+    targets: Option<PathBuf>,
+    /// Your private key file, else the key that timber names on this
+    /// computer
+    #[arg(long)]
+    key: Option<PathBuf>,
+}
+
+/// Where a milestone stands from now on.
+#[derive(Args)]
+#[command(group(ArgGroup::new("place").args(["after", "first"]).required(true)))]
+struct Moving {
+    /// The milestone, by its name or its id
+    milestone: String,
+    /// The milestone that it stands after, by its name or its id
+    #[arg(long, value_name = "MILESTONE")]
+    after: Option<String>,
+    /// First in the order
+    #[arg(long)]
+    first: bool,
+    /// Your private key file, else the key that timber names on this
+    /// computer
+    #[arg(long)]
+    key: Option<PathBuf>,
 }
 
 /// A bolt's promotion policy, as the command line names it.
@@ -1103,6 +1190,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         }
         Command::Status => commands::status::status(host).await,
         Command::Milestones => commands::milestones::milestones(host).await,
+        Command::Milestone(act) => milestone(host, act).await,
         Command::Retry {
             unit,
             bolt,
@@ -1175,6 +1263,53 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
     }
 }
 
+/// Runs `act` on the milestones, as this process's own arguments ask for it.
+async fn milestone(host: &mut Host, act: OnMilestone) -> Outcome {
+    let session = Session::of(None, variable(FLUME_PLACE_ID), variable(FLUME_PLACE));
+    let typed = std::env::args_os().skip(1);
+    let typed = Typed::of(session, typed.map(|one| one.to_string_lossy().into_owned()));
+    match act {
+        OnMilestone::Make { file, key } => {
+            commands::milestone::make(host, &typed, &file, key.as_deref()).await
+        }
+        OnMilestone::Describe(Describing {
+            milestone,
+            name,
+            says,
+            targets,
+            key,
+        }) => {
+            let described = Described {
+                name: name.as_deref(),
+                says: says.as_deref(),
+                targets: targets.as_deref(),
+            };
+            commands::milestone::describe(host, &typed, &milestone, described, key.as_deref()).await
+        }
+        OnMilestone::Move(Moving {
+            milestone,
+            after,
+            key,
+            ..
+        }) => {
+            let place = after.map_or(Place::First, Place::After);
+            commands::milestone::move_to(host, &typed, &milestone, place, key.as_deref()).await
+        }
+        OnMilestone::Drop { milestone, key } => {
+            commands::milestone::drop_one(host, &typed, &milestone, key.as_deref()).await
+        }
+        OnMilestone::End {
+            milestone,
+            words,
+            says,
+            key,
+        } => {
+            let (words, says) = (words.as_deref(), says.as_deref());
+            commands::milestone::end(host, &typed, &milestone, words, says, key.as_deref()).await
+        }
+    }
+}
+
 /// Runs a member's answer `given` with its arguments `answering`.
 async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<Written, Refused> {
     commands::answer::answer(
@@ -1229,6 +1364,13 @@ mod tests {
                 | Command::SendBack(_)
                 | Command::Drop(_)
                 | Command::Retry { .. }
+                | Command::Milestone(
+                    OnMilestone::Make { .. }
+                    | OnMilestone::Describe(_)
+                    | OnMilestone::Move(_)
+                    | OnMilestone::Drop { .. }
+                    | OnMilestone::End { .. },
+                )
                 | Command::Bolt(OnBolt::Policy { .. }) => Changes,
                 Command::Run {
                     follow, for_host, ..
@@ -1258,6 +1400,11 @@ mod tests {
             ("send-back", Changes),
             ("drop", Changes),
             ("retry a", Changes),
+            ("milestone make next.toml", Changes),
+            ("milestone describe a --name b", Changes),
+            ("milestone move a --first", Changes),
+            ("milestone drop a", Changes),
+            ("milestone end a", Changes),
             ("bolt policy a manual", Changes),
             ("run", Changes),
             ("run --follow", Reads),
@@ -1592,6 +1739,42 @@ mod tests {
     /// Whether `args`, after `rollway`, parse as a command line.
     fn parses(args: &[&str]) -> bool {
         Cli::try_parse_from(std::iter::once("rollway").chain(args.iter().copied())).is_ok()
+    }
+
+    /// `milestone` takes one of its five acts, each with `--key`: `describe` one
+    /// of its three parts or more, `move` one place and no more, and `end` the
+    /// words or none.
+    #[test]
+    fn milestone_takes_its_arguments() {
+        for args in [
+            &["make", "next.toml"][..],
+            &["make", "next.toml", "--key", "/h/.ssh/id_ed25519_sk"],
+            &["describe", "a", "--name", "b"],
+            &["describe", "a", "--says", "It is read", "--targets", "t.toml"],
+            &["move", "a", "--first"],
+            &["move", "a", "--after", "b", "--key", "k"],
+            &["drop", "a", "--key", "k"],
+            &["end", "a"],
+            &["end", "a", "The address", "--says", "I sent one", "--key", "k"],
+        ] {
+            assert!(parses(&[&["milestone"], args].concat()), "{args:?}");
+        }
+        for args in [
+            &[][..],
+            &["make"],
+            &["make", "next.toml", "more.toml"],
+            &["describe", "a"],
+            &["describe", "--name", "b"],
+            &["move", "a"],
+            &["move", "a", "--first", "--after", "b"],
+            &["move", "--first"],
+            &["drop"],
+            &["drop", "a", "b"],
+            &["end"],
+            &["end", "a", "--words", "The address"],
+        ] {
+            assert!(!parses(&[&["milestone"], args].concat()), "{args:?}");
+        }
     }
 
     /// `approve` takes a proposal, with `--notes` and `--part`, or none, or

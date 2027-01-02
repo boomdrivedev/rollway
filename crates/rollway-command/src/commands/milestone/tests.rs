@@ -974,10 +974,9 @@ fn an_agents_session_signs_nothing() {
         let mut world = World::new(&kit);
         // A store that is read would refuse for this, since none opens here.
         std::fs::write(kit.data().join("stores"), "").unwrap();
-        let typed = Typed {
-            session: Session::of(None, None, Some("/places/one".to_owned())),
-            command: "rollway milestone make next.toml".to_owned(),
-        };
+        let session = Session::of(None, None, Some("/places/one".to_owned()));
+        let arguments = ["milestone", "make", "next.toml"].map(str::to_owned);
+        let typed = Typed::of(session, arguments.into_iter());
         let missing = Path::new("next.toml");
         let key = Some(&*world.ada);
         let host = &mut world.host;
