@@ -11,22 +11,24 @@ tasks:
   format:
     script: 'cargo fmt --check -p rollway-command && biome format crates/rollway-command/tests'
     inputs: ['/crates/rollway-command/**/*', '/Cargo.toml', '/Cargo.lock', '/biome.json', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Clippy runs the compiler's type check, then its lints (one-task-per-check).
   lint:
     command: 'cargo clippy -p rollway-command --all-targets --all-features -- -D warnings'
     inputs: ['/crates/rollway-command/Cargo.toml', '/crates/rollway-command/{src,tests,examples}/**/*.rs', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast, check-static]
+    tags: [check-static]
     options: {runFromWorkspaceRoot: true}
   # Its unit test holds crates/rules/src/events/ byte for byte to what weir's
   # generator writes from the published schemas that devenv.yaml pins, and two more
   # hold the rules' copies of the published examples to them. Another reads
   # the example answers that the prompts of rollway/plan@9 and rollway/plan@10 show.
+  # It carries the tag of each layer that its one suite runs: the contract tests
+  # run the real git and ssh-keygen, and tests/end_to_end starts the program.
   test:
     script: 'cargo test -p rollway-command'
     inputs: ['/crates/rollway-command/**/*', '/crates/rules/Cargo.toml', '/crates/rules/src/**/*', '/crates/rules/tests/{signed,starts,waiting}/**/*', '/plugins/boomdrive/tests/examples/plan@{9,10}-{answers,settled,clashes}.json', '/crates/brief/Cargo.toml', '/crates/brief/src/**/*', '/devenv.yaml', '/Cargo.toml', '/Cargo.lock', '/devenv.nix', '/devenv.lock', '/.prototools', '/rust-toolchain.toml']
-    tags: [check-fast]
+    tags: [check-unit, check-subcutaneous, check-contract, check-e2e, check-fast]
     options: {runFromWorkspaceRoot: true}
   # The program that the tests start, which cargo builds for the whole suite and
   # not for a run narrowed to one of its tests' programs. In no layer.

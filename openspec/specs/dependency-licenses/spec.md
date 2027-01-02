@@ -21,7 +21,7 @@ The gate's read of the license of each crate that Rollway's build takes, so that
 
 ### Requirement: deny.toml lists only licenses that leave Rollway free
 
-`deny.toml` SHALL list only licenses that leave Rollway free to be MIT OR Apache-2.0, and SHALL name each crate whose license it clarifies and the file it reads the license from.
+`deny.toml` SHALL list only licenses that leave Rollway free to be MIT OR Apache-2.0, and SHALL name each crate whose license it clarifies and the file it reads the license from. Where a crate's manifest names no license, it SHALL be read from the crate's own license file or from the one its clarification names. A license off the list SHALL pass only by an exception that names the crate, with its reason (`a-license-check-passes-a-license-off-its-list-only-for-a-dependency-it-names`).
 
 #### Scenario: The list
 
