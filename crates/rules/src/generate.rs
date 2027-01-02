@@ -826,9 +826,11 @@ fn answer_part(standing: &Standing, seed: &Seed, fresh: &Fresh) -> Act {
     };
     Act::AnswerPart(AnswerPart {
         proposal: proposal.proposal.clone(),
-        proposal_hash: Some(proposal_hash_at(&standing.plan, proposal, changes))
-            .filter(|_| seed.d % 16 != 15)
-            .unwrap_or_else(no_hash),
+        proposal_hash: if seed.d % 16 == 15 {
+            no_hash()
+        } else {
+            proposal_hash_at(&standing.plan, proposal, changes)
+        },
         part_hash: whole_parts(proposal, &standing.plan, changes)
             .iter()
             .find(|part| part.owner == owner)
