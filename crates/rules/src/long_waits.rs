@@ -9,6 +9,7 @@ use time::format_description::well_known::Rfc3339;
 use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::act::WorkType;
+use crate::plan::{NewWork, Standing, Unit, UnitState};
 
 /// A wait is long once it has lasted for more than this.
 pub const LONG: Duration = Duration::minutes(10);
@@ -212,4 +213,67 @@ pub fn long<T>(waits: Vec<(T, Waits)>, now: OffsetDateTime) -> Vec<(T, Waits)> {
         .collect();
     long.sort_by_key(|(_, waits)| began(waits));
     long
+}
+
+/// What the queued `unit` of `standing` waits for, the first that holds: its bolt that
+/// came back, the units whose work it needs, planning, Boom, the drive's join to a
+/// cloud, or else a run. One whose bolt landed or was dropped without it starts by no
+/// run, so it waits for the person's move. None of a unit that is not queued.
+pub fn queued(standing: &Standing, unit: &Unit) -> Option<WaitsOn> {
+    if unit.state != UnitState::Queued {
+        return None;
+    }
+    let plan = &standing.plan;
+    let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
+    if bolt.is_some_and(|bolt| !bolt.is_open()) {
+        return Some(WaitsOn::Person {
+            act: For::Move,
+            command: None,
+            made_by: None,
+        });
+    }
+    if let Some(bolt) = bolt.filter(|bolt| bolt.came_back) {
+        return Some(WaitsOn::Work {
+            work: vec![Named {
+                work: WorkType::Bolt,
+                id: bolt.bolt.clone(),
+                name: bolt.name.clone(),
+                runs: None,
+            }],
+        });
+    }
+    let work = needs(standing, unit);
+    Some(if !work.is_empty() {
+        WaitsOn::Work { work }
+    } else if standing.waits_for_planning(unit) {
+        WaitsOn::Planning
+    } else if !standing.not_known(unit).is_empty() {
+        WaitsOn::Boom
+    } else if standing.new_work != NewWork::Starts {
+        WaitsOn::Join
+    } else {
+        WaitsOn::Run
+    })
+}
+
+/// Each unit whose work the queued `unit` of `standing` needs and does not have yet, in
+/// the order in which the unit names them.
+pub fn needs(standing: &Standing, unit: &Unit) -> Vec<Named> {
+    let plan = &standing.plan;
+    let waits = unit.waits.iter().filter(|wait| {
+        let waited = plan.unit(wait.unit());
+        !wait.is_merged() || waited.is_none_or(|waited| !plan.base_holds(unit, waited))
+    });
+    let named = waits.map(|wait| {
+        let id = wait.unit();
+        Named {
+            work: WorkType::Unit,
+            id: id.to_owned(),
+            name: plan
+                .unit(id)
+                .map_or_else(|| id.to_owned(), |unit| unit.name.clone()),
+            runs: wait.place_words(),
+        }
+    });
+    named.collect()
 }

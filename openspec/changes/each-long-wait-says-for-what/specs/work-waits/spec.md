@@ -93,7 +93,7 @@ A unit or a bolt whose submission the merge queue holds and does not test yet SH
 
 ### Requirement: A queued unit has waited since it came to stand queued
 
-A queued unit's wait SHALL be since the later of the yes that put it in the plan and its last retry, whatever it waited for before. What it waits for SHALL be what holds it now: its bolt that came back, each unit whose work it needs by name, planning, Boom, the drive's join to a cloud, or else a run that starts it.
+A queued unit's wait SHALL be since the later of the yes that put it in the plan and its last retry, whatever it waited for before. What it waits for SHALL be what holds it now: its bolt that came back, each unit whose work it needs by name, planning, Boom, the drive's join to a cloud, or else a run that starts it. One whose bolt landed without it SHALL wait for the person's move, since no run starts it.
 
 #### Scenario: A unit that waits for another
 
@@ -109,6 +109,11 @@ A queued unit's wait SHALL be since the later of the yes that put it in the plan
 
 - **WHEN** a unit approved 2 hours ago waits for nothing else, and no run has started it
 - **THEN** it is listed as waiting for a run
+
+#### Scenario: A bolt that landed without its unit
+
+- **WHEN** a queued unit's bolt landed without it, and the unit was approved 2 hours ago
+- **THEN** it is listed as waiting for the person's move, with `rollway show` and its name as the command
 
 ### Requirement: A wait for a person or an agent says for what
 

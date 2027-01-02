@@ -3,8 +3,11 @@
 
 use proptest::prelude::*;
 use rollway_rules::act::WorkType;
-use rollway_rules::long_waits::{long, For, InLine, MadeBy, Named, Since, Waits, WaitsOn, LONG};
-use serde_json::Value;
+use rollway_rules::long_waits::{
+    long, queued, For, InLine, MadeBy, Named, Since, Waits, WaitsOn, LONG,
+};
+use rollway_rules::{NewWork, Newest, Standing};
+use serde_json::{json, Value};
 use time::{Duration, OffsetDateTime, UtcOffset};
 
 const NOW: OffsetDateTime = OffsetDateTime::UNIX_EPOCH;
@@ -142,4 +145,111 @@ fn json_of_each_kind_and_each_source() {
     );
     let lines: Vec<String> = given.iter().map(Value::to_string).collect();
     insta::assert_snapshot!(lines.join("\n"));
+}
+
+const REPOSITORY: &str = "example/kit";
+/// A rule that each unit of these cases names.
+const RULE: &str = "a-hook-holds-the-lamp@111111111111";
+
+/// A plan with the unit `c1` in `state`, which waits as `waits` in the bolt `b1`, and
+/// beside it the unit `a-hook` with the id `c2`. Nothing else holds `c1`.
+fn planned(state: &str, bolt: Value, waits: Value) -> Standing {
+    let unit = |id: &str, name: &str, state: &str, waits: Value| {
+        json!({
+            "id": id, "repository": REPOSITORY, "bolt": "b1", "name": name, "kind": "change",
+            "words": "Do it.", "points": 3, "claims": [RULE], "waits": waits, "state": state,
+        })
+    };
+    let mut of_it = json!({
+        "bolt": "b1", "repository": REPOSITORY, "name": "a-chain", "goal": "A goal.",
+        "state": "open",
+    });
+    for (key, value) in bolt.as_object().unwrap() {
+        of_it[key] = value.clone();
+    }
+    let standing = json!({
+        "plan": {
+            "bolts": [of_it],
+            "units": [unit("c1", "a-shade", state, waits), unit("c2", "a-hook", "queued", json!([]))],
+            "lines": {REPOSITORY: ["b1"]},
+        },
+        "proposals": [],
+    });
+    Standing {
+        newest: Some(vec![in_force(RULE)]),
+        ..serde_json::from_value(standing).unwrap()
+    }
+}
+
+/// That `rule` is in force in the place of [`RULE`].
+fn in_force(rule: &str) -> Newest {
+    serde_json::from_value(json!({"claim": RULE, "in_force": rule})).unwrap()
+}
+
+/// Each thing that a queued unit can wait for, over the ones after it in the order, and
+/// none for a unit that is not queued.
+#[test]
+fn queued_waits_for_the_first_that_holds() {
+    let joining = |standing: Standing| Standing {
+        new_work: NewWork::Joining { since: NOW },
+        ..standing
+    };
+    let not_told = |standing: Standing| Standing {
+        newest: Some(Vec::new()),
+        ..joining(standing)
+    };
+    let replaced = |standing: Standing| Standing {
+        newest: Some(vec![in_force("a-hook-holds-the-lamp@222222222222")]),
+        ..joining(standing)
+    };
+    let open = || json!({});
+    let none = || json!([]);
+    let hook = || json!([{"type": "merged", "unit": "c2"}]);
+    let named = |work: &str, id: &str, name: &str| json!({"kind": "work", "work": [{"work": work, "id": id, "name": name}]});
+    let person = json!({"kind": "person", "for": "move", "command": null});
+    for (what, standing, expected) in [
+        (
+            "its bolt landed without it",
+            replaced(planned("queued", json!({"state": "closed"}), hook())),
+            Some(person),
+        ),
+        (
+            "its bolt came back",
+            replaced(planned("queued", json!({"came_back": true}), hook())),
+            Some(named("bolt", "b1", "a-chain")),
+        ),
+        (
+            "a unit",
+            replaced(planned("queued", open(), hook())),
+            Some(named("unit", "c2", "a-hook")),
+        ),
+        (
+            "planning",
+            replaced(planned("queued", open(), none())),
+            Some(json!({"kind": "planning"})),
+        ),
+        (
+            "Boom",
+            not_told(planned("queued", open(), none())),
+            Some(json!({"kind": "boom"})),
+        ),
+        (
+            "the join",
+            joining(planned("queued", open(), none())),
+            Some(json!({"kind": "join"})),
+        ),
+        (
+            "a run",
+            planned("queued", open(), none()),
+            Some(json!({"kind": "run"})),
+        ),
+        ("started", planned("started", open(), none()), None),
+        ("merged", planned("merged", open(), none()), None),
+    ] {
+        let unit = standing.plan.unit("c1").unwrap();
+        let on = queued(&standing, unit);
+        let since = Since::At(NOW);
+        let given = on.map(|on| Waits { on, since }.json()["waits_on"].clone());
+        assert_eq!(given, expected, "{what}");
+    }
 }
