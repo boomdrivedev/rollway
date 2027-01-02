@@ -539,3 +539,106 @@ fn a_reason_that_the_last_yes_did_not_read() {
     approve(&mut standing, None, &[SHEET, HELP]);
     assert_eq!(standing.reasons_that_stand().count(), 1);
 }
+
+/// Takes the answer `answer` of the part of `owner`, a send back or a drop.
+fn no(standing: &mut Standing, owner: Option<&str>, answer: &str) {
+    let args = part_answered(standing, PLAN, owner, answer);
+    takes(standing, PART, args);
+}
+
+/// A send back takes each yes that made no work and leaves what is work, and the bolt
+/// takes new yeses at once.
+#[test]
+fn a_send_back_beside_work() {
+    let mut standing = of_two_owners();
+    approve(&mut standing, Some(ADA), &[LIST, HELP]);
+    let plan = standing.plan.clone();
+    no(&mut standing, Some(SAM), "sent-back");
+    assert_eq!(standing.plan, plan);
+    assert_eq!(states(&standing), [PartState::Waiting, PartState::SentBack]);
+    takes(&mut standing, STARTED, start(1, "bolt/bolt-b1"));
+
+    approve(&mut standing, Some(SAM), &[HELP]);
+    assert_eq!(work(&standing), ids(&[1]));
+    approve(&mut standing, Some(ADA), &[HELP]);
+    assert_eq!(work(&standing), ids(&[1, 5, 6]));
+}
+
+/// A part that was sent back stays so while one of its bolts waits, though a yes for
+/// another made that one work, and a yes for the rest ends that.
+#[test]
+fn one_bolt_approved_of_a_part_that_was_sent_back() {
+    let mut standing = of_three();
+    no(&mut standing, None, "sent-back");
+    approve(&mut standing, None, &[LIST]);
+    assert_eq!(work(&standing), ids(&[1, 2]));
+    assert_eq!(states(&standing), [PartState::SentBack]);
+    assert_eq!(standing.proposals[0].answers.len(), 2);
+    approve(&mut standing, None, &[SHEET, HELP]);
+    assert_eq!(state(&standing), ProposalState::Approved);
+    assert_eq!(standing.proposals[0].answers.len(), 1);
+}
+
+/// A drop of what waits beside work ends the proposal approved, and the plan holds
+/// nothing of what it dropped.
+#[test]
+fn the_rest_dropped() {
+    let mut standing = of_three();
+    approve(&mut standing, None, &[LIST]);
+    let plan = standing.plan.clone();
+    no(&mut standing, None, "dropped");
+    assert_eq!(standing.plan, plan);
+    assert_eq!(state(&standing), ProposalState::Approved);
+    let parts = standing.part_standings(&id(PLAN), 0).unwrap();
+    assert_eq!(parts[0].state, PartState::Approved);
+
+    let mut each = of_three();
+    no(&mut each, None, "dropped");
+    assert_eq!(state(&each), ProposalState::Dropped);
+}
+
+/// A drop of a unit that is in two parts takes it out of both, and the other part's yes
+/// for its bolt with it. A yes for another bolt of that part stays.
+#[test]
+fn a_drop_of_a_unit_in_two_parts() {
+    let units = [(1, LIST), (2, LIST), (3, SHEET), (4, SHEET)];
+    let mut standing = waiting(&units.map(|(n, bolt)| unit(n, bolt, &[])));
+    let eve = Some("mbr-eve");
+    let parts: [PartOf; 3] = [(Some(ADA), &[1, 2, 3]), (eve, &[4]), (Some(SAM), &[2])];
+    set(&mut standing, &parts);
+    approve(&mut standing, Some(ADA), &[LIST, SHEET]);
+    let plan = standing.plan.clone();
+    no(&mut standing, Some(SAM), "dropped");
+    assert_eq!(standing.plan, plan);
+    assert_eq!(left(&standing), ids(&[1, 3, 4]));
+    assert_eq!(states(&standing), [PartState::Waiting, PartState::Waiting]);
+
+    approve(&mut standing, eve, &[SHEET]);
+    assert_eq!(work(&standing), ids(&[3, 4]));
+    approve(&mut standing, Some(ADA), &[LIST]);
+    assert_eq!(work(&standing), ids(&[1, 3, 4]));
+}
+
+/// A drop of the one part that a bolt still waited for makes the rest of it work.
+#[test]
+fn a_drop_that_leaves_an_approved_bolt() {
+    let mut standing = of_two_owners();
+    approve(&mut standing, Some(ADA), &[LIST, HELP]);
+    no(&mut standing, Some(SAM), "dropped");
+    assert_eq!(work(&standing), ids(&[1, 5]));
+    assert!(standing.plan.bolt(&id(SHEET)).is_none());
+    assert_eq!(state(&standing), ProposalState::Approved);
+}
+
+/// A drop of a unit that one which stays waits for is refused, and changes nothing.
+#[test]
+fn a_drop_of_what_another_bolt_waits_for() {
+    let mut standing = waiting(&[unit(1, LIST, &[]), unit(3, SHEET, &[1])]);
+    set(&mut standing, &[(Some(ADA), &[3]), (Some(SAM), &[1])]);
+    let drop = part_answered(&standing, PLAN, Some(SAM), "dropped");
+    let refusal = refuses(&standing, PART, drop);
+    assert_eq!(refusal.rule, Rule::WaitUnknown);
+    approve(&mut standing, Some(SAM), &[LIST]);
+    no(&mut standing, Some(ADA), "dropped");
+    assert_eq!(work(&standing), ids(&[1]));
+}
