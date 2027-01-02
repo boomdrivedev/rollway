@@ -2934,6 +2934,56 @@ pub(crate) mod tests {
         });
     }
 
+    /// The events of a store's log that a Rollway whose yes was for a whole part
+    /// wrote, each with its arguments, in their order. The copy whose client id is
+    /// [`OTHER`] wrote it, and its signed acts name that log's heads.
+    fn older_log() -> Vec<(String, Value)> {
+        let log = include_str!("../../tests/older/two-proposals.json");
+        let log: Vec<Value> = serde_json::from_str(log).unwrap();
+        let events = log.into_iter().map(|mut event| {
+            let name = event["name"].as_str().unwrap().to_owned();
+            (name, event["args"].take())
+        });
+        events.collect()
+    }
+
+    /// The log of an older Rollway gives the work that it gave there: its first
+    /// proposal waits, its second, of two parts that were approved in turn with new
+    /// work between the two, is approved, and a unit of each of its bolts runs.
+    #[test]
+    fn an_older_log_is_read() {
+        kit::run(Setup::default(), |kit| async move {
+            client_is(kit.data(), OTHER);
+            let store = opened(&kit).await;
+            for (name, args) in older_log() {
+                committed(&store, &name, args).await;
+            }
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            let states: Vec<(&str, ProposalState)> = (standing.proposals.iter())
+                .map(|proposal| (proposal.proposal.as_str(), proposal.state))
+                .collect();
+            let (first, second) = (id(0xa1), id(0xa2));
+            assert_eq!(
+                states,
+                [
+                    (first.as_str(), ProposalState::Waiting),
+                    (second.as_str(), ProposalState::Approved)
+                ]
+            );
+            let units: Vec<(&str, UnitState)> = (standing.plan.units.iter())
+                .map(|unit| (unit.id.as_str(), unit.state))
+                .collect();
+            let started = [id(0xc7), id(0xc8), id(0xc9)];
+            assert_eq!(
+                units,
+                started
+                    .each_ref()
+                    .map(|unit| (unit.as_str(), UnitState::Started))
+            );
+        });
+    }
+
     /// The events that make the bolt `bolt` of `ROLLWAY` with the queued
     /// unit `unit`, by a proposal and its yes.
     fn a_bolt_with_a_unit(proposal: &str, bolt: &str, unit_id: &str) -> Vec<(&'static str, Value)> {

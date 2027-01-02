@@ -95,8 +95,9 @@ in
   # what is due, of a unit's brief, of the readings and of what came in since
   # a proposal was made, and the test of their WebAssembly module, the
   # package.json that pins the modules' binaryen, the command line's tables
-  # of cases of a planning run's answers, of a draft and of the settings, the examples of what an agent of a
-  # planning run writes, and the Claude Code plugin's manifest,
+  # of cases of a planning run's answers, of a draft and of the settings, its
+  # log of an older Rollway, the examples of what an agent of a planning run
+  # writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
   # rules:format, rules:lint, command:format,
   # claude-code:format and claude-code:lint check by, so the two never
@@ -130,6 +131,7 @@ in
       "crates/rollway-command/tests/answers/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/drives/*.json"
+      "crates/rollway-command/tests/older/*.json"
       "crates/rollway-command/tests/settings/*.json"
       "crates/rollway-command/tests/timber/*.json"
       "plugins/boomdrive/tests/examples/*.json"
