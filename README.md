@@ -37,7 +37,8 @@ takes the first drive that one of these gives:
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you with the points and why, the intents that the work serves, then each repository's bolts by their goals and their units by number, each with what is missing, two lines of its words, what else the proposal changes of it, its rules by name and the units that it comes after, what goes to main by itself, what agents added, changed or took out since the plan was made, with several owners each part and its answer, and last how to approve it, send it back or drop it. `--full` gives every word, those of before a change too, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
 | `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its agent asks, or the hold on it with the whole reason and the command that lets it go |
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it; its end says what the touch of the key gives, and that Ctrl-C changes nothing. On a drive with no cloud, `rollway host` starts the work of the answer that approves the proposal at once |
-| `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what runs, and what is queued in the order in which it starts, what you approved first before the rest; then each amendment that no place took, with its answer |
+| `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what runs, and what is queued in the order in which it starts, what you approved first before the rest; then the next open milestone, with how many of its targets are left; then each amendment that no place took, with its answer |
+| `rollway milestones` | The drive's milestones, the open ones in their order and then the reached ones with the day, each with its sentence and its targets: `met`, `left`, `no work planned` or `not known`, with why. "Not known" means that no record on this computer says whether the place of the target holds its work, or that planning has not said whether another repository needs work for it, and never that the target is not met |
 | `rollway retry <unit>`, `retry --bolt <bolt>` | Tries a unit again that came back, by a member, or by an agent with `--place`, or a bolt that came back, by a member alone; `--words` says something for the next try |
 | `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it and each bolt that this leaves empty, signed by a member's own key, and the answer names them. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. On a drive with no cloud it also takes out a started unit whose launch flume never confirmed: the same drop takes the launch back, and the next run has flume drop a place that comes later. A started unit whose place flume holds needs `flume drop` first, which ends the place, and the unit then comes back |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's branch stands now, as flume gives it; on a drive with no cloud, `rollway host` then starts the bolt's merge at once |
@@ -206,8 +207,8 @@ Nobody has to start the resident. On a computer whose service keeps it, the
 service does, and no command starts another beside it. On one with no such service,
 the first command that can change something starts it, by launchd or systemd and for
 that start alone, so nothing starts it at your next sign-in. `rollway proposals`,
-`rollway show`, `rollway plan`, `rollway status` and `rollway run --follow` only
-read, and start none. An answer that brings work looks for the resident once more
+`rollway show`, `rollway plan`, `rollway status`, `rollway milestones` and
+`rollway run --follow` only read, and start none. An answer that brings work looks for the resident once more
 after it is written, and starts one where the last one ended while your key waited.
 Two commands at once start one. Such a resident ends once nobody asked it and nothing
 happened for 10 minutes, no run is at work and nothing waits that it alone would
@@ -349,8 +350,8 @@ command first waits, up to 10 seconds, until the host's copy holds what
 the cloud holds. Where it does not by then, the command goes on from the
 copy as last read: its first line says so, with since when, and its JSON
 has `as_last_read`. A command that only reads, `rollway plan`, `show`,
-`proposals` or `status`, answers from that copy at once where no connection
-to the cloud can be made, and waits 2 seconds for each answer of a cloud
+`proposals`, `status` or `rollway milestones`, answers from that copy at once
+where no connection to the cloud can be made, and waits 2 seconds for each answer of a cloud
 that it reaches. Any other command says after 2 seconds that it waits. A planning run's commands are refused there instead,
 since the run acts on what it reads. On a computer that keeps no key for
 the cloud, no command waits for it: the first line, or the refusal, says so
