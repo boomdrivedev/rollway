@@ -329,6 +329,189 @@ mod tests {
         });
     }
 
+    /// The names of the bolts that `list` of a sheet's JSON gives.
+    fn names(list: &Value) -> Vec<&str> {
+        let list = list.as_array().unwrap().iter();
+        list.map(|bolt| bolt["name"].as_str().unwrap()).collect()
+    }
+
+    /// One bolt of four is work: the sheet and the list of proposals give what still
+    /// waits, its units numbered from 1, and how many bolts are work. Once the rest is
+    /// approved the sheet gives all of it.
+    #[test]
+    fn in_part_and_then_whole() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let proposal = support::four_bolts(&host, None).await;
+            support::approved_only(&host, &proposal, None, &[&id(0xb1)]).await;
+            let part = show(&mut host, None, false).await.unwrap();
+            insta::assert_snapshot!("a-sheet-in-part-approved", plain(&part.pages));
+            assert_eq!(names(&part.json["bolts_work"]), support::FOUR[..1]);
+            assert_eq!(names(&part.json["bolts_waiting"]), support::FOUR[1..]);
+            assert_eq!(
+                names(&part.json["sections"][0]["bolts"]),
+                support::FOUR[1..]
+            );
+            let listed = crate::commands::proposals::proposals(&mut host, false)
+                .await
+                .unwrap();
+            assert!(
+                listed.text().contains("adds 8, changes 0"),
+                "{}",
+                listed.text()
+            );
+
+            let rest = [id(0xb2), id(0xb3), id(0xb4)];
+            let rest: Vec<&str> = rest.iter().map(String::as_str).collect();
+            support::approved_only(&host, &proposal, None, &rest).await;
+            let whole = show(&mut host, Some(&proposal), false).await.unwrap();
+            let text = whole.text();
+            assert!(
+                text.starts_with("Approved: 11 units in 1 repository."),
+                "{text}"
+            );
+            assert!(
+                !text.contains("work already") && !text.contains("--only"),
+                "{text}"
+            );
+            assert_eq!(names(&whole.json["sections"][0]["bolts"]), support::FOUR);
+            assert_eq!(whole.json["bolts_waiting"], json!([]));
+            assert_eq!(names(&whole.json["bolts_work"]), support::FOUR);
+        });
+    }
+
+    /// One bolt of a member's part is work, and a bolt of two parts has one yes: the
+    /// sheet says of no answer that it no longer stands, and gives each part with the
+    /// units that wait.
+    #[test]
+    fn in_part_of_two_owners() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let proposal = support::four_bolts(&host, Some([ADA, SAM])).await;
+            support::approved_only(&host, &proposal, Some(ADA), &[&id(0xb3)]).await;
+            support::approved_only(&host, &proposal, Some(SAM), &[&id(0xb4)]).await;
+            let sheet = show(&mut host, None, false).await.unwrap();
+            insta::assert_snapshot!("a-sheet-of-parts-in-part-approved", plain(&sheet.pages));
+            let full = show(&mut host, None, true).await.unwrap().text();
+            let some = "answer: approved, reading its changes up to 0, for some of its bolts";
+            assert!(full.contains(some) && !full.contains("no longer"), "{full}");
+        });
+    }
+
+    /// The JSON of four bolts of two owners: each bolt that waits in the order of the
+    /// text, with its units, what it comes after and its owners.
+    #[test]
+    fn in_part_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::four_bolts(&host, Some([ADA, SAM])).await;
+            let json = show(&mut host, None, false).await.unwrap().json;
+            assert_eq!(names(&json["bolts_waiting"]), support::FOUR);
+            assert_eq!(json["bolts_work"], json!([]));
+            assert_eq!(json["no_bolt_waiting"], 0);
+            let own = |owner: Option<&str>, units: usize| json!({"owner": owner, "units": units, "approved": false});
+            assert_eq!(
+                json["bolts_waiting"][1],
+                json!({
+                    "bolt": id(0xb2), "repository": ROLLWAY, "name": support::FOUR[1],
+                    "units": 2, "after": [support::FOUR[0]], "owners": [own(None, 2)],
+                    "takes_only": true,
+                })
+            );
+            assert_eq!(
+                json["bolts_waiting"][3]["owners"],
+                json!([own(Some(ADA), 1), own(Some(SAM), 1)])
+            );
+        });
+    }
+
+    /// The sheet before a yes with `--only`: it asks of the named bolts' units, draws
+    /// those bolts and no other, and says how many stay and wait. Of bolts of two parts
+    /// it says the units of each, and how many touches there are.
+    #[test]
+    fn in_part_before_a_yes() {
+        let mut sheets = String::new();
+        let told = |owners: Option<[&'static str; 2]>, named: &'static [&'static str]| {
+            let out = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+            let to = out.clone();
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let keys = SoftKeys::default();
+                let key = kit.state().join("id_ed25519_sk");
+                keys.make(&key, Made::Ed25519Sk);
+                host.keys = Box::new(keys.clone());
+                support::four_bolts(&host, owners).await;
+                let only: Vec<String> = named.iter().map(|name| (*name).to_owned()).collect();
+                let asked = ToAnswer {
+                    only: &only,
+                    ..ToAnswer::of(Answering::Approve, Some(&key))
+                };
+                answer(&mut host, &asked).await.unwrap();
+                *to.lock().unwrap() = keys.told();
+            });
+            let told = out.lock().unwrap().clone();
+            told
+        };
+        sheets.push_str(&format!(
+            "== one of four\n{}\n",
+            told(None, &support::FOUR[..1])
+        ));
+        let two = &[support::FOUR[0], support::FOUR[2]];
+        sheets.push_str(&format!(
+            "== two of two parts\n{}\n",
+            told(Some([ADA, SAM]), two)
+        ));
+        insta::assert_snapshot!("the-sheets-before-a-yes-for-some-bolts", sheets);
+    }
+
+    /// A yes for one bolt alone that takes the only unit out of an open bolt: its sheet
+    /// draws the open bolt too, and says that the yes closes it, but where a unit that
+    /// waits in the proposal goes into the open bolt.
+    #[test]
+    fn in_part_what_a_yes_closes() {
+        for is_filled in [false, true] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                let keys = SoftKeys::default();
+                let key = kit.state().join("id_ed25519_sk");
+                keys.make(&key, Made::Ed25519Sk);
+                host.keys = Box::new(keys.clone());
+                let open = id(0xb9);
+                let held = unit(&id(0xd1), Some(&open), "held", &[]);
+                let bolts = [made_bolt(&open, "empties")];
+                support::approved(&host, id(0xa2), &bolts, std::slice::from_ref(&held)).await;
+                let mut moved = held;
+                moved["does"] = json!("move");
+                moved["bolt"] = json!(id(0xb1));
+                let other = if is_filled { open } else { id(0xb2) };
+                let units = [moved, unit(&id(0xc1), Some(&other), "stays", &[])];
+                let mut bolts = vec![made_bolt(&id(0xb1), "takes-it")];
+                if !is_filled {
+                    bolts.push(made_bolt(&id(0xb2), "other"));
+                }
+                support::made(&host, &id(0xa1), &bolts, &units).await;
+                let only = ["takes-it".to_owned()];
+                let asked = ToAnswer {
+                    only: &only,
+                    ..ToAnswer::of(Answering::Approve, Some(&key))
+                };
+                answer(&mut host, &asked).await.unwrap();
+                let told = flat(&keys.told());
+                let closes = told.contains("Your yes closes this bolt: nothing of it is left.");
+                assert_eq!(closes, !is_filled, "{told}");
+                assert_eq!(told.contains("open bolt empties"), !is_filled, "{told}");
+                assert!(
+                    !told.contains("stays 2") && !told.contains("The goal of other"),
+                    "{told}"
+                );
+                assert!(
+                    told.contains("1 bolt of this plan stays and waits."),
+                    "{told}"
+                );
+            });
+        }
+    }
+
     /// A drive whose ledger does not read: the sheet says so on its first
     /// line, with why, before what it asks, and its JSON says it too. Where
     /// the ledger reads, neither does.

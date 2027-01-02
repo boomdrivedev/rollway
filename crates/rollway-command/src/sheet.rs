@@ -32,15 +32,16 @@
 //! a-proposal-takes-a-yes-for-each-owners-part;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::act::Answer as Given;
 use rollway_rules::owners::{intent_owners, PartOwner};
 use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
-    missing, BoltChange, BoltIs, BoltState, CameFrom, ClosedBolt, Does, PartStanding, PartState,
-    Plan, Policy, Proposal, ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, Wait,
-    WaitingBolt, WaitingBolts, MISSING,
+    missing, BoltChange, BoltIs, BoltState, CameFrom, ClosedBolt, Does, How, PartStanding,
+    PartState, Plan, Policy, Proposal, ProposalState, Proposed, ProposedUnit, Replaced, Standing,
+    Unit, Wait, WaitingBolt, WaitingBolts, MISSING,
 };
 use serde_json::{json, Value};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight};
@@ -139,6 +140,65 @@ pub struct Look<'a> {
     pub asks_touch: bool,
     /// How many signatures the answer takes, one for each part.
     pub touches: usize,
+    /// The bolts that the answer is for alone; none where it is for a whole part.
+    pub only: Option<OnlyThese>,
+}
+
+/// The bolts that a yes is for, where it leaves others of its proposal.
+#[derive(Clone, Debug, Default)]
+pub struct OnlyThese {
+    /// The bolts, by their ids.
+    pub bolts: BTreeSet<String>,
+    /// The owner of each part that it answers, in the order of its signatures.
+    pub owners: Vec<Option<String>>,
+    /// The open bolts that it closes.
+    pub closes: Vec<ClosedBolt>,
+}
+
+impl OnlyThese {
+    /// Whether the yes is for the bolt `bolt`.
+    fn has(&self, bolt: Option<&String>) -> bool {
+        bolt.is_some_and(|bolt| self.bolts.contains(bolt))
+    }
+
+    /// Leaves in `proposed` what the yes is for: its bolts with their units, and the
+    /// bolts that it closes.
+    fn keep(&self, proposed: &mut Proposed) {
+        proposed.units.retain(|unit| self.has(unit.bolt.as_ref()));
+        proposed.bolts.retain(|bolt| self.has(Some(&bolt.bolt)));
+        proposed
+            .bolt_changes
+            .retain(|bolt| self.has(Some(&bolt.bolt)) || is_of(&self.closes, &bolt.bolt).is_some());
+        for bolt in &mut proposed.bolt_changes {
+            bolt.moves.retain(|to| self.has(to.bolt.as_ref()));
+        }
+    }
+}
+
+/// What the sheet says under its question of the bolts of a waiting proposal that it
+/// does not draw: how many a yes for `only` leaves of `waiting`, and how many are work.
+fn beside(waiting: &WaitingBolts, only: Option<&OnlyThese>) -> String {
+    let mut said = String::new();
+    if let Some(only) = only {
+        let bolts = waiting.bolts.iter();
+        let bolts = bolts.filter(|bolt| !only.has(Some(&bolt.bolt))).count();
+        match bolts {
+            0 => {}
+            1 => said.push_str("1 bolt of this plan stays and waits.\n"),
+            more => said.push_str(&format!("{more} bolts of this plan stay and wait.\n")),
+        }
+        match waiting.no_bolt.values().sum::<usize>() {
+            0 => {}
+            1 => said.push_str("1 unit with no bolt stays and waits.\n"),
+            more => said.push_str(&format!("{more} units with no bolt stay and wait.\n")),
+        }
+    }
+    match waiting.work.len() {
+        0 => {}
+        1 => said.push_str("1 bolt of this plan is work already.\n"),
+        more => said.push_str(&format!("{more} bolts of this plan are work already.\n")),
+    }
+    said
 }
 
 /// The words that ask for the touch numbered `at` of `of`, for the part of `owner`, by
@@ -268,6 +328,7 @@ impl<'a> Look<'a> {
             answering,
             asks_touch: true,
             touches: 1,
+            only: None,
         }
     }
 }
@@ -377,16 +438,18 @@ pub(crate) fn asked_of(standing: &Standing, proposal: &Proposal) -> String {
 /// sign, where there is one, with the units that it is of; of an answered
 /// proposal, how it was answered. Where they answer one of several `parts`, the
 /// question is of that part, and a second line says whose it is, with its
-/// units.
+/// units. Of a yes for `only` some bolts it is of the units of theirs that the yes
+/// takes, with a line for each part where there are several.
 fn head<'a>(
     proposal: &Proposal,
     proposed: &'a Proposed,
     parts: &'a [PartStanding],
     answering: Option<(Given, Option<&str>)>,
-) -> (String, Option<String>, &'a [ProposedUnit]) {
+    only: Option<&OnlyThese>,
+) -> (String, Option<String>, Cow<'a, [ProposedUnit]>) {
     let place = format!("in {}", counted(proposal.repositories.len(), "repository"));
     let units = counted(proposed.units.len(), "unit");
-    let answered = |how: &str| (format!("{how}: {units} {place}."), None, &[][..]);
+    let answered = |how: &str| (format!("{how}: {units} {place}."), None, Cow::default());
     match proposal.state {
         ProposalState::Waiting => {}
         ProposalState::Approved => return answered("Approved"),
@@ -395,17 +458,41 @@ fn head<'a>(
         ProposalState::Withdrawn => return answered("Withdrawn"),
     }
     let (given, owner) = answering.unwrap_or((Given::Approved, None));
+    let whose = |owner: Option<&str>, units: &[ProposedUnit]| {
+        let named: Vec<String> = units.iter().map(unit_title).collect();
+        let whose = crate::commands::answer::part_words(owner);
+        format!("you answer {whose}: {}", listing(&named))
+    };
+    if let (Some(only), true) = (only, parts.len() > 1) {
+        let (mut asked, mut lines) = (Vec::new(), Vec::new());
+        for owner in &only.owners {
+            let of = parts.iter().find(|part| part.part.owner == *owner);
+            let own = of.iter().flat_map(|part| &part.part.units);
+            let own = own.filter(|unit| only.has(unit.bolt.as_ref()));
+            let own: Vec<ProposedUnit> = own.cloned().collect();
+            lines.push(whose(owner.as_deref(), &own));
+            asked.extend(own);
+        }
+        return (
+            question(&asked, given),
+            Some(lines.join("\n")),
+            asked.into(),
+        );
+    }
     let of = parts
         .iter()
         .find(|part| part.part.owner.as_deref() == owner)
         .filter(|_| answering.is_some() && parts.len() > 1);
     let Some(PartStanding { part, .. }) = of else {
-        return (question(&proposed.units, given), None, &proposed.units);
+        let all = &proposed.units[..];
+        return (question(all, given), None, all.into());
     };
-    let named: Vec<String> = part.units.iter().map(unit_title).collect();
-    let whose = crate::commands::answer::part_words(owner);
-    let whose = format!("you answer {whose}: {}", listing(&named));
-    (question(&part.units, given), Some(whose), &part.units)
+    let whose = whose(owner, &part.units);
+    (
+        question(&part.units, given),
+        Some(whose),
+        part.units[..].into(),
+    )
 }
 
 /// Why a proposal is due, in words.
@@ -554,6 +641,10 @@ pub fn drawn(
     let signed: Vec<u64> = signed.map(|maker| maker.number).collect();
     let since = since_made(standing, id, &signed);
     leave_out_emptied(&mut proposed, &since);
+    let only = look.only.as_ref().filter(|_| proposal.waits());
+    if let Some(only) = only {
+        only.keep(&mut proposed);
+    }
     let proposed = proposed;
     let plan = &standing.plan;
     let (_, state_json) = state_words(proposal.state);
@@ -563,6 +654,7 @@ pub fn drawn(
         &proposed,
         shown_parts.as_deref().unwrap_or_default(),
         look.answering,
+        only,
     );
     let added = asked.iter().filter(|unit| unit.does == Does::Add);
     let points = added.map(|unit| unit.points as usize).reduce(|a, b| a + b);
@@ -627,7 +719,10 @@ pub fn drawn(
         units: None,
     });
     let closing = Closing {
-        closes: standing.closes(id, answering.as_ref()),
+        closes: only.map_or_else(
+            || standing.closes(id, answering.as_ref()),
+            |only| only.closes.clone(),
+        ),
         emptied: standing.closes(id, None),
         given: look.answering.map_or(Given::Approved, |(given, _)| given),
     };
@@ -648,11 +743,29 @@ pub fn drawn(
 
     let waiting = standing.waiting_bolts(id)?;
     if proposal.waits() {
-        waiting_list::add(&mut page, &waiting, proposal, &look.terminal);
+        if only.is_none() {
+            waiting_list::add(&mut page, &waiting, proposal, &look.terminal);
+        }
+        let beside = beside(&waiting, only);
+        if !beside.is_empty() {
+            page.blank();
+            put(&mut page, &beside);
+        }
     }
 
     let (mut sections, mut closes) = (Vec::new(), Vec::new());
-    for repository in &proposal.repositories {
+    // A repository of which all is work, or none is in the yes, has nothing to draw.
+    let leaves_some = only.is_some() || (proposal.waits() && !waiting.work.is_empty());
+    let has_some = |repository: &String| {
+        let mut out = since.taken_out.iter().filter(|_| only.is_none());
+        bolts_of(&proposed, repository, &closing.closes)
+            .next()
+            .is_some()
+            || !units_in(&proposed, repository, None).is_empty()
+            || out.any(|unit| unit.repository == *repository)
+    };
+    let drawn = proposal.repositories.iter();
+    for repository in drawn.filter(|repository| !leaves_some || has_some(repository)) {
         page.blank();
         page.push(Heading::new(short(repository, &proposal.repositories)));
         let mut bolts = Vec::new();
@@ -700,7 +813,7 @@ pub fn drawn(
                 pages::add(&mut page, Weight::Plain, NUMBER, GOES_ALONE);
             }
         }
-        let out = since.taken_out.iter();
+        let out = since.taken_out.iter().filter(|_| only.is_none());
         for (at, unit) in out
             .filter(|unit| unit.repository == *repository)
             .enumerate()
@@ -735,7 +848,8 @@ pub fn drawn(
             .map(|part| {
                 let mut of = owners.parts.iter();
                 let of = of.find(|of| of.part == part.part.owner);
-                part_of(part, of, answers, look, parts.len() > 1)
+                let is_for_some = is_for_some(proposal, &waiting, part);
+                part_of(part, of, answers, look, (parts.len() > 1, is_for_some))
             })
             .unzip();
         // One part of no owner with no answer says what the head says.
@@ -743,10 +857,13 @@ pub fn drawn(
         // With several owners each sheet gives each part. Of one part the
         // short sheet gives what its first line does not say: an answer that
         // no longer stands, its notes, or a signature that is refused.
-        let more = parts
-            .iter()
-            .any(|part| part.answer.is_some() && !part.stands)
-            || answers.iter().any(|answer| tells(answer));
+        let more = parts.iter().any(|part| {
+            part.answer.is_some() && !part.stands && !is_for_some(proposal, &waiting, part)
+        }) || answers.iter().any(|answer| tells(answer));
+        // The sheet of a yes for some bolts draws nothing of the others.
+        if only.is_some() {
+            return json;
+        }
         if parts.len() > 1 || more || (look.full && parts.iter().any(says)) {
             text.push_str(&format!("\nparts:\n{}", words.concat()));
         }
@@ -793,6 +910,13 @@ pub fn drawn(
         "intents": serves.iter().map(Served::json).collect::<Vec<_>>(),
         "sections": sections,
         "closes": closes,
+        "bolts_waiting": waiting_json(&waiting),
+        "no_bolt_waiting": waiting.no_bolt.values().sum::<usize>(),
+        "bolts_work": waiting.work.iter().map(|bolt| json!({
+            "bolt": bolt.bolt,
+            "repository": bolt.repository,
+            "name": bolt.name,
+        })).collect::<Vec<_>>(),
         "bolt_changes": proposed.bolt_changes,
         "unit_changes": proposed.unit_changes,
         "taken_out": since.taken_out.iter().map(|unit| json!({
@@ -983,6 +1107,22 @@ pub(crate) fn shown(text: &str) -> String {
     text.chars().filter(|c| !hides(*c)).collect()
 }
 
+/// Whether the newest answer of `part`, which waits, is a yes for some of its bolts that
+/// counts: one of them is work, or has the yes still and waits in `waiting` for another.
+fn is_for_some(proposal: &Proposal, waiting: &WaitingBolts, part: &PartStanding) -> bool {
+    let owner = &part.part.owner;
+    let answer = part.answer.as_ref();
+    let yes = answer.filter(|answer| answer.answer == Given::Approved);
+    let Some(yes) = yes.filter(|_| part.state == PartState::Waiting) else {
+        return false;
+    };
+    let mut settled = proposal.settled.iter();
+    let mut owners = waiting.bolts.iter().flat_map(|bolt| &bolt.owners);
+    settled.any(|each| {
+        each.how == How::Work && each.changes >= yes.changes && each.owners.contains(owner)
+    }) || owners.any(|own| own.approved && own.owner == *owner)
+}
+
 /// One part of the sheet's section of parts, in words and as JSON: its
 /// owner, its state, by `of` the member who wanted its work, its intents, its bolts and units by name, and its
 /// newest answer, with whether it stands and, from `logged`, the log's
@@ -990,13 +1130,13 @@ pub(crate) fn shown(text: &str) -> String {
 /// fingerprint. The short sheet, by
 /// `look`, gives the owner and the state, the units by their titles where
 /// the part is one of `several`, an answer that no longer stands, and its
-/// notes.
+/// notes. A yes `is_for_some` of the part's bolts is none that no longer stands.
 fn part_of(
     part: &PartStanding,
     of: Option<&PartOwner>,
     logged: &[&Signed],
     look: &Look<'_>,
-    several: bool,
+    (several, is_for_some): (bool, bool),
 ) -> (String, Value) {
     let full = look.full;
     let owner = part.part.owner.as_deref();
@@ -1041,6 +1181,8 @@ fn part_of(
         let (word, _) = answer_word(answer.answer);
         let stands = if part.stands {
             "stands"
+        } else if is_for_some {
+            "for some of its bolts"
         } else {
             "no longer stands"
         };
@@ -1049,7 +1191,7 @@ fn part_of(
                 "    answer: {word}, reading its changes up to {}, {stands}\n",
                 answer.changes
             ));
-        } else if !part.stands {
+        } else if !part.stands && !is_for_some {
             text.push_str(&format!("    answer: {word}, {stands}\n"));
         }
         let logged = logged.iter().find(|each| {

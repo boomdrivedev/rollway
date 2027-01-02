@@ -67,7 +67,7 @@ use crate::events::{v1, Event};
 use crate::flume;
 use crate::ledger::Told;
 use crate::pages;
-use crate::sheet::{self, Look, Statements};
+use crate::sheet::{self, Look, OnlyThese, Statements};
 use crate::sign::{self, PublicKey, Signer};
 use crate::store::drive_store::{Head, Reached, Runs};
 
@@ -535,6 +535,26 @@ impl<'a> Done<'a> {
     }
 }
 
+/// The bolts of `waited` that the yeses `judged` to the proposal `id` are for, as their
+/// sheet draws them. Each yes closes what it closes on the standing that it is judged on.
+fn only_these(id: &str, judged: &[Judged<'_>], waited: &WaitingBolts) -> OnlyThese {
+    let mut these = OnlyThese::default();
+    for one in judged {
+        let is_named = |unit: &String| one.units.iter().any(|named| named.unit == *unit);
+        let bolts = waited.bolts.iter();
+        let bolts = bolts.filter(|bolt| bolt.units.iter().any(is_named));
+        these.bolts.extend(bolts.map(|bolt| bolt.bolt.clone()));
+        these.owners.push(one.owner.clone());
+        let given = rollway_rules::Given {
+            answer: one.answering.given(),
+            owner: one.owner.as_deref(),
+            units: Some(&one.units),
+        };
+        these.closes.extend(one.standing.closes(id, Some(&given)));
+    }
+    these
+}
+
 /// `sentences` that say something, as one line.
 fn sentences(sentences: &[&str]) -> String {
     let said = sentences.iter().filter(|words| !words.is_empty());
@@ -637,7 +657,9 @@ pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Re
         Statements::default()
     };
     let given_by = Some((answering.given(), judged[0].owner.as_deref()));
+    let these = (!only.is_empty()).then(|| only_these(&id, &judged, &waited));
     let look = Look {
+        only: these,
         asks_touch: !sign::is_plain(signer.public_key()),
         touches: judged.len(),
         ..Look::of(host, standing, &id, full, given_by)
