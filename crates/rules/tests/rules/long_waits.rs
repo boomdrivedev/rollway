@@ -117,9 +117,6 @@ fn json_of_each_kind_and_each_source() {
             line: None,
             until: None,
         },
-        WaitsOn::Hold {
-            by: Some("example/planner".to_owned()),
-        },
         WaitsOn::Planning,
         WaitsOn::Boom,
         WaitsOn::Join,

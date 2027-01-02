@@ -104,8 +104,6 @@ pub(super) fn for_what(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String)
         WaitsOn::Room {
             room: word, line, ..
         } => room(word.as_deref(), *line),
-        WaitsOn::Hold { by: Some(by) } => format!("the end of a hold by {by}"),
-        WaitsOn::Hold { by: None } => "the end of a hold".to_owned(),
         WaitsOn::Planning => "planning".to_owned(),
         WaitsOn::Boom => "Boom".to_owned(),
         WaitsOn::Join => "the drive's join to a cloud".to_owned(),

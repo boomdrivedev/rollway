@@ -31,7 +31,7 @@ What each unit and each bolt that does not run waits for, and since when, as `ro
 
 ### Requirement: The JSON gives each long wait
 
-The JSON of `rollway plan` and of `rollway status` SHALL hold `long_waits`, the same waits in the same order. Each SHALL have `work` as `unit` or `bolt`, its `id`, `repository`, `name` and `title`, `waits_on` and `since_at`. `waits_on` SHALL have a `kind`: `person`, `agent`, `work`, `merge-queue`, `room`, `hold`, `planning`, `boom`, `join` or `run`, with the fields of that kind.
+The JSON of `rollway plan` and of `rollway status` SHALL hold `long_waits`, the same waits in the same order. Each SHALL have `work` as `unit` or `bolt`, its `id`, `repository`, `name` and `title`, `waits_on` and `since_at`. `waits_on` SHALL have a `kind`: `person`, `agent`, `work`, `merge-queue`, `room`, `planning`, `boom`, `join` or `run`, with the fields of that kind.
 
 #### Scenario: A long wait as JSON
 

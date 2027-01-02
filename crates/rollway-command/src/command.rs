@@ -139,7 +139,7 @@ enum Command {
     },
     /// The sheet of one proposal, with how to approve it, send it back or
     /// drop it; or one unit whole: what it is part of, and what waits on you
-    /// there with the command that answers it, or who holds it back and why
+    /// there with the command that answers it
     Show {
         /// The proposal, by its id or a prefix of it, or the unit, by its
         /// id, its name, a prefix of its id, its title or the start of its
@@ -212,10 +212,10 @@ enum Command {
         #[arg(long, allow_negative_numbers = true)]
         priority: Option<i64>,
         /// Show the work and make no pass: each change of a unit under its
-        /// title, or who holds it back and why, as the run that `rollway host`
-        /// started says it, until that run ends. Where none is at work, it waits
-        /// for one that is due, or says why nothing runs. A program reads --json,
-        /// which gives each change as one object on a line
+        /// title, as the run that `rollway host` started says it, until that run
+        /// ends. Where none is at work, it waits for one that is due, or says why
+        /// nothing runs. A program reads --json, which gives each change as one
+        /// object on a line
         #[arg(long)]
         follow: bool,
         /// The run that `rollway host` starts as its child: where another run is

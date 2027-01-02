@@ -1,9 +1,9 @@
 //! What the drive's last run found of each place, by the lines of its file:
-//! what a place then waited for, or who held it. While flume is slow, the
-//! plan and a unit's read show that, with since when it is known, rather than
-//! that the place is at work (each-wait-names-whom-or-what-it-waits-on). A
-//! stage that a run said goes on, after a stop cut it off, is known too, so
-//! that a slow flume does not show it as one that waits for the person.
+//! what a place then waited for. While flume is slow, the plan and a unit's
+//! read show that, with since when it is known, rather than that the place is
+//! at work (each-wait-names-whom-or-what-it-waits-on). A stage that a run said
+//! goes on, after a stop cut it off, is known too, so that a slow flume does
+//! not show it as one that waits for the person.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -13,8 +13,8 @@ use time::OffsetDateTime;
 use super::follow::{Change, What};
 use crate::background::{Folder, Line, Reader};
 
-/// The last wait or hold of each place that a run said, by the repository and
-/// the name of its unit, its bolt's branch or its fix.
+/// The last wait of each place that a run said, by the repository and the name
+/// of its unit, its bolt's branch or its fix.
 #[derive(Debug, Default)]
 pub(super) struct Known {
     waits: BTreeMap<(String, String), Change>,
@@ -64,7 +64,7 @@ impl Known {
                         _ => {}
                     }
                     match change.change {
-                        What::Waits | What::Held => {
+                        What::Waits => {
                             known.insert(name, *change);
                         }
                         What::Started
@@ -117,10 +117,9 @@ impl Known {
     }
 
     /// Whether a run said at `since` or later that `unit` of `repository`
-    /// waits, and nothing since that it went on. A hold is no such wait.
+    /// waits, and nothing since that it went on.
     pub(super) fn waits_since(&self, repository: &str, unit: &str, since: OffsetDateTime) -> bool {
         let last = self.waits.get(&(repository.to_owned(), unit.to_owned()));
-        let last = last.filter(|last| last.change == What::Waits);
         let at = last.and_then(|last| last.shown.at.as_deref());
         let at = at.and_then(|at| OffsetDateTime::parse(at, &Rfc3339).ok());
         at.is_some_and(|at| at >= since)
@@ -147,16 +146,12 @@ impl Known {
 }
 
 fn as_known(last: &Change, reads: Option<String>) -> Change {
-    let mut known = Change {
-        command: reads.filter(|_| last.change == What::Waits),
+    Change {
+        command: reads,
         drop_command: None,
         known_since_at: last.shown.at.clone(),
         ..last.clone()
-    };
-    if let Some(hold) = &mut known.hold {
-        hold.let_go.clear();
     }
-    known
 }
 
 #[cfg(test)]
