@@ -994,9 +994,11 @@ fn part_of(
         } else if !part.stands {
             text.push_str(&format!("    answer: {word}, {stands}\n"));
         }
-        let logged = logged
-            .iter()
-            .find(|each| each.is_of_a_part() && each.args["owner"].as_str() == owner);
+        let logged = logged.iter().find(|each| {
+            each.is_of_a_part()
+                && each.args["owner"].as_str() == owner
+                && each.args["answer"] == json!(answer.answer)
+        });
         let mut json = json!({
             "answer": answer.answer,
             "changes": answer.changes,
