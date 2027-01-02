@@ -2,18 +2,20 @@
 //! the kit, where a script stands for Boom, flume and timber, and keys made in
 //! software sign for two members.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 
-use rollway_rules::signed::milestones_hash;
-use rollway_rules::{MilestoneState, Target};
-use serde_json::{json, Value};
-use weir_resident::kit::{self, Kit, Scripted, Setup};
+use rollway_rules::MilestoneState;
+use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 
 use super::*;
 use crate::commands::printed;
 use crate::commands::support::{self, flat, id, AT, SIGNATURE};
 use crate::sign::soft::{Made, SoftKeys};
+use crate::sign::{Key, Keys, PublicKey, SignError};
+use crate::store::DriveStore;
 use crate::timber::script::Script;
+use crate::timber::Answer as Gives;
 
 const ADA: &str = "mbr-ada";
 const SAM: &str = "mbr-sam";
@@ -104,7 +106,7 @@ impl<'k> World<'k> {
 
     /// Changes the drive's milestones by `changes`, as another member does.
     async fn change(&self, changes: &[Value]) {
-        changed(&self.host, changes).await;
+        changed_by_another(&self.host, changes).await;
     }
 
     /// Writes that the milestone `n` was reached with the targets that it has.
@@ -142,7 +144,7 @@ impl<'k> World<'k> {
 }
 
 /// Writes `changes` of the milestones to the store of `host`.
-async fn changed(host: &Host, changes: &[Value]) {
+async fn changed_by_another(host: &Host, changes: &[Value]) {
     let read = host.store.reading(|reading| reading.standing());
     let standing = read.await.unwrap();
     let changed = json!({
@@ -299,5 +301,702 @@ fn a_target_in_words_ends_by_its_member() {
         assert_eq!(held.state, MilestoneState::Open);
         let last = world.logged().await.pop();
         assert_eq!(last.as_deref(), Some("v1.MilestoneTargetEnded"));
+    });
+}
+
+/// Three open milestones, each with one target in words.
+async fn three(world: &World<'_>) {
+    world
+        .change(&[
+            made_as(FIRST, "a-first", &[in_words(1, "It is first", ADA)], None),
+            made_as(
+                SECOND,
+                "b-second",
+                &[in_words(2, "It is second", ADA)],
+                Some(FIRST),
+            ),
+            made_as(
+                THIRD,
+                "c-third",
+                &[in_words(3, "It is third", ADA)],
+                Some(SECOND),
+            ),
+        ])
+        .await;
+}
+
+/// A file of one milestone, `new`, whose one target is `target`.
+fn of_one(target: &str) -> String {
+    format!(
+        "[[milestones]]\nname = \"new\"\nsays = \"It is new\"\ntargets = [{target}]\n"
+    )
+}
+
+/// A file of one milestone with the further line `more`.
+fn with_line(name: &str, more: &str) -> String {
+    format!(
+        "[[milestones]]\nname = \"{name}\"\nsays = \"It is new\"\n{more}\ntargets = [{{ words = \"It is done\", by = \"me\" }}]\n"
+    )
+}
+
+/// What timber says of a repository that declares `channels` and
+/// `installations`, each a component and a name.
+fn declares(channels: &[(&str, &str)], installations: &[(&str, &str)]) -> Gives {
+    let channels = channels.iter().map(|(component, name)| {
+        json!({"channel": {"component": component, "name": name}, "notes": []})
+    });
+    let installations = installations.iter().map(|(component, name)| {
+        json!({"installation": name, "component": component, "channel": "stable"})
+    });
+    let (channels, installations): (Vec<Value>, Vec<Value>) =
+        (channels.collect(), installations.collect());
+    Gives::Given(json!({
+        "branch": "main",
+        "channels": {"answer": "ok", "value": {"channels": channels}},
+        "installations": {"answer": "ok", "value": {"installations": installations}},
+    }))
+}
+
+impl World<'_> {
+    /// Has Boom register `repositories`, and flume keep a clone of each.
+    fn registers(&self, repositories: &[&str]) {
+        let registered = repositories.iter().map(|repository| {
+            let (_, name) = repository.split_once('/').unwrap();
+            json!({"name": name, "remote": format!("https://github.com/{repository}.git")})
+        });
+        let registered = json!({"repositories": registered.collect::<Vec<_>>()});
+        let said = Said::code(0).stdout(registered.to_string());
+        self.run.script("boom", &["repo", "show", "--json"], said);
+        for repository in repositories {
+            self.keeps(repository);
+        }
+    }
+
+    /// Has flume keep a clone of `repository`.
+    fn keeps(&self, repository: &str) {
+        let clone = json!({"clone": {"folder": clone_of(repository)}});
+        let said = Said::code(0).stdout(clone.to_string());
+        self.run
+            .script("flume", &["clone", "--json", repository], said);
+    }
+
+    /// The folder of each clone that timber was asked about.
+    fn asked_timber_in(&self) -> Vec<PathBuf> {
+        let asked = self.timber.asked_declared().into_iter();
+        asked.map(|(folder, _)| folder).collect()
+    }
+
+    /// The arguments of the last event of the store.
+    async fn last(&self) -> Value {
+        support::events(self.kit).await.pop().unwrap().1
+    }
+}
+
+/// The folder of the clone of `repository`.
+fn clone_of(repository: &str) -> PathBuf {
+    PathBuf::from("/clones").join(repository)
+}
+
+/// A milestone of a file with no place stands after the drive's last, and the
+/// next one after it; one with `after` stands between two that stand.
+#[test]
+fn a_place_is_the_last_or_the_one_that_is_given() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let two = with_line("d-fourth", "") + &with_line("e-fifth", "");
+        world.makes(&two).await.unwrap();
+        let order = ["a-first", "b-second", "c-third", "d-fourth", "e-fifth"];
+        assert_eq!(world.order().await, order);
+
+        let between = with_line("between", "after = \"a-first\"");
+        world.makes(&between).await.unwrap();
+        let order = world.order().await;
+        assert_eq!(order[..3], ["a-first", "between", "b-second"]);
+    });
+}
+
+/// One file makes a milestone, gives another one another sentence, puts a third
+/// first and drops a fourth, by one signature.
+#[test]
+fn a_file_makes_describes_moves_and_drops() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        world.makes(&with_line("d-fourth", "")).await.unwrap();
+        let before = world.logged().await.len();
+        let file = with_line("new", "")
+            + r#"
+[[changes]]
+milestone = "a-first"
+says = "It is read"
+
+[[changes]]
+milestone = "c-third"
+first = true
+
+[[changes]]
+milestone = "b-second"
+drop = true
+"#;
+        world.makes(&file).await.unwrap();
+        assert_eq!(world.keys.signatures(), 2);
+        assert_eq!(world.logged().await.len(), before + 1);
+        let args = world.last().await;
+        let acts = args["changes"].as_array().unwrap().iter();
+        let acts: Vec<&str> = acts.map(|change| change["act"].as_str().unwrap()).collect();
+        assert_eq!(acts, ["make", "describe", "move", "drop"]);
+        let order = ["c-third", "a-first", "d-fourth", "new"];
+        assert_eq!(world.order().await, order);
+        let standing = world.standing().await;
+        assert_eq!(standing.milestone(&id(FIRST)).unwrap().says, "It is read");
+    });
+}
+
+/// A list of targets with one new one signs that one alone, and the word that
+/// ended another target still stands.
+#[test]
+fn a_list_with_one_new_target() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let targets = [
+            in_words(1, "The address is confirmed", ADA),
+            on_stable(2, SIGNS_IN),
+        ];
+        world
+            .change(&[made_as(FIRST, "sign-in-by-code", &targets, None)])
+            .await;
+        let ended = json!({
+            "milestone": id(FIRST), "target": id(1),
+            "milestones_hash": milestones_hash(&world.standing().await),
+            "words": "", "signature": SIGNATURE, "at": AT,
+        });
+        support::write(&world.host, "v1.MilestoneTargetEnded", ended).await;
+        let file = r#"
+[[changes]]
+milestone = "sign-in-by-code"
+targets = [
+  { words = "The address is confirmed", by = "me" },
+  { claim = "a-person-signs-in-with-a-code@1f0c", repository = "acme/client", component = "client", channel = "stable" },
+  { claim = "a-code-comes-by-message@0a1b", repository = "acme/client", component = "client", channel = "stable" },
+]
+"#;
+        world.makes(file).await.unwrap();
+        let args = world.last().await;
+        let changes = args["changes"].as_array().unwrap();
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0]["act"], "add-target");
+        assert_eq!(changes[0]["target"]["claim"], BY_MESSAGE);
+        let standing = world.standing().await;
+        let held = standing.milestone(&id(FIRST)).unwrap();
+        assert!(held.ended.contains(&id(1)), "{held:?}");
+        assert_eq!(held.targets.len(), 3);
+        // The claim of the target that stays is not asked about.
+        let asked = world.run.calls().into_iter();
+        let asked = asked.filter(|call| call.program == "boom");
+        let asked: Vec<String> = asked.map(|call| call.arguments[1].clone()).collect();
+        assert_eq!(asked, ["a-code-comes-by-message"]);
+    });
+}
+
+/// A file whose each entry says what stands is refused, and no key signs.
+#[test]
+fn a_file_that_changes_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let before = world.logged().await;
+        let file = "[[changes]]\nmilestone = \"a-first\"\nname = \"a-first\"\nfirst = true\n";
+        let refused = world.makes(file).await;
+        let words = "Nothing changes: the milestones stand as this asks.";
+        assert_eq!(refusal(&refused), words);
+        world.is_untouched(&before).await;
+    });
+}
+
+/// A milestone moves by one signature, named by its name or by its id.
+#[test]
+fn a_move_by_arguments() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let key = Some(&*world.ada);
+        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        moved.await.unwrap();
+        assert_eq!(world.order().await, ["c-third", "a-first", "b-second"]);
+        assert_eq!(world.keys.signatures(), 1);
+        let after = Place::After("b-second".to_owned());
+        let moved = move_to(&mut world.host, &person(), &id(FIRST), after, key);
+        moved.await.unwrap();
+        assert_eq!(world.order().await, ["c-third", "b-second", "a-first"]);
+    });
+}
+
+/// Another sentence and another list of targets are one act, and the name stays.
+#[test]
+fn another_sentence_and_other_targets() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let file = world.file(
+            r#"targets = [{ claim = "a-person-signs-in-with-a-code@1f0c", repository = "acme/client", component = "client", channel = "stable" }]"#,
+        );
+        let described = Described {
+            says: Some("It is read"),
+            targets: Some(&file),
+            ..Described::default()
+        };
+        let key = Some(&*world.ada);
+        let changed = describe(&mut world.host, &person(), "a-first", described, key);
+        changed.await.unwrap();
+        let args = world.last().await;
+        assert_eq!(
+            args["changes"],
+            json!([
+                {"act": "describe", "milestone": id(FIRST), "name": "a-first", "says": "It is read"},
+                {"act": "remove-target", "milestone": id(FIRST), "target": id(1)},
+                {"act": "add-target", "milestone": id(FIRST), "target": on_stable(0xe0, SIGNS_IN)},
+            ])
+        );
+        assert_eq!(world.keys.signatures(), 1);
+    });
+}
+
+/// A drop takes the milestone off, and one that the drive does not have is
+/// refused with its name and the command that shows them.
+#[test]
+fn a_drop_and_a_milestone_that_nobody_has() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let before = world.logged().await;
+        let key = Some(&*world.ada);
+        let refused = drop_one(&mut world.host, &person(), "d-fourth", key).await;
+        let refused = error(&refused);
+        assert_eq!(refused["rule"], "milestone-unknown");
+        assert!(refused["message"].as_str().unwrap().contains("d-fourth"));
+        assert_eq!(refused["next"], json!(["rollway milestones"]));
+        world.is_untouched(&before).await;
+        let dropped = drop_one(&mut world.host, &person(), "b-second", key);
+        dropped.await.unwrap();
+        assert_eq!(world.order().await, ["a-first", "c-third"]);
+    });
+}
+
+/// The start of a version is signed, and told before the touch, as the whole of
+/// the accepted one.
+#[test]
+fn the_start_of_a_version_is_signed_whole() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.makes(TWO).await.unwrap();
+        let args = world.last().await;
+        let target = &args["changes"][0]["milestone"]["targets"][0];
+        assert_eq!(target["claim"], SIGNS_IN);
+        let told = flat(&world.keys.told());
+        assert!(told.contains(SIGNS_IN), "{told}");
+    });
+}
+
+/// A claim with no accepted version, and one of which Boom gives no answer, are
+/// each refused before the key is asked.
+#[test]
+fn a_claim_that_nobody_accepted_or_that_boom_does_not_answer() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let proposed = json!({"format": "boom-show/3", "claim": "a-draft", "accepted": null,
+            "versions": [{"version": "1f0c2b3a4d5e"}], "superseded_by": []});
+        let said = Said::code(0).stdout(proposed.to_string());
+        world
+            .run
+            .script("boom", &["show", "a-draft", "--json"], said);
+        let of = |claim: &str| {
+            of_one(&format!(
+                "{{ claim = \"{claim}\", repository = \"acme/client\", component = \"client\", channel = \"stable\" }}"
+            ))
+        };
+        let refused = world.makes(&of("a-draft@1f0c")).await;
+        let words = refusal(&refused);
+        assert!(words.contains("a-draft has no accepted version"), "{words}");
+        // Nothing stands for this call, so Boom does not run.
+        let refused = world.makes(&of("unheard-of@1f0c")).await;
+        let words = refusal(&refused);
+        let says = "nothing says whether unheard-of@1f0c is accepted: ";
+        assert!(words.starts_with(says) && words.len() > says.len(), "{words}");
+        world.is_untouched(&[]).await;
+    });
+}
+
+/// A place by its name is the channel or the installation that timber says one
+/// of the registered repositories declares. Each is looked in once for each
+/// component, and a line says at once that several are.
+#[test]
+fn a_channel_and_an_installation_by_their_names() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let warned = support::warned(&mut world.host);
+        world.registers(&["acme/client", "acme/api"]);
+        let (client, api) = (clone_of("acme/client"), clone_of("acme/api"));
+        world
+            .timber
+            .declares(&client, declares(&[("client", "stable")], &[]));
+        world
+            .timber
+            .declares(&api, declares(&[("api", "beta")], &[("api", "production")]));
+        let targets = r#"
+  { claim = "a-person-signs-in-with-a-code@1f0c", on = "client/stable" },
+  { claim = "a-code-comes-by-message@0a1b", on = "client/stable" },
+  { claim = "the-api-gives-one-code-per-sign-in@77ab", on = "api/production" },
+"#;
+        world.makes(&of_one(targets)).await.unwrap();
+        let args = world.last().await;
+        let targets = &args["changes"][0]["milestone"]["targets"];
+        assert_eq!(targets[0], on_stable(0xe1, SIGNS_IN));
+        assert_eq!(
+            targets[2],
+            json!({
+                "type": "installation", "id": id(0xe3), "claim": ONE_CODE,
+                "repository": "acme/api", "component": "api", "installation": "production",
+            })
+        );
+        let (client, api) = (&client, &api);
+        assert_eq!(
+            world.asked_timber_in().iter().collect::<Vec<_>>(),
+            [api, client, api, client]
+        );
+        let warned = warned.take();
+        assert_eq!(warned.matches("Looking in 2 repositories").count(), 1, "{warned}");
+    });
+}
+
+/// A target with its repository is looked for there alone, and Boom is not asked
+/// for the others.
+#[test]
+fn a_place_in_the_repository_that_the_target_names() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.keeps("acme/client");
+        let client = clone_of("acme/client");
+        world
+            .timber
+            .declares(&client, declares(&[("client", "stable")], &[]));
+        let target = r#"{ claim = "a-person-signs-in-with-a-code@1f0c", on = "client/stable", repository = "acme/client" }"#;
+        world.makes(&of_one(target)).await.unwrap();
+        assert_eq!(world.asked_timber_in(), [client]);
+    });
+}
+
+/// A place that two repositories have, and one that none has, where one gave no
+/// answer, are refused with the repositories and how the file names it whole.
+#[test]
+fn a_place_that_several_have_or_none() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.registers(&["acme/client", "acme/other", "acme/silent"]);
+        for repository in ["acme/client", "acme/other"] {
+            let stable = declares(&[("client", "stable")], &[]);
+            world.timber.declares(&clone_of(repository), stable);
+        }
+        let broken = json!({
+            "channels": {"answer": "ok", "value": {"channels": []}},
+            "installations": {"error": {"kind": "unreadable", "message": "the policy is torn"}},
+        });
+        let silent = clone_of("acme/silent");
+        world
+            .timber
+            .declares(&silent, Gives::Given(broken));
+        let of = |on: &str| {
+            of_one(&format!(
+                "{{ claim = \"a-person-signs-in-with-a-code@1f0c\", on = \"{on}\" }}"
+            ))
+        };
+
+        let refused = world.makes(&of("client/stable")).await;
+        assert_eq!(error(&refused)["kind"], "ambiguous");
+        let words = refusal(&refused);
+        for says in [
+            "the channel stable of client, in acme/client",
+            "the channel stable of client, in acme/other",
+            "`repository`",
+        ] {
+            assert!(words.contains(says), "{says}: {words}");
+        }
+
+        let refused = world.makes(&of("client/stabel")).await;
+        assert_eq!(error(&refused)["kind"], "not_found");
+        let words = refusal(&refused);
+        for says in [
+            "client/stabel",
+            "acme/silent gave no answer: the policy is torn",
+            "`component`",
+        ] {
+            assert!(words.contains(says), "{says}: {words}");
+        }
+        world.is_untouched(&[]).await;
+    });
+}
+
+/// A place that is found is taken, though another repository gave no answer.
+#[test]
+fn a_place_that_is_found_beside_a_silent_repository() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.registers(&["acme/client", "acme/silent"]);
+        let client = clone_of("acme/client");
+        world
+            .timber
+            .declares(&client, declares(&[("client", "stable")], &[]));
+        let target = r#"{ claim = "a-person-signs-in-with-a-code@1f0c", on = "client/stable" }"#;
+        world.makes(&of_one(target)).await.unwrap();
+        let args = world.last().await;
+        let target = &args["changes"][0]["milestone"]["targets"][0];
+        assert_eq!(target["repository"], "acme/client");
+    });
+}
+
+/// A place that the file names whole is taken as it is written, and timber is
+/// asked nothing.
+#[test]
+fn a_place_written_whole_asks_timber_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.makes(TWO).await.unwrap();
+        assert!(world.asked_timber_in().is_empty());
+        let args = world.last().await;
+        let target = &args["changes"][0]["milestone"]["targets"][0];
+        assert_eq!(*target, on_stable(0xe1, SIGNS_IN));
+    });
+}
+
+/// `me` is the member whose key signs, in the act and on the page.
+#[test]
+fn a_word_of_ones_own() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.makes(&with_line("new", "")).await.unwrap();
+        let args = world.last().await;
+        assert_eq!(args["changes"][0]["milestone"]["targets"][0]["by"], ADA);
+        let told = flat(&world.keys.told());
+        assert!(told.contains("Ends by the word of mbr-ada."), "{told}");
+    });
+}
+
+/// A file that does not read whole is refused before Boom, timber or a key is
+/// asked anything, and an escape character is not repeated.
+#[test]
+fn a_file_that_does_not_read() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let refused = world.makes(&TWO.replacen("targets", "tragets", 1)).await;
+        let words = refusal(&refused);
+        for says in ["next.toml", "milestones", "tragets", "targets"] {
+            assert!(words.contains(says), "{says}: {words}");
+        }
+        let steers = TWO.replacen("A person signs", r"A person \u001b[31msigns", 1);
+        let words = refusal(&world.makes(&steers).await);
+        assert!(words.contains("`says`"), "{words}");
+        assert!(!words.contains('\u{1b}'), "{words}");
+        let missing = world.kit.state().join("missing.toml");
+        let key = Some(&*world.ada);
+        let refused = make(&mut world.host, &person(), &missing, key).await;
+        assert!(refusal(&refused).contains("missing.toml is not read"));
+        assert!(world.run.calls().is_empty());
+        assert!(world.asked_timber_in().is_empty());
+        assert!(world.keys.asked().is_empty());
+        world.is_untouched(&[]).await;
+    });
+}
+
+/// The words of a command's arguments go through the checks of a file's text,
+/// and a secret among them is refused by its field and not repeated.
+#[test]
+fn arguments_that_are_not_taken() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let before = world.logged().await;
+        let secret = support::with_a_secret();
+        for (says, field) in [(&*secret, None), ("Twice  spaced", Some("`says`"))] {
+            let described = Described {
+                says: Some(says),
+                ..Described::default()
+            };
+            let key = Some(&*world.ada);
+            let refused = describe(&mut world.host, &person(), "a-first", described, key).await;
+            support::repeats_no_secret(&format!("{refused:?}"));
+            let refused = error(&refused);
+            match field {
+                Some(field) => assert!(refused["message"].as_str().unwrap().contains(field)),
+                None => assert_eq!(refused["secret"]["field"], "/says"),
+            }
+        }
+        world.is_untouched(&before).await;
+    });
+}
+
+/// A name that the same file sets free is taken, and a reached milestone takes
+/// another sentence.
+#[test]
+fn a_name_set_free_and_a_sentence_of_a_reached_milestone() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        world.reach_by_words(FIRST, 1).await;
+        let freed = with_line("b-second", "") + "\n[[changes]]\nmilestone = \"b-second\"\ndrop = true\n";
+        world.makes(&freed).await.unwrap();
+        assert_eq!(world.order().await, ["a-first", "c-third", "b-second"]);
+
+        let described = Described {
+            says: Some("It is read"),
+            ..Described::default()
+        };
+        let key = Some(&*world.ada);
+        let changed = describe(&mut world.host, &person(), "a-first", described, key);
+        changed.await.unwrap();
+        let standing = world.standing().await;
+        let held = standing.milestone(&id(FIRST)).unwrap();
+        assert_eq!((held.state, &*held.says), (MilestoneState::Reached, "It is read"));
+    });
+}
+
+impl World<'_> {
+    /// Ends the target `target` in words, the only one of the milestone `n`, and
+    /// writes that the milestone was reached.
+    async fn reach_by_words(&self, n: u8, target: u8) {
+        let ended = json!({
+            "milestone": id(n), "target": id(target),
+            "milestones_hash": milestones_hash(&self.standing().await),
+            "words": "", "signature": SIGNATURE, "at": AT,
+        });
+        support::write(&self.host, "v1.MilestoneTargetEnded", ended).await;
+        self.reach(n).await;
+    }
+}
+
+/// Keys whose holder takes their time: before the first signature another member
+/// changes the milestones, or the holder ends the command.
+struct Slow {
+    keys: SoftKeys,
+    meanwhile: RefCell<Option<(DriveStore, Vec<Value>)>>,
+    ends: bool,
+}
+
+struct SlowSigner<'a>(Box<dyn Signer + 'a>, &'a Slow);
+
+impl Keys for Slow {
+    fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
+        Ok(Box::new(SlowSigner(self.keys.signer(key)?, self)))
+    }
+}
+
+impl Signer for SlowSigner<'_> {
+    fn public_key(&self) -> &PublicKey {
+        self.0.public_key()
+    }
+
+    fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+        if self.1.ends {
+            return Err(SignError::NotSigned {
+                program: "ssh-keygen".into(),
+                why: "it was ended".to_owned(),
+            });
+        }
+        if let Some((store, changes)) = self.1.meanwhile.take() {
+            let other = std::thread::spawn(move || {
+                let host = support::host_of(store, "");
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                runtime.block_on(changed_by_another(&host, &changes));
+            });
+            other.join().unwrap();
+        }
+        self.0.sign(namespace, act)
+    }
+
+    fn tell(&self, words: &str) {
+        self.0.tell(words);
+    }
+}
+
+/// Another member moves a milestone while the key waits: the store takes nothing
+/// of the command, which says so.
+#[test]
+fn a_change_while_the_key_waits() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let moves = json!({"act": "move", "milestone": id(SECOND), "after": null});
+        world.host.keys = Box::new(Slow {
+            keys: world.keys.clone(),
+            meanwhile: RefCell::new(Some((support::store(&kit), vec![moves]))),
+            ends: false,
+        });
+        let refused = world.makes(TWO).await;
+        assert_eq!(world.keys.signatures(), 1);
+        let refused = error(&refused);
+        assert_eq!(refused["rule"], "milestones-changed-since");
+        assert_eq!(refused["next"], json!(["rollway milestones"]));
+        let words = refused["message"].as_str().unwrap();
+        assert!(words.contains("nothing of it is written"), "{words}");
+        assert_eq!(world.order().await, ["b-second", "a-first", "c-third"]);
+        assert_eq!(world.logged().await.len(), 2);
+    });
+}
+
+/// A member who ends the command while the key waits leaves the store as it was.
+#[test]
+fn a_command_that_ends_before_the_touch() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.host.keys = Box::new(Slow {
+            keys: world.keys.clone(),
+            meanwhile: RefCell::new(None),
+            ends: true,
+        });
+        world.makes(TWO).await.unwrap_err();
+        assert!(!world.keys.told().is_empty());
+        assert!(world.logged().await.is_empty());
+    });
+}
+
+/// Each part of the command in an agent's session is refused before it reads its
+/// file or asks a key, with the command for a person to run.
+#[test]
+fn an_agents_session_signs_nothing() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        // A store that is read would refuse for this, since none opens here.
+        std::fs::write(kit.data().join("stores"), "").unwrap();
+        let typed = Typed {
+            session: Session::of(None, None, Some("/places/one".to_owned())),
+            command: "rollway milestone make next.toml".to_owned(),
+        };
+        let missing = Path::new("next.toml");
+        let key = Some(&*world.ada);
+        let host = &mut world.host;
+        let refused = [
+            make(host, &typed, missing, key).await,
+            describe(host, &typed, "a-first", Described::default(), key).await,
+            move_to(host, &typed, "a-first", Place::First, key).await,
+            drop_one(host, &typed, "a-first", key).await,
+            end(host, &typed, "a-first", None, None, key).await,
+        ];
+        for refused in &refused {
+            let refused = error(refused);
+            let words = refused["message"].as_str().unwrap();
+            assert!(words.starts_with("A person changes the milestones"), "{words}");
+            assert!(words.ends_with("run: rollway milestone make next.toml"), "{words}");
+            assert_eq!(refused["next"], json!([]));
+        }
+        assert!(world.keys.asked().is_empty());
+        let secret = Typed {
+            command: format!("rollway milestone describe a --says '{}'", support::with_a_secret()),
+            ..typed
+        };
+        let refused = drop_one(&mut world.host, &secret, "a", key).await;
+        support::repeats_no_secret(&format!("{refused:?}"));
+        assert_eq!(world.keys.told(), "");
     });
 }

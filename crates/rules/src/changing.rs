@@ -24,6 +24,13 @@ pub struct Asked {
     pub changes: Vec<Change>,
 }
 
+impl Asked {
+    /// Each target that it gives, in its order.
+    pub fn targets(&self) -> impl Iterator<Item = &AskedTarget> {
+        lists(self).flat_map(|(_, targets)| targets)
+    }
+}
+
 /// A milestone to make.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Make {
