@@ -62,12 +62,12 @@ The files by which each version carries Rollway's WebAssembly modules, the rules
 
 ### Requirement: The merge gate builds the modules on GitHub's machine
 
-`.config/sluice.toml` SHALL require of `main` and of each `bolt/*` the task of each output that `.config/timber.toml` names, placed on the pool `forge` alone. The two modules' tasks SHALL run on the system `linux-x64`, since a module is the same for every system, and the pool SHALL keep `setup = "proto"`. A case of `nix:test` SHALL name the branch, the table and the task of each break (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names@bfd2b9fe70dd`).
+`.config/sluice.toml` SHALL place the task of each output that `.config/timber.toml` names on the pool `forge` alone, except the macOS archive's. The two modules' tasks SHALL run on `linux-x64`, and the pool SHALL keep `setup = "proto"`. A case of `nix:test` SHALL name the branch, the table and the task of each break (`a-github-hosted-job-gets-nix-only-from-a-setup-its-policy-names@bfd2b9fe70dd`).
 
 #### Scenario: The gate as it lands
 
 - **WHEN** `nix:test` reads the tree's `.config/sluice.toml` and `.config/timber.toml`
-- **THEN** both branches require the five tasks, each is placed on `forge` alone, the modules' tasks run on `linux-x64`, and the case reports nothing
+- **THEN** each task but the macOS archive's is placed on `forge` alone, the modules' tasks run on `linux-x64`, and the case reports nothing
 
 #### Scenario: A gate that leaves out a module
 
