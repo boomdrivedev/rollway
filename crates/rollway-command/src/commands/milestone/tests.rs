@@ -20,7 +20,7 @@ use crate::sign::soft::{Made, SoftKeys};
 use crate::sign::{Key, Keys, PublicKey, SignError};
 use crate::store::DriveStore;
 use crate::timber::script::Script;
-use crate::timber::Answer as Gives;
+use crate::timber::{Answer as Gives, Ask as _, OnHost};
 
 const ADA: &str = "mbr-ada";
 const SAM: &str = "mbr-sam";
@@ -746,6 +746,93 @@ fn a_place_that_several_have_or_none() {
         }
         world.is_untouched(&[]).await;
     });
+}
+
+/// What Rollway reads in each answer of timber's command on the places that a
+/// component has: a line for each place, `no place`, or `refused` and why
+/// (wrong-input-is-one-table-of-cases-for-each-input).
+#[test]
+fn declared_answers_as_its_snapshot() {
+    let ok = |value: &Value| {
+        let document = json!({"answer": "ok", "value": value, "drive": "local"});
+        Some(Said::code(0).stdout(document.to_string()))
+    };
+    let none_of = |list: &str| json!({"answer": "ok", "value": {list: []}});
+    let cases = [
+        (
+            "declared-two-places",
+            ok(&json!({
+                "channels": {"answer": "ok", "value": {"channels": [
+                    {"channel": {"component": "client", "name": "stable"}, "notes": []},
+                    {"channel": {"component": "api", "name": "beta"}, "notes": []},
+                ]}},
+                "installations": {"answer": "ok", "value": {"installations": [
+                    {"installation": "production", "component": "client", "channel": "stable"},
+                ]}},
+            })),
+        ),
+        (
+            "declared-nothing",
+            ok(&json!({
+                "channels": none_of("channels"), "installations": none_of("installations"),
+            })),
+        ),
+        (
+            "declared-an-error",
+            Some(Said::code(4).stdout(
+                r#"{"error":{"kind":"unreadable","message":"the policy\ndoes not read"}}"#,
+            )),
+        ),
+        (
+            "declared-a-list-that-is-an-error",
+            ok(&json!({
+                "channels": none_of("channels"),
+                "installations": {"error": {"kind": "unreadable", "message": "the policy is torn"}},
+            })),
+        ),
+        (
+            "declared-a-list-with-the-words-of-a-program",
+            ok(&json!({
+                "channels": {"error": {"kind": "unreadable", "said": "fatal: not a git repository"}},
+                "installations": none_of("installations"),
+            })),
+        ),
+        (
+            "declared-a-list-that-is-not-there",
+            ok(&json!({"channels": none_of("channels")})),
+        ),
+        (
+            "declared-no-answer",
+            Some(Said::code(1).stderr("it broke\n")),
+        ),
+        (
+            "declared-a-timber-that-is-too-old",
+            Some(Said::code(2).stderr("error: unexpected argument '--component' found\n")),
+        ),
+        ("declared-no-timber", None),
+    ];
+    for (name, said) in cases {
+        let run = Scripted::default();
+        if let Some(said) = said {
+            let asked = [
+                "status",
+                "--json",
+                "--component",
+                "client",
+                "--drive",
+                "local",
+            ];
+            run.script("timber", &asked, said);
+        }
+        let timber = OnHost::at(None, Box::new(run));
+        let given = timber.declared("local", &clone_of("acme/client"), "client");
+        let answer = match places(given, "acme/client", "client") {
+            Ok(spots) if spots.is_empty() => "no place".to_owned(),
+            Ok(spots) => spots.iter().map(at).collect::<Vec<_>>().join("\n"),
+            Err(why) => format!("refused: {why}"),
+        };
+        insta::assert_snapshot!(name, answer);
+    }
 }
 
 /// A place that is found is taken, though another repository gave no answer.

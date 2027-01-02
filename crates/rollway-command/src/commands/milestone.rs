@@ -389,10 +389,8 @@ impl Search<'_> {
         let folder = self.clones.folder(&*host.run, repository);
         let declared = folder.and_then(|folder| {
             let drive = host.store.drive().as_str();
-            match host.timber.declared(drive, &folder, component) {
-                timber::Answer::Given(value) => declared_in(&value, repository, component),
-                timber::Answer::Absent(why) | timber::Answer::Unread(why) => Err(why),
-            }
+            let answer = host.timber.declared(drive, &folder, component);
+            places(answer, repository, component)
         });
         let declared = declared.map_err(|why| plain(&why));
         self.declared.insert(asked, declared.clone());
@@ -431,6 +429,15 @@ fn at_of(target: &Target) -> Option<String> {
 
 fn placed(kind: &str, name: &str, component: &str, repository: &str) -> String {
     format!("the {kind} {name} of {component}, in {repository}")
+}
+
+/// The places that `answer` gives of `component` in `repository`, or why timber
+/// does not say.
+fn places(answer: timber::Answer, repository: &str, component: &str) -> Result<Vec<Spot>, String> {
+    match answer {
+        timber::Answer::Given(value) => declared_in(&value, repository, component),
+        timber::Answer::Absent(why) | timber::Answer::Unread(why) => Err(why),
+    }
 }
 
 /// The channels and the installations of `component` that `value`, what timber

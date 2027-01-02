@@ -269,7 +269,7 @@ impl OnHost {
     }
 
     /// timber whose process serves on `socket` and whose command `run` runs.
-    fn at(socket: Option<PathBuf>, run: Box<dyn Run>) -> OnHost {
+    pub(crate) fn at(socket: Option<PathBuf>, run: Box<dyn Run>) -> OnHost {
         OnHost {
             socket,
             run: Some(run),
@@ -1483,28 +1483,10 @@ mod tests {
         );
     }
 
-    /// An error of timber's, a timber that is not there and one that no program
-    /// of this process asks each say why there is no answer, and none reads as a
-    /// repository that declares nothing.
+    /// A timber that starts no program, as the resident has it, says why there is
+    /// no answer, and never that a repository declares nothing.
     #[test]
-    fn declared_says_why_there_is_no_answer() {
-        let error = r#"{"error":{"kind":"unreadable","message":"the policy\ndoes not read"}}"#;
-        let table = [
-            (Some((4, error, "")), "the policy: does not read"),
-            (
-                Some((1, "", "it broke\n")),
-                "`timber status` gave no answer that Rollway reads: it broke",
-            ),
-            (
-                None,
-                "timber, which keeps it, is not on this computer's PATH: install timber",
-            ),
-        ];
-        for (says, why) in table {
-            let timber = OnHost::at(None, Box::new(Says(says)));
-            let answer = timber.declared("local", Path::new("/clones/acme/client"), "client");
-            assert_eq!(answer, Answer::Unread(why.to_owned()), "{says:?}");
-        }
+    fn declared_is_asked_of_no_program_by_the_resident() {
         let alone = OnHost::socket_alone(None, &Halt::default());
         let handed = HandedOver(Answer::Given(json!({})));
         for timber in [&alone as &dyn Ask, &handed] {
