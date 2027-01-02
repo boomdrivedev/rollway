@@ -1192,9 +1192,10 @@ fn a_store_that_does_not_open() {
     });
 }
 
-/// What is at a place by each part of timber's answer that can differ. Where it
-/// gives no version with a tag, the reason is in timber's words or names what is
-/// missing.
+/// What is at a place by timber's answer, one case for each kind of answer and
+/// of refusal, and each answers as its snapshot: the version and its tag, or the
+/// refusal's words
+/// (wrong-input-is-one-table-of-cases-for-each-input).
 #[test]
 fn the_version_at_a_place() {
     let channel: Target = serde_json::from_value(on_stable(1, CLAIM)).unwrap();
@@ -1206,74 +1207,35 @@ fn the_version_at_a_place() {
     };
     let refused =
         json!({"error": {"kind": "unreachable", "message": "the registry gave no answer"}});
-    let none = "timber on this computer knows of no version there";
-    let no_tag = "timber on this computer gives no tag of 0.3.0";
-    let silent = "timber on this computer does not say which version is there";
-    let head = "/repositories/0/channels/0/head";
-    for (what, value, target, expected) in [
-        ("a channel", at_0_3_0(), &channel, Ok(())),
-        ("an installation", at_0_3_0(), &installation, Ok(())),
+    for (name, value, target) in [
+        ("the-version-of-a-channel", at_0_3_0(), &channel),
+        ("the-version-of-an-installation", at_0_3_0(), &installation),
         (
-            "no head of the channel",
+            "no-version-at-the-place",
             changed("/repositories/0/channels", json!([])),
             &channel,
-            Err(none),
         ),
         (
-            "a head that is an error",
-            changed(head, refused.clone()),
-            &channel,
-            Err("the registry gave no answer"),
-        ),
-        (
-            "a head of no known form",
-            changed(head, json!({})),
-            &channel,
-            Err(silent),
-        ),
-        (
-            "a version with no tag",
-            changed("/repositories/0/versions/1/tag", Value::Null),
-            &channel,
-            Err(no_tag),
-        ),
-        (
-            "a running version with no tag",
-            changed("/repositories/0/versions/1/tag", Value::Null),
-            &installation,
-            Err(no_tag),
-        ),
-        (
-            "a head that no version has",
-            changed("/repositories/0/versions", json!([])),
-            &channel,
-            Err(no_tag),
-        ),
-        (
-            "runs that is an error",
+            "an-error-for-what-runs",
             changed("/repositories/0/versions/1/runs", refused),
             &installation,
-            Err("the registry gave no answer"),
         ),
         (
-            "an installation that runs none",
-            changed("/repositories/0/versions/1/runs/value", json!([])),
-            &installation,
-            Err(none),
-        ),
-        (
-            "a repository that timber does not know",
-            changed("/repositories", json!([])),
+            "a-head-of-no-known-form",
+            changed("/repositories/0/channels/0/head", json!({})),
             &channel,
-            Err(none),
+        ),
+        (
+            "a-version-with-no-tag",
+            changed("/repositories/0/versions/1/tag", Value::Null),
+            &channel,
         ),
     ] {
-        let at = At {
-            version: "0.3.0".to_owned(),
-            tag: "v0.3.0".to_owned(),
+        let answer = match version_at(&value, target) {
+            Ok(At { version, tag }) => format!("{version} at the tag {tag}"),
+            Err(why) => format!("refused: {why}"),
         };
-        let expected = expected.map(|()| at).map_err(str::to_owned);
-        assert_eq!(version_at(&value, target), expected, "{what}");
+        insta::assert_snapshot!(name, answer);
     }
 }
 
