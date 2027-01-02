@@ -56,7 +56,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
 
 ## 7. The commands judge the amendments and show what does not count
 
-- [ ] 7.1 The function that fills `Amended`, by decision 8. Red tests first, in the tests of `crates/rollway-command/src/commands/amendments.rs`, each name begun with `milestones`, on that module's `planned`, `amends`, `starts`, `ends`, `retried`, `accepts` and `Programs`. Each puts a milestone into the store whose target names the second version of the claim 1, runs `rollway milestones` by its library call, and reads the target's `state`, `why`, `units` and `not_judged` in the JSON:
+- [x] 7.1 The function that fills `Amended`, by decision 8. Red tests first, in the tests of `crates/rollway-command/src/commands/amendments.rs`, each name begun with `milestones`, on that module's `planned`, `amends`, `starts`, `ends`, `retried`, `accepts` and `Programs`. Each puts a milestone into the store whose target names the second version of the claim 1, runs `rollway milestones` by its library call, and reads the target's `state`, `why`, `units` and `not_judged` in the JSON:
   - a started unit with the amendment 1: left, "0 of 1 units landed";
   - a keep, with the unit's own words, that its place took before the unit landed: the unit is in `units` and has landed, also once flume's store alone holds the place;
   - an amendment whose `made_by` is no planning run of the drive: no work, 1 unit for another version;
