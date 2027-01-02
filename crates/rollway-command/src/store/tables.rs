@@ -106,9 +106,11 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
             .column(Column::json("wait")),
-        // Each proposal, with the number of the event that a yes and a drop
-        // of a part must have read, as the rules leave it, 0 where none
-        // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
+        // Each proposal, with the number of the event that a drop of a part must
+        // have read, and that of the one that a yes must, as the rules leave them,
+        // 0 where none, what its answers settled, in their order, and each yes for
+        // a bolt that is not work yet
+        // (a-proposal-takes-a-yes-for-each-owners-part), what it touches of
         // the plan as the answer that ended it found it, null while it waits,
         // the reasons that it was made with why a claim needs no work, and what
         // it was made to offer the drive's milestones, with the places that
@@ -118,6 +120,9 @@ pub fn tables() -> Vec<Table> {
             .column(Column::json("repositories"))
             .column(Column::text("state"))
             .column(Column::integer("must_read"))
+            .column(Column::integer("last_no"))
+            .column(Column::json("settled"))
+            .column(Column::json("yeses"))
             .column(Column::json("found").nullable())
             .column(Column::json("no_work"))
             .column(Column::json("milestones"))
@@ -522,6 +527,9 @@ const SHAPES: [Shape; 17] = [
             "repositories",
             "state",
             "must_read",
+            "last_no",
+            "settled",
+            "yeses",
             "found",
             "no_work",
             "milestones",
@@ -754,6 +762,9 @@ fn rows(standing: &Standing) -> [Rows; 17] {
                 json(&proposal.repositories),
                 word(&proposal.state),
                 SqlValue::Integer(number(proposal.must_read)),
+                SqlValue::Integer(number(proposal.last_no)),
+                json(&proposal.settled),
+                json(&proposal.yeses),
                 proposal.found.as_ref().map_or(SqlValue::Null, json),
                 json(&proposal.no_work),
                 json(&proposal.milestones),
@@ -1314,7 +1325,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, last_no, settled, yeses, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
@@ -1334,6 +1345,9 @@ pub fn standing<E: Display>(
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
             must_read: event_of(table, &row, "must_read")?,
+            last_no: event_of(table, &row, "last_no")?,
+            settled: json_of(table, &row, "settled")?,
+            yeses: json_of(table, &row, "yeses")?,
             found: match optional_of(table, &row, "found")? {
                 Some(_) => Some(json_of(table, &row, "found")?),
                 None => None,
@@ -2591,23 +2605,31 @@ pub(crate) mod tests {
 
     /// A yes taken back under another unit's id stands no more in the tables:
     /// changes that nobody signed take the approved unit out and put the same
-    /// work in under another id, that is sent back or dropped, two more put
-    /// the unit back, and the other part is approved.
+    /// work in under another id, that is sent back and taken out, or dropped, one
+    /// more puts the unit back, and the other part is approved.
     #[test]
     fn a_yes_taken_back_under_another_units_id() {
         for no in ["sent-back", "dropped"] {
             held_as_told(
                 move |log| {
                     let (_, bolt, one, _) = PARTED;
-                    let swap = |log: &mut Vec<_>, number, out: u8, put: u8| {
+                    let out = |number, unit: u8| {
+                        changed(number, json!({"act": "drop", "unit": id(unit)}))
+                    };
+                    let put = |number, put: u8| {
                         let work = unit(&id(put), &id(bolt), "one", &[]);
-                        log.push(changed(number, json!({"act": "drop", "unit": id(out)})));
-                        log.push(changed(number + 1, json!({"act": "add", "unit": work})));
+                        changed(number, json!({"act": "add", "unit": work}))
                     };
                     log.push(answer_after(log, Some("mbr-ada"), "approved"));
-                    swap(log, 1, one, 0xc9);
+                    log.extend([out(1, one), put(2, 0xc9)]);
                     log.push(answer_after(log, None, no));
-                    swap(log, 3, 0xc9, one);
+                    // A drop takes its part's units out by itself.
+                    let mut last = 2;
+                    if no == "sent-back" {
+                        last += 1;
+                        log.push(out(last, 0xc9));
+                    }
+                    log.push(put(last + 1, one));
                     log.push(answer_after(log, Some("mbr-sam"), "approved"));
                 },
                 &[],
@@ -2666,15 +2688,14 @@ pub(crate) mod tests {
         );
     }
 
-    /// The tables pass over a yes that another part's send back or drop, or
-    /// the same parts set again, overtook, and take one that another's yes
-    /// came before.
+    /// The tables pass over a yes that another part's send back or drop overtook,
+    /// and take one that the same parts set again or another's yes came before.
     #[test]
     fn a_yes_that_a_no_overtook() {
         for (came, over) in [
             ("sent-back", &[4][..]),
             ("dropped", &[4]),
-            ("set", &[4]),
+            ("set", &[]),
             ("approved", &[]),
         ] {
             held_as_told(
@@ -2930,6 +2951,225 @@ pub(crate) mod tests {
             let standing = held(&store);
             assert_eq!(standing, judged(&events));
             assert_eq!(standing.plan.lines[ROLLWAY], std::slice::from_ref(&bolt));
+            assert_eq!(passed(&store), Vec::new());
+        });
+    }
+
+    /// The events of a store's log that a Rollway whose yes was for a whole part
+    /// wrote, each with its arguments, in their order. The copy whose client id is
+    /// [`OTHER`] wrote it, and its signed acts name that log's heads.
+    fn older_log() -> Vec<(String, Value)> {
+        let log = include_str!("../../tests/older/two-proposals.json");
+        let log: Vec<Value> = serde_json::from_str(log).unwrap();
+        let events = log.into_iter().map(|mut event| {
+            let name = event["name"].as_str().unwrap().to_owned();
+            (name, event["args"].take())
+        });
+        events.collect()
+    }
+
+    /// The log of an older Rollway gives the work that it gave there: its first
+    /// proposal waits, its second, of two parts that were approved in turn with new
+    /// work between the two, is approved, and a unit of each of its bolts runs.
+    #[test]
+    fn an_older_log_is_read() {
+        kit::run(Setup::default(), |kit| async move {
+            client_is(kit.data(), OTHER);
+            let store = opened(&kit).await;
+            for (name, args) in older_log() {
+                committed(&store, &name, args).await;
+            }
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            let states: Vec<(&str, ProposalState)> = (standing.proposals.iter())
+                .map(|proposal| (proposal.proposal.as_str(), proposal.state))
+                .collect();
+            let (first, second) = (id(0xa1), id(0xa2));
+            assert_eq!(
+                states,
+                [
+                    (first.as_str(), ProposalState::Waiting),
+                    (second.as_str(), ProposalState::Approved)
+                ]
+            );
+            let units: Vec<(&str, UnitState)> = (standing.plan.units.iter())
+                .map(|unit| (unit.id.as_str(), unit.state))
+                .collect();
+            let started = [id(0xc7), id(0xc8), id(0xc9)];
+            assert_eq!(
+                units,
+                started
+                    .each_ref()
+                    .map(|unit| (unit.as_str(), UnitState::Started))
+            );
+        });
+    }
+
+    /// The older log's waiting proposal takes a yes for one of its three bolts: that
+    /// bolt is work, and the other two wait.
+    #[test]
+    fn an_older_proposal_takes_a_yes_for_one_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            client_is(kit.data(), OTHER);
+            let store = opened(&kit).await;
+            for (name, args) in older_log() {
+                committed(&store, &name, args).await;
+            }
+            let of_list = [id(0xc1), id(0xc2)];
+            let named = of_list.each_ref().map(|unit| {
+                let claims = &held(&store).proposed(&id(0xa1), 1).unwrap().units;
+                let proposed = claims.iter().find(|proposed| proposed.id == *unit);
+                json!({"unit": unit, "claims": proposed.unwrap().claims})
+            });
+            let yes = part_answered(&id(0xa1), None, "approved", 1, json!(named), "", AT);
+            committed(&store, "v1.ProposalPartAnswered", yes).await;
+
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            for unit in &of_list {
+                let work = standing.plan.unit(unit).unwrap();
+                assert_eq!(work.bolt, Some(id(0xb1)));
+                assert_eq!(work.state, UnitState::Queued);
+            }
+            assert!(standing.proposal(&id(0xa1)).unwrap().waits());
+            let waits = standing.proposed(&id(0xa1), 1).unwrap();
+            let bolts: Vec<&String> = waits.bolts.iter().map(|bolt| &bolt.bolt).collect();
+            assert_eq!(bolts, [&id(0xb2), &id(0xb3)]);
+            assert_eq!(waits.units.len(), 4);
+            for unit in &waits.units {
+                assert!(standing.plan.unit(&unit.id).is_none());
+            }
+        });
+    }
+
+    /// The log of the waiting proposal [`THREE`] of three bolts with two units
+    /// each.
+    fn of_three() -> Vec<(&'static str, Value)> {
+        let bolts = [0xb1, 0xb2, 0xb3].map(|bolt: u8| {
+            json!({
+                "bolt": id(bolt), "repository": ROLLWAY, "name": format!("bolt-{bolt:x}"),
+                "goal": "It holds.", "new": true,
+            })
+        });
+        let units = of_bolts(&[0xb1, 0xb2, 0xb3])
+            .into_iter()
+            .map(|(one, bolt)| {
+                let mut unit = unit(&id(one), &id(bolt), &format!("unit-{one:x}"), &[]);
+                unit["does"] = json!("add");
+                unit
+            });
+        let mut made = proposal_made(&id(THREE), &id(0xb1), &[]);
+        made["bolts"] = json!(bolts);
+        made["units"] = json!(units.collect::<Vec<Value>>());
+        vec![("v1.ProposalMade", made)]
+    }
+
+    /// The proposal of three bolts.
+    const THREE: u8 = 0xa1;
+
+    /// The units of `bolts`, each with its bolt.
+    fn of_bolts(bolts: &[u8]) -> Vec<(u8, u8)> {
+        let units = bolts.iter().map(|bolt| (2 * (bolt - 0xb0), *bolt));
+        let units = units.flat_map(|(last, bolt)| [(last - 1, bolt), (last, bolt)]);
+        units.map(|(unit, bolt)| (0xc0 + unit, bolt)).collect()
+    }
+
+    /// The answer `answer` of the part of `owner` of [`THREE`] for `bolts`, at `at`.
+    fn of_three_answered(
+        owner: Option<&str>,
+        answer: &str,
+        bolts: &[u8],
+        at: &str,
+    ) -> (&'static str, Value) {
+        let named = of_bolts(bolts).into_iter();
+        let named = named.map(|(unit, _)| json!({"unit": id(unit), "claims": [CLAIM]}));
+        let named = json!(named.collect::<Vec<Value>>());
+        let args = part_answered(&id(THREE), owner, answer, 0, named, "", at);
+        ("v1.ProposalPartAnswered", args)
+    }
+
+    /// Each unit of the store that the proposal [`THREE`] made, with when it entered the
+    /// plan.
+    fn entered(store: &OpenStore) -> Vec<(String, String)> {
+        let units = rows(store, "units").into_iter();
+        let units = units.map(|row| {
+            assert_eq!(row["proposal"], json!(id(THREE)));
+            let text = |name: &str| row[name].as_str().unwrap_or_default().to_owned();
+            (text("unit"), text("entered"))
+        });
+        units.collect()
+    }
+
+    /// A yes for one bolt of three, then one for the other two: after each the tables
+    /// give what the rules give, and each bolt and unit has its proposal and the time of
+    /// the yes that made it work.
+    #[test]
+    fn one_bolt_of_three_read_back() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let later = "2026-12-12T11:00:00.000Z";
+            let mut log = of_three();
+            log.push(of_three_answered(None, "approved", &[0xb1], AT));
+            for (name, args) in &log {
+                committed(&store, name, args.clone()).await;
+            }
+            let standing = held(&store);
+            assert_eq!(standing, judged(&log));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(standing.proposals[0].settled.len(), 1);
+            let of_first = [(id(0xc1), AT.to_owned()), (id(0xc2), AT.to_owned())];
+            assert_eq!(entered(&store), of_first);
+
+            log.push(of_three_answered(None, "approved", &[0xb2, 0xb3], later));
+            let (name, args) = &log[2];
+            committed(&store, name, args.clone()).await;
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            assert_eq!(standing, judged(&log));
+            assert_eq!(standing.proposals[0].state, ProposalState::Approved);
+            let of_last = [0xc3, 0xc4, 0xc5, 0xc6].map(|unit| (id(unit), later.to_owned()));
+            assert_eq!(entered(&store), [&of_first[..], &of_last[..]].concat());
+            let bolts = rows(&store, "bolts");
+            assert_eq!(bolts.len(), 3);
+            assert!(bolts.iter().all(|row| row["proposal"] == json!(id(THREE))));
+            let kept = rows(&store, "part_answers");
+            let kept: Vec<&Value> = kept.iter().map(|row| &row["kept"]).collect();
+            assert_eq!(kept, [&json!(0), &json!(1)]);
+        });
+    }
+
+    /// A send back of one part, then its yes for one bolt: both stand, in the rules, in
+    /// the tables and in the log's answers, until a yes for the rest.
+    #[test]
+    fn a_send_back_beside_a_later_yes() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = opened(&kit).await;
+            let mut log = of_three();
+            log.push(of_three_answered(None, "sent-back", &[], AT));
+            log.push(of_three_answered(None, "approved", &[0xb1], AT));
+            log.push(of_three_answered(None, "approved", &[0xb2], AT));
+            let kept = |store: &OpenStore| -> Vec<(i64, String)> {
+                let rows = rows(store, "part_answers").into_iter();
+                let kept = rows.filter(|row| row["kept"] == 1);
+                kept.map(|row| {
+                    let answer = row["answer"].as_str().unwrap().to_owned();
+                    (row["number"].as_i64().unwrap(), answer)
+                })
+                .collect()
+            };
+            for (name, args) in &log {
+                committed(&store, name, args.clone()).await;
+            }
+            let standing = held(&store);
+            assert_eq!(standing, judged(&log));
+            let both = [(2, "sent-back".to_owned()), (4, "approved".to_owned())];
+            assert_eq!(kept(&store), both);
+
+            log.push(of_three_answered(None, "approved", &[0xb3], AT));
+            let (name, args) = &log[4];
+            committed(&store, name, args.clone()).await;
+            assert_eq!(held(&store), judged(&log));
+            assert_eq!(kept(&store), [(5, "approved".to_owned())]);
             assert_eq!(passed(&store), Vec::new());
         });
     }

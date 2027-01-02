@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::milestones::kept_offer;
 use crate::plan::{NewUnit, Plan, Standing, Wait};
 use crate::proposal::{Change, Does, Proposal, ProposedUnit};
-use crate::proposing::View;
+use crate::proposing::{Before, View};
 
 /// Who made one change of a proposal, by the change's number: the place that
 /// it names or none, and whether a member signed it.
@@ -115,10 +115,12 @@ struct Put {
 }
 
 /// Each unit that `proposal`, made by `makers`, adds or added, in the order
-/// in which each was put in first.
+/// in which each was put in first. One that an answer settled is none of them: a
+/// draft finds it in the plan.
 fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
-    let mut view = View::of(proposal, plan, 0);
+    let mut view = View::first(proposal);
     let added = proposal.units.iter().filter(|unit| unit.does == Does::Add);
+    let added = added.filter(|unit| view.units.contains_key(&unit.id));
     let mut puts: Vec<Put> = added
         .map(|unit| Put {
             unit: unit.clone(),
@@ -134,7 +136,7 @@ fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
             .iter()
             .find(|one| one.number == change.number);
         let signed = maker.is_some_and(|maker| maker.signed);
-        view.apply(plan, &change.change);
+        view.step(proposal, plan, change);
         let id = match &change.change {
             Change::Add { unit } => {
                 let by = maker.and_then(|maker| maker.place.clone());
@@ -173,6 +175,9 @@ fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
             if let Some(now) = now {
                 put.unit.clone_from(now);
             }
+        }
+        for settled in proposal.settled_at(change.number) {
+            puts.retain(|put| !settled.units.contains(&put.unit.id));
         }
     }
     puts
@@ -369,7 +374,7 @@ pub fn joined(
         .proposal(proposal)
         .ok_or_else(|| format!("no proposal {proposal} is made"))?;
     let plan = &standing.plan;
-    let view = View::of(held, plan, held.last_change());
+    let view = View::waiting(held, plan, held.last_change());
     let puts = puts(held, plan, makers);
     let made = made_bolts(held, &view);
     let mut joining = Joining::default();
@@ -512,7 +517,7 @@ pub fn joined(
     joining.changes.extend(on);
     let mut left = view.clone();
     for change in &joining.changes {
-        left.apply(plan, change);
+        left.apply(&Before::plan(plan), change);
     }
     let kept = kept_offer(standing, &view.milestones, &left.milestones, left.staying());
     let kept = kept.map(|milestones| Change::Milestones { milestones });

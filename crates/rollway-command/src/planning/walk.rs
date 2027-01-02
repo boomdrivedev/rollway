@@ -401,9 +401,12 @@ pub fn sent_back(
         .into_iter()
         .filter(|part| part.state == PartState::SentBack)
         .map(|part| {
-            let answer = answers
-                .iter()
-                .rfind(|row| row.proposal == proposal && row.owner == part.part.owner);
+            let is_of = |row: &&PartAnswerColumns| {
+                row.proposal == proposal
+                    && row.owner == part.part.owner
+                    && row.answer == "sent-back"
+            };
+            let answer = answers.iter().rfind(is_of);
             let of_part = part.part.units.iter().map(|unit| BackUnit {
                 does: unit.does,
                 was: match unit.does {
@@ -957,6 +960,9 @@ mod tests {
             parts: Vec::new(),
             answers: Vec::new(),
             must_read: 0,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: None,
         });
         assert_eq!(
@@ -1156,6 +1162,9 @@ mod tests {
                 part_hash: String::new(),
             }],
             must_read: 3,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: None,
         });
         let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));

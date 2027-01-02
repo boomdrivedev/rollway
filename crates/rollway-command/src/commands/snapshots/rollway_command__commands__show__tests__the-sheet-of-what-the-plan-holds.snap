@@ -5,6 +5,10 @@ expression: plain(&sheet.pages)
  Build these 2 units, and change your plan like this?
     6 points, because a claim does not hold yet and you asked
 
+ rollway: 2 bolts wait
+   the-new-bolt    2 units
+   the-open-bolt   2 units
+
  rollway
  The goal of the-new-bolt
  new bolt the-new-bolt
@@ -43,5 +47,6 @@ expression: plain(&sheet.pages)
  1 unit moves to the new bolt
 
  waits for you  Approve it with your key: rollway approve
+   Only some of it: rollway approve --only <bolt>
    Every word that the agents get: rollway show --full
    Not like this: rollway send-back, or rollway drop

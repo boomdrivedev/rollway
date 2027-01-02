@@ -8,7 +8,7 @@ use rollway_rules::signed::{
     act_hash, check, elaboration_hash, made, part_hash, proposal_hash, signed_bytes,
 };
 use rollway_rules::signed::{Log, Maker, ReadUpTo};
-use rollway_rules::{judge, Act, Rule, Standing};
+use rollway_rules::{judge, Act, How, Plan, Rule, Settled, Standing};
 use serde_json::{json, Value};
 
 /// The examples' acts, in the store's order.
@@ -227,4 +227,44 @@ fn an_act_that_lacks_a_field_of_its_form() {
         let why = check(&standing, "v1.ProposalPartAnswered", &act, &log(&yes)).unwrap_err();
         assert!(why.contains(&format!("missing field `{field}`")), "{why}");
     }
+}
+
+/// A yes for one bolt changes no hash: neither that of the proposal, nor that of
+/// the part that the bolt was in, nor that of another part, so the yes of the
+/// member who read the proposal before it still names what stands.
+#[test]
+fn a_yes_for_one_bolt_changes_no_hash() {
+    let (mut standing, yes) = before_the_yes();
+    let id = yes["proposal"].as_str().unwrap();
+    let last = standing.proposals[0].last_change();
+    let parts = standing.parts(id, last).unwrap();
+    let hashes = |standing: &Standing| {
+        let of_parts = parts
+            .iter()
+            .map(|part| part_hash(standing, id, part.owner.as_deref()));
+        let all: Vec<Option<String>> = of_parts.chain([proposal_hash(standing, id)]).collect();
+        all
+    };
+    let before = hashes(&standing);
+    assert!(before.iter().all(Option::is_some));
+
+    let all = standing.proposed(id, last).unwrap();
+    let bolt = all.bolts[0].bolt.clone();
+    let units = all
+        .units
+        .iter()
+        .filter(|unit| unit.bolt.as_ref() == Some(&bolt));
+    let units: Vec<String> = units.map(|unit| unit.id.clone()).collect();
+    assert!(!units.is_empty());
+    standing.proposals[0].settled.push(Settled {
+        changes: last,
+        how: How::Work,
+        owners: vec![yes["owner"].as_str().map(str::to_owned)],
+        bolts: vec![bolt],
+        units: units.clone(),
+        found: Plan::default(),
+    });
+    let left = standing.proposed(id, last).unwrap().units;
+    assert!(!left.iter().any(|unit| units.contains(&unit.id)));
+    assert_eq!(hashes(&standing), before);
 }

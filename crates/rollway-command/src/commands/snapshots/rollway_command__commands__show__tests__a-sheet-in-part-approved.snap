@@ -1,0 +1,66 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: plain(&part.pages)
+---
+ Build these 8 units?                                              24 points, because you asked
+
+ rollway: 3 bolts wait
+   orders-can-be-split     2 units
+   a-cart-lasts-a-week     4 units
+   prices-show-their-tax   2 units
+
+ 1 bolt of this plan is work already.
+
+ rollway
+ The goal of orders-can-be-split
+ new bolt orders-can-be-split
+
+ 1  unit c4                                                                    change, 3 points
+    The words of unit-c4.
+    rule: rollway-keeps-the-plan
+    after unit c1 to run on the channel beta of rollway of boomdrivedev/rollway
+
+ 2  unit c5                                                                    change, 3 points
+    The words of unit-c5.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when both have passed their checks.
+
+ The goal of a-cart-lasts-a-week
+ new bolt a-cart-lasts-a-week
+
+ 3  unit c6                                                                    change, 3 points
+    The words of unit-c6.
+    rule: rollway-keeps-the-plan
+
+ 4  unit c7                                                                    change, 3 points
+    The words of unit-c7.
+    rule: rollway-keeps-the-plan
+
+ 5  unit c8                                                                    change, 3 points
+    The words of unit-c8.
+    rule: rollway-keeps-the-plan
+
+ 6  unit c9                                                                    change, 3 points
+    The words of unit-c9.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when all four have passed their checks.
+
+ The goal of prices-show-their-tax
+ new bolt prices-show-their-tax
+
+ 7  unit ca                                                                    change, 3 points
+    The words of unit-ca.
+    rule: rollway-keeps-the-plan
+
+ 8  unit cb                                                                    change, 3 points
+    The words of unit-cb.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when both have passed their checks.
+
+ waits for you  Approve it with your key: rollway approve
+   Only some of it: rollway approve --only <bolt>
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop

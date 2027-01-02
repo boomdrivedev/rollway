@@ -1,0 +1,30 @@
+---
+source: crates/rollway-command/src/commands/answer.rs
+expression: said
+---
+nothing
+  rollway: refused: no bolt of this proposal has the name "nothing", which --only takes as the
+ sheet gives it: the bolts that wait are boomdrivedev/rollway:shared, loses-one and
+ boomdrivedev/weir:shared
+  not_found, next ["rollway show 000000000000000000000000000000a2"]
+Shared Is This
+  rollway: refused: no bolt of this proposal has the name "Shared Is This", which --only takes
+ as the sheet gives it: the bolts that wait are boomdrivedev/rollway:shared, loses-one and
+ boomdrivedev/weir:shared
+  not_found, next ["rollway show 000000000000000000000000000000a2"]
+at-work
+  rollway: refused: the bolt at-work is work already: the bolts that wait are
+ boomdrivedev/rollway:shared, loses-one and boomdrivedev/weir:shared
+  not_found, next ["rollway plan"]
+shared
+  rollway: refused: 2 bolts have the name shared: name one as boomdrivedev/rollway:shared or
+ boomdrivedev/weir:shared
+  ambiguous, next ["rollway show 000000000000000000000000000000a2"]
+boomdrivedev/rollway:shared
+  takes 000000000000000000000000000000b2 of None
+boomdrivedev/weir:shared
+  takes 000000000000000000000000000000b3 of None
+loses-one
+  rollway: refused: the bolt loses-one only loses units, so no yes can name it alone: `rollway
+ approve` takes it with all the rest
+  not_found, next ["rollway approve"]

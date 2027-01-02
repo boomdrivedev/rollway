@@ -28,6 +28,7 @@ mod rest;
 mod shows;
 mod signed;
 mod since;
+mod some_bolts;
 mod starts;
 mod tries;
 mod waiting;

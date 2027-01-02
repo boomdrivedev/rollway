@@ -1,0 +1,463 @@
+[
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "goal": "The goal of the-list.",
+          "name": "the-list",
+          "new": true,
+          "repository": "boomdrivedev/rollway"
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "goal": "The goal of the-sheet.",
+          "name": "the-sheet",
+          "new": true,
+          "repository": "boomdrivedev/rollway"
+        },
+        {
+          "bolt": "000000000000000000000000000000b3",
+          "goal": "The goal of the-help.",
+          "name": "the-help",
+          "new": true,
+          "repository": "boomdrivedev/rollway"
+        }
+      ],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
+      "no_work": [],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 7,
+      "proposal": "000000000000000000000000000000a1",
+      "reasons": [
+        {
+          "link": "the move of the drive from crew",
+          "why": "asked"
+        }
+      ],
+      "repositories": ["boomdrivedev/rollway"],
+      "units": [
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c1",
+          "kind": "change",
+          "name": "the-list-1",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-list-1."
+        },
+        {
+          "bolt": "000000000000000000000000000000b1",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c2",
+          "kind": "change",
+          "name": "the-list-2",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-list-2."
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c3",
+          "kind": "change",
+          "name": "the-sheet-1",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-sheet-1."
+        },
+        {
+          "bolt": "000000000000000000000000000000b2",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c4",
+          "kind": "change",
+          "name": "the-sheet-2",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-sheet-2."
+        },
+        {
+          "bolt": "000000000000000000000000000000b3",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c5",
+          "kind": "change",
+          "name": "the-help-1",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-help-1."
+        },
+        {
+          "bolt": "000000000000000000000000000000b3",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c6",
+          "kind": "change",
+          "name": "the-help-2",
+          "points": 3,
+          "repository": "boomdrivedev/rollway",
+          "waits": [],
+          "words": "The words of the-help-2."
+        }
+      ]
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": [
+            "000000000000000000000000000000b1",
+            "000000000000000000000000000000b2",
+            "000000000000000000000000000000b3"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "000000000000000000000000000000c1",
+            "000000000000000000000000000000c2",
+            "000000000000000000000000000000c3",
+            "000000000000000000000000000000c4",
+            "000000000000000000000000000000c5",
+            "000000000000000000000000000000c6"
+          ]
+        }
+      ],
+      "proposal": "000000000000000000000000000000a1"
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-10T09:00:00Z",
+      "change": {
+        "act": "points",
+        "points": 8,
+        "unit": "000000000000000000000000000000c3"
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 1,
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "proposal": "000000000000000000000000000000a1",
+      "proposal_hash": "a3bed0065a4566c4ea6e3d8a42a109c4dbef53acec5787e5018735e781aa0cb0",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 2
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "change": 1,
+      "parts": [
+        {
+          "bolts": [
+            "000000000000000000000000000000b1",
+            "000000000000000000000000000000b2",
+            "000000000000000000000000000000b3"
+          ],
+          "intents": [],
+          "owner": null,
+          "units": [
+            "000000000000000000000000000000c1",
+            "000000000000000000000000000000c2",
+            "000000000000000000000000000000c3",
+            "000000000000000000000000000000c4",
+            "000000000000000000000000000000c5",
+            "000000000000000000000000000000c6"
+          ]
+        }
+      ],
+      "proposal": "000000000000000000000000000000a1"
+    }
+  },
+  {
+    "name": "v1.ProposalMade",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "bolts": [
+        {
+          "bolt": "000000000000000000000000000000b4",
+          "goal": "The goal of the-log.",
+          "name": "the-log",
+          "new": true,
+          "repository": "boomdrivedev/flume"
+        },
+        {
+          "bolt": "000000000000000000000000000000b5",
+          "goal": "The goal of the-lock.",
+          "name": "the-lock",
+          "new": true,
+          "repository": "boomdrivedev/flume"
+        }
+      ],
+      "milestones": {
+        "new": [],
+        "places": []
+      },
+      "no_work": [],
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "point": 7,
+      "proposal": "000000000000000000000000000000a2",
+      "reasons": [
+        {
+          "link": "the move of the drive from crew",
+          "why": "asked"
+        }
+      ],
+      "repositories": ["boomdrivedev/flume"],
+      "units": [
+        {
+          "bolt": "000000000000000000000000000000b4",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c7",
+          "kind": "change",
+          "name": "the-log-1",
+          "points": 3,
+          "repository": "boomdrivedev/flume",
+          "waits": [],
+          "words": "The words of the-log-1."
+        },
+        {
+          "bolt": "000000000000000000000000000000b5",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "does": "add",
+          "id": "000000000000000000000000000000c8",
+          "kind": "change",
+          "name": "the-lock-1",
+          "points": 3,
+          "repository": "boomdrivedev/flume",
+          "waits": [],
+          "words": "The words of the-lock-1."
+        }
+      ]
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "change": 0,
+      "parts": [
+        {
+          "bolts": ["000000000000000000000000000000b4"],
+          "intents": [],
+          "owner": "mbr-00000000-0000-4000-8000-000000000001",
+          "units": ["000000000000000000000000000000c7"]
+        },
+        {
+          "bolts": ["000000000000000000000000000000b5"],
+          "intents": [],
+          "owner": "mbr-00000000-0000-4000-8000-000000000002",
+          "units": ["000000000000000000000000000000c8"]
+        }
+      ],
+      "proposal": "000000000000000000000000000000a2"
+    }
+  },
+  {
+    "name": "v1.ProposalPartAnswered",
+    "args": {
+      "act": "ProposalPartAnswered",
+      "answer": "approved",
+      "at": "2026-12-10T09:00:00Z",
+      "changes": 0,
+      "drive": "local",
+      "format": "rollway-act/1",
+      "notes": "",
+      "owner": "mbr-00000000-0000-4000-8000-000000000001",
+      "part_hash": "54338fc2df9e0e31bec56287b64f536067b951ed426bf6283d62d246ec4c246c",
+      "proposal": "000000000000000000000000000000a2",
+      "proposal_hash": "9609f08e157a0ce88efddb9ef6a2c1cf071dcc2c0221a4884030f73d5345960c",
+      "read_up_to": {
+        "head": "0b632aa7022e6769ecd1019b260a413171fd3739870af4f096d331db6a61a576",
+        "number": 6
+      },
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAg/RckOF\nqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\nAAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQM2nLxwOIL\nrAHiYZWY19SxPp5vN/P68MgywAkHJkgVzSLmsO6qu0U0uZYJubaAj8sTkqy65//xepT+cV\nCaTerg8BAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "signers_last_act": null,
+      "units": [
+        {
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "unit": "000000000000000000000000000000c7"
+        }
+      ]
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-10T09:00:00Z",
+      "change": {
+        "act": "new-bolt",
+        "bolt": "000000000000000000000000000000b6",
+        "goal": "The goal of the-clock.",
+        "name": "the-clock",
+        "repository": "boomdrivedev/flume"
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 1,
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "proposal": "000000000000000000000000000000a2",
+      "proposal_hash": "9609f08e157a0ce88efddb9ef6a2c1cf071dcc2c0221a4884030f73d5345960c",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 7
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalChanged",
+    "args": {
+      "act": "ProposalChanged",
+      "at": "2026-12-10T09:00:00Z",
+      "change": {
+        "act": "add",
+        "unit": {
+          "bolt": "000000000000000000000000000000b6",
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "id": "000000000000000000000000000000c9",
+          "kind": "change",
+          "name": "the-clock-1",
+          "points": 3,
+          "repository": "boomdrivedev/flume",
+          "waits": [],
+          "words": "The words of the-clock-1."
+        }
+      },
+      "drive": "local",
+      "format": "rollway-act/1",
+      "number": 2,
+      "place": "0af7651916cd43dd8448eb211c80319c",
+      "proposal": "000000000000000000000000000000a2",
+      "proposal_hash": "0fd98aca66b2d2dde6b81935b600dd74801efce4e8b9e52f2fd594c3d7598865",
+      "read_up_to": {
+        "head": "0000000000000000000000000000000000000000000000000000000000000000",
+        "number": 8
+      },
+      "signature": null,
+      "signers_last_act": null
+    }
+  },
+  {
+    "name": "v1.ProposalPartsSet",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "change": 2,
+      "parts": [
+        {
+          "bolts": ["000000000000000000000000000000b4"],
+          "intents": [],
+          "owner": "mbr-00000000-0000-4000-8000-000000000001",
+          "units": ["000000000000000000000000000000c7"]
+        },
+        {
+          "bolts": ["000000000000000000000000000000b5", "000000000000000000000000000000b6"],
+          "intents": [],
+          "owner": "mbr-00000000-0000-4000-8000-000000000002",
+          "units": ["000000000000000000000000000000c8", "000000000000000000000000000000c9"]
+        }
+      ],
+      "proposal": "000000000000000000000000000000a2"
+    }
+  },
+  {
+    "name": "v1.ProposalPartAnswered",
+    "args": {
+      "act": "ProposalPartAnswered",
+      "answer": "approved",
+      "at": "2026-12-10T09:00:00Z",
+      "changes": 2,
+      "drive": "local",
+      "format": "rollway-act/1",
+      "notes": "",
+      "owner": "mbr-00000000-0000-4000-8000-000000000002",
+      "part_hash": "8ee55df8986d217b0e98fe1ac358925ea28ed53cfee537f88f22a118aa8069fe",
+      "proposal": "000000000000000000000000000000a2",
+      "proposal_hash": "58b2f0a2cd5045822e5dc7f03c17c2e814ee4504f1e5bc9e86dfc456bccfa2d2",
+      "read_up_to": {
+        "head": "05254ec498ad7f951af0e9d8f8747c7a4ab2c0ec1aef5e8234683488f7e8c8f0",
+        "number": 10
+      },
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAg/RckOF\nqgx1tk+3jNYC+h2ZH96/drE8WO1wLqyDXp9hgAAAAEc3NoOgAAAAdyb2xsd2F5AAAAAAAA\nAAZzaGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQLg/UjLJom\n2o3N0A2Dzrz1z9MgKS8P/LrEP/jh+GZR/6NehbGssKyUqe6SjUaGs+qxJagUaHkPuRU79M\nWOniUgsBAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "signers_last_act": "724de127e955965150d5f22e191fcc258e62e2557814b6c0f275758e23268bb3",
+      "units": [
+        {
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "unit": "000000000000000000000000000000c8"
+        },
+        {
+          "claims": ["rollway-keeps-the-plan@0123456789ab"],
+          "unit": "000000000000000000000000000000c9"
+        }
+      ]
+    }
+  },
+  {
+    "name": "v1.WorkAttemptStarted",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "attempt": 1,
+      "branch": "bolt/the-log",
+      "launch": "lch-cdc5f36d9fe55e9fda5ed78265b197b7",
+      "work": {
+        "id": "000000000000000000000000000000c7",
+        "type": "unit"
+      }
+    }
+  },
+  {
+    "name": "v1.WorkAttemptStarted",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "attempt": 1,
+      "branch": "bolt/the-lock",
+      "launch": "lch-942cf7b84516bdeb4bf74452da4e37a0",
+      "work": {
+        "id": "000000000000000000000000000000c8",
+        "type": "unit"
+      }
+    }
+  },
+  {
+    "name": "v1.WorkAttemptStarted",
+    "args": {
+      "at": "2026-12-10T09:00:00Z",
+      "attempt": 1,
+      "branch": "bolt/the-clock",
+      "launch": "lch-266955b419715c8ca8b435ce66600cd8",
+      "work": {
+        "id": "000000000000000000000000000000c9",
+        "type": "unit"
+      }
+    }
+  }
+]

@@ -392,7 +392,15 @@ impl Written {
     }
 
     fn ends_with(&mut self, host: &Host, ends: Ends) {
-        self.answer.json["next"] = json!([ends.command(host)]);
+        // An answer can name a command of its own beside it.
+        let next = self.answer.json["next"].as_array().into_iter().flatten();
+        let both = [Ends::See, Ends::Start].map(|ends| json!(ends.command(host)));
+        let others = next.filter(|next| !both.contains(next)).cloned();
+        let next: Vec<Value> = [json!(ends.command(host))]
+            .into_iter()
+            .chain(others)
+            .collect();
+        self.answer.json["next"] = json!(next);
         self.ends = Some(ends);
     }
 

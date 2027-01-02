@@ -12,6 +12,7 @@ use crate::act::{
     Act, AddUnit, Approve, MoveBolt, MoveTo, OwnBolt, SetPolicy, SetWaits, UnownBolt,
 };
 use crate::again::{is_answered, is_told};
+use crate::answering;
 use crate::elaborations;
 use crate::milestones;
 use crate::order;
@@ -121,7 +122,7 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
         Act::SetParts(set) => parts::set_parts(standing, set),
-        Act::AnswerPart(answer) => parts::answer_part(standing, answer),
+        Act::AnswerPart(answer) => answering::answer_part(standing, answer),
         Act::UnownBolt(unown) => unown_bolt(standing, unown),
         Act::ChangeMilestones(change) => milestones::change(standing, change),
         Act::EndTarget(end) => milestones::end_target(standing, end),
@@ -255,7 +256,7 @@ fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
         .iter()
         .filter(|proposal| proposal.waits())
         .find_map(|proposal| {
-            let view = View::of(proposal, &standing.plan, proposal.last_change());
+            let view = View::waiting(proposal, &standing.plan, proposal.last_change());
             view.bolts
                 .into_iter()
                 .find(|bolt| bolt.new && bolt.bolt == id)
@@ -324,7 +325,7 @@ fn set_waits(standing: &mut Standing, set: &SetWaits) -> Result<(), Refusal> {
     }
     let mut waiting = standing.proposals.iter().filter(|each| each.waits());
     if let Some(proposal) = waiting.find(|proposal| {
-        let view = View::of(proposal, &standing.plan, proposal.last_change());
+        let view = View::waiting(proposal, &standing.plan, proposal.last_change());
         view.units.contains_key(&set.unit)
     }) {
         return Err(Refusal::new(

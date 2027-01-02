@@ -39,6 +39,7 @@ pub mod sluice;
 pub mod store;
 pub mod timber;
 mod version;
+mod waiting_list;
 
 pub use command::{main, main_by_ledger};
 pub use version::Build;

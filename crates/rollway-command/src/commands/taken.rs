@@ -15,7 +15,7 @@ use rollway_rules::waiting::{
     can_be_superseded, waiting, Accepted, Binds, CameTo, Given, IntentIs, Is, JudgedIn, Named,
     PlannedTo, Run, Stands, UnitIs,
 };
-use rollway_rules::{Change, Does, ProposalState, Standing, UnitState};
+use rollway_rules::{Change, Does, Standing, UnitState};
 use serde_json::json;
 
 use super::amendments::with_newest_in;
@@ -211,8 +211,8 @@ async fn held(host: &Host, repository: &str, refused: &BTreeSet<String>) -> Resu
 /// but one of `started` as its attempt leaves it, and one that waits for planning
 /// before it starts as that, each that the waiting proposal adds or changes as the
 /// proposal leaves it, and each that a proposal added and that is in neither, as
-/// dropped. One that an approved proposal dropped from the plan is told apart,
-/// since the rules that it named lost their work with it.
+/// dropped. One that a yes dropped from the plan is told apart, also while the rest
+/// of its proposal waits, since the rules that it named lost their work with it.
 fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Named>, bool) {
     let named = |rules: &[String], state| Named {
         repository: repository.to_owned(),
@@ -226,13 +226,10 @@ fn units(standing: &Standing, repository: &str, started: &[Started]) -> (Vec<Nam
         let units = standing.plan.units.iter();
         units.filter(|unit| unit.repository == repository)
     };
-    let approved = standing.proposals.iter();
-    let approved = approved.filter(|proposal| proposal.state == ProposalState::Approved);
-    let dropped_by_plan: BTreeSet<String> = approved
-        .filter_map(|proposal| standing.proposed(&proposal.proposal, proposal.last_change()))
-        .flat_map(|proposed| proposed.units)
-        .filter(|unit| unit.does == Does::Drop)
-        .map(|unit| unit.id)
+    let proposals = standing.proposals.iter();
+    let dropped_by_plan: BTreeSet<String> = proposals
+        .filter_map(|proposal| standing.dropped_by_yes(&proposal.proposal))
+        .flatten()
         .collect();
     let mut ids: BTreeSet<&str> = of_plan().map(|unit| unit.id.as_str()).collect();
     let mut units: Vec<Named> = of_plan()
@@ -561,6 +558,46 @@ mod tests {
                 format!("{CLAIM} is planned already in {ROLLWAY}")
             );
             assert_eq!(answer.json["already"][0]["is"], "planned");
+        });
+    }
+
+    /// A yes for one bolt drops a unit from the plan while another bolt waits: the
+    /// dropped unit is told as dropped by the plan, and the one that waits as queued.
+    #[test]
+    fn a_unit_that_a_yes_for_one_bolt_dropped() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let (open, new) = (id(0xb1), id(0xb2));
+            let of_open = [0xc1, 0xc2]
+                .map(|unit| support::unit(&id(unit), Some(&open), &format!("unit-{unit:x}"), &[]));
+            support::approved(
+                &host,
+                id(0xa1),
+                &[support::made_bolt(&open, "open")],
+                &of_open,
+            )
+            .await;
+            let mut dropped = of_open[0].clone();
+            dropped["does"] = json!("drop");
+            let mut changed = of_open[1].clone();
+            changed["does"] = json!("change");
+            changed["points"] = json!(5);
+            let waits = support::unit(&id(0xc3), Some(&new), "unit-c3", &[]);
+            let bolts = [support::made_bolt(&new, "new")];
+            support::made(&host, &id(0xa2), &bolts, &[dropped, changed, waits]).await;
+            let states = |standing: &Standing| {
+                let (units, a_proposal_waits) = units(standing, ROLLWAY, &[]);
+                assert!(a_proposal_waits);
+                let states = units.into_iter().map(|unit| unit.state.unwrap());
+                states.collect::<Vec<UnitIs>>()
+            };
+            let (before, _) = host.store.read().await.unwrap();
+            assert!(!states(&before).contains(&UnitIs::DroppedByPlan));
+
+            support::approved_only(&host, &id(0xa2), None, &[&open]).await;
+            let (after, _) = host.store.read().await.unwrap();
+            let queued = UnitIs::Queued;
+            assert_eq!(states(&after), [UnitIs::DroppedByPlan, queued, queued]);
         });
     }
 
