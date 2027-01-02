@@ -32,17 +32,15 @@
 //! drive's file, and a person's `rollway run --follow` prints that
 //! ([`super::watch`]) and asks flume nothing.
 //!
-//! In a terminal the last line of a window's [`Screen`], the look's live line, counts
-//! how many agents work, how long the first of them has, and how many places
-//! wait, for the person, for an agent or for the end of a hold
-//! (each-wait-names-whom-or-what-it-waits-on). A place on hold asks nothing:
-//! its record says who holds it, until when and why, with no command. While
-//! flume is slow with a place, [`SLOW_WORK`] says so once. Where it does not
-//! answer a pass or the read of its launches in time, that is asked again after
-//! 30 seconds, and [`Silence`] says so and ends the waiting once flume answered
-//! nothing for 30 minutes. A flume whose host is not up at the first read is
-//! waited for the same way, and a launch that its host did not answer is asked
-//! for again.
+//! In a terminal the last line of a window's [`Screen`], the look's live line,
+//! counts how many agents work, how long the first of them has, and how many
+//! places wait, for the person or for an agent
+//! (each-wait-names-whom-or-what-it-waits-on). While flume is slow with a
+//! place, [`SLOW_WORK`] says so once. Where it does not answer a pass or the
+//! read of its launches in time, that is asked again after 30 seconds, and
+//! [`Silence`] says so and ends the waiting once flume answered nothing for 30
+//! minutes. A flume whose host is not up at the first read is waited for the
+//! same way, and a launch that its host did not answer is asked for again.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
@@ -78,7 +76,7 @@ use super::{
 };
 use crate::background::{Lines, Lock, Read, Settled};
 use crate::commits::{self, Commit, Span};
-use crate::flume::{self, stage_name, CutOffStage, Fix, Held, Place, Queued, Waiting};
+use crate::flume::{self, stage_name, CutOffStage, Fix, Place, Queued, Waiting};
 use crate::new_work;
 use crate::pages;
 use crate::sheet::title_of;
@@ -428,9 +426,6 @@ pub enum What {
     CameBack,
     /// It waits for the person, and `command` answers it.
     Waits,
-    /// Somebody holds it on purpose, as `hold` says, so it waits for nobody's
-    /// answer.
-    Held,
     /// flume did not start it.
     NotStarted,
     /// Its end is in flume's store and not in the plan.
@@ -477,45 +472,12 @@ pub struct AmendmentOf {
     pub reason: Option<String>,
 }
 
-/// A hold on the move that a place waits for.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Hold {
-    /// Who placed it, or none where flume does not give it.
-    pub by: Option<String>,
-    pub since_at: Option<String>,
-    /// What ends it.
-    pub until: String,
-    /// What the place waited for before the hold, such as the question of its
-    /// agent.
-    pub before: Option<String>,
-    /// The command that lets it go, which starts the work. It answers nothing.
-    pub let_go: String,
-}
-
 /// `since <time> on <day>` of the moment `at` in RFC 3339, or none for any
 /// other words.
 fn since_words(at: &str) -> Option<String> {
     let at = OffsetDateTime::parse(at, &Rfc3339).ok()?;
     let (time, day) = (time_of_day(at, None), at.date());
     Some(format!("since {time} on {} {}", day.day(), day.month()))
-}
-
-impl Hold {
-    /// That it is held, by whom, since when and until what; that alone
-    /// where flume gives none of these.
-    pub(super) fn line(&self) -> String {
-        if self.until.is_empty() {
-            return "held".to_owned();
-        }
-        let by = match &self.by {
-            Some(by) => format!("by {by}"),
-            None => "flume does not say by whom".to_owned(),
-        };
-        let since = self.since_at.as_deref().and_then(since_words);
-        let since = since.map_or_else(String::new, |since| format!(", {since}"));
-        format!("held, {by}{since}, until {}", self.until)
-    }
 }
 
 /// How many of a unit's tasks are done.
@@ -542,8 +504,6 @@ pub struct Change {
     pub command: Option<String>,
     /// The command that drops the work instead, where that answers it too.
     pub drop_command: Option<String>,
-    /// The hold of one that is held, whose `words` are the hold's.
-    pub hold: Option<Hold>,
     /// The program of the agent that the record is of.
     pub agent: Option<String>,
     pub given: Option<GivenOf>,
@@ -583,7 +543,6 @@ impl Change {
             commit: None,
             command: None,
             drop_command: None,
-            hold: None,
             agent: None,
             given: None,
             subject: None,
@@ -1259,15 +1218,11 @@ fn works(place: &Place) -> Option<Work> {
     })
 }
 
-/// What `place` waits for: the end of the hold on its next move, which is
-/// nobody's to answer; else the answer of the person, or of the role that its
+/// What `place` waits for: the answer of the person, or of the role that its
 /// agent asks, with the command that gives it; or none
 /// (each-wait-names-whom-or-what-it-waits-on).
 pub fn waits(unit: &Followed, place: &Place) -> Option<Change> {
     if let Some(waiting) = &place.waiting_on {
-        if let Some(held) = place.hold() {
-            return Some(holds(unit, waiting, held));
-        }
         // A base place that nobody submitted waits for Rollway's own ask.
         if waiting.is_for_a_request() {
             return None;
@@ -1296,30 +1251,6 @@ pub fn waits(unit: &Followed, place: &Place) -> Option<Change> {
             .change(What::Waits)
             .with_words("no terminal of flume's opens it, so start it in one")
     })
-}
-
-/// The record of the hold `held` on the move that `waiting` names.
-fn holds(unit: &Followed, waiting: &Waiting, held: Held) -> Change {
-    let until = match &waiting.stage {
-        _ if waiting.is_question() => "its question is answered",
-        Some(_) if waiting.is_on_hold() => "it is started",
-        Some(_) => "it is started again",
-        None => "it is sent to the merge queue",
-    };
-    let before = waiting.words.clone().filter(|_| !waiting.is_on_hold());
-    let stage = waiting.stage.as_deref().map(stage_name);
-    Change {
-        stage: stage.map(str::to_owned),
-        words: held.words,
-        hold: Some(Hold {
-            by: held.by,
-            since_at: held.since.map(moment),
-            until: until.to_owned(),
-            before,
-            let_go: moves(unit, waiting),
-        }),
-        ..unit.change(What::Held)
-    }
 }
 
 /// The place of a person's own words in a command that answers a question.
@@ -1585,7 +1516,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                         continue;
                     }
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host, &told)),
+                    Waited::Silent => return Err(silent(host)),
                 }
             }
             // flume's host can be starting beside this follow.
@@ -1597,7 +1528,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                         continue;
                     }
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host, &told)),
+                    Waited::Silent => return Err(silent(host)),
                 }
             }
             // What runs goes on while flume refuses, so a later pass is
@@ -1642,7 +1573,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                     continue;
                 }
                 Waited::Stopped => return Ok(stopped(host)),
-                Waited::Silent => return Err(silent(host, &told)),
+                Waited::Silent => return Err(silent(host)),
             }
         }
         if turned(&made, &bolts) {
@@ -1666,7 +1597,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                         continue 'passes;
                     }
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host, &told)),
+                    Waited::Silent => return Err(silent(host)),
                 }
             }
             if units.is_empty() {
@@ -1768,7 +1699,7 @@ async fn passes(host: &mut Host, recipient: Option<&str>, screen: &mut Screen) -
                 Err(why) if flume::is_slow(&why) => match silence.wait(screen, &host.clock).await {
                     Waited::Over => {}
                     Waited::Stopped => return Ok(stopped(host)),
-                    Waited::Silent => return Err(silent(host, &told)),
+                    Waited::Silent => return Err(silent(host)),
                 },
                 // flume's host can be starting again, and the next look
                 // asks it once more.
@@ -1802,28 +1733,15 @@ fn works_on(made: &Made) -> Works {
     }
 }
 
-/// The refusal of a follow that flume answers nothing, with each place that
-/// was `told` of as on hold.
-fn silent(host: &Host, told: &BTreeMap<String, Told>) -> Refused {
-    let waits = told.values().filter_map(|told| told.waits.as_ref());
-    let held = waits.filter_map(|waits| {
-        let hold = waits.hold.as_ref()?.line();
-        let words = waits.words.iter().map(|words| format!(": {words}"));
-        let words: String = std::iter::once(hold).chain(words).collect();
-        Some(format!(
-            " {} is {}.",
-            waits.title(),
-            words.trim_end_matches('.')
-        ))
-    });
-    let held: String = held.collect();
+/// The refusal of a follow that flume answers nothing.
+fn silent(host: &Host) -> Refused {
     let nothing_starts = if is_kept(host) {
         ""
     } else {
         ", and nothing more of the plan starts"
     };
     Refused::Words(format!(
-        "{}, so what it did since is not recorded{nothing_starts}. What runs goes on.{held} {}",
+        "{}, so what it did since is not recorded{nothing_starts}. What runs goes on. {}",
         silence(),
         goes_on(host, "Go on with it: ")
     ))
@@ -4105,10 +4023,9 @@ mod tests {
         });
     }
 
-    /// What no restart cut off gets no retry from Rollway, and neither does what
-    /// somebody holds: an agent that asks, one that was lost for no reason that
-    /// flume names or for one that Rollway does not know. A single pass asks for
-    /// no retry of any.
+    /// What no restart cut off gets no retry from Rollway: an agent that asks,
+    /// one that was lost for no reason that flume names or for one that Rollway
+    /// does not know. A single pass asks for no retry of any.
     #[test]
     fn what_no_restart_cut_off() {
         let lost = |by: Option<&'static str>| Step::CutOff {
@@ -4124,10 +4041,6 @@ mod tests {
                 "since": CUT_AT,
             },
         });
-        let mut held = at(&[(CUT, "begun", 1, None)], "claude", "base");
-        held["holds"] = json!([{
-            "on": "waiting", "by": "example/planner", "words": "Not before Monday.",
-        }]);
         let retry = "flume retry chore--tidy --stage main.apply#1/1";
         let clone = "--repository /clones/rollway";
         let is_lost = format!(
@@ -4144,13 +4057,6 @@ mod tests {
             ),
             (applies(1, "base"), lost(None), is_lost.clone()),
             (applies(1, "base"), lost(Some("power_lost")), is_lost),
-            (
-                Step::Is(held),
-                restarted(CUT_AT),
-                "held      tidy  by example/planner, until it is started again: Not before Monday. \
-                 before the hold: The computer restarted while the agent was at work.\n"
-                    .to_owned(),
-            ),
         ];
         for (before, stops, line) in cases {
             kit::run(Setup::default(), move |kit| async move {
@@ -6531,84 +6437,35 @@ mod tests {
         assert_eq!(looks.line(5).as_deref(), Some(live));
     }
 
-    /// A place that somebody holds reads as held, with who placed the hold,
-    /// since when, until what and its words, and with no command: on its next
-    /// stage, on its submission, and on a question from before it, which
-    /// stands under the hold. Where flume does not say who placed it, the
-    /// line says that. A question, a failure and a stage that never began or
-    /// that stopped keep their own words, a hold on a later move beside them
-    /// or not.
+    /// A question, a failure and a stage that never began or that stopped
+    /// each keep their own words.
     #[test]
-    fn a_hold_and_what_is_none() {
-        let since = 1_798_321_310;
-        let hold = |on: &str, stage: Option<&str>| {
-            json!([{
-                "on": on, "stage": stage, "by": "example/planner", "since": since,
-                "words": "Not before\nthe first.",
-            }])
-        };
-        let waits = |why: &str, stage: Option<&str>, words: Option<&str>| json!({"act": "retry", "why": why, "stage": stage, "words": words});
-        let by = "by example/planner, since 9:41 PM UTC on 26 December";
+    fn what_a_place_waits_for() {
+        let waits = |why: &str, words: Option<&str>| json!({"act": "retry", "why": why, "stage": "code", "words": words});
         let retry = "flume retry change--greeting --stage code";
         let clone = "--repository /clones/atlas";
-        let stage = Some("code");
         let cases = [
             (
-                hold("stage", stage),
-                waits("on_hold", stage, Some("on hold")),
-                format!("held      greeting  {by}, until it is started: Not before the first.\n"),
-            ),
-            (
-                hold("submission", None),
-                waits("on_hold", None, None),
-                format!("held      greeting  {by}, until it is sent to the merge queue: Not before the first.\n"),
-            ),
-            (
-                json!([{"on": "submission", "since": since}]),
-                waits("on_hold", None, Some("Lands later.")),
-                "held      greeting  flume does not say by whom, since 9:41 PM UTC on 26 December, \
-                 until it is sent to the merge queue: Lands later.\n"
-                    .to_owned(),
-            ),
-            (
-                hold("waiting", None),
-                waits("answer", stage, Some("Which color?")),
-                format!(
-                    "held      greeting  {by}, until its question is answered: Not before the first. \
-                     before the hold: Which color?\n"
-                ),
-            ),
-            (
-                hold("waiting", None),
-                waits("never_begun", stage, None),
-                format!("held      greeting  {by}, until it is started again: Not before the first.\n"),
-            ),
-            (
-                hold("submission", None),
-                waits("answer", stage, Some("Which color?")),
+                waits("answer", Some("Which color?")),
                 format!("waits     greeting  asks you: \"Which color?\": {retry} --words \"<your answer>\" {clone}\n"),
             ),
             (
-                json!([]),
-                waits("failed", stage, Some("the tests are red")),
+                waits("failed", Some("the tests are red")),
                 format!("waits     greeting  the tests are red: {retry} {clone}\n"),
             ),
             (
-                json!([]),
-                waits("never_begun", stage, None),
+                waits("never_begun", None),
                 format!("waits     greeting  never_begun: {retry} {clone}\n"),
             ),
             (
-                json!([]),
-                waits("stopped", stage, None),
+                waits("stopped", None),
                 format!("waits     greeting  stopped: {retry} {clone}\n"),
             ),
         ];
-        for (holds, waits, line) in cases {
+        for (waits, line) in cases {
             let mut looks = Looks::new(&[], true);
             looks.sees(0, code("begun", 1, "base"));
             let mut place = code("stopped", 1, "base");
-            place["holds"] = holds;
             place["waiting_on"] = waits;
             assert_eq!(looks.sees(4, place), line);
         }
@@ -6667,12 +6524,6 @@ mod tests {
                     ..Shown::default()
                 },
             ))
-        };
-        let hold = Hold {
-            by: Some("example/planner".into()),
-            until: "it is started".into(),
-            before: Some("Which tin?".into()),
-            ..Hold::default()
         };
         let check = |check: &str, why: Option<&str>| FailedCheck {
             check: check.into(),
@@ -6793,14 +6644,6 @@ mod tests {
                 asks(None),
                 "waits     Bake the rye  Which tin?: flume retry rye",
                 "  <yellow>?</> <bold>waits for you: Which tin?</>\n         <dim>run: </><cyan>flume retry rye</>",
-            ),
-            (
-                Change {
-                    hold: Some(hold),
-                    ..of(What::Held).with_words("Not yet.\nThe oven is cold.")
-                },
-                "held      Bake the rye  by example/planner, until it is started: Not yet. The oven is cold. before the hold: Which tin?",
-                "  <dim>·</> held, by example/planner, until it is started\n         Not yet.\n         The oven is cold.\n         before the hold: Which tin?",
             ),
             (
                 of(What::NotStarted).with_words("no clone"),
@@ -6944,7 +6787,7 @@ mod tests {
             Line::Record(change, _) => change.answer().json,
             _ => unreachable!(),
         });
-        let waits = records.filter(|value| value["change"] == "waits" || value["change"] == "held");
+        let waits = records.filter(|value| value["change"] == "waits");
         let waits = waits.collect();
         let mut shown: Vec<String> = shown.lock().unwrap().iter().flatten().cloned().collect();
         for line in lines(&host, |line| matches!(line, Line::Now(_))) {
@@ -6954,43 +6797,6 @@ mod tests {
             }
         }
         (waits, shown)
-    }
-
-    /// A unit that a role holds back beside one whose agent asks the person:
-    /// the hold is said once, with its reason and no command.
-    #[test]
-    fn a_hold_beside_a_question_in_a_run() {
-        kit::run(Setup::default(), |kit| async move {
-            let held = Step::Is(json!({
-                "current": "code",
-                "stages": [{"name": "code", "state": "waiting", "starts": 0}],
-                "holds": [{
-                    "on": "stage", "stage": "code", "by": "example/planner",
-                    "words": "Not before Monday.",
-                }],
-                "waiting_on": {"act": "retry", "stage": "code", "why": "on_hold", "words": "on hold"},
-            }));
-            let (waits, shown) = two_that_wait(&kit, held, asking("Which color?", None)).await;
-            let said: Vec<&String> = shown
-                .iter()
-                .filter(|each| each.starts_with("waits") || each.starts_with("held"))
-                .collect();
-            assert_eq!(
-                said,
-                [
-                    "held      first  by example/planner, until it is started: Not before Monday.\n",
-                    "waits     second  asks you: \"Which color?\": flume retry chore--second --stage code \
-                     --words \"<your answer>\" --repository /clones/rollway\n",
-                ]
-            );
-            assert_eq!(waits.len(), 2, "{waits:?}");
-            assert_eq!(waits[0]["command"], Value::Null);
-            assert_eq!(waits[0]["words"], "Not before Monday.");
-            assert_eq!(waits[0]["hold"]["by"], "example/planner");
-            assert!(waits[0].get("shown").is_none(), "{}", waits[0]);
-            let live = "nothing at work for 0s, 1 asks you, 1 held";
-            assert!(shown.iter().any(|each| each == live), "{shown:?}");
-        });
     }
 
     /// An agent that asks a role beside one that names nobody: one waits for
@@ -7135,8 +6941,6 @@ mod tests {
             "landed",
             "apply",
             "waits",
-            "started",
-            "held",
         ];
         for (page, word) in plain.iter().zip(words) {
             for (width, most) in [(80, 80), (120, 96)] {
@@ -7184,8 +6988,8 @@ mod tests {
         }
     }
 
-    /// How many agents work and for how long the longest, then what asks and
-    /// what is on hold; and since when nothing works.
+    /// How many agents work and for how long the longest, then what asks; and
+    /// since when nothing works.
     #[test]
     fn the_last_line_of_several_agents() {
         let at = |seconds: i64| support_now() + time::Duration::seconds(seconds);
@@ -7203,7 +7007,6 @@ mod tests {
         let one = Now {
             doing: all.clone(),
             asks_you: 1,
-            on_hold: 1,
             ..Now::default()
         };
         let both = Now {
@@ -7223,7 +7026,7 @@ mod tests {
             ..Now::default()
         };
         for (now, expected) in [
-            (one, Some("3 at work for 50s, 1 asks you, 1 held")),
+            (one, Some("3 at work for 50s, 1 asks you")),
             (both, Some("2 at work for 30s, 2 ask you, 1 asks an agent")),
             (
                 idle,
@@ -8022,7 +7825,7 @@ mod tests {
         let mut whole = json!({
             "repository": "acme/atlas", "unit": "greeting", "change": null, "stage": null,
             "words": null, "branch": null, "commit": null, "command": null, "drop_command": null,
-            "hold": null, "agent": null,
+            "agent": null,
             "given": null, "subject": null, "tasks": null, "commits": null,
             "started_at": null, "finished_at": null, "asks_again_at": null,
         });
@@ -8047,7 +7850,7 @@ mod tests {
             whole(json!({"unit": "tidy", "change": "landed", "branch": "main", "commit": A}))
         );
         let mut other = change.answer().json;
-        other.as_object_mut().unwrap().remove("hold");
+        other.as_object_mut().unwrap().remove("tasks");
         other["of_a_later_build"] = json!({"a": 1});
         assert_eq!(Change::deserialize(&other).unwrap(), change);
     }
@@ -8136,7 +7939,7 @@ mod tests {
                         format!("{person}rollway host")
                     }
                 };
-                let said = words(silent(&host, &BTreeMap::new()));
+                let said = words(silent(&host));
                 let end = ends(
                     "is not recorded, and nothing more of the plan starts. What runs goes on. Go on with it: ",
                     "is not recorded. What runs goes on. ",

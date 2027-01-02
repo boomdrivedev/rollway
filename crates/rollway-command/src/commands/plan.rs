@@ -15,8 +15,7 @@
 //!
 //! On a drive with no cloud, flume says where the merge of a bolt whose units
 //! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person. A place that a role
-//! holds back asks nothing, and the plan says who holds it, until when and why
+//! the agent of each started unit waits for from a person
 //! (each-wait-names-whom-or-what-it-waits-on). flume's record of a
 //! unit's launch gives the priority that the unit was launched with. Where
 //! approved work is left there and nothing runs it, that is the first of what
@@ -32,7 +31,7 @@ use weir_resident::children::Run;
 use self::glance::{Given, Glance};
 use super::amendments::{self, Known};
 use super::bolts::{self, Stands, Unanswered};
-use super::follow::{Change, What, SLOW_WORK};
+use super::follow::{Change, SLOW_WORK};
 use super::idle::Idle;
 use super::run::{Clones, LANDED};
 use super::{next_command, Answer, Host, Outcome, Refused};
@@ -103,7 +102,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let page = if is_done {
         glance.done_page()
     } else {
-        glance.page(&host.look)
+        glance.page()
     };
     let mut json = as_json(&known, &approvals, &merged, &stands, &over, &client);
     if unanswered.is_any() {
@@ -192,13 +191,6 @@ fn units_stand(
         }
     }
     all
-}
-
-/// `said` of a unit as the two fields of its JSON: what its agent `asks`,
-/// and the `hold` on it or null, which is no question.
-pub(super) fn asks_and_hold<'a>(said: impl Iterator<Item = &'a Change>) -> (Value, Value) {
-    let (held, asks): (Vec<_>, Vec<_>) = said.partition(|change| change.change == What::Held);
-    (json!(asks), json!(held.first()))
 }
 
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
@@ -462,9 +454,8 @@ pub(crate) fn wait_json(wait: &Wait, name: &str) -> Value {
 
 /// A unit of `plan` as JSON, each unit that it waits for by its id and its
 /// name, with `owner`, its bolt's, or null where it has no bolt, and what was
-/// `said` of it: `asks`, what its agent waits for from a person, and `hold`.
+/// `said` of it: `asks`, what its agent waits for from a person.
 fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value {
-    let (asks, hold) = asks_and_hold(said.iter());
     let waits: Vec<Value> = unit
         .waits
         .iter()
@@ -479,8 +470,7 @@ fn unit_json(plan: &Plan, unit: &Unit, owner: &Value, said: &[Change]) -> Value 
         "state": state_words(unit.state),
         "claims": unit.claims,
         "waits": waits,
-        "asks": asks,
-        "hold": hold,
+        "asks": said,
         "owner": owner,
     })
 }
@@ -495,7 +485,7 @@ mod tests {
     use super::*;
     use crate::background::Lines;
     use crate::commands::follow::world::{works, Step, World, FIX};
-    use crate::commands::follow::{Change, Hold, What};
+    use crate::commands::follow::{Change, What};
     use crate::commands::record::{Asks, Works};
     use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
     use crate::commands::show::show;
@@ -765,7 +755,6 @@ mod tests {
                             "waits_for_join": false,
                             "rules_unread": null,
                             "asks": [],
-                            "hold": null,
                             "owner": null,
                             "priority": null,
                         }],
@@ -1699,18 +1688,18 @@ mod tests {
     }
 
     /// A slow flume beside what the drive's run found before: a unit whose
-    /// agent asked, one that is held and a bolt whose merge came back show
-    /// that with since when it is known, and no command that answers it. One
-    /// of which the run said nothing is at work. Where flume gives the line of
-    /// a stopped one alone, that state stands.
+    /// agent asked and a bolt whose merge came back show that with since when
+    /// it is known, and no command that answers it. One of which the run said
+    /// nothing is at work. Where flume gives the line of a stopped one alone,
+    /// that state stands.
     #[test]
     fn a_slow_flume_shows_what_was_last_known() {
         kit::run(Setup::default(), |kit| async move {
             let mut host = support::host(&kit, "");
             let world = World::default();
             host.run = Box::new(world.clone());
-            let names = ["asks", "held", "works"];
-            let ids = [id(0xc1), id(0xc2), id(0xc3)];
+            let names = ["asks", "works"];
+            let ids = [id(0xc1), id(0xc2)];
             let units: Vec<Value> = ids
                 .iter()
                 .zip(names)
@@ -1731,18 +1720,10 @@ mod tests {
             let mut asks = of("asks", What::Waits, "Which color?");
             asks.command = Some("flume retry chore--asks".into());
             asks.shown.asks = Some(Asks::You);
-            let mut held = of("held", What::Held, "Not before Monday.");
-            held.hold = Some(Hold {
-                by: Some("example/planner".into()),
-                until: "it is started".into(),
-                ..Hold::default()
-            });
             let folder = host.store.run().unwrap();
             drop(folder.take().await.unwrap());
             let mut lines = Lines::of(&folder);
-            for change in [asks, held] {
-                lines.write(&change.answer().record.unwrap().line());
-            }
+            lines.write(&asks.answer().record.unwrap().line());
 
             world.goes("chore--asks", &[Step::Slow]);
             let answer = plan(&mut host, false).await.unwrap();
@@ -1753,7 +1734,6 @@ mod tests {
             for line in [
                 "An agent asks a question rollway show asks".to_owned(),
                 format!("asks asks you, {known}"),
-                format!("held held, by example/planner, until it is started, {known}"),
                 "works at work".to_owned(),
             ] {
                 assert!(text.contains(&line), "{line}: {text}");
@@ -1764,15 +1744,12 @@ mod tests {
             assert_eq!(asked["known_since_at"], "2026-12-26T21:41:50Z");
             let command = asked["command"].as_str().unwrap();
             assert!(command.starts_with("flume status chore--asks"), "{command}");
-            assert_eq!(units[1]["hold"]["words"], "Not before Monday.");
-            assert_eq!(units[2]["asks"], json!([]));
+            assert_eq!(units[1]["asks"], json!([]));
 
             // The world gives a line of a state that no question names.
             let stopped =
                 json!({"waiting_on": {"act": "retry", "stage": "code", "why": "stopped"}});
-            for name in ["asks", "held"] {
-                world.goes(&format!("chore--{name}"), &[works(1)]);
-            }
+            world.goes("chore--asks", &[works(1)]);
             world.goes("chore--works", &[Step::Is(stopped)]);
             world.0.lock().unwrap().takes = Some(std::time::Duration::from_secs(60));
             let answer = plan(&mut host, false).await.unwrap();
@@ -1968,78 +1945,6 @@ mod tests {
             ] {
                 assert!(!text.replace("A greeting", "").contains(no), "{no}: {text}");
             }
-        });
-    }
-
-    /// A started unit that somebody holds back beside one whose agent asks:
-    /// the plan's text and JSON, and `rollway show`, give the hold as a hold,
-    /// among no asks and with no command that answers it, and the question as
-    /// a question. The unit's own read names the command that lets the hold
-    /// go, and that it starts the work.
-    #[test]
-    fn a_held_unit_beside_one_that_asks() {
-        kit::run(Setup::default(), |kit| async move {
-            let mut host = support::host(&kit, "");
-            let world = World::default();
-            host.run = Box::new(world.clone());
-            let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "sweep")];
-            support::approved(&host, id(0xa1), &[], &units).await;
-            for unit in [id(0xc1), id(0xc2)] {
-                let started = json!({
-                    "unit": unit, "place": support::PLACE, "branch": "main", "at": AT, "seq": 20,
-                });
-                support::write(&host, "v1.UnitStarted", started).await;
-            }
-            let asks = json!({
-                "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
-            });
-            let held = json!({
-                "waiting_on": asks,
-                "holds": [{
-                    "on": "waiting", "by": "example/planner", "since": 1_798_321_310,
-                    "words": "Not before Monday.",
-                }],
-            });
-            world.goes("chore--tidy", &[Step::Is(held)]);
-            world.goes("chore--sweep", &[Step::Is(json!({"waiting_on": asks}))]);
-
-            let answer = plan(&mut host, false).await.unwrap();
-            let text = answer.text();
-            let hold = "held, by example/planner, since 9:41 PM UTC on 26 December, \
-                        until its question is answered";
-            let line = format!("next tidy {hold} Not before Monday.");
-            assert!(text.contains(&line), "{text}");
-            // Beside the question, that nothing runs is the one thing that waits.
-            let waits = "waits for you 2 wait on you \
-                         Nothing runs on this drive, and 2 units wait for it rollway host \
-                         An agent asks a question rollway show sweep rollway";
-            assert!(text.contains(waits), "{text}");
-            assert!(!text.contains("rollway show tidy"), "{text}");
-            let units = &answer.json["repositories"][0]["no_bolt"];
-            assert_eq!(units[0]["asks"], json!([]));
-            assert_eq!(units[0]["hold"]["change"], "held");
-            assert_eq!(units[0]["hold"]["command"], Value::Null);
-            assert_eq!(units[0]["hold"]["words"], "Not before Monday.");
-            assert_eq!(units[0]["hold"]["hold"]["by"], "example/planner");
-            assert_eq!(units[0]["hold"]["hold"]["since_at"], "2026-12-26T21:41:50Z");
-            assert_eq!(units[0]["hold"]["hold"]["before"], "Which color?");
-            assert_eq!(units[1]["asks"][0]["words"], "Which color?");
-            assert_eq!(units[1]["hold"], Value::Null);
-
-            let shown = show(&mut host, Some("tidy"), false).await.unwrap();
-            let lines = format!(
-                "next It is {hold} Not before Monday. before the hold: Which color? \
-                 let it go, which starts the work: flume retry chore--tidy --stage code"
-            );
-            let text = shown.text();
-            assert!(text.contains(&lines), "{text}");
-            assert_eq!(shown.json["unit"]["asks"], json!([]));
-            assert_eq!(shown.json["unit"]["hold"], units[0]["hold"]);
-
-            let shown = show(&mut host, Some("sweep"), false).await.unwrap();
-            let lines = "waits for you Its agent asks Which color? Answer it: flume retry";
-            assert!(shown.text().contains(lines), "{}", shown.text());
-            assert_eq!(shown.json["unit"]["hold"], Value::Null);
         });
     }
 }

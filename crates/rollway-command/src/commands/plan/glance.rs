@@ -13,23 +13,23 @@ use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
-use super::super::follow::{Change, SLOW_WORK};
+use super::super::follow::SLOW_WORK;
 use super::super::unit::word_for;
 use super::super::{PLAN, STATUS};
 use super::{left_in, line, units_of, with_no_bolt};
 use crate::new_work;
 use crate::pages;
 use crate::passed;
-use crate::sheet::{asked_of, first_two, short, start_of, title_of, with_no_empty_line};
+use crate::sheet::{asked_of, short, start_of, title_of};
 use crate::store::drive_store::{MergedBolt, MergedUnit};
 use crate::store::tables::PassedOver;
 
 /// How many columns the words of what waits take before its command.
 const LABEL: usize = 32;
 
-/// How many columns stand before the reason of a hold, which is under its
-/// unit's title.
-const REASON: usize = 4;
+/// How many columns stand before what lets a unit go on, which is under its
+/// title.
+const UNDER: usize = 4;
 
 /// What the facts are found from.
 pub(super) struct Given<'a> {
@@ -91,8 +91,6 @@ struct Line {
     state: State,
     title: String,
     note: String,
-    /// Why it is on hold, whole.
-    reason: Option<String>,
     /// What lets it go on, in words, and the command of that.
     goes_on: Option<(String, String)>,
     need: Need,
@@ -103,7 +101,7 @@ struct Line {
 enum Need {
     Person,
     Nothing,
-    /// The end of a hold, or the answer of a role.
+    /// The answer of a role.
     Another,
     Turn,
     Later,
@@ -120,7 +118,6 @@ impl Line {
             state,
             title: title.to_owned(),
             note: note.into(),
-            reason: None,
             goes_on: None,
             need,
         }
@@ -139,16 +136,6 @@ impl Line {
         Line {
             need: Need::Turn,
             ..Line::new(State::Next, title, note)
-        }
-    }
-
-    /// The line of one on hold.
-    fn held(title: &str, held: &Change) -> Line {
-        let line = held.hold.as_ref().map(|hold| hold.line());
-        Line {
-            need: Need::Another,
-            reason: held.words.clone(),
-            ..Line::new(State::Next, title, line.unwrap_or_default())
         }
     }
 
@@ -258,9 +245,7 @@ impl Given<'_> {
                 let Some(stands) = self.stands.get(&unit.id) else {
                     return Some(Line::new(State::AtWork, &title, "at work"));
                 };
-                let line = if let Some(hold) = &stands.hold {
-                    Line::held(&title, hold)
-                } else if let Some(role) = &stands.role {
+                let line = if let Some(role) = &stands.role {
                     Line::asks(&title, role)
                 } else if stands.is_sent_back && stands.is_for_a_person {
                     let words = "A merge came back".to_owned();
@@ -346,8 +331,6 @@ impl Given<'_> {
             let words = format!("Send this to main? {goal}");
             waits.yeses.push((words, self.yes(bolt, head)));
             return Some(Line::new(State::Waits, goal, "needs approval"));
-        } else if let Some(hold) = stands.and_then(|stands| stands.hold.as_ref()) {
-            Line::held(goal, hold)
         } else if of(|stands| stands.is_fix_asking) {
             let words = "An agent asks a question".to_owned();
             waits.questions.push((words, self.show(first)));
@@ -356,8 +339,6 @@ impl Given<'_> {
             let words = "An agent does not go on".to_owned();
             waits.questions.push((words, self.show(first)));
             Line::new(State::Waits, goal, state)
-        } else if let Some(hold) = stands.and_then(|stands| stands.fix_hold.as_ref()) {
-            Line::held(goal, hold)
         } else if let Some(role) = stands.and_then(|stands| {
             let own = stands.role.as_ref();
             stands.fix_role.as_ref().or(own)
@@ -590,8 +571,8 @@ impl Glance {
         !self.waits.is_empty() || repositories.any(|each| !each.lines.is_empty())
     }
 
-    /// The plan's page, for `look`, by which it finds what two lines hold.
-    pub(super) fn page(&self, look: &weir_terminal::Look) -> Page {
+    /// The plan's page.
+    pub(super) fn page(&self) -> Page {
         let mut page = self.begun();
         if !self.is_left() {
             page.blank();
@@ -618,13 +599,9 @@ impl Glance {
             page.push(repository.heading());
             for line in &repository.lines {
                 page.push(Item::new(line.state, &line.title).note(&line.note).inset(2));
-                let reason = line.reason.as_deref().unwrap_or_default();
-                let two = first_two(reason, REASON, look);
-                let reason = two.unwrap_or_else(|| with_no_empty_line(reason));
-                pages::add(&mut page, Weight::Plain, REASON, &reason);
                 if let Some((words, command)) = &line.goes_on {
                     let words = format!("{}: ", sentence(words));
-                    page.push(pages::command(&words, command).inset(REASON));
+                    page.push(pages::command(&words, command).inset(UNDER));
                 }
             }
         }

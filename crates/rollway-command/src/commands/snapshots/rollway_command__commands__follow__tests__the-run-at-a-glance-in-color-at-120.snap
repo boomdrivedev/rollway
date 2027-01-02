@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/follow.rs
 expression: run
 ---
- <bold>Rollway works on 6 units</>                                                  <dim>3 at work, 3 to come</>
+ <bold>Rollway works on 5 units</>                                                  <dim>2 at work, 3 to come</>
 
  <dim>3:52</>  <bold>List what came out today</>
        <cyan>▶</> a Claude writes, with your words
@@ -25,8 +25,3 @@ expression: run
  <dim>4:05</>  <yellow>?</> <bold>asks you: "Does the rye cool on the rack or in the tin?"</>
          <dim>answer: </><cyan>flume retry change--rye --stage apply --words "<your answer>" --repository \</>
                  <cyan>/clones/bakery</>
-
- <dim>4:06</>  <bold>Count the crates at the gate</>
-       <dim>·</> held, by example/planner, until it is started
-         The orchard gets no new crates before Monday.
-         Then it goes on.

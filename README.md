@@ -31,11 +31,11 @@ takes the first drive that one of these gives:
 |---|---|
 | `rollway ask <owner/name> <claim>...` | A member's ask for work in one repository: it launches a planning run through flume for the claims to make hold there, and waits for its proposal; `--no-wait` answers at once |
 | `rollway start <kind> <owner/name> "<words>"` | One unit of any kind that flume knows, from a person's words: their key signs it once, it starts at once, and the command follows it; `--bolt <bolt>` puts it in an open bolt |
-| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's units with no bolt, with what a unit's agent asks and the command that answers it, or who holds the unit, since when, until when and why; it says first of what waits for you where nothing runs the plan's work |
+| `rollway plan` | Each repository's line of open bolts, each with its owner, its policy, its approved head and its units, and the repository's units with no bolt, with what a unit's agent asks and the command that answers it; it says first of what waits for you where nothing runs the plan's work |
 | `rollway propose [<draft>]` | An agent's proposal, from a draft in a file or on standard input that names each bolt, unit and wait by its name. A draft for a repository whose plan needs approval joins the plan that waits, rewords or takes out units of its own there, and leaves what you changed |
 | `rollway proposals [--all]` | The proposals that need approval, or every proposal, each answered one with its answer, and each proposal's parts, each with its owner and its state |
 | `rollway show [<proposal>]` | The sheet of one proposal, by its id or a prefix of it, else of the one that waits: the question that it asks you with the points and why, the intents that the work serves, then each repository's bolts by their goals and their units by number, each with what is missing, two lines of its words, what else the proposal changes of it, its rules by name and the units that it comes after, what goes to main by itself, what agents added, changed or took out since the plan was made, with several owners each part and its answer, and last how to approve it, send it back or drop it. `--full` gives every word, those of before a change too, each claim's version and statement, the ids and names, each bolt's owner, the changes, and each answer with its key, whose signature it checks |
-| `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its agent asks, or the hold on it with the whole reason and the command that lets it go |
+| `rollway show <unit>` | What one unit of the plan is part of, the unit by its id, its name or a prefix of its id: its outcome, its claims, its bolt with its goal, the units beside it with their state, what merged before it and what waits for it, and of a started one what its agent asks |
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it; its end says what the touch of the key gives, and that Ctrl-C changes nothing. On a drive with no cloud, `rollway host` starts the work of the answer that approves the proposal at once |
 | `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what runs, and what is queued in the order in which it starts, what you approved first before the rest; then each amendment that no place took, with its answer |
 | `rollway retry <unit>`, `retry --bolt <bolt>` | Tries a unit again that came back, by a member, or by an agent with `--place`, or a bolt that came back, by a member alone; `--words` says something for the next try |
@@ -125,14 +125,14 @@ Approved, signed at 3:51 PM. 3 units start now.
 ```
 
 In a terminal, `rollway approve` then stays open as a window on the run: it
-prints the run's lines until the run ends, under each unit's title with the
-time of day, and its last line counts how many agents work, how many ask you
-and how many places are held. Ctrl-C or a closed window ends the window
-alone, and the work goes on. With `--json`, or where standard output is
-no terminal, the command returns once a run has read the approval, or after 30
-seconds, and names `rollway run --follow`, which opens a window again. Where no
-resident runs and none can start, the answer says that nothing started and gives
-`Start it: rollway host`. The approval stands, so nobody signs it again.
+prints the run's lines until the run ends, under each unit's title with the time
+of day, and its last line counts how many agents work and how many ask you.
+Ctrl-C or a closed window ends the window alone, and the work goes on. With
+`--json`, or where standard output is no terminal, the command returns once a
+run has read the approval, or after 30 seconds, and names
+`rollway run --follow`, which opens a window again. Where no resident runs and
+none can start, the answer says that nothing started and gives `Start it: rollway host`.
+The approval stands, so nobody signs it again.
 
 The run makes each new bolt's branch, by a place of the kind
 `rollway/bolt`, starts each unit once its turn comes, asks for the bolt's
@@ -150,8 +150,7 @@ bolt whose policy is `manual` waits for
 terminal, the ask and the run's lines give the command that starts each
 agent. With `--json`, `rollway run --follow` prints one object on a line for
 each change. Each object has every member, null where the change has no such
-fact. The member `hold` says who holds the work, since when and until what. A
-later version can add a member, so ignore one that you don't know.
+fact. A later version can add a member, so ignore one that you don't know.
 
 On a computer that does other work too, `--priority <number>` says how early
 flume gives the plan's places an agent, the higher number first: `rollway run`
@@ -165,10 +164,8 @@ The run belongs to the drive, and to no window. A question of one of its
 agents goes to no pane: `rollway plan` gives it, with the command that
 answers it.
 
-A place on hold waits for no answer of yours. The plan, `rollway show <unit>`
-and the run say who holds it, since when, until when and why, and give no
-command that answers it. A question that an agent asks a role reads
-`asks <role>`, and does not count among what waits for you.
+A question that an agent asks a role reads `asks <role>`, and does not count
+among what waits for you.
 
 A drive has one run at a time. A run at work takes up a later approval at once,
 as the resident tells it of each. `rollway run --follow` only watches it, and
