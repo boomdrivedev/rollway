@@ -2493,8 +2493,10 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
+    use crate::commands::support;
     use crate::drive::local;
     use crate::ledger::given::Given;
+    use crate::ledger::own::{plain, Log};
     use crate::store::open::tests::{
         accounts, attach, attach_as_written, build, folders, ROLLWAYS, UNLISTED,
     };
@@ -2504,6 +2506,7 @@ mod tests {
         SIGNATURE,
     };
     use crate::store::tables::Reason;
+    use crate::timber::script::Script;
 
     /// A drive whose store syncs has the id that its account's `host.toml`
     /// gives this computer, and one with no cloud has none.
@@ -2799,6 +2802,34 @@ mod tests {
             let (standing, passed) = store.read().await.unwrap();
             assert_eq!(standing.proposals.len(), 1, "{standing:?}");
             assert_eq!(standing.proposals[0].proposal, id(0xa1));
+            assert!(standing.proposals[0].waits());
+            assert_eq!(passed, Vec::new());
+        });
+    }
+
+    /// A yes whose notes changed after it was signed, given to the write with no
+    /// command's own check before it: the write refuses it, and the store holds the
+    /// events that it held before.
+    #[test]
+    fn a_yes_changed_after_its_signature() {
+        kit::run(Setup::default(), |kit| async move {
+            let owner = plain(1);
+            let timber = Script::default();
+            timber.ledger(Log::made(&owner).given());
+            let store = local_store(&kit).by_timber(Arc::new(timber));
+            let made = proposal(1, ROLLWAY);
+            store.write(&made).await.unwrap();
+            let host = support::host_of(store.clone(), "");
+            let mut yes = support::yes_of(&host, &id(0xa1), &owner).await;
+            yes["notes"] = json!("Changed after the signature.");
+            let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+
+            match store.write(&yes).await {
+                Err(WriteError::Failed(why)) => assert!(why.contains("is not written"), "{why}"),
+                other => panic!("the write answered {other:?}"),
+            }
+            assert_eq!(names(&kit, &local()).await, names_of(&[&made]));
+            let (standing, passed) = store.read().await.unwrap();
             assert!(standing.proposals[0].waits());
             assert_eq!(passed, Vec::new());
         });
