@@ -1,0 +1,21 @@
+---
+source: crates/rollway-command/src/commands/milestone/tests.rs
+expression: told
+---
+ This changes your milestones.
+
+ Makes sign-in-by-code, first in the order
+ A person signs in with a code
+   a-person-signs-in-with-a-code@1f0c2b3a4d5e
+     Runs on the channel stable of client, in acme/client.
+   the-api-gives-one-code-per-sign-in@77ab01c2d3e4
+     Runs on the installation production of api, in acme/api.
+   The sender's address is confirmed
+     Ends by the word of mbr-ada.
+
+ Moves codes-by-message to after sign-in-by-code
+
+ Drops titles-on-each-screen
+
+ mbr-ada signs this with the key SHA256:3q2+7w.
+ waits for you  Touch your key to sign it.

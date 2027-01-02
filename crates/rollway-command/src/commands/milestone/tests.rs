@@ -5,12 +5,15 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 
+use proptest::prelude::*;
 use rollway_rules::MilestoneState;
 use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
+use weir_terminal::Look;
 
 use super::*;
 use crate::commands::printed;
 use crate::commands::support::{self, flat, id, AT, SIGNATURE};
+use crate::ledger::given::a_key;
 use crate::sign::soft::{Made, SoftKeys};
 use crate::sign::{Key, Keys, PublicKey, SignError};
 use crate::store::DriveStore;
@@ -999,4 +1002,202 @@ fn an_agents_session_signs_nothing() {
         support::repeats_no_secret(&format!("{refused:?}"));
         assert_eq!(world.keys.told(), "");
     });
+}
+
+/// The six acts of a made-up list of changes, each with the milestone that it
+/// picks, its texts and where the milestone stands.
+type Picked = (u8, prop::sample::Index, [String; 4], bool);
+
+fn picked() -> impl Strategy<Value = Picked> {
+    let name = "[a-z]{1,9}(-[a-z0-9]{1,9}){0,5}";
+    let words = "[A-Za-z0-9',.:é]{1,20}( [A-Za-z0-9',.:é]{1,20}){0,12}";
+    let texts = [name, words, name, words].map(|form| {
+        proptest::string::string_regex(form).expect("a form of text")
+    });
+    (0..6u8, any::<prop::sample::Index>(), texts, any::<bool>())
+}
+
+/// The changes that `picked` make, each of a milestone that stands then, from one
+/// milestone, `FIRST`, whose one target is `1`.
+fn made_up(picked: &[Picked]) -> Vec<Value> {
+    // Each milestone with the ids of its targets.
+    let mut held: Vec<(String, Vec<String>)> = vec![(id(FIRST), vec![id(1)])];
+    let mut changes = Vec::new();
+    for (number, (act, at, [name, says, place, words], is_first)) in (1u32..).zip(picked) {
+        let target = format!("e{number:031x}");
+        let asks = match (act % 2, is_first) {
+            (0, _) => json!({"type": "words", "id": target, "words": words, "by": place}),
+            (_, true) => json!({
+                "type": "channel", "id": target, "claim": format!("{name}@0a1b2c3d4e5f"),
+                "repository": format!("acme/{place}"), "component": place, "channel": name,
+            }),
+            (_, false) => json!({
+                "type": "installation", "id": target, "claim": format!("{place}@0a1b2c3d4e5f"),
+                "repository": format!("{name}/api"), "component": name, "installation": place,
+            }),
+        };
+        let other = at.get(&held).0.clone();
+        let after = (!is_first).then_some(&other);
+        if *act == 0 || held.len() == 1 {
+            let made = format!("d{number:031x}");
+            let milestone =
+                json!({"milestone": made, "name": name, "says": says, "targets": [asks]});
+            changes.push(json!({"act": "make", "milestone": milestone, "after": after}));
+            held.push((made, vec![target]));
+            continue;
+        }
+        let at = at.index(held.len());
+        let milestone = held[at].0.clone();
+        changes.push(match act {
+            1 => json!({"act": "describe", "milestone": milestone, "name": name, "says": says}),
+            2 => match held[at].1.pop() {
+                Some(target) => {
+                    json!({"act": "remove-target", "milestone": milestone, "target": target})
+                }
+                None => continue,
+            },
+            3 => {
+                let before = &held[(at + 1) % held.len()].0;
+                json!({"act": "move", "milestone": milestone, "after": before})
+            }
+            4 => {
+                held.remove(at);
+                json!({"act": "drop", "milestone": milestone})
+            }
+            _ => {
+                held[at].1.push(target);
+                json!({"act": "add-target", "milestone": milestone, "target": asks})
+            }
+        });
+    }
+    changes
+}
+
+/// Each text of `value`, a part of the signed changes, but the ids of milestones
+/// and of targets and the tags of an act and a target.
+fn texts(value: &Value, into: &mut Vec<String>) {
+    match value {
+        Value::Array(items) => items.iter().for_each(|item| texts(item, into)),
+        Value::Object(members) => {
+            for (key, member) in members {
+                let is_left_out = ["id", "act", "type", "milestone", "target", "after"];
+                match member {
+                    Value::String(_) if is_left_out.contains(&key.as_str()) => {}
+                    Value::String(text) => into.push(text.clone()),
+                    member => texts(member, into),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn by_ada() -> told::By {
+    told::By {
+        member: ADA.to_owned(),
+        key: "SHA256:3q2+7w".to_owned(),
+    }
+}
+
+/// The standing whose milestones are `held`, each its number, its name and its
+/// targets.
+fn standing_of(held: &[(u8, &str, Vec<Value>)]) -> Standing {
+    let milestones = held.iter().map(|(n, name, targets)| {
+        json!({
+            "milestone": id(*n), "name": name, "says": "It stands", "targets": targets,
+            "state": "open",
+        })
+    });
+    let milestones = milestones.map(|held| serde_json::from_value(held).unwrap());
+    Standing {
+        milestones: milestones.collect(),
+        ..Standing::default()
+    }
+}
+
+proptest! {
+    /// Each text that the key signs stands to the letter in what its holder was
+    /// told, whatever changes are put before it, and so does who signs.
+    #[test]
+    fn what_is_signed_was_shown(picked in prop::collection::vec(picked(), 1..12)) {
+        let first = standing_of(&[(FIRST, "stands", vec![in_words(1, "It is kept", ADA)])]);
+        let signed = json!(made_up(&picked));
+        let changes: Vec<MilestoneChange> = serde_json::from_value(signed.clone()).unwrap();
+        let page = told::changes(&first, &changes, &by_ada());
+        let shown = flat(&page.render(&Look::plain(80)));
+        let mut wanted = Vec::new();
+        texts(&signed, &mut wanted);
+        for text in wanted {
+            prop_assert!(shown.contains(&text), "{text:?} is not in {shown}");
+        }
+        prop_assert!(shown.contains("mbr-ada signs this with the key SHA256:3q2+7w."));
+    }
+}
+
+/// The page of a file that makes a milestone, moves one and drops one, as a
+/// terminal of 80 columns shows it, with the line that asks for the touch.
+#[test]
+fn what_is_signed_as_a_page() {
+    let word = || vec![in_words(1, "It is kept", ADA)];
+    let first = standing_of(&[
+        (FIRST, "titles-on-each-screen", word()),
+        (SECOND, "codes-by-message", word()),
+    ]);
+    let targets = [
+        on_stable(2, SIGNS_IN),
+        json!({
+            "type": "installation", "id": id(3), "claim": ONE_CODE, "repository": "acme/api",
+            "component": "api", "installation": "production",
+        }),
+        in_words(4, "The sender's address is confirmed", ADA),
+    ];
+    let mut makes = made_as(THIRD, "sign-in-by-code", &targets, None);
+    makes["milestone"]["says"] = json!("A person signs in with a code");
+    let changes = json!([
+        makes,
+        {"act": "move", "milestone": id(SECOND), "after": id(THIRD)},
+        {"act": "drop", "milestone": id(FIRST)},
+    ]);
+    let changes: Vec<MilestoneChange> = serde_json::from_value(changes).unwrap();
+    let page = told::changes(&first, &changes, &by_ada());
+    let touch = signing::asks_touch(&a_key().public_key());
+    let look = Look::plain(80);
+    let told: String = [page]
+        .iter()
+        .chain(&touch)
+        .map(|page| page.render(&look))
+        .collect();
+    insta::assert_snapshot!("what-is-signed-plain-at-80", told);
+}
+
+/// The lines of the other changes: a name and a sentence, and a target added and
+/// taken off, each under the name that the milestone has by then.
+#[test]
+fn what_is_signed_of_one_milestone() {
+    let first = standing_of(&[(
+        FIRST,
+        "codes-by-message",
+        vec![in_words(1, "It is kept", ADA)],
+    )]);
+    let changes = json!([
+        {
+            "act": "describe", "milestone": id(FIRST), "name": "codes-by-mail",
+            "says": "A person gets the code by mail",
+        },
+        {"act": "remove-target", "milestone": id(FIRST), "target": id(1)},
+        {"act": "add-target", "milestone": id(FIRST), "target": on_stable(2, SIGNS_IN)},
+        {"act": "move", "milestone": id(FIRST), "after": null},
+    ]);
+    let changes: Vec<MilestoneChange> = serde_json::from_value(changes).unwrap();
+    let page = told::changes(&first, &changes, &by_ada());
+    let shown = flat(&support::plain(&[page]));
+    for says in [
+        "Names codes-by-message codes-by-mail from now on",
+        "Says of codes-by-mail from now on A person gets the code by mail",
+        "Takes off codes-by-mail It is kept Ends by the word of mbr-ada.",
+        "Adds to codes-by-mail a-person-signs-in-with-a-code@1f0c2b3a4d5e Runs on the channel stable of client, in acme/client.",
+        "Moves codes-by-mail to first in the order",
+    ] {
+        assert!(shown.contains(says), "{says}: {shown}");
+    }
 }
