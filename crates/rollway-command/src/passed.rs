@@ -31,8 +31,9 @@ pub const ON_PROPOSALS: [&str; 5] = [
 ];
 
 /// The events that are acts on the drive's milestones, each by its generated
-/// name.
-const ON_MILESTONES: [&str; 3] = [
+/// name. A test holds them to the names that the rules read as those acts
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub const ON_MILESTONES: [&str; 3] = [
     v1::MilestonesChanged::NAME,
     v1::MilestoneTargetEnded::NAME,
     v1::MilestoneReached::NAME,
@@ -420,11 +421,7 @@ mod tests {
     /// milestones`.
     #[test]
     fn an_act_on_the_milestones() {
-        for event in [
-            "v1.MilestonesChanged",
-            "v1.MilestoneTargetEnded",
-            "v1.MilestoneReached",
-        ] {
+        for event in ON_MILESTONES {
             let act = PassedOver {
                 event: event.into(),
                 ..PassedOver::default()
