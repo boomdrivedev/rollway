@@ -205,12 +205,14 @@ enum Asked {
     Ledger,
     SigningKey,
     Head(StoreHead),
+    /// The versions of a repository, for which timber has no command.
+    Versions,
 }
 
 /// Each answer of timber in `home`, of the state `state`, asked by `asks`, which
 /// a case names `by`.
 fn answers(state: State, by: &str, home: &Home, asks: &mut dyn Asks) -> Vec<Value> {
-    let asked = match state {
+    let mut asked = match state {
         State::Ledger => vec![
             ("head", "ok", Asked::Head(head(1))),
             ("head", "ok-after-the-last", Asked::Head(head(2))),
@@ -232,6 +234,10 @@ fn answers(state: State, by: &str, home: &Home, asks: &mut dyn Asks) -> Vec<Valu
             ]
         }
     };
+    if by == "socket" {
+        // No home publishes anything, so timber holds no version in any.
+        asked.push(("versions", "absent", Asked::Versions));
+    }
     let cases = asked.into_iter().map(|(name, answer, asked)| {
         let mut case = json!({"by": by, "asked": name, "answer": answer});
         let (how, printed) = asks.ask(&asked);
@@ -307,6 +313,7 @@ impl Asks for ByCommand<'_> {
             Asked::Ledger => (["ledger", "entries", "--json"], String::new()),
             Asked::SigningKey => (["keys", "signing", "--json"], String::new()),
             Asked::Head(head) => (["ledger", "head", "--json"], json!(head).to_string()),
+            Asked::Versions => panic!("no command of timber's prints a repository's versions"),
         };
         let mut command = self.0.timber(&arguments);
         command.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -354,6 +361,11 @@ impl Asks for BySocket {
             Asked::Ledger => json!({"question": "ledger"}),
             Asked::SigningKey => json!({"question": "signing_key"}),
             Asked::Head(head) => json!({"store_head": head}),
+            Asked::Versions => json!({
+                "question": "versions",
+                "drive": "local",
+                "repository": {"owner": "acme", "name": "site"},
+            }),
         };
         let stream = UnixStream::connect(&self.socket).expect("the socket");
         stream

@@ -921,13 +921,18 @@ mod tests {
                 }
                 "signing-key" => is_of_the_key(&self.answer, signing_key(timber), &name),
                 "head" => is_of_a_head(&self.answer, timber.give(&a_head()), &name),
+                "versions" => {
+                    let given = timber.versions("local", "acme/site");
+                    is_of_the_versions(&self.answer, given, &name);
+                }
                 _ => panic!("{name}"),
             }
         }
     }
 
     /// Each answer that timber's own program printed, by its command and on its
-    /// socket, is read as what it is, and none is missing.
+    /// socket, is read as what it is, and none is missing but the socket's on
+    /// versions, which a file of before that question lacks.
     #[test]
     fn each_answer_that_timber_printed() {
         let file = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/timber/answers.json");
@@ -938,6 +943,7 @@ mod tests {
         }
         for by in ["command", "socket"] {
             let cases = printed.cases.iter().filter(|case| case.by == by);
+            let cases = cases.filter(|case| case.asked != "versions");
             let mut read: Vec<_> = cases.map(|case| (&*case.asked, &*case.answer)).collect();
             read.sort_unstable();
             assert_eq!(
@@ -973,6 +979,13 @@ mod tests {
                 assert!(why.contains("timber init --key"), "{name}: {why}");
             }
             ("unreadable", Answer::Unread(why)) => is_timbers(&why, name),
+            (_, given) => panic!("{name}: {given:?}"),
+        }
+    }
+
+    fn is_of_the_versions(answer: &str, given: Answer, name: &str) {
+        match (answer, given) {
+            ("absent", Answer::Absent(why)) => is_timbers(&why, name),
             (_, given) => panic!("{name}: {given:?}"),
         }
     }
