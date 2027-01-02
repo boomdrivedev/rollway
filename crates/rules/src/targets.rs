@@ -176,7 +176,10 @@ impl Standing {
             return Step::is(TargetState::NoWork, Why::NoWork { other_versions });
         }
         let has_landed = |unit: &&&Unit| self.plan.has_landed(unit);
-        let (landed, of) = (work.units.iter().filter(has_landed).count(), work.units.len());
+        let (landed, of) = (
+            work.units.iter().filter(has_landed).count(),
+            work.units.len(),
+        );
         if landed < of {
             return Step::is(TargetState::Left, Why::Landed { landed, of });
         }

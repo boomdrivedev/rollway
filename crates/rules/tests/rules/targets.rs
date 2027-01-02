@@ -98,13 +98,7 @@ fn is(state: TargetState, why: Why<'_>) -> Step<'_> {
 
 /// A row: what it holds, the standing, what Boom gives, what the caller found
 /// of the place, and what is next for a target of [`SAYS`].
-type Row = (
-    &'static str,
-    Standing,
-    Stands,
-    Option<Runs>,
-    Step<'static>,
-);
+type Row = (&'static str, Standing, Stands, Option<Runs>, Step<'static>);
 
 /// Each rule from the third on, and what a unit, a proposal and a reason do to
 /// a target of a claim.
@@ -112,8 +106,7 @@ type Row = (
 fn a_target_of_a_claim_is_in_the_state_of_the_first_rule_that_fits() {
     let merged = || unit(1, SAYS, "merged");
     let in_bolt = || with(unit(2, SAYS, "merged"), json!({"bolt": id(BOLT)}));
-    let elsewhere =
-        |claim: &str| with(unit(3, claim, "merged"), json!({"repository": THERE}));
+    let elsewhere = |claim: &str| with(unit(3, claim, "merged"), json!({"repository": THERE}));
     let plan = |units: &[Value]| standing(units, "open", &[]);
     let proposed = |claim: &str| proposal("waiting", &[adds(9, claim)], &[]);
     let no_work = || reason(THERE, SAYS, "It has no page.");

@@ -32,7 +32,8 @@ pub async fn status(host: &mut Host) -> Outcome {
         let read = (reading.standing()?, reading.runs()?, landed);
         Ok((read, not_yet))
     });
-    let ((standing, runs, (merged, landed, times)), not_yet) = read.await.map_err(Refused::Words)?;
+    let ((standing, runs, (merged, landed, times)), not_yet) =
+        read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);

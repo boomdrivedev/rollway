@@ -6,11 +6,10 @@ use serde_json::{json, Value};
 use weir_resident::kit::{self, Answer as Gives, Kit, Scripted, Setup};
 
 use super::*;
-use crate::commands::support::{
-    self, id, kind, logged, made_bolt, no_bolt, tagged, AT, CLAIM, OTHER, PLACE, ROLLWAY,
-    SIGNATURE,
-};
 use crate::commands::status::status;
+use crate::commands::support::{
+    self, id, kind, logged, made_bolt, no_bolt, tagged, AT, CLAIM, OTHER, PLACE, ROLLWAY, SIGNATURE,
+};
 use crate::commands::{printed, Answer};
 use crate::drive::local;
 use crate::timber::script::Script;
@@ -434,7 +433,9 @@ fn work_on_another_version() {
         let why = "1 unit is for another version of it";
         assert_eq!(target(&listed, 0, 0), is("no-work", why));
         assert_eq!(target(&listed, 0, 1), is("no-work", "No unit names it"));
-        assert!(listed.text().contains(&format!("On rollway/stable. {why}.")));
+        assert!(listed
+            .text()
+            .contains(&format!("On rollway/stable. {why}.")));
         world.asked_for_nothing();
     });
 }
@@ -894,12 +895,7 @@ fn at_place(claim: &str, place: &str) -> Target {
 }
 
 /// A milestone with what is known of each of its targets.
-fn made(
-    name: &str,
-    says: &str,
-    state: MilestoneState,
-    targets: &[Target],
-) -> Milestone {
+fn made(name: &str, says: &str, state: MilestoneState, targets: &[Target]) -> Milestone {
     Milestone {
         milestone: id(FIRST),
         name: name.to_owned(),
@@ -1031,7 +1027,8 @@ fn the_version_at_a_place() {
         *value.pointer_mut(pointer).unwrap() = to;
         value
     };
-    let refused = json!({"error": {"kind": "unreachable", "message": "the registry gave no answer"}});
+    let refused =
+        json!({"error": {"kind": "unreachable", "message": "the registry gave no answer"}});
     let none = "timber on this computer knows of no version there";
     let no_tag = "timber on this computer gives no tag of 0.3.0";
     let silent = "timber on this computer does not say which version is there";
@@ -1179,9 +1176,7 @@ fn status_gives_the_next_of_two_open_milestones() {
         world.reach(FIRST, AT).await;
         world.end(SECOND, 1).await;
         world.has_landed().await;
-        world
-            .plans(0xa2, &[work(0xc2, ROLLWAY, OTHER_CLAIM)])
-            .await;
+        world.plans(0xa2, &[work(0xc2, ROLLWAY, OTHER_CLAIM)]).await;
         let answer = status(&mut world.host).await.unwrap();
         let text = answer.text();
         let line = "milestone the-plan-is-kept: 2 of 3 targets left, 1 of them not known";

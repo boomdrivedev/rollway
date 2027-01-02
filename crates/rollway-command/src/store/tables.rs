@@ -1741,13 +1741,21 @@ pub fn milestone_times<E: Display>(
 ) -> Result<MilestoneTimes, String> {
     let mut times = MilestoneTimes::default();
     let table = "milestones";
-    for row in read(&query, table, "SELECT milestone, reached_at FROM milestones")? {
+    for row in read(
+        &query,
+        table,
+        "SELECT milestone, reached_at FROM milestones",
+    )? {
         if let Some(at) = optional_of(table, &row, "reached_at")? {
             times.reached.insert(text_of(table, &row, "milestone")?, at);
         }
     }
     let table = "milestone_ends";
-    for row in read(&query, table, "SELECT milestone, target, at FROM milestone_ends")? {
+    for row in read(
+        &query,
+        table,
+        "SELECT milestone, target, at FROM milestone_ends",
+    )? {
         let of = (
             text_of(table, &row, "milestone")?,
             text_of(table, &row, "target")?,
