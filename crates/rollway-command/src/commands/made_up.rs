@@ -1,11 +1,11 @@
 //! The one made-up plan that the tests of the sheet and of the run share, of
 //! repositories that exist nowhere: a proposal of six units in two
-//! repositories, on a plan that holds an open bolt, and the run of the six
-//! units that the plan then has left.
+//! repositories, on a plan that holds an open bolt, and the run of the five
+//! units that its bolts then have left.
 
 use serde_json::{json, Value};
 
-use super::follow::{Change, GivenOf, Hold, Tally, What};
+use super::follow::{Change, GivenOf, Tally, What};
 use super::record::{Again, Asks, Shown, Works};
 use super::support::{self, id};
 use super::Host;
@@ -128,17 +128,17 @@ pub(super) async fn proposed(host: &Host) {
     support::write(host, "v1.ProposalMade", made).await;
 }
 
-/// How much the run of the plan's six units works on as it opens.
+/// How much the run of the bolts' five units works on as it opens.
 pub(super) const WORKS: Works = Works {
-    at_work: 3,
+    at_work: 2,
     to_come: 3,
 };
 
 /// The record `change` of the unit `name`, titled `title`, at the time `at` of
 /// one day.
-fn record(repository: &str, (name, title): (&str, &str), at: &str, change: Change) -> Change {
+fn record((name, title): (&str, &str), at: &str, change: Change) -> Change {
     Change {
-        repository: repository.to_owned(),
+        repository: BAKERY.to_owned(),
         unit: name.to_owned(),
         shown: Shown {
             title: title.to_owned(),
@@ -151,13 +151,11 @@ fn record(repository: &str, (name, title): (&str, &str), at: &str, change: Chang
 
 /// The records of the run, in their order: an agent's commit and its end, a
 /// submission with a check that failed for no reason that sluice gives and one
-/// that could not run, the second try and its landing, tasks, a question, and
-/// a unit on hold.
+/// that could not run, the second try and its landing, tasks, and a question.
 pub(super) fn run() -> Vec<Change> {
     let of = |change| Change::of("", "", change);
     let list = ("window-list", "List what came out today");
     let rye = ("rye", "Bake the rye at ten");
-    let crates = ("count-crates", "Count the crates at the gate");
     let window = "bolt/a-shop-window";
     let at = |stage: &str, change| Change {
         stage: Some(stage.into()),
@@ -183,7 +181,7 @@ pub(super) fn run() -> Vec<Change> {
         failed("check-static", None),
         failed("check-openspec", Some("could not run, no host took it")),
     ];
-    let bakery = vec![
+    let records = vec![
         (list, "15:52:18", from(window)),
         (
             list,
@@ -281,26 +279,8 @@ pub(super) fn run() -> Vec<Change> {
             },
         ),
     ];
-    let reason = "The orchard gets no new crates before Monday.\nThen it goes on.";
-    let orchard = vec![
-        (crates, "16:06:02", from("main")),
-        (
-            crates,
-            "16:06:09",
-            Change {
-                stage: Some("code".into()),
-                hold: Some(Hold {
-                    by: Some("example/planner".into()),
-                    until: "it is started".into(),
-                    ..Hold::default()
-                }),
-                ..of(What::Held).with_words(reason)
-            },
-        ),
-    ];
-    let of = |repository: &'static str| {
-        move |(unit, at, change): ((&str, &str), &str, Change)| record(repository, unit, at, change)
-    };
-    let bakery = bakery.into_iter().map(of(BAKERY));
-    bakery.chain(orchard.into_iter().map(of(ORCHARD))).collect()
+    let records = records.into_iter();
+    records
+        .map(|(unit, at, change)| record(unit, at, change))
+        .collect()
 }

@@ -7,7 +7,6 @@ use weir_resident::kit::{self, Kit, Setup};
 use super::*;
 use crate::commands::follow::world::{Step, World};
 use crate::commands::follow::{Change, What};
-use crate::commands::plain_look;
 use crate::commands::plan::plan;
 use crate::commands::run::tests::{bolt, unit};
 use crate::commands::support::{self, flat, id, plain, tagged, AT, CLAIM, PLACE, ROLLWAY};
@@ -613,23 +612,19 @@ fn a_plan_with_nothing_left() {
             is(UnitState::Dropped, unit(2, Some(1), "second", &[])),
         ]
     };
-    let page = Made::of(vec![closed], units()).glance().page(&plain_look());
+    let page = Made::of(vec![closed], units()).glance().page();
     assert_eq!(
         flat(&plain(&[page])),
         "Your plan 1 done Nothing is left to do. rollway 1 done \
          The done ones: rollway plan --done"
     );
-    let page = Made::of(vec![bolt(1, "the-bolt")], units())
-        .glance()
-        .page(&plain_look());
+    let page = Made::of(vec![bolt(1, "the-bolt")], units()).glance().page();
     assert_eq!(
         flat(&plain(&[page])),
         "Your plan 1 done rollway 1 done next The goal of the-bolt goes to main next \
          The done ones: rollway plan --done"
     );
-    let page = Made::of(Vec::new(), Vec::new())
-        .glance()
-        .page(&plain_look());
+    let page = Made::of(Vec::new(), Vec::new()).glance().page();
     assert_eq!(flat(&plain(&[page])), "Your plan Nothing is left to do.");
 }
 
@@ -835,9 +830,9 @@ fn the_plan_at_a_glance() {
     let glance = made_up().glance();
     let look = |width: usize| {
         let look = Look::plain(width);
-        glance.page(&look).render(&look)
+        glance.page().render(&look)
     };
-    let color = |width: usize| tagged(&[glance.page(&Look::color(width))], width);
+    let color = |width: usize| tagged(&[glance.page()], width);
     insta::assert_snapshot!("the-plan-in-color-at-80", color(80));
     insta::assert_snapshot!("the-plan-in-color-at-120", color(120));
     insta::assert_snapshot!("the-plan-plain-at-80", look(80));
@@ -851,7 +846,7 @@ fn the_plan_names_no_id_and_no_stage() {
     let mut made = made_up();
     made.over[0].event = "v1.BoltPolicySet".into();
     let glance = made.glance();
-    for page in [glance.page(&plain_look()), glance.done_page()] {
+    for page in [glance.page(), glance.done_page()] {
         let text = plain(&[page]);
         for no in [
             "00000000", HEAD, "v1.", "@", CLAIM, PLACE, "piece", "example/",
@@ -899,39 +894,6 @@ fn asking(words: &str, role: Option<&str>) -> Value {
         }],
         "waiting_on": {"act": "retry", "stage": "code", "why": "answer", "words": words},
     })
-}
-
-/// A unit that a role holds back beside one whose agent asks the person: one
-/// question waits for them, and not two. The hold gives who put it and two lines of its
-/// reason, and asks nothing.
-#[test]
-fn one_on_hold_beside_one_that_asks() {
-    kit::run(Setup::default(), |kit| async move {
-        let reason = "The oven is cold.\n\nThe baker lights it.\nThe rye goes in then.";
-        let held = json!({
-            "current": "code",
-            "stages": [{"name": "code", "state": "waiting", "starts": 0}],
-            "holds": [{
-                "on": "stage", "stage": "code", "by": "example/planner", "since": 1_798_321_310,
-                "words": reason,
-            }],
-            "waiting_on": {"act": "retry", "stage": "code", "why": "on_hold", "words": "on hold"},
-        });
-        let answer = of_two(&kit, held, asking("Which color?", None)).await;
-        let text = answer.text();
-        assert!(text.contains(SECOND_ASKS), "{text}");
-        let line =
-            "next first held, by example/planner, since 9:41 PM UTC on 26 December, until it is started \
-                    The oven is cold. The baker lights it...";
-        assert!(text.contains(line), "{text}");
-        assert!(!text.contains("The rye goes in then."), "{text}");
-        let units = &answer.json["repositories"][0]["no_bolt"];
-        assert_eq!(units[0]["asks"], json!([]));
-        assert_eq!(units[0]["hold"]["change"], "held");
-        assert_eq!(units[0]["hold"]["hold"]["by"], "example/planner");
-        assert_eq!(units[1]["hold"], Value::Null);
-        assert_eq!(units[1]["asks"][0]["words"], "Which color?");
-    });
 }
 
 /// An agent that asks a role beside one that names nobody: one question waits
