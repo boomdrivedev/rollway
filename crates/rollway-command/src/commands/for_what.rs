@@ -1,7 +1,9 @@
 //! What work waits for, in words, as each command that shows the plan says it
 //! (each-wait-names-whom-or-what-it-waits-on).
 
+use rollway_rules::act::WorkType;
 use rollway_rules::long_waits::{For, InLine, MadeBy, Named, Since, Waits, WaitsOn};
+use rollway_rules::records::branch;
 
 use super::idle::when;
 use super::Now;
@@ -111,15 +113,32 @@ pub(super) fn for_what(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String)
     }
 }
 
-/// `for` and what stands on `on`, as [`for_what`] gives it, with the command that answers
-/// it where it waits for the person.
-pub(super) fn with_command(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String) -> String {
-    let what = for_what(on, now, named);
+/// The name of other work that work waits for: of a bolt its branch.
+pub(super) fn by_name(named: &Named) -> String {
+    match named.work {
+        WorkType::Unit => named.name.clone(),
+        WorkType::Bolt => branch(&named.name),
+    }
+}
+
+/// `for` and what stands on `on`, each work by its name, with the command that answers it
+/// where it waits for the person.
+pub(super) fn with_command(on: &WaitsOn, now: Now) -> String {
+    let what = for_what(on, now, &by_name);
     match on {
         WaitsOn::Person {
             command: Some(command),
             ..
         } => format!("for {what}: {command}"),
         _ => format!("for {what}"),
+    }
+}
+
+/// Since when `wait` is, where that is known, and for what, as [`with_command`] gives it.
+pub(super) fn waits_for(wait: &Waits, now: Now) -> String {
+    let what = with_command(&wait.on, now);
+    match since(&wait.since, now) {
+        Some(since) => format!("{since}, {what}"),
+        None => what,
     }
 }

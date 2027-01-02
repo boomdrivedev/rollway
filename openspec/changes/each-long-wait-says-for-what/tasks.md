@@ -48,7 +48,7 @@ These hold for each task:
 
 ## 7. rollway show
 
-- [ ] 7.1 In `unit.rs`, take the unit's wait and that of each started unit beside it from the gathering. None that waits or is not known has the mark of work or reads `at work`, the unit that is shown says what it waits for and since when, also under ten minutes, and the JSON gives `wait` and `not_known`. After the first line with no answer, Flume is asked for no other unit. Tests: a unit shown beside one that waits for a seat; the one that waits for the seat, shown itself; a slow Flume. Done when `sluice exec main -- moon run command:test-files -- commands::unit::` and `sluice exec main -- moon run command:test-files -- commands::show::` pass.
+- [x] 7.1 In `unit.rs`, take the unit's wait and that of each started unit beside it from the gathering. None that waits or is not known has the mark of work or reads `at work`, the unit that is shown says what it waits for and since when, also under ten minutes, and the JSON gives `wait` and `not_known`. After the first line with no answer, Flume is asked for no other unit. Tests: a unit shown beside one that waits for a seat; the one that waits for the seat, shown itself; a slow Flume. Done when `sluice exec main -- moon run command:test-files -- commands::unit::` and `sluice exec main -- moon run command:test-files -- commands::show::` pass.
 
 ## 8. What a reader is told
 

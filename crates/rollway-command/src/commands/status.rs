@@ -9,8 +9,7 @@
 //! and of a bolt's, and flume says where a started unit and a bolt's merge stand, on a
 //! drive with no cloud ([`super::standing_now`]). Before all of it stands that the drive is joining a cloud, where it is.
 
-use rollway_rules::act::WorkType;
-use rollway_rules::long_waits::{For, Named, Waits, WaitsOn};
+use rollway_rules::long_waits::{For, WaitsOn};
 use rollway_rules::records::branch;
 use rollway_rules::{Bolt, Plan, UnitState};
 use serde_json::{json, Value};
@@ -18,7 +17,7 @@ use serde_json::{json, Value};
 use super::amendments::{self, Judged};
 use super::bolts::Bolts;
 use super::follow::What;
-use super::for_what::{since, with_command};
+use super::for_what::{waits_for, with_command};
 use super::idle::Idle;
 use super::plan::glance::NOT_KNOWN;
 use super::plan::{name_in, new_work_json, waits_words};
@@ -35,23 +34,6 @@ use crate::sheet;
 fn line(word: &str, name: &str, words: &str) -> String {
     let line = format!("{word:<9} {name}  {words}");
     line.trim_end().to_owned()
-}
-
-/// The name of other work that work waits for, as the lines give it.
-fn named(named: &Named) -> String {
-    match named.work {
-        WorkType::Unit => named.name.clone(),
-        WorkType::Bolt => branch(&named.name),
-    }
-}
-
-/// Since when `wait` is, and for what, with the command that answers it.
-fn waits_for(wait: &Waits, clock: Now) -> String {
-    let what = with_command(&wait.on, clock, &named);
-    match since(&wait.since, clock) {
-        Some(since) => format!("{since}, {what}"),
-        None => what,
-    }
 }
 
 /// The line of each unit and each bolt of `plan` that has waited for over ten minutes, the
@@ -89,7 +71,7 @@ fn stands(now: &StandingNow, id: &str, clock: Now) -> Option<(&'static str, Stri
     if let Some(wait) = now.waits.get(id) {
         let known = now.stands.get(id).and_then(|stands| stands.known.as_ref());
         let known = known.map(|known| format!("{known}, "));
-        let what = with_command(&wait.on, clock, &named);
+        let what = with_command(&wait.on, clock);
         return Some(("waits", format!("{}{what}", known.unwrap_or_default())));
     }
     let why = now.not_known(id)?;
