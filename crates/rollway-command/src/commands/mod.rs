@@ -50,6 +50,7 @@ mod known;
 mod lands;
 #[cfg(test)]
 mod made_up;
+mod only;
 mod places;
 pub mod plan;
 mod planned;
@@ -1264,10 +1265,8 @@ mod tests {
             ] {
                 let named = named.map(|drive| DriveId::new(drive).unwrap());
                 host.store = host.store.clone().naming(named);
-                let approve = answer::Answering::Approve;
-                let approved = answer::answer(&mut host, approve, None, None, None, None, false)
-                    .await
-                    .map(|_| ());
+                let approve = answer::ToAnswer::of(answer::Answering::Approve, None);
+                let approved = answer::answer(&mut host, &approve).await.map(|_| ());
                 let shown = show::show(&mut host, None, false).await.map(|_| ());
                 for outcome in [approved, shown] {
                     match outcome {

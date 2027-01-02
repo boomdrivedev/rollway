@@ -124,7 +124,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Scripted, Setup};
 
     use super::*;
-    use crate::commands::answer::{answer, Answering};
+    use crate::commands::answer::{answer, Answering, ToAnswer};
     use crate::commands::propose::propose;
     use crate::commands::support::{
         self, flat, id, made_bolt, no_bolt, plain, tagged, unit, AT, OTHER, PLACE, ROLLWAY,
@@ -1022,12 +1022,11 @@ mod tests {
             .await;
             answer(
                 &mut host,
-                Answering::Approve,
-                Some(&made),
-                None,
-                Some("Yes."),
-                Some(&path),
-                false,
+                &ToAnswer {
+                    proposal: Some(&made),
+                    notes: Some("Yes."),
+                    ..ToAnswer::of(Answering::Approve, Some(&path))
+                },
             )
             .await
             .unwrap();
@@ -1316,12 +1315,10 @@ mod tests {
 
             let refused = answer(
                 &mut host,
-                Answering::Drop,
-                Some(&second),
-                None,
-                None,
-                None,
-                false,
+                &ToAnswer {
+                    proposal: Some(&second),
+                    ..ToAnswer::of(Answering::Drop, None)
+                },
             )
             .await
             .unwrap_err();
@@ -1764,7 +1761,7 @@ mod tests {
 
             let key = with_a_key(&kit, &mut host);
             let yes = Answering::Approve;
-            answer(&mut host, yes, None, None, None, Some(&key), false)
+            answer(&mut host, &ToAnswer::of(yes, Some(&key)))
                 .await
                 .unwrap();
             let sheet = show(&mut host, Some(&made), false).await.unwrap();
@@ -1863,7 +1860,7 @@ mod tests {
 
             let key = with_a_key(&kit, &mut host);
             let yes = Answering::Approve;
-            answer(&mut host, yes, None, None, None, Some(&key), false)
+            answer(&mut host, &ToAnswer::of(yes, Some(&key)))
                 .await
                 .unwrap();
             let (standing, _) = host.store.read().await.unwrap();

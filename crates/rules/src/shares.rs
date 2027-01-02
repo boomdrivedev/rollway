@@ -354,6 +354,45 @@ pub struct WaitingBolt {
     pub owners: Vec<BoltOwner>,
 }
 
+/// Why a name gives no waiting bolt that a yes can name.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotNamed<'a> {
+    /// No bolt of the proposal has it.
+    Unknown,
+    /// The bolt that has it is work already.
+    IsWork(&'a WorkBolt),
+    /// Bolts of several repositories have it.
+    Several(Vec<&'a WaitingBolt>),
+    /// The bolt that has it only loses units, and a yes to the whole takes it.
+    OnlyWhole(&'a WaitingBolt),
+}
+
+impl WaitingBolts {
+    /// The bolt that waits and that a yes can name, by `name`, its name as the proposal
+    /// leaves it, also after its repository as `<owner>/<name>:<bolt>`.
+    pub fn named(&self, name: &str) -> Result<&WaitingBolt, NotNamed<'_>> {
+        let has = |bolt: &str, repository: &str| {
+            bolt == name
+                || name
+                    .strip_prefix(repository)
+                    .and_then(|rest| rest.strip_prefix(':'))
+                    == Some(bolt)
+        };
+        let waiting = self.bolts.iter();
+        let waiting = waiting.filter(|bolt| has(&bolt.name, &bolt.repository));
+        match waiting.collect::<Vec<&WaitingBolt>>()[..] {
+            [one] if one.takes_only() => Ok(one),
+            [one] => Err(NotNamed::OnlyWhole(one)),
+            [] => {
+                let mut work = self.work.iter();
+                let work = work.find(|bolt| has(&bolt.name, &bolt.repository));
+                Err(work.map_or(NotNamed::Unknown, NotNamed::IsWork))
+            }
+            ref several => Err(NotNamed::Several(several.to_vec())),
+        }
+    }
+}
+
 impl WaitingBolt {
     /// Whether a yes can name it.
     pub fn takes_only(&self) -> bool {

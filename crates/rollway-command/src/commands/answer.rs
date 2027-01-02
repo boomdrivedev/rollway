@@ -20,6 +20,10 @@
 //! names the proposal and the part by the hashes that the member read, so an
 //! answer to a proposal that changed since is refused, and says so.
 //!
+//! With `--only` an approval is for some bolts alone, each by its name
+//! ([`super::only`]). Bolts of several parts take one signature for each part: all are
+//! judged before the first, and written in one write after the last, or none is.
+//!
 //! An approval names, before the key signs, each unit of an earlier plan
 //! that starts with it ([`super::starts`]), and says after it when it was
 //! signed and how many units start now. Where
@@ -30,22 +34,26 @@
 //! the answer gives the command that gives the place up, as `rollway drop
 //! --bolt` does ([`bolts::gives_up`]).
 
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit, Read};
 use rollway_rules::records::Places;
-use rollway_rules::signed::{made, part_hash, proposal_hash};
+use rollway_rules::signed::{act_hash, made, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, Bolt, BoltState, PartState, Proposal, ProposalPart, ProposalState, Standing,
+    judge, turns, Act, Bolt, BoltState, How, PartState, Proposal, ProposalPart, ProposalState,
+    Standing, WaitingBolt, WaitingBolts,
 };
-use serde_json::json;
-use weir_terminal::{Page, Weight, Words};
+use serde_json::{json, Value};
+use weir_terminal::{Item, Page, State, Weight, Words};
 
 use super::amendments;
 use super::bolts;
 use super::idle::Idle;
 use super::lands;
+use super::only::{self, OnlyOf};
 use super::planned;
 use super::proposals::own;
 use super::signing;
@@ -60,7 +68,7 @@ use crate::flume;
 use crate::ledger::Told;
 use crate::pages;
 use crate::sheet::{self, Look, Statements};
-use crate::sign::{self, Signer};
+use crate::sign::{self, PublicKey, Signer};
 use crate::store::drive_store::{Head, Reached, Runs};
 
 /// A member's answer, as its command names it.
@@ -109,7 +117,7 @@ pub(crate) fn part_words(owner: Option<&str>) -> String {
 }
 
 /// `items` in words, joined by commas and a last `and`.
-fn listed(items: &[String]) -> String {
+pub(super) fn listed(items: &[String]) -> String {
     match items {
         [] => "none".to_owned(),
         [one] => one.clone(),
@@ -231,7 +239,9 @@ fn dropped<'a>(before: &'a Standing, after: &Standing) -> Vec<&'a Bolt> {
 /// A member's answer to one part of a proposal, which the rules take on the
 /// standing that it was read from, and that no key has signed yet.
 pub(super) struct Judged<'a> {
-    standing: &'a Standing,
+    /// The standing that it is judged on, which an answer before it in the same write
+    /// left where it is not the first.
+    standing: Cow<'a, Standing>,
     answering: Answering,
     proposal: &'a str,
     owner: Option<String>,
@@ -252,21 +262,59 @@ impl<'a> Judged<'a> {
         proposal: &'a str,
         owner: Option<String>,
     ) -> Result<Judged<'a>, Refused> {
+        Judged::on(Cow::Borrowed(standing), answering, proposal, owner, None)
+    }
+
+    /// The yes for the bolts of `only` of the proposal `proposal`, on `standing`.
+    fn only(standing: &'a Standing, proposal: &'a str, only: &OnlyOf) -> Result<Self, Refused> {
+        let (standing, owner) = (Cow::Borrowed(standing), only.owner.clone());
+        Judged::on(
+            standing,
+            Answering::Approve,
+            proposal,
+            owner,
+            Some(&only.units),
+        )
+    }
+
+    /// The yes for the bolts of `only` that comes after this one in one write.
+    fn then(&self, only: &OnlyOf) -> Result<Self, Refused> {
+        let (standing, owner) = (Cow::Owned(self.after.clone()), only.owner.clone());
+        Judged::on(
+            standing,
+            Answering::Approve,
+            self.proposal,
+            owner,
+            Some(&only.units),
+        )
+    }
+
+    /// The answer on `standing`, a yes for the units `only` alone where they are given.
+    fn on(
+        standing: Cow<'a, Standing>,
+        answering: Answering,
+        proposal: &'a str,
+        owner: Option<String>,
+        only: Option<&BTreeSet<String>>,
+    ) -> Result<Judged<'a>, Refused> {
         let changes = standing.proposal(proposal);
         let changes = changes.map(Proposal::last_change).unwrap_or_default();
-        let units = match answering {
+        let mut units = match answering {
             Answering::Approve => standing
                 .part_yes_units(proposal, owner.as_deref(), changes)
                 .unwrap_or_default(),
             Answering::SendBack | Answering::Drop => Vec::new(),
         };
-        let part = part_hash(standing, proposal, owner.as_deref());
+        if let Some(only) = only {
+            units.retain(|unit| only.contains(&unit.unit));
+        }
+        let part = part_hash(&standing, proposal, owner.as_deref());
         // The rules judge it here on the standing that it reads, which is the
         // newest, and refuse a proposal or a part that is not made before
         // they read its hash.
         let act = Act::AnswerPart(AnswerPart {
             proposal: proposal.to_owned(),
-            proposal_hash: proposal_hash(standing, proposal).unwrap_or_default(),
+            proposal_hash: proposal_hash(&standing, proposal).unwrap_or_default(),
             part_hash: part.unwrap_or_default(),
             owner: owner.clone(),
             answer: answering.given(),
@@ -274,7 +322,7 @@ impl<'a> Judged<'a> {
             units: units.clone(),
             read_up_to: Read { number: u64::MAX },
         });
-        let mut after = standing.clone();
+        let mut after = standing.as_ref().clone();
         judge(&mut after, &act)?;
         Ok(Judged {
             standing,
@@ -287,20 +335,17 @@ impl<'a> Judged<'a> {
         })
     }
 
-    /// The answer's `v1.ProposalPartAnswered` with the notes `notes`, at
-    /// `at`, signed by `signer` as [`signing::signed`] says, for one write
-    /// with the events `before` at `head`: it tells the key's holder what
-    /// `told` holds.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn signed(
+    /// The arguments of the answer's `v1.ProposalPartAnswered` with the notes `notes`, at
+    /// `at`, which the holder of `key` is yet to sign at `head` after the events `before`
+    /// of the same write. An act of the same signer among those is the last one that it
+    /// names.
+    fn args(
         &self,
-        host: &Host,
         head: &Head,
         before: &[Event],
-        signer: &dyn Signer,
+        key: &PublicKey,
         (notes, at): (&str, &str),
-        told: &[Page],
-    ) -> Result<Event, Refused> {
+    ) -> Result<Value, Refused> {
         let own = json!({
             "proposal": self.proposal,
             "owner": self.owner,
@@ -310,29 +355,208 @@ impl<'a> Judged<'a> {
             "notes": notes,
             "at": at,
         });
-        let maker = head.acts.maker(Some(signer.public_key()));
-        let args =
-            made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
+        let mut maker = head.acts.maker(Some(key));
+        let signed = before.iter().map(Event::args);
+        let signed = signed.filter(|args| args["signature"].is_string());
+        if let Some(last) = signed.last() {
+            maker.signers_last_act = Some(act_hash(&last));
+        }
+        made(&self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)
+    }
+
+    /// The answer, signed by `signer` as [`signing::signed`] says, for one write
+    /// with the events `before` at `head`: it tells the key's holder what
+    /// `told` holds.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn signed(
+        &self,
+        host: &Host,
+        head: &Head,
+        before: &[Event],
+        signer: &dyn Signer,
+        given: (&str, &str),
+        told: &[Page],
+    ) -> Result<Event, Refused> {
+        let args = self.args(head, before, signer.public_key(), given)?;
         let event = (v1::ProposalPartAnswered::NAME, args);
-        signing::signed(host, signer, head, before, event, told, "the answer")
+        signing::signed(host, signer, head, before, event, told, ACT)
     }
 }
 
-/// Answers the part that `part` names of the proposal that `given` names,
-/// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
+/// What a refusal calls the answer.
+const ACT: &str = "the answer";
+
+/// That the store would take each of `judged` in one write at `head`, before `key` is
+/// asked for the first signature.
+fn all_taken(
+    head: &Head,
+    judged: &[Judged<'_>],
+    key: &PublicKey,
+    given: (&str, &str),
+) -> Result<(), Refused> {
+    let mut events: Vec<Event> = Vec::new();
+    for one in judged {
+        let args = one.args(head, &events, key, given)?;
+        events.push(signing::unsigned(
+            v1::ProposalPartAnswered::NAME,
+            args,
+            ACT,
+        )?);
+    }
+    Ok(head.takes(&events, key)?)
+}
+
+/// What a member asks of an answer.
+#[derive(Clone, Copy, Debug)]
+pub struct ToAnswer<'a> {
+    pub answering: Answering,
+    /// The proposal, or none for the one that waits.
+    pub proposal: Option<&'a str>,
+    /// The owner of the part, or none for the one part.
+    pub part: Option<&'a str>,
+    /// The bolts that an approval is for, by their names, or none for the whole part.
+    pub only: &'a [String],
+    pub notes: Option<&'a str>,
+    /// The key, or none for the one that timber names.
+    pub key: Option<&'a Path>,
+    /// Whether the sheet before the signature has every word.
+    pub full: bool,
+}
+
+impl<'a> ToAnswer<'a> {
+    /// The answer `answering` to the one part of the proposal that waits, with no notes,
+    /// signed by the key `key`, else by the one that timber names.
+    pub fn of(answering: Answering, key: Option<&'a Path>) -> ToAnswer<'a> {
+        ToAnswer {
+            answering,
+            proposal: None,
+            part: None,
+            only: &[],
+            notes: None,
+            key,
+            full: false,
+        }
+    }
+}
+
+/// What an answer did to its proposal's bolts.
+struct Done<'a> {
+    /// Whether it made work of any unit.
+    makes_work: bool,
+    /// The bolts that are work with it.
+    work: Vec<&'a WaitingBolt>,
+    /// The bolts that the yes is for and that wait still.
+    not_yet: Vec<&'a WaitingBolt>,
+    /// What waits after it.
+    waits: &'a WaitingBolts,
+    /// Whether it left some of the proposal for another answer, or an answer before it
+    /// did, so that its words name the bolts.
+    is_in_part: bool,
+}
+
+impl<'a> Done<'a> {
+    /// What the answers `judged` of the proposal `id` did, which leave `after` of
+    /// `standing`, of which `before` waited and `waits` waits still.
+    fn of(
+        (standing, before): (&Standing, &'a WaitingBolts),
+        (after, waits): (&Standing, &'a WaitingBolts),
+        id: &str,
+        judged: &[Judged<'_>],
+    ) -> Done<'a> {
+        let settled = |standing: &Standing| {
+            let proposal = standing.proposal(id);
+            proposal.map_or(0, |proposal| proposal.settled.len())
+        };
+        let had = settled(standing);
+        let proposal = after.proposal(id);
+        let new = proposal.map_or(&[][..], |proposal| &proposal.settled[had..]);
+        let new = || new.iter().filter(|settled| settled.how == How::Work);
+        let is_work = |bolt: &&WaitingBolt| {
+            let mut bolts = new().flat_map(|settled| &settled.bolts);
+            bolt.takes_only() && bolts.any(|work| *work == bolt.bolt)
+        };
+        let named = |unit: &String| {
+            let mut named = judged.iter().flat_map(|judged| &judged.units);
+            named.any(|named| named.unit == *unit)
+        };
+        let still = waits.bolts.iter();
+        let still = still.filter(|bolt| bolt.units.iter().any(named));
+        Done {
+            makes_work: new().next().is_some(),
+            work: before.bolts.iter().filter(is_work).collect(),
+            not_yet: still.collect(),
+            waits,
+            is_in_part: had > 0 || proposal.is_some_and(Proposal::waits),
+        }
+    }
+
+    /// Which bolts are work now, each by its name, or how many where they are more than
+    /// three; nothing where none is.
+    fn work_words(&self) -> String {
+        let names: Vec<String> = self.work.iter().map(|bolt| bolt.name.clone()).collect();
+        match names.len() {
+            0 => String::new(),
+            1 => format!("{} is work now.", names[0]),
+            2 | 3 => format!("{} are work now.", listed(&names)),
+            more => format!("{more} bolts are work now."),
+        }
+    }
+
+    /// For whose yes, or for which bolt, each bolt that the yes is for waits still.
+    fn not_yet_words(&self) -> String {
+        let each = self.not_yet.iter().map(|bolt| {
+            let waits = sheet::waits_on(bolt);
+            format!("{} waits for {}.", bolt.name, listed(&waits))
+        });
+        each.collect::<Vec<String>>().join(" ")
+    }
+
+    /// How many bolts wait, and how many units with no bolt.
+    fn wait_words(&self) -> String {
+        let no_bolt: usize = self.waits.no_bolt.values().sum();
+        let mut said = Vec::new();
+        match self.waits.bolts.len() {
+            0 => {}
+            1 => said.push("1 bolt waits.".to_owned()),
+            more => said.push(format!("{more} bolts wait.")),
+        }
+        match no_bolt {
+            0 => {}
+            1 => said.push("1 unit with no bolt waits.".to_owned()),
+            more => said.push(format!("{more} units with no bolt wait.")),
+        }
+        said.join(" ")
+    }
+
+    /// The bolts that are work with the answer, as JSON.
+    fn json(&self) -> Value {
+        let bolt = |bolt: &&WaitingBolt| json!({"bolt": bolt.bolt, "repository": bolt.repository, "name": bolt.name});
+        self.work.iter().map(bolt).collect()
+    }
+}
+
+/// `sentences` that say something, as one line.
+fn sentences(sentences: &[&str]) -> String {
+    let said = sentences.iter().filter(|words| !words.is_empty());
+    said.copied().collect::<Vec<&str>>().join(" ")
+}
+
+/// Answers the part that `asked` names of its proposal, or with none given of the one
+/// that waits, or approves the bolts that it names, signed by its key, else by
 /// the key that timber names. The member reads the sheet before they
-/// sign, with every word where `full`. An approval of the proposal
+/// sign. An approval of the proposal
 /// starts no run: where the drive has no cloud and something is due, it says whether
 /// a resident is there to start one.
-pub async fn answer(
-    host: &mut Host,
-    answering: Answering,
-    given: Option<&str>,
-    part: Option<&str>,
-    notes: Option<&str>,
-    key: Option<&Path>,
-    full: bool,
-) -> Result<Written, Refused> {
+pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Refused> {
+    let ToAnswer {
+        answering,
+        proposal: given,
+        part,
+        only,
+        notes,
+        key,
+        full,
+    } = *asked;
     no_secret("/notes", notes.unwrap_or_default())?;
     if answering == Answering::Approve {
         if let Some(idle) = Idle::read(host).await? {
@@ -364,19 +588,47 @@ pub async fn answer(
     })?;
     let changes = proposal.last_change();
     let parts = standing.parts(&id, changes).unwrap_or_default();
-    let owner = if proposal.waits() {
-        chosen(&id, &parts, part)?
+    let judged: Vec<Judged<'_>> = if only.is_empty() || !proposal.waits() {
+        let owner = if proposal.waits() {
+            chosen(&id, &parts, part)?
+        } else {
+            parts.first().and_then(|part| part.owner.clone())
+        };
+        vec![Judged::of(standing, answering, &id, owner)?]
     } else {
-        parts.first().and_then(|part| part.owner.clone())
+        let part = part.map(|part| chosen(&id, &parts, Some(part)));
+        let yeses = only::yeses(host, standing, &id, only, part.transpose()?.as_ref())?;
+        let mut judged: Vec<Judged<'_>> = Vec::new();
+        for yes in &yeses {
+            let next = match judged.last() {
+                None => Judged::only(standing, &id, yes)?,
+                Some(before) => before.then(yes)?,
+            };
+            judged.push(next);
+        }
+        judged
     };
-    let judged = Judged::of(standing, answering, &id, owner)?;
-    let unread = lands::check_yes(host, standing, &id, &judged.units)?;
+    let named: Vec<AnsweredUnit> = judged.iter().flat_map(|one| one.units.clone()).collect();
+    let unread = lands::check_yes(host, standing, &id, &named)?;
 
-    let signer = signing::signer(host, key, "the answer").await?;
+    let signer = signing::signer(host, key, ACT).await?;
 
     let (_, does, done) = answering.words();
-    let whose = part_words(judged.owner.as_deref());
-    let after = &judged.after;
+    let after = &judged[judged.len() - 1].after;
+    let waited = standing.waiting_bolts(&id).unwrap_or_default();
+    let waits = after.waiting_bolts(&id).unwrap_or_default();
+    let of_bolts = Done::of((standing, &waited), (after, &waits), &id, &judged);
+    // What the answer is of: a part, or the bolts that were named.
+    let whose = if only.is_empty() {
+        part_words(judged[0].owner.as_deref())
+    } else {
+        let is_named = |bolt: &&WaitingBolt| {
+            let mut units = named.iter();
+            units.any(|named| bolt.units.contains(&named.unit))
+        };
+        let names = waited.bolts.iter().filter(is_named);
+        listed(&names.map(|bolt| bolt.name.clone()).collect::<Vec<String>>())
+    };
     let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
@@ -384,9 +636,10 @@ pub async fn answer(
     } else {
         Statements::default()
     };
-    let given_by = Some((answering.given(), judged.owner.as_deref()));
+    let given_by = Some((answering.given(), judged[0].owner.as_deref()));
     let look = Look {
         asks_touch: !sign::is_plain(signer.public_key()),
+        touches: judged.len(),
         ..Look::of(host, standing, &id, full, given_by)
     };
     let mut sheet = sheet::drawn(
@@ -401,10 +654,8 @@ pub async fn answer(
     )
     .map(|sheet| sheet.pages)
     .unwrap_or_default();
-    let approves = after
-        .proposal(&id)
-        .is_some_and(|proposal| proposal.state == ProposalState::Approved);
-    let is_yes = approves && answering == Answering::Approve;
+    let makes_work = of_bolts.makes_work;
+    let is_yes = makes_work && answering == Answering::Approve;
     let starts = if is_yes {
         Starts::of(host, (standing, after), Some(&id))
     } else {
@@ -417,14 +668,19 @@ pub async fn answer(
         };
         format!(
             "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{starts_words} ",
-            judged.units.len(),
+            named.len(),
             outcome_words(after, &id, changes),
         )
-    } else if approves {
+    } else if makes_work {
         // The sheet's first line asks it.
         String::new()
-    } else {
+    } else if only.is_empty() {
         outcome_words(after, &id, changes)
+    } else {
+        format!(
+            "The plan does not change with it yet. {}",
+            of_bolts.not_yet_words()
+        )
     };
     let does = if full {
         format!("{does}The key {fingerprint} signs it now.")
@@ -446,7 +702,20 @@ pub async fn answer(
     let tells: Vec<Page> = tells.chain([also]).chain(sheet).collect();
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
-    let event = judged.signed(host, &head, &[], signer.as_ref(), given, &tells)?;
+    if judged.len() > 1 {
+        all_taken(&head, &judged, signer.public_key(), given)?;
+    }
+    let mut events: Vec<Event> = Vec::new();
+    for (at, one) in judged.iter().enumerate() {
+        let tells = if at == 0 {
+            tells.clone()
+        } else {
+            let touch = sheet::touch_words("approve", (at + 1, judged.len()), one.owner.as_deref());
+            vec![pages::one(Item::new(State::Waits, touch).bold())]
+        };
+        let signed = one.signed(host, &head, &events, signer.as_ref(), given, &tells)?;
+        events.push(signed);
+    }
     let dropped = dropped(standing, after);
     let runs = if dropped.is_empty() {
         Ok(Runs::default())
@@ -456,8 +725,12 @@ pub async fn answer(
         host.store.reading(|reading| reading.runs()).await
     };
     let runs = runs.map_err(Refused::Words)?;
-    let reached = host.store.write(&event).await?;
-    let mut args = event.args();
+    let reached = host.store.write_all(&events).await?;
+    let mut args = events[0].args();
+    if events.len() > 1 {
+        let each: Vec<Value> = events.iter().map(Event::args).collect();
+        args["answers"] = json!(each);
+    }
     unread.put(&mut args);
     args["key"] = json!(fingerprint);
     signing::put_touch(&mut args, signer.public_key());
@@ -478,6 +751,8 @@ pub async fn answer(
     }
     let state = after.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
+    args["bolts"] = of_bolts.json();
+    args["bolts_waiting"] = sheet::waiting_json(&waits);
     told.put(&mut args);
     let time = time_of_day(now, host.offset);
     let mut above = Page::new();
@@ -492,7 +767,7 @@ pub async fn answer(
     };
     // On a drive with the cloud its broker takes up the work.
     let has_cloud = host.store.syncing().is_some();
-    let follows = if approves {
+    let follows = if makes_work {
         Follows::of(host).await
     } else {
         None
@@ -515,19 +790,35 @@ pub async fn answer(
             (1, false) => format!("1 unit starts now{from_before}."),
             (_, false) => format!("{} start now{from_before}.", units(count)),
         });
+        let bolts = if of_bolts.is_in_part || !only.is_empty() {
+            let (work, not_yet) = (of_bolts.work_words(), of_bolts.not_yet_words());
+            sentences(&[&work, &not_yet, &of_bolts.wait_words()])
+        } else {
+            String::new()
+        };
         let said = |words: &str| {
-            let words = [starts.not_yet().unwrap_or_default(), words];
-            let words = words.into_iter().filter(|words| !words.is_empty());
-            let words: Vec<&str> = words.collect();
-            format!("Approved, signed at {time}. {}", words.join(" "))
+            let words = sentences(&[&bolts, starts.not_yet().unwrap_or_default(), words]);
+            format!("Approved, signed at {time}. {words}")
         };
         line = said(&words);
         unread = said(watch::UNREAD);
+    } else if !only.is_empty() {
+        line = format!(
+            "Approved, signed at {time}. {} No unit starts yet.",
+            of_bolts.not_yet_words()
+        );
+        unread = line.clone();
+        answer.json["starts"] = json!(0);
     } else {
         let signed = format!(
             "Signed at {time}: {whose} {done}, and {}.",
             proposal_words(after, &id, changes)
         );
+        let signed = if makes_work && of_bolts.is_in_part {
+            sentences(&[&signed, &of_bolts.work_words()])
+        } else {
+            signed
+        };
         // A drop of the last part that waited approves the proposal.
         line = match nothing {
             Some(nothing) => format!("{signed} {nothing}"),
@@ -608,7 +899,7 @@ mod tests {
     use rollway_rules::signed::act_hash;
     use rollway_rules::{launch_id, Rule, UnitState};
     use serde_json::{json, Value};
-    use ssh_key::{PublicKey, SshSig};
+    use ssh_key::SshSig;
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
@@ -636,8 +927,28 @@ mod tests {
         key: Option<&Path>,
         full: bool,
     ) -> Outcome {
-        let written = super::answer(host, answering, given, part, notes, key, full).await;
+        let written = written(host, answering, given, part, notes, key, full).await;
         written.map(|written| written.returned(host))
+    }
+
+    /// The written answer of a command.
+    async fn written(
+        host: &mut Host,
+        answering: Answering,
+        given: Option<&str>,
+        part: Option<&str>,
+        notes: Option<&str>,
+        key: Option<&Path>,
+        full: bool,
+    ) -> Result<Written, Refused> {
+        let asked = ToAnswer {
+            proposal: given,
+            part,
+            notes,
+            full,
+            ..ToAnswer::of(answering, key)
+        };
+        super::answer(host, &asked).await
     }
 
     /// The host of a test with keys made in software, and the path of a
@@ -1052,7 +1363,7 @@ mod tests {
             waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
-            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!((&written.run, looks.get()), (&None, 0));
             let answer = written.returned(&host);
@@ -1173,8 +1484,7 @@ mod tests {
                 assert!(first.is_ok(), "{first:?}");
                 assert_eq!(looks.get(), 0);
                 let part = Some(SAM);
-                let written =
-                    super::answer(&mut host, drop, None, part, None, Some(&path), false).await;
+                let written = written(&mut host, drop, None, part, None, Some(&path), false).await;
                 let written = written.unwrap();
                 assert_eq!(written.run, None);
                 let last = written.returned(&host);
@@ -1204,7 +1514,7 @@ mod tests {
             .await;
             let _cloud = support::with_the_cloud(&kit, &mut host).await;
             let yes = Answering::Approve;
-            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!(written.run, None);
             let answer = written.returned(&host);
@@ -1663,7 +1973,7 @@ mod tests {
             assert_eq!(after.plan, before.plan);
             assert!(after.proposals[0].waits());
             // The next one to answer reads the first's yes and its notes.
-            let second = super::answer(
+            let second = written(
                 &mut host,
                 Answering::Approve,
                 Some(&proposal),
@@ -1824,6 +2134,97 @@ mod tests {
             let (standing, _) = host.store.read().await.unwrap();
             assert_eq!(standing.plan.unit(&id(0xc2)).unwrap().points, 8);
         });
+    }
+
+    /// Makes the proposal `0xa2` beside an open bolt, `loses-one`, of two units: it drops
+    /// one of them, and adds a unit to each of the bolts `at-work`, `shared` and
+    /// `shared` of another repository. The first is work by a yes for it alone.
+    async fn of_each_kind(host: &Host) -> String {
+        let (proposal, open) = (id(0xa2), id(0xb9));
+        let held = [0xd1, 0xd2].map(|n| unit(&id(n), Some(&open), &format!("held-{n:x}"), &[]));
+        support::approved(host, id(0xa1), &[made_bolt(&open, "loses-one")], &held).await;
+        let mut dropped = held[0].clone();
+        dropped["does"] = json!("drop");
+        let [work, here, mut there] = [(0xb1, "at-work"), (0xb2, "shared"), (0xb3, "shared")]
+            .map(|(bolt, name)| made_bolt(&id(bolt), name));
+        let [first, second, mut third] = [(0xc1, 0xb1), (0xc2, 0xb2), (0xc3, 0xb3)]
+            .map(|(n, bolt)| unit(&id(n), Some(&id(bolt)), &format!("unit-{n:x}"), &[]));
+        for of_other in [&mut there, &mut third] {
+            of_other["repository"] = json!("boomdrivedev/weir");
+        }
+        let units = [first, second, third, dropped];
+        support::made(host, &proposal, &[work, here, there], &units).await;
+        support::approved_only(host, &proposal, None, &[&id(0xb1)]).await;
+        proposal
+    }
+
+    /// Each kind of name that `--only` can give: what it finds, or the words of its
+    /// refusal with its kind and the commands that help. No refused one asks for a key
+    /// or writes anything.
+    #[test]
+    fn only_names_a_bolt_that_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = of_each_kind(&host).await;
+            let (standing, _) = host.store.read().await.unwrap();
+            let logged = support::logged(&kit).await;
+            let mut said = String::new();
+            for name in [
+                "nothing",
+                "Shared Is This",
+                "at-work",
+                "shared",
+                "boomdrivedev/rollway:shared",
+                "boomdrivedev/weir:shared",
+                "loses-one",
+            ] {
+                let names = [name.to_owned()];
+                let found = only::yeses(&host, &standing, &proposal, &names, None);
+                said.push_str(&format!("{name}\n"));
+                let refused = match found {
+                    Ok(yeses) => {
+                        for yes in &yeses {
+                            said.push_str(&format!(
+                                "  takes {} of {:?}\n",
+                                yes.bolts.join(", "),
+                                yes.owner
+                            ));
+                        }
+                        continue;
+                    }
+                    Err(refused) => refused,
+                };
+                let asked = ToAnswer {
+                    only: &names,
+                    ..ToAnswer::of(Answering::Approve, Some(&path))
+                };
+                let again = super::answer(&mut host, &asked).await.unwrap_err();
+                assert_eq!(again, refused, "{name}");
+                let printed = crate::commands::printed(&Err(refused.clone()), false).stderr;
+                let (kind, next) = support::kind::<()>(Err(refused));
+                said.push_str(&format!("  {}\n  {kind}, next {next}\n", printed.trim()));
+            }
+            insta::assert_snapshot!("the-names-of-only", said);
+            assert_eq!((keys.asked(), keys.signatures()), (Vec::new(), 0));
+            assert_eq!(support::logged(&kit).await, logged);
+        });
+    }
+
+    /// `--only` is given once or several times, beside `--part`, and not beside `--bolt`,
+    /// and no other answer takes it.
+    #[test]
+    fn only_names_go_with_an_approval_alone() {
+        for (line, is_taken) in [
+            ("rollway approve --only a", true),
+            ("rollway approve 1234 --only a --only b --part mbr-a", true),
+            ("rollway approve --only a --notes b --full --key c", true),
+            ("rollway approve --only a --bolt b", false),
+            ("rollway approve --only", false),
+            ("rollway send-back --only a", false),
+            ("rollway drop --only a", false),
+        ] {
+            assert_eq!(crate::command::takes(line), is_taken, "{line}");
+        }
     }
 
     /// A member's signed change gives a unit another kind. A yes is refused

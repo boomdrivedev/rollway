@@ -39,7 +39,7 @@ use rollway_rules::since::{since_made, Since, SinceMade};
 use rollway_rules::{
     missing, BoltChange, BoltIs, BoltState, CameFrom, ClosedBolt, Does, PartStanding, PartState,
     Plan, Policy, Proposal, ProposalState, Proposed, ProposedUnit, Replaced, Standing, Unit, Wait,
-    MISSING,
+    WaitingBolt, WaitingBolts, MISSING,
 };
 use serde_json::{json, Value};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight};
@@ -135,6 +135,48 @@ pub struct Look<'a> {
     /// Whether the key that signs asks for a touch, before which the person
     /// can still leave. A plain SSH key signs at once.
     pub asks_touch: bool,
+    /// How many signatures the answer takes, one for each part.
+    pub touches: usize,
+}
+
+/// The words that ask for the touch numbered `at` of `of`, for the part of `owner`, by
+/// which the key does what `does` says.
+pub(crate) fn touch_words(does: &str, (at, of): (usize, usize), owner: Option<&str>) -> String {
+    if of == 1 {
+        return format!("Touch your key to {does}.");
+    }
+    let whose = crate::commands::answer::part_words(owner);
+    format!("Touch your key to {does}: {at} of {of}, for {whose}.")
+}
+
+/// Whose yes `bolt` waits for, of the parts that it is in, and which bolts.
+pub(crate) fn waits_on(bolt: &WaitingBolt) -> Vec<String> {
+    let waits = bolt.owners.iter().filter(|own| !own.approved);
+    let yes_of = |owner: &Option<String>| match owner {
+        Some(member) => format!("the yes of {member}"),
+        None => "the yes to the part of no owner".to_owned(),
+    };
+    let waits = waits.map(|own| yes_of(&own.owner));
+    waits.chain(bolt.after.iter().cloned()).collect()
+}
+
+/// The bolts of `waiting` that wait, as JSON.
+pub(crate) fn waiting_json(waiting: &WaitingBolts) -> Value {
+    let bolt = |bolt: &WaitingBolt| {
+        let owners = bolt.owners.iter().map(
+            |own| json!({"owner": own.owner, "units": own.units.len(), "approved": own.approved}),
+        );
+        json!({
+            "bolt": bolt.bolt,
+            "repository": bolt.repository,
+            "name": bolt.name,
+            "units": bolt.units.len(),
+            "after": bolt.after,
+            "owners": owners.collect::<Vec<Value>>(),
+            "takes_only": bolt.takes_only(),
+        })
+    };
+    waiting.bolts.iter().map(bolt).collect()
 }
 
 /// The commands on one proposal, each with its drive where that has to be
@@ -220,6 +262,7 @@ impl<'a> Look<'a> {
             commands: Commands::of(standing, id, owner, &on_drive),
             answering,
             asks_touch: true,
+            touches: 1,
         }
     }
 }
@@ -873,14 +916,14 @@ fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool) -> Page {
                 end.push(Item::new(State::Waits, approve).bold());
                 [&commands.send_back, &commands.drop]
             }
-            Some((given, _)) => {
+            Some((given, owner)) => {
                 let (does, others) = match given {
                     Given::Approved => ("approve", [&commands.send_back, &commands.drop]),
                     Given::SentBack => ("send it back", [&commands.approve, &commands.drop]),
                     Given::Dropped => ("drop it", [&commands.approve, &commands.send_back]),
                 };
                 if look.asks_touch {
-                    let touch = format!("Touch your key to {does}.");
+                    let touch = touch_words(does, (1, look.touches), owner);
                     end.push(Item::new(State::Waits, touch).bold());
                     let leaves = "Ctrl-C leaves, and nothing changes.";
                     pages::add(&mut end, Weight::Dim, 2, leaves);

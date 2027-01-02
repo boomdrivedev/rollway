@@ -226,7 +226,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::commands::answer::{answer, Answering};
+    use crate::commands::answer::{answer, Answering, ToAnswer};
     use crate::commands::printed;
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, PLACE, ROLLWAY};
@@ -438,17 +438,9 @@ mod tests {
             let key = kit.state().join("id_ed25519_sk");
             keys.make(&key, Made::Ed25519Sk);
             host.keys = Box::new(keys);
-            answer(
-                &mut host,
-                Answering::Approve,
-                None,
-                None,
-                None,
-                Some(&key),
-                false,
-            )
-            .await
-            .unwrap();
+            answer(&mut host, &ToAnswer::of(Answering::Approve, Some(&key)))
+                .await
+                .unwrap();
             let plan = crate::commands::plan::plan(&mut host, false).await.unwrap();
             assert_eq!(named(&plan.json["repositories"]), order);
         });
@@ -1013,7 +1005,7 @@ mod tests {
             keys.make(&key, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             let yes = Answering::Approve;
-            answer(&mut host, yes, None, None, None, Some(&key), false)
+            answer(&mut host, &ToAnswer::of(yes, Some(&key)))
                 .await
                 .unwrap();
             let (standing, _) = host.store.read().await.unwrap();
