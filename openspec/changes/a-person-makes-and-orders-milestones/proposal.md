@@ -43,13 +43,13 @@ None. The acts and their refusals stand in `plan-rules`, and `milestone-commands
 
 | Part | What stays meanwhile | Who holds it |
 |---|---|---|
-| A milestone's page (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`, point 5) | A member uses the terminal | Named by the brief as not in this work |
-| An agent's proposal of a change, and the line of a proposal for a milestone (the same point, and `a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone@05a43833bcde`) | An agent is told that a person makes the change | Named by the brief as not in this work |
-| How a milestone orders the work that starts (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves@67d855ca929e`) | Work starts in the order that the plan has now | Named by the brief as not in this work |
+| A milestone's page (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`, point 5) | A member uses the terminal | Planned in boomdrive-cloud |
+| An agent's proposal of a change, and the line of a proposal for a milestone (the same point, and `a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone@05a43833bcde`) | An agent is told that a person makes the change | The unit `a-proposal-says-which-milestone-it-serves` of Rollway. Its card on the page is planned in boomdrive-cloud |
+| How a milestone orders the work that starts (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves@67d855ca929e`) | Work starts in the order that the plan has now | The unit `a-bolts-first-milestone-orders-its-launches` of Rollway |
 | The ask for work of a target that has none, once it is set (`a-target-with-no-work-asks-for-it-once@f0ac15ba6be9`) | `rollway milestones` says that no work is planned, and a member runs `rollway ask` | The unit `a-target-with-no-work-asks-for-it-once`, as the archived change `rollway-shows-each-milestone` names it |
-| A member shown by name and alias (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | A member shows by id, as in `rollway milestones` | No copy on this computer holds an alias |
+| A member shown by name and alias (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | A member shows by id, as in `rollway milestones` | The unit `a-waiting-bolts-owner-shows-by-name` of Rollway |
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks for a planned piece of work for each part before the change lands. The plan of the drive `local`, read on 2027-01-02, holds a unit for none of them. Whoever plans the bolt settles that.
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks for a planned piece of work for each part before the change lands. Each is planned as the table says.
 
 ## Impact
 

@@ -2,7 +2,7 @@
 
 Read at 58e824234, against `bolt/milestones-in-the-terminal`, from 4154de8d3 on.
 
-**The change is not archived.** The checks that ran pass, and each scenario has its code and its test. Two things are open: a demand of an accepted rule on the tests that no task carried whole, and four parts that `proposal.md` leaves out with no planned unit, which only the one who plans can settle.
+**The change is not archived.** The checks that ran pass, and each scenario has its code and its test. One thing is open: a demand of an accepted rule on the tests that no task carried whole.
 
 ## A demand that no task carried
 
@@ -31,22 +31,19 @@ The same rule lists as a breach "an expected error message written into a test's
 
 Needed: the answers as snapshots, with a case for a list that timber's answer lacks, or words in the design that say why this table departs from the rule. The older tests beside it in `timber.rs` are written the same way and are not this change's.
 
-## What needs an answer
+## The parts that are left out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: "The plan holds a unit for each part before the change lands, whatever the state of its claim's intents, or a person agreed to leave the part out." It lists as a breach "a list of parts that are out of scope, with no piece of work for one of them".
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned unit holds each part before the change lands. The answer to this stage's question names what holds the first four, and `proposal.md` was mended by it after the checks ran. This stage did not see those units itself: the plan of the drive `local` shows none of them.
 
-`proposal.md` says itself that the plan holds a unit for none of its parts, and that whoever plans the bolt settles that. The plan of the drive `local`, read again on 2027-01-02, holds none of them, and no proposal waits. The brief leaves the first three out of this work, and names no unit for them.
-
-| Part | Its claim |
+| Part | Who holds it |
 |---|---|
-| A milestone's page | `a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`, point 5 |
-| An agent's proposal of a change, and a proposal's line for a milestone | the same point, and `a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone@05a43833bcde` |
-| How a milestone orders the work that starts | `a-bolt-stands-in-the-order-of-the-first-milestone-it-serves@67d855ca929e` |
-| A member shown by name and alias | `a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153` |
+| A milestone's page | Planned in boomdrive-cloud |
+| An agent's proposal of a change, and a proposal's line for a milestone | `a-proposal-says-which-milestone-it-serves` of Rollway. Its card on the page is planned in boomdrive-cloud |
+| How a milestone orders the work that starts | `a-bolts-first-milestone-orders-its-launches` of Rollway |
+| A member shown by name and alias | `a-waiting-bolts-owner-shows-by-name` of Rollway |
+| The ask for work of a target that has none | `a-target-with-no-work-asks-for-it-once` of Rollway, as the answer to the verify stage of `rollway-shows-each-milestone` named it |
 
-The fifth part, the ask for work of a target that has none, is held by the unit `a-target-with-no-work-asks-for-it-once`, as the answer to the verify stage of `rollway-shows-each-milestone` named it. This stage does not see that unit in the plan either.
-
-Once each has its unit, or a person's word that it is left out, `proposal.md` has to name it.
+The answer names planned units alone, and a claim names no plan (`a-claim-or-narrative-describes-the-system-and-names-no-plan`), so no claim is proposed for it (`each-answer-given-to-a-unit-becomes-a-claim-or-a-line-that-says-why-not`).
 
 ## Checks
 
