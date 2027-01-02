@@ -68,7 +68,9 @@ use super::held::{Copied, Held};
 use super::led::{self, Source as Stands};
 use super::open::{self, Accounts, Build, Folders};
 use super::reach::{Arrived, Way};
-use super::tables::{self, ApprovalColumns, PartAnswerColumns, PassedOver, ProposalColumns};
+use super::tables::{
+    self, ApprovalColumns, MilestoneTimes, PartAnswerColumns, PassedOver, ProposalColumns,
+};
 use super::through::{Answered, Broken, Connection, News};
 use super::{fields, query, spoken, SPOKEN, STORE};
 use crate::background::{Folder, Yes};
@@ -831,6 +833,11 @@ impl<'a> Reading<'a> {
     /// Each approval of each bolt, by bolt and in the store's order.
     pub fn approvals(&self) -> Result<Vec<ApprovalColumns>, String> {
         tables::approvals(|sql, binds| query(self.store, sql, binds))
+    }
+
+    /// When each milestone was reached and each target in words ended.
+    pub fn milestone_times(&self) -> Result<MilestoneTimes, String> {
+        tables::milestone_times(|sql, binds| query(self.store, sql, binds))
     }
 
     /// Each answer of each part, by proposal and in the store's order.
