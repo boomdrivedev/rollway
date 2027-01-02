@@ -976,6 +976,37 @@ mod tests {
         });
     }
 
+    /// A yes whose notes changed after it was signed, given to the write with no
+    /// command's own check before it: the write refuses it and sends the resident no
+    /// commit, and the store stays as it was.
+    #[test]
+    fn a_yes_changed_after_its_signature_written_through() {
+        kit::run(Setup::default(), |kit| async move {
+            let owner = plain(1);
+            let timber = Script::default();
+            timber.ledger(Log::made(&owner).given());
+            let of_command = by_timber(&kit, &timber);
+            let store = of_command(&local(), &Default::default());
+            let store = store.waiting(Duration::ZERO, Duration::from_secs(5));
+            let alone = support::host_of(store.clone(), "");
+            support::made(&alone, &id(0xa1), &[], &[no_bolt(&id(0xc1), "tidy")]).await;
+            let served = Served::of(&kit).await;
+            let relay = Relay::of(&kit, &served, by_timber(&kit, &timber)).await;
+            let command = store.through(&relay.socket);
+            let host = support::host_of(command.clone(), "");
+            let mut yes = support::yes_of(&host, &id(0xa1), &owner).await;
+            yes["notes"] = json!("Changed after the signature.");
+            let yes = Event::read("v1.ProposalAnswered", yes).unwrap();
+
+            let why = failed(command.write(&yes).await);
+            assert!(why.contains("is not written"), "{why}");
+            assert_eq!(relay.heard(), 0);
+            assert_eq!(count(&command).await, Ok(1));
+            assert_eq!(answers(&command).await, (true, 0));
+            relay.lead.ends().await;
+        });
+    }
+
     /// A yes that a change of its proposal reaches the cloud before: the store passes
     /// it over, and the command says so.
     #[test]

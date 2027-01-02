@@ -332,6 +332,49 @@ fn a_wait_for_where_work_runs_stays_at_new_words() {
     );
 }
 
+/// A wait for where a unit's work runs stays whole, so a draft that puts both
+/// units into one bolt asks for a wait that no landing ends, and the rules
+/// refuse it. The one that waits can stay in no bolt.
+#[test]
+fn a_draft_that_puts_a_unit_beside_the_one_whose_work_must_run() {
+    let second = NewUnit {
+        waits: vec![Wait::Channel {
+            unit: "a1".to_owned(),
+            repository: ROLLWAY.to_owned(),
+            component: "rollway".to_owned(),
+            channel: "stable".to_owned(),
+        }],
+        ..unit("a2", "second", &[])
+    };
+    for (beside, refused) in [(true, Some(Rule::WaitWithinBolt)), (false, None)] {
+        let mut waiting = Waiting::of(&[unit("a1", "first", &[]), second.clone()]);
+        let bolt = || Some("one-bolt".to_owned());
+        let draft = Drafted {
+            bolts: vec![DraftedBolt {
+                id: "b1".to_owned(),
+                repository: ROLLWAY.to_owned(),
+                name: "one-bolt".to_owned(),
+                goal: String::new(),
+            }],
+            ..draft(vec![
+                DraftedUnit {
+                    bolt: bolt(),
+                    ..drafted("f1", "first", &[])
+                },
+                DraftedUnit {
+                    bolt: bolt().filter(|_| beside),
+                    words: "Other words.".to_owned(),
+                    ..drafted("f2", "second", &["first"])
+                },
+            ])
+        };
+        let changes = waiting.joining(&draft).unwrap().changes;
+        let mut changes = changes.into_iter();
+        let refusal = changes.find_map(|change| waiting.change(change, false).err());
+        assert_eq!(refusal.map(|refusal| refusal.rule), refused);
+    }
+}
+
 /// A unit that is dropped and added again keeps the place that the proposal
 /// offers its claim in a milestone, and one that is taken out loses it.
 #[test]
@@ -564,10 +607,11 @@ fn drawn(standing: &Standing, proposal: &Proposal, place: Option<&str>, seeds: &
 
 /// The rules that a draft can break. Any other would say that the joining
 /// asked for a change that it had to know better than to ask for.
-const OF_A_DRAFT: [Rule; 5] = [
+const OF_A_DRAFT: [Rule; 6] = [
     Rule::NameTaken,
     Rule::UnitWaitedFor,
     Rule::WaitAcrossBolts,
+    Rule::WaitWithinBolt,
     Rule::WaitsCircle,
     Rule::PointsOffScale,
 ];
