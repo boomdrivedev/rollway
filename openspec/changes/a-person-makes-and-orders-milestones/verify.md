@@ -1,62 +1,43 @@
 # Verify
 
-Read at 58e824234, against `bolt/milestones-in-the-terminal`, from 4154de8d3 on.
+Read at a8df7915f, against `bolt/milestones-in-the-terminal`, from 4154de8d3 on.
 
-**The change is not archived.** The checks that ran pass, and each scenario has its code and its test. One thing is open: a demand of an accepted rule on the tests that no task carried whole.
+**The change is not archived.** The checks pass and the two tables of cases that the last report asked for are there. One requirement of the change's own spec is not met to the letter, and the archive would write it into the standing specs.
 
-## A demand that no task carried
+## What falls short
 
-### The table of the file's cases lacks kinds of refusal
+### The page after the touch gives a reached milestone no count of targets
 
-`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`: "Each input that a tool reads has one test that reads a table of cases, one case for each kind of refusal, each answer compared as a snapshot."
+The requirement "The member reads what stands after the touch" of `specs/milestone-changes/spec.md` says: "give the milestones as the store then holds them: the open ones in their order, then the reached ones, each with how many targets it has".
 
-Task 3.1 names the rule and then lists eight refusals, and each of those has its case or its test. `crates/rollway-command/src/milestone_file.rs` refuses in eight more ways, and no case of `crates/rollway-command/tests/milestones/` reaches them:
+`list` in `crates/rollway-command/src/commands/milestone/after.rs` gives the count for an open milestone alone. For a reached one it gives the word `reached` and no count. The snapshot `after-it-plain-at-80` and the mockup of decision 8 in `design.md` have it so too: `the-plan-is-kept    reached`. The JSON has the count for both.
 
-| Refusal | Where |
-|---|---|
-| a text that is empty | `shows` |
-| a text with space at an end, which the spec names too | `shows` |
-| a value that is no text, such as `says = 3` | `Entry::text` |
-| `milestones`, `changes` or `targets` that is no list | `Entry::entries`, `Entry::targets` |
-| a target that is no table | `Entry::targets` |
-| a target with neither `claim` nor `words` | `target` |
-| an `on` that is not `<component>/<place>` | `on` |
-| a target of a claim that says nowhere where its work must run | `on` |
+So the spec and the design differ, and the code follows the design. Either one mends it:
 
-Needed: a case and its snapshot for each.
+- The sentence of the spec says what the page does: each open one with how many targets it has, and each reached one as reached. The sentence on the JSON stays. This changes no code, no snapshot and no mockup, and is the smaller one.
+- The page gives the count of a reached one too, with the snapshot and the mockup.
 
-### The answers of timber about a policy have their expected messages in the code
+## What the last report found
 
-The same rule lists as a breach "an expected error message written into a test's code". `declared_says_why_there_is_no_answer` (`crates/rollway-command/src/timber.rs:1490`) is a table of what timber's `status` answers, with three messages as strings. Task 3.3 asks for these tests and names no such rule. No test reaches `timber's answer gives no channels` of `declared_in` (`commands/milestone.rs`).
+- **The file's table of cases** (`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`): mended by task 3.4. Each of the eight kinds has its case, in nine files, and each snapshot has the words of its branch.
+- **timber's answer about a policy** (the same rule): mended by task 3.5. `declared_answers_as_its_snapshot` has nine cases, a list that is not there among them, and no expected message of it stands in the code.
 
-Needed: the answers as snapshots, with a case for a list that timber's answer lacks, or words in the design that say why this table departs from the rule. The older tests beside it in `timber.rs` are written the same way and are not this change's.
+## Demands that no task carried
 
-## The parts that are left out
-
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned unit holds each part before the change lands. The answer to this stage's question names what holds the first four, and `proposal.md` was mended by it after the checks ran. This stage did not see those units itself: the plan of the drive `local` shows none of them.
-
-| Part | Who holds it |
-|---|---|
-| A milestone's page | Planned in boomdrive-cloud |
-| An agent's proposal of a change, and a proposal's line for a milestone | `a-proposal-says-which-milestone-it-serves` of Rollway. Its card on the page is planned in boomdrive-cloud |
-| How a milestone orders the work that starts | `a-bolts-first-milestone-orders-its-launches` of Rollway |
-| A member shown by name and alias | `a-waiting-bolts-owner-shows-by-name` of Rollway |
-| The ask for work of a target that has none | `a-target-with-no-work-asks-for-it-once` of Rollway, as the answer to the verify stage of `rollway-shows-each-milestone` named it |
-
-The answer names planned units alone, and a claim names no plan (`a-claim-or-narrative-describes-the-system-and-names-no-plan`), so no claim is proposed for it (`each-answer-given-to-a-unit-becomes-a-claim-or-a-line-that-says-why-not`).
+None was found.
 
 ## Checks
 
-- `sluice exec bolt/milestones-in-the-terminal`, run once: exit 0, "passed: 12 tasks", "recorded 12 results under their keys for 58e8242". They are the format and the lint of `rules`, `command` and `brief`, `rollway:lint`, `root:format`, `nix:typecheck`, and the format, the lint and the type check of `claude-code`.
-- `root:openspec` is not among those 12, though the change writes under `openspec/`. This stage ran no check of its own choosing, so `check-openspec` is not proved here beyond the next two lines. Task 6.3 is ticked for it.
-- `openspec instructions apply --change a-person-makes-and-orders-milestones --json`: 17 of 17 tasks complete.
+- `sluice exec bolt/milestones-in-the-terminal`, run once: exit 0, "passed: 12 tasks (8 replayed)", "recorded 4 results under their keys for a8df791". They are the format and the lint of `rules`, `command` and `brief`, `rollway:lint`, `root:format`, `nix:typecheck`, and the format, the lint and the type check of `claude-code`.
+- `root:openspec` is not among those 12, so `check-openspec` is not proved here beyond the next two lines. Task 6.3 is ticked for it.
+- `openspec instructions apply --change a-person-makes-and-orders-milestones --json`: 19 of 19 tasks complete.
 - `openspec validate a-person-makes-and-orders-milestones --strict`: valid.
 - **No test ran.** The lint compiled them. The brief has them run on another computer before the merge into main, by `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`. Each snapshot was written by hand and is unproved until then.
-- The bolt moved on from 4154de8d3 to 050b395d5 while this work was built. That was not merged in here.
+- The bolt moved on from 4154de8d3 to 050b395d5. That was not merged in here. A trial merge by `git merge-tree` has no conflict, and no check ran on its result.
 
 ## Requirements and scenarios
 
-Read in the code and the tests, and not run. `milestone-changes` adds its requirements alone. Each has its code, and each scenario a test.
+Read in the code and the tests, and not run. The spec adds requirements alone. Each has its code but for the sentence above, and each scenario has a test.
 
 - What is asked and what it changes: `crates/rules/src/changing.rs`, with `crates/rules/tests/rules/changing.rs`.
 - The file: `crates/rollway-command/src/milestone_file.rs`, with `tests/rollway/milestones.rs` and its table.
@@ -68,16 +49,21 @@ The five points of "WHAT BECOMES TRUE" in the brief are built, and its three red
 
 ## The brief's three claims
 
-- `a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`: the file takes the form that the rule draws, several changes take one signature, and no unit and no bolt is named. Its point 5 is built for the command alone, as the table above says.
-- `a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9`: no command marks a target of a claim, and the page after the touch gives a count of targets and no state of one.
-- `a-target-in-words-ends-by-the-word-of-the-member-it-names@896111c2d6d0`: the end is checked at the store's head before the key is told anything, and another member's key is refused with the member that the target names.
+- `a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`: the file takes the form that the rule draws, several changes take one signature, and no unit and no bolt is named. Its point 5 is built for the command alone.
+- `a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9`: no command marks a target of a claim, and the page after the touch gives no state of a target.
+- `a-target-in-words-ends-by-the-word-of-the-member-it-names@896111c2d6d0`: another member's key is refused before it is told anything, with the member that the target names.
+
+## The parts that are left out
+
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: `proposal.md` names each part and the planned work that holds it, by the answer that an earlier verify stage got. This stage did not see those units itself: the plan and the proposals of the drive `local` on this computer hold none of the five names.
 
 ## Other findings
 
 None of these holds the change back.
 
-- The snapshot of the page after the touch has the milestones at the margin, where the mockup of decision 8 sets them in by two. The line for the touch reads `waits for you`, where the mockup of decision 7 has `waits`. Both come from the shared parts of the terminal, and no rule asks for the mockup's form.
-- A member shows by id, a departure that decision 10 names.
+- In the file's table, `a-missing-key` and `a-place-with-no-repository` are both refused as a key that is lacking, and `a-drop-beside-another-key` and `two-keys-that-exclude-each-other` both as two keys that exclude each other. The rule counts two cases that prove one kind with two keys as a breach. Decision 11 counts each `Err` of the reader as a kind, and each of the four goes through its own branch, so they are left.
+- The page after the touch has the milestones at the margin, where the mockup of decision 8 sets them in by two. The line for the touch reads `waits for you`, where the mockup of decision 7 has `waits`. Both come from the shared parts of the terminal.
+- A member shows by id, a departure from `a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153` that decision 10 names.
 
 ## Artifacts
 
