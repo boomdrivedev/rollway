@@ -1147,7 +1147,7 @@ pub(super) async fn take_ask_back(host: &Host, bolt: &Bolt) -> Result<Option<Tak
     let standing = numbered.and_then(|each| Some((&each.launch, each.standing()?)));
     let Some((launch, standing)) = standing else {
         let queued = place.submission.as_ref().and_then(|given| given.queued());
-        let is_queued = matches!(queued, Some((_, Queued::UnderTest | Queued::Other)));
+        let is_queued = queued.is_some_and(|(_, queued)| !matches!(queued, Queued::Failed(_)));
         let is_asked = is_queued && stage(&place, Some(ask)) == BoltStage::MergeRequested;
         let is_asked = is_asked && !place.submission.is_some_and(|given| given.is_withdrawn());
         return Ok(is_asked.then(|| TakenBack::Cannot(NO_NUMBER.to_owned())));

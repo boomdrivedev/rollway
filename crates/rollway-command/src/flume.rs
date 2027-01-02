@@ -859,6 +859,8 @@ pub struct Submission {
 /// Where a submission stands in the merge queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Queued {
+    /// The merge queue holds it and does not test it yet.
+    Waiting,
     UnderTest,
     /// It failed or it conflicts, in the merge queue's words.
     Failed(String),
@@ -888,6 +890,7 @@ impl Submission {
             .find_map(|word| state[word]["words"].as_str());
         let queued = match (words, state.as_str()) {
             (Some(words), _) => Queued::Failed(words.to_owned()),
+            (None, Some("waiting")) => Queued::Waiting,
             (None, Some("under_test")) => Queued::UnderTest,
             _ => Queued::Other,
         };
@@ -2418,6 +2421,29 @@ mod tests {
             line(&run, &Halt::default(), TRY_FOR, folder, "change--x"),
             Ok(None)
         );
+    }
+
+    /// Where a submission stands by each state that flume copies from the merge queue.
+    #[test]
+    fn where_a_submission_stands() {
+        for (state, expected) in [
+            (json!("waiting"), Queued::Waiting),
+            (json!("under_test"), Queued::UnderTest),
+            (
+                json!({"failed": {"words": "A test failed."}}),
+                Queued::Failed("A test failed.".to_owned()),
+            ),
+            (
+                json!({"conflict": {"words": "It conflicts."}}),
+                Queued::Failed("It conflicts.".to_owned()),
+            ),
+            (json!("eclipsed"), Queued::Other),
+            (json!(null), Queued::Other),
+        ] {
+            let read = json!({"found": {"submission": {"id": "7", "state": state}}});
+            let given: Submission = serde_json::from_value(json!({"read": read})).unwrap();
+            assert_eq!(given.queued(), Some(("7", expected)), "{state}");
+        }
     }
 
     /// The entry of a place in the host's line for room, as flume's status gives the line
