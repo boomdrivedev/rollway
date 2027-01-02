@@ -31,6 +31,11 @@ for a person to read. Start from
 this repository and Boom disagree, Boom wins. Rollway's own work comes
 through Flume.
 
+## Structure
+
+The drawing of the structure, in C4, is `structure/rollway.c4`, over the shared part that the shell lays in `.structure/`.
+A box or an arrow changes in the commit that changes its code, and `root:lint-structure` checks the drawing.
+
 ## The family
 
 **The family.** This tool works with the others of the Boomdrive
@@ -139,7 +144,7 @@ anywhere".
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, its `lint-structure` over the drawing in `structure/`, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
 | `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings, its type check too) and tests, and `rollway:dist-cases`, the archives' script over its table of cases; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main |
 | `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | main and `bolt/*` |
 
