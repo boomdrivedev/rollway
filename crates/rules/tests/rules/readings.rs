@@ -104,7 +104,7 @@ fn each_answer_leaves_the_state_that_the_proposed_reading_gives() {
         ),
         (
             "each-part-dropped.json",
-            &["dropped", "waiting"],
+            &["waiting"],
             "dropped",
             &["dropped", "dropped"],
         ),

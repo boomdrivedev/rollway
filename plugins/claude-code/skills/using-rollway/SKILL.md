@@ -44,7 +44,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | The drive's milestones in their order, each with its targets: which are met, which have no work planned, and why | `rollway milestones` |
 | The proposals that need approval, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
-| The sheet of one proposal: what it asks of a member, the intents that it is for, its units by number, and how the member approves it, sends it back or drops it | `rollway show <id or prefix>` |
+| The sheet of one proposal: what it asks of a member, the intents that it is for, the bolts that wait by their names and how many are work already, its units by number, and how the member approves it, sends it back or drops it | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
 | One unit whole: what its agent asks or why its merge came back, with the command that answers it, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
 
@@ -355,8 +355,13 @@ Do that, or tell the person. Never propose the work again.
 
 `rollway approve`, `rollway send-back` and `rollway drop` answer one
 part of a waiting proposal. A proposal has one part for each owner of
-the intents that its work comes from, and the plan changes once every
-part is approved. Each command takes the proposal by its id or a prefix
+the intents that its work comes from. A bolt becomes work as soon as each
+part that it is in has a yes for it, and the rest of the proposal waits on.
+`rollway approve --only <bolt>`, given once for each bolt, approves those bolts
+alone, by the names that the sheet gives, and `rollway send-back` and
+`rollway drop` take no `--only`. It is a member's act as every yes is. It is
+refused where a named bolt waits for one that it leaves out. A unit with no
+bolt goes with a yes to the whole part. Each command takes the proposal by its id or a prefix
 of it, or with none the one that waits, `--part <member>` for the part of that owner, or `--part none`
 for the part of no owner, where the proposal has several parts,
 `--notes` for the answer's notes, and `--key` for the member's key
@@ -393,7 +398,8 @@ refuses. When a member wants a milestone made, changed, moved or dropped,
 write the TOML file for it, and give the person the file and the command,
 `rollway milestone make <file>`. When a proposal waits, tell the
 member its id, its parts' owners, and that `rollway show <id>` gives
-its sheet. When a
+its sheet. Where several bolts wait, `bolts_waiting` of its JSON names them,
+and the member can approve some of them with `--only`. When a
 manual bolt needs approval, tell the member the bolt's name and
 its head, and that `rollway show <unit>` of a unit of the bolt gives the head
 that is approved.

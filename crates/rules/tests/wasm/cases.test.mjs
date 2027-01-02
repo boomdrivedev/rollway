@@ -588,7 +588,7 @@ const answers = [
   ["the-first-of-two-yeses.json", ["waiting", "waiting"], "waiting", ["approved", "waiting"]],
   ["the-last-yes.json", ["approved", "waiting"], "approved", ["approved", "approved"]],
   ["one-part-sent-back.json", ["approved", "waiting"], "waiting", ["waiting", "sent-back"]],
-  ["each-part-dropped.json", ["dropped", "waiting"], "dropped", ["dropped", "dropped"]],
+  ["each-part-dropped.json", ["waiting"], "dropped", ["dropped", "dropped"]],
   ["a-proposal-sent-back.json", ["waiting"], "sent-back", ["waiting"]],
 ];
 

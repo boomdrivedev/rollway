@@ -186,6 +186,14 @@ fn is_a_members(host: &Host, ledger: &dyn Ledger, key: &PublicKey) -> Result<(),
     })
 }
 
+/// The event `name` of the arguments `args` with the form of a signature that is still to
+/// come, by which it is checked before its key signs. `act` names it in a refusal.
+pub(super) fn unsigned(name: &str, mut args: Value, act: &str) -> Result<Event, Refused> {
+    args["signature"] = json!(TO_COME);
+    Event::write(name, args)
+        .map_err(|refused| Refused::Words(format!("{act} is refused: {refused}")))
+}
+
 /// The event `name` of the arguments `args`, signed by `signer`, the key's,
 /// on `host`, which a command writes after the events `before` in one write.
 ///
@@ -202,17 +210,12 @@ pub fn signed(
     signer: &dyn Signer,
     head: &Head,
     before: &[Event],
-    (name, mut args): (&str, Value),
+    (name, args): (&str, Value),
     told: &[Page],
     act: &str,
 ) -> Result<Event, Refused> {
-    let mut event = |signature: &str| {
-        args["signature"] = json!(signature);
-        Event::write(name, args.clone())
-            .map_err(|refused| Refused::Words(format!("{act} is refused: {refused}")))
-    };
     let mut events = before.to_vec();
-    let unsigned = event(TO_COME)?;
+    let unsigned = unsigned(name, args.clone(), act)?;
     let signed = rollway_rules::signed::signed_bytes(&unsigned.args());
     events.push(unsigned);
     head.takes(&events, signer.public_key())?;
@@ -233,7 +236,10 @@ pub fn signed(
         sign::verify(signer.public_key(), &signed, &signature)
     };
     verified.map_err(|why| Refused::Words(format!("{act} is not written: {why}")))?;
-    event(&signature)
+    let mut args = args;
+    args["signature"] = json!(signature);
+    Event::write(name, args)
+        .map_err(|refused| Refused::Words(format!("{act} is refused: {refused}")))
 }
 
 /// Puts into `json`, the answer to an act that `key` signed, that no touch

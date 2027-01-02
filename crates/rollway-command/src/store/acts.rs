@@ -9,8 +9,8 @@ use std::sync::Arc;
 use livestore_schema::Event as _;
 use rollway_rules::counted::{judge_shown, Checked, Place};
 use rollway_rules::signed::{Maker, ReadUpTo};
-use rollway_rules::{Act, Standing};
-use serde_json::Value;
+use rollway_rules::{Act, Proposal, Standing};
+use serde_json::{json, Value};
 use weir_tree::{leaf, RightEdge};
 
 use super::tables::PartAnswerColumns;
@@ -258,20 +258,28 @@ impl Acts {
     }
 
     /// The answers of the proposal `proposal` that the store took and that
-    /// say where it stands: its whole answer, or each part's newest that no
-    /// later answer took away.
+    /// say where it stands: its whole answer, or each part's newest of each kind
+    /// that no later answer took away. A send back and a later yes of one part
+    /// can both stand.
     pub fn answers(&self, proposal: &str) -> Vec<&Signed> {
         let mut newest: Vec<&Signed> = Vec::new();
         for act in &self.answers {
             if act.args["proposal"] == proposal {
-                newest.retain(|each| each.args["owner"] != act.args["owner"]);
+                let same = |name: &str, each: &&Signed| each.args[name] == act.args[name];
+                newest.retain(|each| !same("owner", each) || !same("answer", each));
                 newest.push(act);
             }
         }
         let held = self.standing.proposal(proposal);
         newest.retain(|act| {
             let owner = act.args["owner"].as_str();
-            !act.is_of_a_part() || held.is_some_and(|held| held.answer_of(owner).is_some())
+            let is_kept = |held: &Proposal| {
+                let mut kept = held.answers.iter();
+                kept.any(|kept| {
+                    kept.owner.as_deref() == owner && act.args["answer"] == json!(kept.answer)
+                })
+            };
+            !act.is_of_a_part() || held.is_some_and(is_kept)
         });
         newest
     }
@@ -397,6 +405,47 @@ mod tests {
         let taken = acts(&log);
         assert_eq!(taken.standing.plan.units.len(), 1);
         assert_eq!(taken.answers(&id(0xa1)).len(), 1);
+    }
+
+    /// A send back of a part and its later yes for one of its two units both stand as
+    /// the proposal's answers, until a yes for the other takes the send back away.
+    #[test]
+    fn a_send_back_and_a_later_yes_both_stand() {
+        let units = [no_bolt(&id(0xc1), "tidy"), no_bolt(&id(0xc2), "mend")];
+        let args = proposal_made(&id(0xa1), &[], &units);
+        let mut log = vec![event(1, "v1.ProposalMade", args)];
+        let key = SoftKey::new(Made::Ed25519Sk, 1);
+        for (answer, unit) in [
+            ("sent-back", None),
+            ("approved", Some(0)),
+            ("approved", Some(1)),
+        ] {
+            let before = acts(&log);
+            let named = unit
+                .map(|unit| json!([{"unit": units[unit]["id"], "claims": units[unit]["claims"]}]));
+            let own = json!({
+                "proposal": id(0xa1), "owner": null, "answer": answer, "changes": 0,
+                "units": named.unwrap_or(json!([])), "notes": "", "at": AT,
+            });
+            let maker = before.maker(Some(&key.public_key()));
+            let args = made(&before.standing, "ProposalPartAnswered", own, &maker).unwrap();
+            log.push(event(
+                log.len() as u64 + 1,
+                PART_ANSWER,
+                signed_by(&key, args),
+            ));
+            let after = acts(&log);
+            let stand: Vec<&Value> = after
+                .answers(&id(0xa1))
+                .iter()
+                .map(|act| &act.args["answer"])
+                .collect();
+            match unit {
+                None => assert_eq!(stand, ["sent-back"]),
+                Some(0) => assert_eq!(stand, ["sent-back", "approved"]),
+                _ => assert_eq!(stand, ["approved"]),
+            }
+        }
     }
 
     /// An act that names another head than the log's, or not its member's

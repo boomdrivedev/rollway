@@ -132,15 +132,16 @@ fn read_run(
 }
 
 /// What came into the proposal `proposal` of `standing` since it was made, by
-/// the numbers `signed` of its changes that a member signed. Nothing where no
-/// such proposal waits.
+/// the numbers `signed` of its changes that a member signed. A bolt or a unit that
+/// became work is none that the proposal put in, until a later change joins it
+/// again. Nothing where no such proposal waits.
 pub fn since_made(standing: &Standing, proposal: &str, signed: &[u64]) -> Since {
     let waiting = standing.proposal(proposal).filter(|held| held.waits());
     let Some(waiting) = waiting else {
         return Since::default();
     };
     let plan = &standing.plan;
-    let mut view = View::of(waiting, plan, 0);
+    let mut view = View::first(waiting);
     let made = view.units.keys().map(|id| Line {
         id: id.clone(),
         is_made: true,
@@ -152,12 +153,21 @@ pub fn since_made(standing: &Standing, proposal: &str, signed: &[u64]) -> Since 
     // The proposal as the run that is open found it.
     let mut found = view.clone();
     for change in &waiting.changes {
-        if !signed.contains(&change.number) {
-            view.apply(plan, &change.change);
+        let is_signed = signed.contains(&change.number);
+        if is_signed {
+            read_run(&mut lines, &mut taken_out, plan, (&found, &view));
+        }
+        view.step(waiting, plan, change);
+        // No agent took out what became work, or what a member dropped.
+        for settled in waiting.settled_at(change.number) {
+            for id in &settled.units {
+                found.units.remove(id);
+                lines.retain(|line| line.id != *id);
+            }
+        }
+        if !is_signed {
             continue;
         }
-        read_run(&mut lines, &mut taken_out, plan, (&found, &view));
-        view.apply(plan, &change.change);
         for id in view.units.keys() {
             if !lines.iter().any(|line| line.id == *id) {
                 lines.push(Line {

@@ -1,0 +1,149 @@
+---
+source: crates/rules/tests/rules/readings.rs
+expression: answer(proposed(&standing))
+input_file: crates/rules/tests/readings/a-proposal-with-one-of-three-bolts-as-work.json
+---
+[
+  {
+    "proposal": "e0000000000000000000000000000001",
+    "repositories": [
+      "boomdrivedev/rollway"
+    ],
+    "state": "waiting",
+    "changes": 0,
+    "bolts": [
+      {
+        "bolt": "b0000000000000000000000000000012",
+        "repository": "boomdrivedev/rollway",
+        "name": "the-sheet",
+        "goal": "The sheet lands.",
+        "new": true
+      },
+      {
+        "bolt": "b0000000000000000000000000000013",
+        "repository": "boomdrivedev/rollway",
+        "name": "the-help",
+        "goal": "The help lands.",
+        "new": true
+      }
+    ],
+    "units": [
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000023",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000012",
+        "name": "draw-the-sheet",
+        "kind": "change",
+        "words": "Make draw the sheet hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      },
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000024",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000012",
+        "name": "ask-on-the-sheet",
+        "kind": "change",
+        "words": "Make ask on the sheet hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      },
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000025",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000013",
+        "name": "write-the-help",
+        "kind": "change",
+        "words": "Make write the help hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      },
+      {
+        "does": "add",
+        "id": "a0000000000000000000000000000026",
+        "repository": "boomdrivedev/rollway",
+        "bolt": "b0000000000000000000000000000013",
+        "name": "show-the-help",
+        "kind": "change",
+        "words": "Make show the help hold.",
+        "points": 3,
+        "claims": [
+          "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+        ],
+        "waits": []
+      }
+    ],
+    "bolt_changes": [
+      {
+        "bolt": "b0000000000000000000000000000012",
+        "repository": "boomdrivedev/rollway",
+        "name": "the-sheet",
+        "goal": "The sheet lands.",
+        "is": "new",
+        "was": null,
+        "more_points": 6,
+        "stays": [],
+        "moves": []
+      },
+      {
+        "bolt": "b0000000000000000000000000000013",
+        "repository": "boomdrivedev/rollway",
+        "name": "the-help",
+        "goal": "The help lands.",
+        "is": "new",
+        "was": null,
+        "more_points": 6,
+        "stays": [],
+        "moves": []
+      }
+    ],
+    "unit_changes": [
+      {
+        "id": "a0000000000000000000000000000023",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000024",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000025",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      },
+      {
+        "id": "a0000000000000000000000000000026",
+        "is": "new",
+        "was": null,
+        "from": null,
+        "why": null
+      }
+    ],
+    "no_work": [],
+    "milestones": {
+      "new": [],
+      "places": []
+    },
+    "left_out": []
+  }
+]

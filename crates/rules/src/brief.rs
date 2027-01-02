@@ -197,21 +197,18 @@ fn asker(each: &Try) -> String {
 
 impl Standing {
     /// The intents of the part of a proposal that the unit `unit` is in, each
-    /// by its version, from the newest approved proposal whose parts name an
-    /// intent for it. A proposal that waits is nobody's yes, and gives none.
-    /// Nor does a part of an approved one that has no yes: a proposal is
-    /// approved beside a part that a member dropped.
+    /// by its version, from the newest proposal that made work of it and whose parts
+    /// name an intent for it, also while the rest of that proposal waits. What waits of
+    /// a proposal is nobody's yes, and gives none. Nor does a part that has no yes: a
+    /// proposal is approved beside a part that a member dropped.
     /// A part holds the intents of each of its units, so one of them
     /// can be another unit's
     /// (a-unit-is-in-the-part-of-each-owner-of-its-intents).
     pub fn intents_beside(&self, unit: &str) -> Vec<&str> {
-        let approved = |proposal: &&Proposal| proposal.state == ProposalState::Approved;
-        let mut approved = self.proposals.iter().rev().filter(approved);
-        let named = approved.find_map(|proposal| {
-            let has_yes = |part: &Part| {
-                let answer = proposal.answer_of(part.owner.as_deref());
-                answer.is_some_and(|answer| answer.answer == Answer::Approved)
-            };
+        let made_work = |proposal: &&Proposal| proposal.made_work(unit);
+        let mut made_work = self.proposals.iter().rev().filter(made_work);
+        let named = made_work.find_map(|proposal| {
+            let has_yes = |part: &Part| proposal.has_yes_for(part.owner.as_deref(), unit);
             let intents = proposal.intents_of(unit, has_yes);
             (!intents.is_empty()).then_some(intents)
         });
@@ -230,11 +227,11 @@ impl Proposal {
     /// The intents of each part that holds `unit` and that `counts`.
     fn intents_of(&self, unit: &str, counts: impl Fn(&Part) -> bool) -> Vec<&str> {
         let mut intents: Vec<&str> = Vec::new();
-        let parts = self.parts.last().into_iter().flat_map(|set| &set.parts);
-        let holds = |part: &&Part| part.units.iter().any(|held| held == unit) && counts(part);
-        for intent in parts.filter(holds).flat_map(|part| &part.intents) {
-            if !intents.contains(&intent.as_str()) {
-                intents.push(intent);
+        for part in self.parts_with(unit) {
+            for intent in part.intents.iter().filter(|_| counts(part)) {
+                if !intents.contains(&intent.as_str()) {
+                    intents.push(intent);
+                }
             }
         }
         intents

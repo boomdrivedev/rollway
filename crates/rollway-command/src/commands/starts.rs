@@ -3,6 +3,8 @@
 //! starts takes up both, so the person reads the second kind by name before
 //! their key signs, whichever command asks for the yes.
 
+use std::collections::BTreeSet;
+
 use rollway_rules::{held_back, turns, Standing};
 use serde_json::{json, Value};
 use weir_terminal::{Page, Weight, Words};
@@ -24,7 +26,7 @@ struct Earlier {
 /// The units that start with a yes.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Starts {
-    /// How many of them the yes's own proposal names.
+    /// How many of them the yes made work.
     own: usize,
     earlier: Vec<Earlier>,
     /// That nothing new starts yet, where a unit would start but for the drive's join to
@@ -45,13 +47,26 @@ impl Starts {
         let is_run =
             host.store.syncing().is_some() || host.store.run().is_ok_and(|folder| folder.is_held());
         let running = if is_run { turns(before) } else { Vec::new() };
-        let proposed = proposal.and_then(|id| {
-            let changes = after.proposal(id)?.last_change();
-            after.proposed(id, changes)
+        let waits = |standing: &Standing, id: &str| -> Option<BTreeSet<String>> {
+            let proposal = standing.proposal(id)?;
+            let units = proposal
+                .waits()
+                .then(|| standing.proposed(id, proposal.last_change()));
+            let units = units.flatten().map(|proposed| proposed.units);
+            Some(units.into_iter().flatten().map(|unit| unit.id).collect())
+        };
+        // What waited before the yes and waits no more. A proposal that one write makes
+        // and approves is in no standing before it, and each of its units is the yes's.
+        let waited = proposal.and_then(|id| {
+            waits(before, id).or_else(|| {
+                let proposed = after.proposed(id, after.proposal(id)?.last_change())?;
+                Some(proposed.units.into_iter().map(|unit| unit.id).collect())
+            })
         });
+        let still = proposal.and_then(|id| waits(after, id)).unwrap_or_default();
         let own = |id: &str| {
-            let mut units = proposed.iter().flat_map(|proposed| &proposed.units);
-            units.any(|unit| unit.id == id)
+            let waited = waited.as_ref().is_some_and(|waited| waited.contains(id));
+            waited && !still.contains(id)
         };
         let is_held = !held_back(after).is_empty();
         let not_yet = is_held.then(|| new_work::not_yet(&after.new_work, host.now()));

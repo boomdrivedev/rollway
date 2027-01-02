@@ -40,8 +40,8 @@ use livestore_schema::{
 };
 use rollway_rules::act::{AnswerPart, Work, WorkType};
 use rollway_rules::counted::{judge_shown, Checked, Place};
-use rollway_rules::{Act, Rule, Standing, UnitState, Unreadable};
-use serde_json::Value;
+use rollway_rules::{Act, PartAnswer, Rule, Standing, UnitState, Unreadable};
+use serde_json::{json, Value};
 use weir_resident::store::DriveId;
 use weir_tree::RightEdge;
 
@@ -447,7 +447,8 @@ fn made_by(args: &Value, before: &Standing, after: &Standing) -> Vec<SqlStatemen
 
 /// The statements that mark the rows of the parts' answers that `answer`, the
 /// taken event numbered `number`, took away: those that `before` keeps and
-/// `after`, by the rules, does not, and its own part's answer before it.
+/// `after`, by the rules, does not, and its own part's same answer before it. A
+/// send back and a later yes of one part can both stand.
 fn taken_away(
     number: i64,
     answer: &AnswerPart,
@@ -456,24 +457,30 @@ fn taken_away(
 ) -> Vec<SqlStatement> {
     let kept_before = before.proposal(&answer.proposal);
     let kept_before = kept_before.map_or(&[][..], |proposal| &proposal.answers);
-    let is_kept = |owner: Option<&str>| {
-        let proposal = after.proposal(&answer.proposal);
-        owner != answer.owner.as_deref()
-            && proposal.is_some_and(|proposal| proposal.answer_of(owner).is_some())
+    let kept_after = after.proposal(&answer.proposal);
+    let kept_after = kept_after.map_or(&[][..], |proposal| &proposal.answers);
+    let is_kept = |held: &PartAnswer| {
+        let is_replaced = held.owner == answer.owner && held.answer == answer.answer;
+        !is_replaced && kept_after.iter().any(|kept| is_same(kept, held))
     };
-    let owners = kept_before.iter().map(|kept| kept.owner.as_deref());
-    let gone = owners.filter(|owner| !is_kept(*owner));
-    gone.map(|owner| {
+    let gone = kept_before.iter().filter(|held| !is_kept(held));
+    gone.map(|held| {
         SqlStatement::new(
-            "UPDATE part_answers SET kept = 0 WHERE proposal = ? AND number < ? AND owner IS ?",
+            "UPDATE part_answers SET kept = 0 WHERE proposal = ? AND number < ? AND owner IS ? AND answer = ?",
             [
                 SqlValue::Text(answer.proposal.clone()),
                 SqlValue::Integer(number),
-                owner.map_or(SqlValue::Null, |owner| SqlValue::Text(owner.to_owned())),
+                held.owner.clone().map_or(SqlValue::Null, SqlValue::Text),
+                argument(&json!({ "answer": held.answer }), "answer"),
             ],
         )
     })
     .collect()
+}
+
+/// Whether two kept answers are one: each part keeps one of each kind.
+fn is_same(one: &PartAnswer, other: &PartAnswer) -> bool {
+    one.owner == other.owner && one.answer == other.answer
 }
 
 /// The statements that set the event's columns of the rows that the taken

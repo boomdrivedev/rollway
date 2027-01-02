@@ -318,6 +318,17 @@ impl Offered {
         own
     }
 
+    /// Takes out what `taken` gave the drive's milestones: its places, and the
+    /// milestones that it made.
+    pub(crate) fn take_out(&mut self, taken: &Offered) {
+        self.places.retain(|place| !taken.places.contains(place));
+        let is_made = |new: &OfferedMilestone| {
+            let mut made = taken.new.iter();
+            made.any(|made| made.milestone == new.milestone)
+        };
+        self.new.retain(|new| !is_made(new));
+    }
+
     /// It as a hash holds it: the new milestones in the order of the event's
     /// own list, which nobody sorts, since a yes gives them that order and so
     /// decides which work goes first; and the places in the order of their
