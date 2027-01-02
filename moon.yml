@@ -25,6 +25,7 @@ tasks:
       - '!/**/.moon/cache/**'
       - '!/result'
       - '!/result/**'
+      - '!/.structure/**'
       - '!/**/.DS_Store'
       - '!/target/**'
       - '!/crates/brief/dist/**'
@@ -55,3 +56,10 @@ tasks:
     inputs: ['/cliff.toml', '/devenv.nix', '/devenv.lock']
     tags: [check-static]
     options: {runFromWorkspaceRoot: true, cache: false}
+  # The drawing of the structure: its references, its layout and its format. In
+  # check-static alone, since GitHub's machines have no LikeC4.
+  lint-structure:
+    script: 'check-structure'
+    inputs: ['/structure/**/*', '/devenv.nix', '/devenv.lock']
+    tags: [check-static]
+    options: {runFromWorkspaceRoot: true}

@@ -31,6 +31,11 @@ for a person to read. Start from
 this repository and Boom disagree, Boom wins. Rollway's own work comes
 through Flume.
 
+## Structure
+
+The drawing of the structure, in C4, is `structure/rollway.c4`, over the shared part that the shell lays in `.structure/`.
+A box or an arrow changes in the commit that changes its code, and `root:lint-structure` checks the drawing.
+
 ## The family
 
 **The family.** This tool works with the others of the Boomdrive
@@ -142,7 +147,7 @@ anywhere".
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag; the root's `openspec`, plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive; `nix:test`, an evaluation that holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; and `claude-code:test`, which finds the plugin's skill at its path | main and `bolt/*` |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, its `lint-structure` over the drawing in `structure/`, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag; the root's `openspec`, plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive; `nix:test`, an evaluation that holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; and `claude-code:test`, which finds the plugin's skill at its path | main and `bolt/*` |
 | `check-unit` | the tests of logic alone, in `command:test`, `rules:test`, `brief:test` and `plugin:test` | main |
 | `check-subcutaneous` | the product's own parts together over stand-ins: `command:test`, whose commands run in process; `rules:test` and `brief:test`, whose built modules answer their cases in bun; and `rollway:dist-cases`, the archives' script over its table of cases | main |
 | `check-contract` | `command:test`, some of whose tests run the real git and `ssh-keygen` | no gate by name |
