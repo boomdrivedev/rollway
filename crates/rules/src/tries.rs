@@ -629,32 +629,32 @@ pub(crate) fn unchanged(standing: &Standing, remove: &Remove) -> Result<(), Refu
 /// merged, once a yes or a removal took units out of them. It alone decides
 /// that; [`closed`] says which bolts those are.
 pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
-    for bolt in bolts {
-        if is_empty(standing, bolt) {
-            drop_bolt(&mut standing.plan, bolt);
-        }
+    let plan = &standing.plan;
+    let mut empty: Vec<&String> = bolts.iter().filter(|bolt| is_empty(plan, bolt)).collect();
+    if empty.is_empty() {
+        return;
+    }
+    // Work that a waiting proposal still puts into a bolt spares it.
+    for proposal in standing.proposals.iter().filter(|each| each.waits()) {
+        let view = View::waiting(proposal, plan, proposal.last_change());
+        let gets_work = |bolt: &str| {
+            let mut staying = view.staying();
+            staying.any(|unit| unit.bolt.as_deref() == Some(bolt))
+        };
+        empty.retain(|bolt| !gets_work(bolt));
+    }
+    let empty: Vec<String> = empty.into_iter().cloned().collect();
+    for bolt in empty {
+        drop_bolt(&mut standing.plan, &bolt);
     }
 }
 
-/// Whether nothing of the open bolt `bolt` is left to do and nothing of it
-/// merged, with no waiting proposal that puts work in it.
-fn is_empty(standing: &Standing, bolt: &str) -> bool {
-    if !standing.plan.bolt(bolt).is_some_and(Bolt::is_open) {
-        return false;
-    }
-    let mut units = standing.plan.units.iter();
-    let mut waiting = standing
-        .proposals
-        .iter()
-        .filter(|proposal| proposal.waits());
-    units.all(|unit| unit.bolt.as_deref() != Some(bolt) || unit.state == UnitState::Dropped)
-        && !waiting.any(|proposal| {
-            let view = View::waiting(proposal, &standing.plan, proposal.last_change());
-            let is_in = view
-                .staying()
-                .any(|unit| unit.bolt.as_deref() == Some(bolt));
-            is_in
-        })
+/// Whether nothing of the open bolt `bolt` of `plan` is left to do and nothing of it
+/// merged.
+fn is_empty(plan: &Plan, bolt: &str) -> bool {
+    let mut units = plan.units.iter();
+    plan.bolt(bolt).is_some_and(Bolt::is_open)
+        && units.all(|unit| unit.bolt.as_deref() != Some(bolt) || unit.state == UnitState::Dropped)
 }
 
 fn drop_bolt(plan: &mut Plan, id: &str) {

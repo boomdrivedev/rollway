@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-for-half-of-a-bolt.json
+---
+{
+  "refused": {
+    "rule": "answer-units-differ",
+    "words": "the approval names bolt b0000000000000000000000000000011 (the-list) and does not name unit a0000000000000000000000000000022 (name-each-bolt), which the part of no owner of proposal e0000000000000000000000000000001 at change 0 adds, changes or moves in it: a yes takes a bolt whole",
+    "offer": []
+  }
+}

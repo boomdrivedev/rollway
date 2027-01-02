@@ -412,8 +412,8 @@ fn a_dropped_unit_takes_its_place_with_it() {
 }
 
 /// A place is in the hash of each part that holds a unit of its claim, and of
-/// no other; the yes of the last part sets the places of the parts that got
-/// one, and a part that was dropped takes its places with it.
+/// no other; each yes sets the places of its own units' claims, and a part that was
+/// dropped takes its places with it.
 #[test]
 fn the_places_of_a_part() {
     let offer = |channel: &str| {
@@ -438,7 +438,8 @@ fn the_places_of_a_part() {
 
     let yes = part_answered(&standing, PLAN, Some(ADA), "approved");
     takes(&mut standing, "v1.ProposalPartAnswered", yes);
-    assert_eq!(standing.milestones, drive().milestones);
+    assert_eq!(targets(&standing, FIRST), [id(WORD), id(SPOT), id(MORE)]);
+    assert_eq!(targets(&standing, NEXT), [id(SPOT)]);
     let drop = part_answered(&standing, PLAN, Some(SAM), "dropped");
     takes(&mut standing, "v1.ProposalPartAnswered", drop);
     assert_eq!(targets(&standing, FIRST), [id(WORD), id(SPOT), id(MORE)]);

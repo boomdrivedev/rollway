@@ -234,7 +234,30 @@ input_file: crates/rules/tests/cases/a-yes-kept-through-another-owners-new-work.
           "bolts": [],
           "units": [],
           "lines": {}
-        }
+        },
+        "settled": [
+          {
+            "changes": 1,
+            "how": "work",
+            "owners": [
+              "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+              "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18"
+            ],
+            "bolts": [
+              "b0000000000000000000000000000009"
+            ],
+            "units": [
+              "a0000000000000000000000000000007",
+              "a0000000000000000000000000000008",
+              "a0000000000000000000000000000009"
+            ],
+            "found": {
+              "bolts": [],
+              "units": [],
+              "lines": {}
+            }
+          }
+        ]
       }
     ]
   }

@@ -1,28 +1,21 @@
-//! The acts on a proposal's parts: a parts set, which holds the proposal's
-//! work at its last change, and a part's answer, whose newest one stands
-//! while the part is as it read it and no later no took it away, and which
-//! changes the plan at the answer that leaves every part with a yes or a
-//! drop that stands
+//! A proposal's parts: a parts set, which holds the proposal's work at its last
+//! change, where each part stands, and what an answer to one closes
 //! (a-proposal-takes-a-yes-for-each-owners-part;
-//! a-unit-is-in-the-part-of-each-owner-of-its-intents;
-//! a-parts-answer-stands-while-its-part-is-as-the-answer-read-it;
-//! a-dropped-parts-work-stays-out-of-the-plan).
+//! a-unit-is-in-the-part-of-each-owner-of-its-intents). [`crate::answering`] takes the
+//! answers.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, Read, SetParts};
-use crate::changes;
+use crate::answering::answer_part;
 use crate::plan::{Plan, Standing};
 use crate::proposal::{
     Does, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart,
-    ProposalState, ProposedBolt, ProposedUnit,
+    ProposedBolt, ProposedUnit,
 };
-use crate::proposing::{
-    apply, check, not_waiting, read_change, units_agree, unknown, Before, View,
-};
-use crate::signed::{
-    counts_always, has_read_each_no, hash_of, part_hash, part_unchanged, proposal_hash, unchanged,
-};
+use crate::proposing::{apply, not_waiting, unknown, Before, View};
+use crate::shares::Reading;
+use crate::signed::{hash_of, part_hash, proposal_hash};
 use crate::tries::{closed, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
@@ -30,7 +23,12 @@ use crate::verdict::{Refusal, Rule};
 /// which finds a bolt that it does not hold in `before`: those of its newest parts
 /// set at or before `at`, each with its units that the reading holds, and each unit
 /// that no part names in the part of no owner. A part with no unit is no part.
-fn parts_of(proposal: &Proposal, before: &Before<'_>, view: &View, at: u64) -> Vec<ProposalPart> {
+pub(crate) fn parts_of(
+    proposal: &Proposal,
+    before: &Before<'_>,
+    view: &View,
+    at: u64,
+) -> Vec<ProposalPart> {
     let set = proposal.parts.iter().rfind(|set| set.change <= at);
     let mut named: BTreeSet<&str> = BTreeSet::new();
     let mut parts: Vec<(Option<String>, Vec<String>, BTreeSet<String>)> = Vec::new();
@@ -88,7 +86,7 @@ fn parts_of(proposal: &Proposal, before: &Before<'_>, view: &View, at: u64) -> V
 
 /// The bolt `id` as the proposal, as `view` holds it, makes or names it,
 /// else as `before` holds it.
-fn bolt_of(view: &View, before: &Before<'_>, id: &str) -> Option<ProposedBolt> {
+pub(crate) fn bolt_of(view: &View, before: &Before<'_>, id: &str) -> Option<ProposedBolt> {
     view.bolts
         .iter()
         .find(|bolt| bolt.bolt == id)
@@ -121,18 +119,58 @@ pub(crate) fn whole_parts(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<Prop
     parts_of(proposal, &Before::whole(proposal, plan), &view, at)
 }
 
-/// Where `part` of `proposal` stands at the change that left it as it is,
-/// with its newest answer and whether that answer stands: whether the part is
-/// the one that the answer read, by its hash. A parts set takes no signature
-/// and can replace the set that the answer read, so the part is never read
-/// again from the sets.
-fn standing_of(proposal: &Proposal, part: ProposalPart) -> PartStanding {
+/// Where each part of `proposal`, which waits, stands in the reading `now` of it, with
+/// its newest answer. A part is approved once each of its shares has a yes of its owner
+/// that stands. Else it is sent back where its send back stands: the part is the one
+/// that the answer read, by its hash. A parts set takes no signature and can replace the
+/// set that the answer read, so the part is never read again from the sets.
+fn standings(proposal: &Proposal, now: &Reading) -> Vec<PartStanding> {
+    let yeses = now.yeses(proposal);
+    let standing = now.standing(&yeses);
+    let part_standing = |part: &ProposalPart| {
+        let owner = &part.owner;
+        let mut shares = now.shares_of(owner);
+        let is_approved = shares.all(|share| standing.contains(&(share, owner)));
+        let mut whole = now.whole_parts.iter();
+        let whole = whole.find(|whole| whole.owner == *owner);
+        let hash = whole.map(|whole| hash_of(&proposal.proposal, whole));
+        let sent_back = proposal.answers.iter().find(|answer| {
+            answer.owner == *owner
+                && answer.answer == Answer::SentBack
+                && Some(&answer.part_hash) == hash.as_ref()
+        });
+        let newest = proposal.answer_of(owner.as_deref());
+        let (state, answer) = match sent_back {
+            _ if is_approved => (PartState::Approved, newest),
+            Some(sent_back) => (PartState::SentBack, Some(sent_back)),
+            None => (PartState::Waiting, newest),
+        };
+        PartStanding {
+            part: part.clone(),
+            state,
+            answer: answer.cloned(),
+            stands: state != PartState::Waiting,
+        }
+    };
+    now.parts.iter().map(part_standing).collect()
+}
+
+/// Where `part` of `proposal`, which ended, stands: approved where any of its work
+/// became work, else as its newest answer left it. In a standing that an older build
+/// wrote, where nothing is settled, its answer stands where the part is the one that it
+/// read.
+fn ended_standing(proposal: &Proposal, part: ProposalPart) -> PartStanding {
     let answer = proposal.answer_of(part.owner.as_deref()).cloned();
-    let stands = answer
-        .as_ref()
-        .is_some_and(|answer| answer.part_hash == hash_of(&proposal.proposal, &part));
+    let became_work = part
+        .units
+        .iter()
+        .any(|unit| proposal.settled_as_work(&unit.id));
+    let read_it = |answer: &PartAnswer| {
+        !proposal.settled.is_empty() || answer.part_hash == hash_of(&proposal.proposal, &part)
+    };
     let state = match &answer {
-        Some(answer) if stands => match answer.answer {
+        _ if became_work => PartState::Approved,
+        Some(answer) if read_it(answer) => match answer.answer {
             Answer::Approved => PartState::Approved,
             Answer::SentBack => PartState::SentBack,
             Answer::Dropped => PartState::Dropped,
@@ -143,13 +181,13 @@ fn standing_of(proposal: &Proposal, part: ProposalPart) -> PartStanding {
         part,
         state,
         answer,
-        stands,
+        stands: state != PartState::Waiting,
     }
 }
 
 /// A part's owner in words: the part of a member, or the part of no
 /// owner.
-fn part_words(owner: Option<&str>) -> String {
+pub(crate) fn part_words(owner: Option<&str>) -> String {
     match owner {
         Some(member) => format!("the part of {member}"),
         None => "the part of no owner".to_owned(),
@@ -171,12 +209,12 @@ impl Standing {
     /// answer stands. None where no proposal `proposal` is made.
     pub fn part_standings(&self, proposal: &str, changes: u64) -> Option<Vec<PartStanding>> {
         let proposal = self.proposal(proposal)?;
-        Some(
-            parts_at(proposal, &self.plan, changes)
-                .into_iter()
-                .map(|part| standing_of(proposal, part))
-                .collect(),
-        )
+        if proposal.waits() {
+            let now = Reading::of(proposal, &self.plan, changes);
+            return Some(standings(proposal, &now));
+        }
+        let parts = whole_parts(proposal, &self.plan, changes).into_iter();
+        Some(parts.map(|part| ended_standing(proposal, part)).collect())
     }
 
     /// The units that a yes of the part of `owner` of the proposal
@@ -510,8 +548,9 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
 }
 
 /// Keeps `number`, that of the taken `act` in the store's order, as the one
-/// that a yes and a drop of a part must have read, where the act sets a
-/// proposal's parts, sends a part back or drops one
+/// that a drop of a part must have read, where the act sets a proposal's parts,
+/// sends a part back or drops one, and as the one that a yes must have read, where
+/// it sends a part back or drops one
 /// (a-proposal-takes-a-yes-for-each-owners-part).
 pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
     let id = match act {
@@ -522,158 +561,16 @@ pub(crate) fn numbered(standing: &mut Standing, act: &Act, number: u64) {
     let mut proposals = standing.proposals.iter_mut();
     if let Some(proposal) = proposals.find(|proposal| proposal.proposal == *id) {
         proposal.must_read = number;
-    }
-}
-
-/// A member's answer to one part of a waiting proposal, in place of the
-/// part's answer before it. A yes and a drop are held to the proposal and to
-/// the part by the hashes that they name, and must have read the proposal's
-/// newest parts set, send back and drop. A send back is held to nothing of
-/// the proposal, and counts where the proposal has no such part.
-///
-/// A send back takes away each yes, whoever gave it and whichever part it is
-/// for: a yes that was taken back never stands again. A drop takes away each
-/// yes that does not stand at that moment and each for a unit that it drops.
-/// A yes or a drop that leaves every part of the
-/// proposal, as the change that it read leaves it, with a yes or a drop
-/// that stands applies the proposal as that change leaves it without the
-/// dropped parts' work, all or none, or ends it dropped where each part is
-/// dropped. Any other answer changes no plan and checks none.
-pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Result<(), Refusal> {
-    let Some(index) = standing
-        .proposals
-        .iter()
-        .position(|proposal| proposal.proposal == answer.proposal)
-    else {
-        return Err(unknown(&answer.proposal));
-    };
-    let proposal = &standing.proposals[index];
-    if !proposal.waits() {
-        return Err(not_waiting(proposal));
-    }
-    read_change(proposal, answer.changes)?;
-    let counts_always = counts_always(answer);
-    let changes = if counts_always {
-        proposal.last_change()
-    } else {
-        unchanged(
-            standing,
-            proposal,
-            &answer.proposal_hash,
-            Some(answer.changes),
-        )?;
-        has_read_each_no(proposal, answer)?;
-        answer.changes
-    };
-    let plan = &standing.plan;
-    let view = View::waiting(proposal, plan, changes);
-    let parts = parts_of(proposal, &Before::plan(plan), &view, changes);
-    let whose = part_words(answer.owner.as_deref());
-    let at = format!(
-        "{whose} of proposal {} at change {changes}",
-        proposal.proposal
-    );
-    let part = parts.iter().find(|part| part.owner == answer.owner);
-    if part.is_none() && !counts_always {
-        let owners: Vec<String> = parts
-            .iter()
-            .map(|part| part_words(part.owner.as_deref()))
-            .collect();
-        return Err(Refusal::new(
-            Rule::PartUnknown,
-            format!(
-                "proposal {} at change {changes} has no {}: its parts are {}",
-                proposal.proposal,
-                whose.trim_start_matches("the "),
-                owners.join(" and ")
-            ),
-        ));
-    }
-    if !counts_always {
-        let owner = answer.owner.as_deref();
-        part_unchanged(standing, &answer.proposal, owner, &answer.part_hash)?;
-    }
-    let units = part.map_or(&[][..], |part| &part.units);
-    match answer.answer {
-        Answer::Approved => {
-            let staying: Vec<_> = units
-                .iter()
-                .filter(|unit| unit.does != Does::Drop)
-                .collect();
-            units_agree(&staying, &answer.units, &at)?;
-        }
-        Answer::SentBack | Answer::Dropped => {
-            if let Some(unit) = answer.units.first() {
-                return Err(Refusal::new(
-                    Rule::AnswerUnitsDiffer,
-                    format!(
-                        "a send back or a drop of {at} names no unit, and the answer names unit {}",
-                        unit.unit
-                    ),
-                ));
-            }
+        if matches!(act, Act::AnswerPart(_)) {
+            proposal.last_no = number;
         }
     }
-    let taken = PartAnswer {
-        owner: answer.owner.clone(),
-        answer: answer.answer,
-        changes,
-        part_hash: answer.part_hash.clone(),
-    };
-    let is_dropped = |unit: &ProposedUnit| units.iter().any(|dropped| dropped.id == unit.id);
-    let stays_at_a_drop = |yes: &PartAnswer| {
-        let mut others = parts.iter().filter(|part| part.owner == yes.owner);
-        others.any(|part| {
-            standing_of(proposal, part.clone()).stands && !part.units.iter().any(is_dropped)
-        })
-    };
-    let mut next = proposal.clone();
-    next.member_signed = true;
-    next.take_answer(taken, |yes| match answer.answer {
-        Answer::Approved => false,
-        Answer::SentBack => true,
-        Answer::Dropped => !stays_at_a_drop(yes),
-    });
-    let mut applies = None;
-    if answer.answer != Answer::SentBack {
-        let standings: Vec<PartStanding> = parts
-            .into_iter()
-            .map(|part| standing_of(&next, part))
-            .collect();
-        let ended = standings
-            .iter()
-            .all(|part| matches!(part.state, PartState::Approved | PartState::Dropped));
-        if ended {
-            let last = View::waiting(proposal, plan, proposal.last_change());
-            next.found = Some(changes::found(&last, plan));
-            let dropped: BTreeSet<&str> = standings
-                .iter()
-                .filter(|part| part.state == PartState::Dropped)
-                .flat_map(|part| part.part.units.iter().map(|unit| unit.id.as_str()))
-                .collect();
-            if standings
-                .iter()
-                .all(|part| part.state == PartState::Dropped)
-            {
-                next.state = ProposalState::Dropped;
-            } else {
-                let kept = without(&view, &dropped);
-                check(plan, &kept, &proposal.repositories)?;
-                applies = Some(kept);
-            }
-        }
-    }
-    standing.proposals[index] = next;
-    if let Some(kept) = applies {
-        apply(standing, index, &kept);
-    }
-    Ok(())
 }
 
 /// The proposal as `view` holds it without each unit of `dropped`, and
 /// without each bolt that it makes that then holds no unit that it adds
 /// or moves into it, and each place of a claim that no unit left names.
-fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
+pub(crate) fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
     let mut kept = view.clone();
     kept.units
         .retain(|unit, _| !dropped.contains(unit.as_str()));

@@ -12,6 +12,7 @@ use crate::act::{
     Act, AddUnit, Approve, MoveBolt, MoveTo, OwnBolt, SetPolicy, SetWaits, UnownBolt,
 };
 use crate::again::{is_answered, is_told};
+use crate::answering;
 use crate::elaborations;
 use crate::milestones;
 use crate::order;
@@ -121,7 +122,7 @@ pub(crate) fn take(standing: &mut Standing, act: &Act, offering: bool) -> Result
         Act::Approve(approve) => approve_head(&mut standing.plan, approve),
         Act::OwnBolt(own) => own_bolt(standing, own),
         Act::SetParts(set) => parts::set_parts(standing, set),
-        Act::AnswerPart(answer) => parts::answer_part(standing, answer),
+        Act::AnswerPart(answer) => answering::answer_part(standing, answer),
         Act::UnownBolt(unown) => unown_bolt(standing, unown),
         Act::ChangeMilestones(change) => milestones::change(standing, change),
         Act::EndTarget(end) => milestones::end_target(standing, end),

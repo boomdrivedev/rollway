@@ -74,10 +74,11 @@ fn the_reasons_in_the_hash_of_a_proposal() {
     assert_ne!(hash(&[loads]), hash(&[other]));
 }
 
-/// A changed reason is in the hash of each part, so it asks each for its yes
-/// again, and the reasons stand as the change left them once each has it.
+/// A changed reason is in the hash of each part, and takes no yes away, since it is
+/// in no bolt. The reasons stand as the change left them once the proposal has its
+/// last yes.
 #[test]
-fn a_changed_reason_asks_each_part_again() {
+fn a_changed_reason_stands_by_the_last_yes() {
     let mut standing = Standing::default();
     let units = [adds(1, SAYS), adds(2, SAYS)];
     let old = [reason(HERE, LOADS, "It has no page.")];
@@ -100,13 +101,14 @@ fn a_changed_reason_asks_each_part_again() {
     let after = hashes(&standing, PLAN, &[ADA, SAM]);
     assert!(before.iter().zip(&after).all(|(was, is)| was != is));
     let states = standing.part_standings(&id(PLAN), 1).unwrap();
-    assert!(states.iter().all(|part| part.state == PartState::Waiting));
+    let [sams] = &states[..] else {
+        panic!("one part waits: {states:?}");
+    };
+    assert_eq!(sams.state, PartState::Waiting);
 
-    for owner in [ADA, SAM] {
-        assert!(stand(&standing).is_empty());
-        let yes = part_answered(&standing, PLAN, Some(owner), "approved");
-        takes(&mut standing, "v1.ProposalPartAnswered", yes);
-    }
+    assert!(stand(&standing).is_empty());
+    let yes = part_answered(&standing, PLAN, Some(SAM), "approved");
+    takes(&mut standing, "v1.ProposalPartAnswered", yes);
     assert_eq!(stand(&standing), ["Each page is fast."]);
 }
 

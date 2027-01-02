@@ -41,7 +41,9 @@ pub struct Proposal {
     /// that such a standing reads and writes as it did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<PartsSet>,
-    /// Each part's newest answer, in the order that the rules took them.
+    /// Each part's newest answer, in the order that the rules took them. A yes that
+    /// leaves some of its part waiting stands after the send back before it, which the
+    /// planner still has to answer, so one part can have both.
     /// Absent and left out where none, as `parts` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<PartAnswer>,
@@ -406,20 +408,22 @@ impl Proposal {
         }
     }
 
-    /// Keeps `answer` in place of its owner's part's answer before it, and
-    /// takes away each kept yes for which `goes` holds.
-    pub(crate) fn take_answer(&mut self, answer: PartAnswer, goes: impl Fn(&PartAnswer) -> bool) {
-        self.answers.retain(|kept| {
-            kept.owner != answer.owner && !(kept.answer == Answer::Approved && goes(kept))
-        });
-        self.answers.push(answer);
+    /// Whether any of it became work at an answer.
+    pub(crate) fn has_work(&self) -> bool {
+        self.settled.iter().any(|settled| settled.how == How::Work)
+    }
+
+    /// Whether an answer made the unit `unit` of it work.
+    pub(crate) fn settled_as_work(&self, unit: &str) -> bool {
+        let mut work = self.settled.iter().filter(|each| each.how == How::Work);
+        work.any(|work| work.units.iter().any(|own| own == unit))
     }
 
     /// The newest answer of the part of `owner`, if it was answered.
     pub fn answer_of(&self, owner: Option<&str>) -> Option<&PartAnswer> {
         self.answers
             .iter()
-            .find(|answer| answer.owner.as_deref() == owner)
+            .rfind(|answer| answer.owner.as_deref() == owner)
     }
 
     /// Whether a parts set or a part's answer was taken for it.

@@ -220,8 +220,8 @@ impl View {
     }
 
     /// Applies `change`, which the rules took, reading from `plan` each
-    /// unit or bolt that it joins. A reading of what waits goes by [`View::step`]. A drop of a unit that the proposal adds
-    /// takes it out of the proposal.
+    /// unit or bolt that it joins. A drop of a unit that the proposal adds takes it
+    /// out of the proposal. A reading of what waits goes by [`View::step`].
     pub fn apply(&mut self, plan: &Before<'_>, change: &Change) {
         match change {
             Change::Move { unit, bolt } => {
@@ -283,8 +283,13 @@ impl View {
                 self.keep_places();
             }
             Change::Add { unit } => {
+                // One that it drops is work of the plan, which this changes.
+                let does = match self.units.get(&unit.id) {
+                    Some(_) => Does::Change,
+                    None => Does::Add,
+                };
                 self.units
-                    .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
+                    .insert(unit.id.clone(), ProposedUnit::of(unit, does));
             }
             Change::NoWork { no_work } => self.no_work.clone_from(no_work),
             Change::Milestones { milestones } => self.milestones.clone_from(milestones),
@@ -860,6 +865,14 @@ fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Re
         }
         Change::Add { unit } => {
             let named = format!("unit {} ({})", unit.id, unit.name);
+            // A log of an older build drops a unit that waits and adds it again under its
+            // id, where a yes now made it work before: it changes that unit.
+            let is_dropped = |unit: &ProposedUnit| unit.does == Does::Drop;
+            if proposal.settled_as_work(&unit.id)
+                && view.units.get(&unit.id).is_some_and(is_dropped)
+            {
+                return placed(plan, view, &ProposedUnit::of(unit, Does::Change));
+            }
             if let Some(existing) = plan.unit(&unit.id) {
                 return Err(unit_exists(&named, existing));
             }
@@ -1148,9 +1161,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
 
 /// Approves the proposal at `index` of `standing` as `view` holds it: the plan
 /// is as the view leaves it, but for each bolt that this leaves empty, which is
-/// dropped, and the drive's milestones take what the view offers them. Each yes
-/// that changes the plan does so here, and so does [`Standing::closes`] on a
-/// copy, so what a person reads before their yes is what it does.
+/// dropped, and the drive's milestones take what the view offers them.
 pub(crate) fn apply(standing: &mut Standing, index: usize, view: &View) {
     let takes_from = view.takes_from(&standing.plan);
     standing.plan = view.leaves(&standing.plan);
@@ -1169,15 +1180,8 @@ pub(crate) fn units_agree(
     at: &str,
 ) -> Result<(), Refusal> {
     let differ = |words: String| Err(Refusal::new(Rule::AnswerUnitsDiffer, words));
-    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for unit in given {
-        let claims = unit.claims.iter().map(String::as_str).collect();
-        if named.insert(&unit.unit, claims).is_some() {
-            return differ(format!("the approval names unit {} twice", unit.unit));
-        }
-    }
+    let named = named_units(given)?;
     for unit in staying {
-        let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
         match named.get(unit.id.as_str()) {
             None => {
                 return differ(format!(
@@ -1185,16 +1189,7 @@ pub(crate) fn units_agree(
                     unit.id, unit.name
                 ));
             }
-            Some(given) if *given != claims => {
-                return differ(format!(
-                    "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
-                    unit.id,
-                    unit.name,
-                    listed(given),
-                    listed(&claims)
-                ));
-            }
-            Some(_) => {}
+            Some(claims) => claims_agree(unit, claims, at)?,
         }
     }
     for unit in named.keys() {
@@ -1205,6 +1200,46 @@ pub(crate) fn units_agree(
         }
     }
     Ok(())
+}
+
+/// The units that a yes names, `given`, each once, with their claims.
+pub(crate) fn named_units(
+    given: &[AnsweredUnit],
+) -> Result<BTreeMap<&str, BTreeSet<&str>>, Refusal> {
+    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for unit in given {
+        let claims = unit.claims.iter().map(String::as_str).collect();
+        if named.insert(&unit.unit, claims).is_some() {
+            return Err(Refusal::new(
+                Rule::AnswerUnitsDiffer,
+                format!("the approval names unit {} twice", unit.unit),
+            ));
+        }
+    }
+    Ok(named)
+}
+
+/// That a yes names `unit` with the claims that it has, where `given` are those that
+/// the yes gives it and `at` names what the yes answers.
+pub(crate) fn claims_agree(
+    unit: &ProposedUnit,
+    given: &BTreeSet<&str>,
+    at: &str,
+) -> Result<(), Refusal> {
+    let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
+    if *given == claims {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::AnswerUnitsDiffer,
+        format!(
+            "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
+            unit.id,
+            unit.name,
+            listed(given),
+            listed(&claims)
+        ),
+    ))
 }
 
 /// `claims` in words.
