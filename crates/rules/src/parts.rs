@@ -316,6 +316,10 @@ type Gathered = (Vec<String>, BTreeSet<String>, BTreeSet<String>);
 /// ids, the part of no owner last, and each part's bolts and units in the
 /// order of their ids (a-unit-is-in-the-part-of-each-owner-of-its-intents).
 ///
+/// A unit that an answer settled keeps the parts that the newest set gives it too, so
+/// that the hash of a part, and the intents of a unit that is work, stay what they
+/// are; and where that set does not name it, no part does.
+///
 /// `again` gives, by the id of each unit that was dropped and added again
 /// under another id, the id that it had, whose parts it keeps.
 pub fn parts_to_set(
@@ -327,7 +331,7 @@ pub fn parts_to_set(
     let Some(held) = standing.proposal(proposal) else {
         return Vec::new();
     };
-    let view = View::waiting(held, &standing.plan, held.last_change());
+    let (waiting, whole) = both(held, &standing.plan);
     let newest = held.parts.last().map_or(&[][..], |set| &set.parts[..]);
     let mut by_owner: BTreeMap<Option<String>, Gathered> = BTreeMap::new();
     let mut add = |owner: Option<String>, intents: Vec<String>, unit: &ProposedUnit| {
@@ -340,7 +344,7 @@ pub fn parts_to_set(
         units.insert(unit.id.clone());
         bolts.extend(unit.bolt.clone());
     };
-    for unit in view.units.values() {
+    for unit in units_of_both(&waiting, &whole) {
         let kept: Vec<&Part> = newest
             .iter()
             .filter(|part| {
@@ -352,6 +356,9 @@ pub fn parts_to_set(
             for part in kept {
                 add(part.owner.clone(), part.intents.clone(), unit);
             }
+            continue;
+        }
+        if !waiting.units.contains_key(&unit.id) {
             continue;
         }
         let intents = intents_of(unit);
@@ -388,11 +395,33 @@ pub fn parts_to_set(
     parts
 }
 
+/// What waits of `proposal` at its last change, and the whole of it there.
+fn both(proposal: &Proposal, plan: &Plan) -> (View, View) {
+    let last = proposal.last_change();
+    let waiting = View::waiting(proposal, plan, last);
+    (waiting, View::whole(proposal, plan, last))
+}
+
+/// Each unit that `waiting` or `whole` holds, once, in the order of their ids, as it
+/// waits where it does.
+fn units_of_both<'a>(waiting: &'a View, whole: &'a View) -> impl Iterator<Item = &'a ProposedUnit> {
+    let mut units: BTreeMap<&str, &ProposedUnit> = BTreeMap::new();
+    for (id, unit) in whole.units.iter().chain(&waiting.units) {
+        units.insert(id, unit);
+    }
+    units.into_values()
+}
+
 /// A waiting proposal's parts set as of its last change, where each part
 /// has its own owner, names each bolt and unit once and holds a unit, each
-/// unit that the proposal touches is in a part, each unit that a part
-/// names is one that it touches, and each part's bolts are those that its
+/// unit that waits is in a part, each unit that a part
+/// names is one that the proposal touches, or touched before an answer settled it,
+/// and each part's bolts are those that its
 /// units are in. A set at a change that a set has replaces it.
+///
+/// One unit that waits can be in no part: one that became work and that a change
+/// then drops, since a set that an older build wrote does not name it, as the
+/// proposal held nothing of it there.
 pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), Refusal> {
     let Some(index) = standing
         .proposals
@@ -414,7 +443,10 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
         ));
     }
     let at = format!("proposal {} at change {last}", proposal.proposal);
-    let view = View::waiting(proposal, &standing.plan, last);
+    let (waiting, whole) = both(proposal, &standing.plan);
+    let touched: BTreeMap<&str, &ProposedUnit> = units_of_both(&waiting, &whole)
+        .map(|unit| (unit.id.as_str(), unit))
+        .collect();
     let mut owners = BTreeSet::new();
     let mut named = BTreeSet::new();
     for part in &set.parts {
@@ -430,7 +462,7 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
             if !units.insert(unit.as_str()) {
                 return differ(format!("{whose} of {at} names unit {unit} twice"));
             }
-            if !view.units.contains_key(unit) {
+            if !touched.contains_key(unit.as_str()) {
                 return differ(format!(
                     "{whose} of {at} names unit {unit}, which the proposal does not touch"
                 ));
@@ -446,7 +478,7 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
         let held: BTreeSet<&str> = part
             .units
             .iter()
-            .filter_map(|unit| view.units.get(unit)?.bolt.as_deref())
+            .filter_map(|unit| touched.get(unit.as_str())?.bolt.as_deref())
             .collect();
         if let Some(bolt) = bolts.difference(&held).next() {
             return differ(format!(
@@ -459,10 +491,9 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
             ));
         }
     }
-    if let Some(unit) = view
-        .units
-        .values()
-        .find(|unit| !named.contains(unit.id.as_str()))
+    let mut waits = waiting.units.values();
+    if let Some(unit) =
+        waits.find(|unit| !named.contains(unit.id.as_str()) && whole.units.contains_key(&unit.id))
     {
         return differ(format!(
             "unit {} ({}), which {at} touches, is in no part",

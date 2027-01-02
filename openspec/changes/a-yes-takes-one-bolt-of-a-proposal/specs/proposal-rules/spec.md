@@ -200,7 +200,7 @@ The yes that makes a bolt work SHALL put each new milestone that holds a place o
 
 ### Requirement: A parts set holds the proposal's work at its last change
 
-The rules SHALL take a proposal's parts set only where the proposal waits and the set follows its last change. Each part SHALL have its own owner, a member or none, name each bolt and unit once, and hold a unit. Each unit that waits SHALL be in a part, each unit that a part names SHALL be one that the proposal touches or touched before an answer settled it, and each part's bolts SHALL be those that its units are in. The rules SHALL refuse any other set under the rule that parts differ.
+The rules SHALL take a proposal's parts set only where the proposal waits and the set follows its last change. Each part SHALL have its own owner or none, name each bolt and unit once, and hold a unit. Each unit that waits SHALL be in a part, but one that became work and that a change then drops need not. A part SHALL name only units that the proposal touches or touched, and the bolts that its units are in. The rules SHALL refuse any other set under the rule that parts differ.
 
 #### Scenario: Two parts and a bolt in both
 
