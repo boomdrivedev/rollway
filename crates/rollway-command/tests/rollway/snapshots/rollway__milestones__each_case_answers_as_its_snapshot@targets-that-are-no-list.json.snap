@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/targets-that-are-no-list.json
+---
+refused: next.toml: `targets` of [[milestones]] 1 is no list
