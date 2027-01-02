@@ -30,7 +30,7 @@ use crate::draft::is_id;
 use crate::events::{v1, Event};
 use crate::flume;
 use crate::pages;
-use crate::planning::acts::{self, Against, Amending, Composed, Failed};
+use crate::planning::acts::{self, Acts, Against, Amending, Composed, Failed};
 use crate::planning::answered::{self, Answered, ANSWERED};
 use crate::planning::answers::{self, Checked, Clash, Kind};
 use crate::planning::change::{self as plan_change, PlanFile, Refusals};
@@ -357,7 +357,7 @@ fn of_the_drive(drive: &str, file: &str, brief: &Brief) -> Result<(), Refused> {
 /// it: the acts to write, or the clashes.
 pub struct Composition {
     store: DriveStore,
-    composed: Result<Vec<Composed>, Vec<Clash>>,
+    composed: Result<Acts, Vec<Clash>>,
 }
 
 /// Reads the brief of the file `file`, the walk's questions, the answers
@@ -424,14 +424,15 @@ pub async fn compose(planning: &mut Planning, file: &Path) -> Result<Composition
 /// or a write by itself where the run proposes nothing, so the store holds it
 /// only once it holds all that the run proposed.
 fn with_planned(
-    mut composed: Vec<Composed>,
+    mut acts: Acts,
     whole: Option<(u64, Vec<String>)>,
     brief: &Brief,
     at: &str,
-) -> Vec<Composed> {
+) -> Acts {
     let Some((point, repositories)) = whole else {
-        return composed;
+        return acts;
     };
+    let composed = &mut acts.composed;
     let event = v1::RepositoriesPlanned {
         at: at.to_owned().into(),
         // A brief that reads gives no greater one.
@@ -445,7 +446,7 @@ fn with_planned(
         questions: Vec::new(),
         write: composed.last().map_or(0, |last| last.write),
     });
-    composed
+    acts
 }
 
 /// The writes of `composed`, in order: the acts of each write that the
@@ -483,6 +484,10 @@ struct Kept {
     from: BTreeMap<String, String>,
     /// The acts, those of one write of the store together.
     writes: Vec<Vec<KeptAct>>,
+    /// One line for each elaboration that waits or is open by the name of a
+    /// due one, which the run then left out.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    already_there: Vec<String>,
 }
 
 /// An act of a run, with the numbers of the questions that it answers.
@@ -539,11 +544,15 @@ async fn kept(planning: &Planning, store: &DriveStore) -> Result<Option<Kept>, R
 /// judged again at the head and committed whole, and commits
 /// `proposed.json`; or, where the answers clash or the store refuses an
 /// act, commits `clashes.json`, naming the refused act and what the run
-/// wrote before it, and exits 3.
+/// wrote before it, and exits 3. A next elaboration whose name another run took
+/// meanwhile is left out of its write, and the rest is written.
 pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome {
-    let composed = match composition.composed {
+    let Acts {
+        composed,
+        already_there,
+    } = match composition.composed {
         Err(clashes) => return clashed(planning, clashes, Proposed::default(), None),
-        Ok(composed) => composed,
+        Ok(acts) => acts,
     };
     let kept_act = |act: &Composed| KeptAct {
         name: act.event.name().to_owned(),
@@ -557,6 +566,7 @@ pub async fn write(planning: &mut Planning, composition: Composition) -> Outcome
         writes: writes
             .map(|acts| acts.iter().map(kept_act).collect())
             .collect(),
+        already_there,
     };
     // On the disk before the store takes an act, so that a run which stops
     // between the two finds its own acts.
@@ -591,48 +601,74 @@ fn missing(reading: &Reading<'_>, events: &[Event]) -> Result<Vec<usize>, String
     Ok(missing)
 }
 
+/// Writes those of `events`, one write, that the store does not hold. A
+/// refusal names the refused event by its place in `events`.
+async fn write_missing(store: &DriveStore, events: &[Event]) -> Result<(), WriteError> {
+    let missing = store.reading(|reading| missing(reading, events)).await;
+    let missing = missing.map_err(WriteError::Failed)?;
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let to_write: Vec<Event> = missing.iter().map(|at| events[*at].clone()).collect();
+    match store.write_all(&to_write).await {
+        Ok(_) => Ok(()),
+        Err(WriteError::Refused { event, refusal }) => Err(WriteError::Refused {
+            event: missing[event],
+            refusal,
+        }),
+        Err(failed) => Err(failed),
+    }
+}
+
 /// Writes each write of `kept` that the store does not hold, and commits
 /// what the run proposed, as [`write`] says.
 async fn write_kept(planning: &Planning, store: &DriveStore, mut kept: Kept) -> Outcome {
     let mut written = Proposed::default();
     let mut refused = Vec::new();
-    for (events, questions) in kept.events().map_err(Refused::InvalidInput)? {
-        let missing = store.reading(|reading| missing(reading, &events)).await;
-        // The events of a write that go to the store, by their place in it.
-        let outcome = match &missing {
-            Ok(missing) if missing.is_empty() => Ok(()),
-            Ok(missing) => {
-                let missing: Vec<Event> = missing.iter().map(|at| events[*at].clone()).collect();
-                store.write_all(&missing).await.map(|_| ())
-            }
-            Err(why) => Err(WriteError::Failed(why.clone())),
-        };
-        match outcome {
-            Ok(()) => {
-                for event in &events {
-                    written.take(event);
+    let writes = kept.events().map_err(Refused::InvalidInput)?;
+    'writes: for (number, (mut events, mut questions)) in writes.into_iter().enumerate() {
+        while !events.is_empty() {
+            match write_missing(store, &events).await {
+                Ok(()) => {
+                    for event in &events {
+                        written.take(event);
+                    }
+                    break;
                 }
-            }
-            Err(WriteError::Refused { event, refusal }) => {
-                let event = missing.map_or(event, |missing| missing[event]);
-                refused.push(Clash {
-                    clash: Kind::Refused,
-                    questions: questions[event].clone(),
-                    act: Some(events[event].name().to_owned()),
-                    rule: Some(acts::rule_word(&refusal)),
-                    words: format!("the store refuses it at its head: {}", refusal.words),
-                });
-                break;
-            }
-            Err(WriteError::Failed(words)) => {
-                return Err(Refused::Words(format!(
-                    "{} is not written: {words}; the run wrote {} before it",
-                    events[0].name(),
-                    written.words()
-                )));
+                Err(WriteError::Refused { event, refusal })
+                    if acts::is_already_there(events[event].name(), &refusal) =>
+                {
+                    let standing = store.reading(|reading| reading.standing()).await;
+                    let standing = standing.map_err(Refused::Words)?;
+                    let line = acts::already_there(&standing, &events[event].args(), &refusal);
+                    if !kept.already_there.contains(&line) {
+                        kept.already_there.push(line);
+                    }
+                    events.remove(event);
+                    questions.remove(event);
+                    kept.writes[number].remove(event);
+                }
+                Err(WriteError::Refused { event, refusal }) => {
+                    refused.push(Clash {
+                        clash: Kind::Refused,
+                        questions: questions[event].clone(),
+                        act: Some(events[event].name().to_owned()),
+                        rule: Some(acts::rule_word(&refusal)),
+                        words: format!("the store refuses it at its head: {}", refusal.words),
+                    });
+                    break 'writes;
+                }
+                Err(WriteError::Failed(words)) => {
+                    return Err(Refused::Words(format!(
+                        "{} is not written: {words}; the run wrote {} before it",
+                        events[0].name(),
+                        written.words()
+                    )));
+                }
             }
         }
     }
+    kept.writes.retain(|acts| !acts.is_empty());
     kept.proposed = written.clone();
     if refused.is_empty() {
         proposed(planning, &kept)
@@ -695,9 +731,15 @@ fn proposed(planning: &Planning, kept: &Kept) -> Outcome {
             elaboration.subject
         ));
     }
+    for line in &kept.already_there {
+        text.push_str(&format!("{line}\n"));
+    }
     text.push_str(&format!("committed {committed}\n"));
     let mut json = json!(written);
     json["committed"] = json!(committed);
+    if !kept.already_there.is_empty() {
+        json["already_there"] = json!(kept.already_there);
+    }
     Ok(Answer::new(pages::plain(&text), json))
 }
 
@@ -1207,7 +1249,8 @@ pub async fn find(planning: &mut Planning, file: &Path) -> Outcome {
 /// answers that clash, or that do not fit the new work, with exit 3: it then
 /// writes nothing to the store. A second refusal of either exits 1. Where
 /// nothing is due and nothing changed, it says so, and proposes the due
-/// elaborations alone. A started unit that an answer keeps or amends gets an
+/// elaborations alone. A due elaboration whose name one that waits or is open
+/// has is left out, and the run says which one. A started unit that an answer keeps or amends gets an
 /// amendment beside the acts, which no yes waits for. Run again on the same
 /// files, it proposes nothing twice.
 pub async fn change(planning: &mut Planning, file: &Path) -> Outcome {
@@ -1255,7 +1298,7 @@ async fn changing(
     walked: &Questions,
     store: &DriveStore,
     next: Next,
-) -> Result<(Planned, Result<Vec<Composed>, Vec<Clash>>), Refused> {
+) -> Result<(Planned, Result<Acts, Vec<Clash>>), Refused> {
     let held = Held::read(store).await?;
     let at = moment((planning.clock)());
     // A unit that is not as the find read it is left as it is.
@@ -1330,7 +1373,10 @@ async fn changing(
     };
     let (composed, amendments) = match acts::amendments(brief, &checked, amending) {
         Ok(amendments) => {
-            let with = |composed| acts::with_amendments(composed, &amendments);
+            let with = |acts: Acts| Acts {
+                composed: acts::with_amendments(acts.composed, &amendments),
+                ..acts
+            };
             (composed.map(with), amendments)
         }
         Err(Failed::Clashes(more)) => {
@@ -1413,7 +1459,7 @@ fn composed(
     checked: &Checked,
     held: &Held,
     at: &str,
-) -> Result<Result<Vec<Composed>, Vec<Clash>>, Refused> {
+) -> Result<Result<Acts, Vec<Clash>>, Refused> {
     let against = Against {
         standing: &held.standing,
         maker: &held.acts,
@@ -2031,7 +2077,8 @@ mod tests {
             }
             let answer = placed(1, "sign-each-act", "acts-are-signed", "Each act is signed.");
             answered(&folder, vec![answer]);
-            let composed = compose(&mut host, &file).await.unwrap().composed.unwrap();
+            let composed = compose(&mut host, &file).await.unwrap();
+            let composed = composed.composed.unwrap().composed;
             let act = |act: &Composed| KeptAct {
                 name: act.event.name().to_owned(),
                 args: act.event.args(),
@@ -2045,6 +2092,7 @@ mod tests {
                     .iter()
                     .map(|acts| acts.iter().map(act).collect())
                     .collect(),
+                already_there: Vec::new(),
             };
             commit::put(&folder, PROPOSED, &commit::pretty(&kept)).unwrap();
             let first: Vec<Event> = all[0].iter().map(|act| act.event.clone()).collect();
@@ -2098,7 +2146,7 @@ mod tests {
             );
             let before = commits(&folder);
             let composition = compose(&mut host, &file).await.unwrap();
-            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+            let grouped: Vec<Vec<&str>> = writes(&composition.composed.as_ref().unwrap().composed)
                 .iter()
                 .map(|acts| acts.iter().map(|act| act.event.name()).collect())
                 .collect();
@@ -2208,6 +2256,176 @@ mod tests {
         });
     }
 
+    /// The elaboration of a test that the store holds before the run.
+    const HELD: u8 = 0xd1;
+
+    /// An elaboration `subject` of `intents`, by another run.
+    fn elaboration(subject: &str, intents: &[&str]) -> Value {
+        json!({
+            "elaboration": support::id(HELD), "subject": subject, "intents": intents,
+            "kind": "research", "based_on": [], "place": support::PLACE, "at": support::AT,
+        })
+    }
+
+    /// Commits `proposed`, an elaboration, which then waits, and a member's
+    /// `answer` to it where one is given.
+    async fn held(kit: &Kit, proposed: Value, answer: Option<&str>) {
+        support::commit(kit, "v1.ElaborationProposed", proposed).await;
+        if let Some(answer) = answer {
+            let answered = json!({
+                "elaboration": support::id(HELD), "answer": answer, "notes": "",
+                "signature": support::SIGNATURE, "at": support::AT,
+            });
+            support::commit(kit, "v1.ElaborationAnswered", answered).await;
+        }
+    }
+
+    /// The end of the elaboration of [`held`], by a member.
+    async fn closed(kit: &Kit) {
+        let ended = json!({
+            "elaboration": support::id(HELD), "launch": null, "boom_entry": 0,
+            "closed_by": {"by": "member", "member": SAM}, "at": support::AT,
+        });
+        support::commit(kit, "v1.ElaborationEnded", ended).await;
+    }
+
+    /// The walk of `brief`, and the answer that makes its one rule hold.
+    async fn walked(kit: &Kit, brief: &Value) -> (PathBuf, Planning, PathBuf) {
+        let folder = worktree(kit);
+        let mut host = planning(kit, &folder, Rc::new(Cell::new(0)));
+        let file = params(kit, brief);
+        walk(&mut host, &file).await.unwrap();
+        let answer = placed(1, "sign-each-act", "acts-are-signed", "Each act is signed.");
+        answered(&folder, vec![answer]);
+        (folder, host, file)
+    }
+
+    /// That a run on `brief` writes its proposal and proposes no elaboration
+    /// beside the one of [`held`], which it names in one line with `is`; and
+    /// that it says the same where it runs again.
+    async fn leaves_it_out(kit: &Kit, brief: &Value, is: &str) {
+        let before = support::logged(kit).await;
+        let (_, mut host, file) = walked(kit, brief).await;
+        let shown = printed(&propose(&mut host, &file).await, false);
+        assert_eq!(shown.exit, 0, "{shown:?}");
+        let (standing, _) = support::store(kit).read().await.unwrap();
+        assert!(standing.proposals[0].waits());
+        assert_eq!(standing.elaborations.len(), 1);
+        let said = flat(&shown.stdout());
+        let held = support::id(HELD);
+        assert_eq!(said.matches("no second elaboration").count(), 1, "{said}");
+        assert!(said.contains(&held), "{said}");
+        assert!(said.contains(&format!("{is} already")), "{said}");
+        let logged = support::logged(kit).await;
+        assert_eq!(
+            logged[before.len()..],
+            ["v1.ProposalMade", "v1.BoltOwnerSet", "v1.ProposalPartsSet"]
+        );
+        let again = printed(&propose(&mut host, &file).await, false);
+        assert_eq!((again.exit, again.stdout()), (0, shown.stdout()));
+        assert_eq!(support::logged(kit).await, logged);
+    }
+
+    /// An elaboration of the brief's name that waits or is open, which covers
+    /// the intent at an older version: the plan is written, and no second one.
+    #[test]
+    fn an_elaboration_of_the_name_is_there() {
+        for (answer, is) in [(None, "waits"), (Some("approved"), "is open")] {
+            kit::run(Setup::default(), move |kit| async move {
+                let older = "a-drive-trusts-its-acts@0a1b2c3d4e5f";
+                held(&kit, elaboration(TRUST, &[older]), answer).await;
+                leaves_it_out(&kit, &brief(), is).await;
+            });
+        }
+    }
+
+    /// A run of two intents that one open elaboration covers names it once.
+    #[test]
+    fn one_elaboration_of_two_intents_is_there() {
+        kit::run(Setup::default(), |kit| async move {
+            const WELCOME: &str = "a-reader-feels-welcome@5e6f7a8b9c0d";
+            let both = elaboration(TRUST, &[TRUSTS, WELCOME]);
+            held(&kit, both, Some("approved")).await;
+            let mut brief = brief();
+            let mut second = brief["intents"][0].clone();
+            second["intent"] = json!(WELCOME);
+            brief["intents"].as_array_mut().unwrap().push(second);
+            leaves_it_out(&kit, &brief, "is open").await;
+        });
+    }
+
+    /// One that waits or is open by another name, and one of the name that was
+    /// dropped, sent back or closed: the run proposes the new one.
+    #[test]
+    fn an_elaboration_that_leaves_the_name_free() {
+        let cases = [
+            ("Who signs what", None, false),
+            ("Who signs what", Some("approved"), false),
+            (TRUST, Some("dropped"), false),
+            (TRUST, Some("sent-back"), false),
+            (TRUST, Some("approved"), true),
+        ];
+        for (subject, answer, is_closed) in cases {
+            kit::run(Setup::default(), move |kit| async move {
+                held(&kit, elaboration(subject, &[TRUSTS]), answer).await;
+                if is_closed {
+                    closed(&kit).await;
+                }
+                let (_, mut host, file) = walked(&kit, &brief()).await;
+                let shown = printed(&propose(&mut host, &file).await, false);
+                assert_eq!(shown.exit, 0, "{shown:?}");
+                let (standing, _) = support::store(&kit).read().await.unwrap();
+                assert!(standing.proposals[0].waits());
+                let all = standing.elaborations.iter();
+                let new: Vec<_> = all
+                    .filter(|one| one.elaboration != support::id(HELD))
+                    .collect();
+                assert_eq!(new.len(), 1, "{subject} {answer:?}");
+                assert_eq!(new[0].subject, TRUST);
+                assert!(new[0].waits());
+            });
+        }
+    }
+
+    /// Another run proposes the name between this run's read of the store and
+    /// its writes: the plan and the repositories planned are written, with no
+    /// second elaboration, and a run again says the same.
+    #[test]
+    fn an_elaboration_of_the_name_comes_before_the_write() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut brief = brief();
+            brief["repositories"][0]["boom_point"] = json!(4725);
+            let (folder, mut host, file) = walked(&kit, &brief).await;
+            let composition = compose(&mut host, &file).await.unwrap();
+            let acts = composition.composed.as_ref().unwrap();
+            let last = writes(&acts.composed).pop().unwrap();
+            let last: Vec<&str> = last.iter().map(|act| act.event.name()).collect();
+            assert_eq!(last, ["v1.ElaborationProposed", "v1.RepositoriesPlanned"]);
+            held(&kit, elaboration(TRUST, &[TRUSTS]), None).await;
+
+            let shown = printed(&write(&mut host, composition).await, false);
+            assert_eq!(shown.exit, 0, "{shown:?}");
+            let said = flat(&shown.stdout());
+            assert!(said.contains(&support::id(HELD)), "{said}");
+            assert!(said.contains("waits already"), "{said}");
+            let logged = support::logged(&kit).await;
+            assert_eq!(
+                logged,
+                [
+                    "v1.ElaborationProposed",
+                    "v1.ProposalMade",
+                    "v1.BoltOwnerSet",
+                    "v1.ProposalPartsSet",
+                    "v1.RepositoriesPlanned",
+                ]
+            );
+            assert!(!folder.join(".rollway-planning/clashes.json").exists());
+            let again = printed(&propose(&mut host, &file).await, false);
+            assert_eq!((again.exit, again.stdout()), (0, shown.stdout()));
+            assert_eq!(support::logged(&kit).await, logged);
+        });
+    }
+
     /// A waiting proposal of `ROLLWAY` that holds one change, and answers
     /// that put a claim of `ROLLWAY` in a new bolt: the store holds the
     /// change numbered 2, which makes the new bolt, then the bolt's owner,
@@ -2255,7 +2473,7 @@ mod tests {
                 )],
             );
             let composition = compose(&mut host, &file).await.unwrap();
-            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+            let grouped: Vec<Vec<&str>> = writes(&composition.composed.as_ref().unwrap().composed)
                 .iter()
                 .map(|acts| acts.iter().map(|act| act.event.name()).collect())
                 .collect();
@@ -2444,7 +2662,7 @@ mod tests {
                 })],
             );
             let composition = compose(&mut host, &file).await.unwrap();
-            let grouped: Vec<Vec<&str>> = writes(composition.composed.as_ref().unwrap())
+            let grouped: Vec<Vec<&str>> = writes(&composition.composed.as_ref().unwrap().composed)
                 .iter()
                 .map(|acts| acts.iter().map(|act| act.event.name()).collect())
                 .collect();

@@ -3690,20 +3690,22 @@ mod tests {
     }
 
     /// A drive with the cloud has its amendments answered by the broker, so the
-    /// status gives none and asks for none; and one with no amendment gives an
-    /// empty list and asks for none either.
+    /// status gives none and asks for none, nor where a unit stands; and one with no
+    /// amendment gives an empty list, and asks flume only where its started unit stands.
     #[test]
     fn a_status_that_judges_no_amendment() {
         kit::run(Setup::default(), |kit| async move {
             let (mut host, programs) = planned(&kit, 1, 1).await;
             let shown = status(&mut host).await.unwrap();
             assert_eq!(shown.json["amendments"], json!([]));
+            let asked = programs.calls("flume status");
+            assert_eq!(asked.len(), 1, "{asked:?}");
             amends(&kit, 1, 1, &amendment(1, None, 1)).await;
             with_a_silent_cloud(&kit, &mut host);
             let shown = status(&mut host).await.unwrap();
             assert_eq!(shown.json["amendments"], Value::Null);
             assert_eq!(programs.calls("boom"), Vec::<String>::new());
-            assert_eq!(programs.calls("flume status"), Vec::<String>::new());
+            assert_eq!(programs.calls("flume status"), asked);
         });
     }
 

@@ -170,7 +170,6 @@ impl Change {
             What::Dropped => "dropped",
             What::CameBack => "came back",
             What::Waits => "waits",
-            What::Held => "held",
             What::NotStarted => "not started",
             What::NotRecorded => "not recorded",
             What::NotRead => "not read",
@@ -311,7 +310,6 @@ impl Change {
             }
             What::MergeCanceled => "a new unit joined it, so it is not merged yet".to_owned(),
             What::UnderTest => "Sluice tests it".to_owned(),
-            What::Held => self.hold.as_ref()?.line(),
             What::Waits => self.asked()?,
             _ => return None,
         })
@@ -332,11 +330,6 @@ impl Change {
             label = "; try it again: ";
         }
         let happened = match (self.change, self.says()) {
-            (What::Held, Some(says)) => {
-                let says = says.strip_prefix("held").unwrap_or(&says);
-                let says = says.trim_start_matches(", ");
-                behind(says, &self.told())
-            }
             (_, Some(says)) => says,
             (What::Started, None) => {
                 let branch = self.branch.as_deref().unwrap_or_default();
@@ -365,7 +358,7 @@ impl Change {
         if !happened.is_empty() {
             text.push_str(&format!("  {happened}"));
         }
-        let mut page = match (command, drop) {
+        match (command, drop) {
             (Some(command), Some(drop)) => {
                 let command = pages::command(&format!("{text}{label}"), &command);
                 pages::one(pages::or(command, " or drop it: ", drop))
@@ -375,17 +368,7 @@ impl Change {
             }
             (None, Some(drop)) => pages::one(pages::command(&format!("{text}; drop it: "), drop)),
             (None, None) => pages::one(Words::new(Weight::Plain, text)),
-        };
-        if let Some(before) = self.before() {
-            page.push(Words::new(Weight::Plain, before).inset(10));
         }
-        page
-    }
-
-    /// What it waited for before the hold on it, in words.
-    fn before(&self) -> Option<String> {
-        let before = self.hold.as_ref()?.before.as_deref()?;
-        Some(format!("before the hold: {}", one_line(before)))
     }
 
     /// Adds to `page` what a terminal with color gives of the record under the
@@ -412,7 +395,6 @@ impl Change {
                 (if is_yours { State::Waits } else { State::Next }, says)
             }
             (What::Waits, None) => (State::Waits, behind("waits for you", &self.told())),
-            (What::Held, says) => (State::Next, says.unwrap_or_default()),
             (What::Done, says) => (State::Done, says.unwrap_or_default()),
             (What::MergeCanceled, says) => (State::Next, says.unwrap_or_default()),
             (_, Some(says)) => (State::AtWork, says),
@@ -430,15 +412,6 @@ impl Change {
             (_, None) => (State::Failed, behind(self.word(), &self.told())),
         };
         page.push(Line::state(time, state, words));
-        let reason = self.words.as_deref().filter(|_| self.hold.is_some());
-        for line in reason.unwrap_or_default().lines() {
-            if !line.trim().is_empty() {
-                page.push(Line::words("", line.trim()));
-            }
-        }
-        if let Some(before) = self.before() {
-            page.push(Line::words("", before));
-        }
         if self.drop_command.is_some() {
             answers = "try it again: ";
         }
@@ -576,10 +549,9 @@ pub struct Doing {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Now {
     pub doing: Vec<Doing>,
-    /// How many ask the person, how many an agent, and how many are held.
+    /// How many ask the person, and how many an agent.
     pub asks_you: usize,
     pub asks_an_agent: usize,
-    pub on_hold: usize,
     /// Since when no agent works, or none where one does.
     pub idle_since: Option<OffsetDateTime>,
 }
@@ -590,9 +562,7 @@ impl Now {
         let (doing, waits) = told.goes();
         self.doing.extend(doing.cloned());
         let Some(waits) = waits else { return };
-        if waits.change == What::Held {
-            self.on_hold += 1;
-        } else if matches!(waits.shown.asks, Some(Asks::Role(_))) {
+        if matches!(waits.shown.asks, Some(Asks::Role(_))) {
             self.asks_an_agent += 1;
         } else {
             self.asks_you += 1;
@@ -622,7 +592,6 @@ impl Now {
                     "ask an agent"
                 },
             ),
-            (self.on_hold, "held"),
         ]);
         let more: String = wait.iter().map(|each| format!(", {each}")).collect();
         if let [Doing {

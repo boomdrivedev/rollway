@@ -680,14 +680,11 @@ pub fn walk(
         }
     }
 
-    // An intent in progress is due its next elaboration where none of it
-    // waits, at any version
-    // (rollway-holds-an-intents-next-elaboration-for-a-members-yes;
-    // an-intent-has-versions-and-work-keeps-the-version-it-started-with).
+    // Each intent in progress is due the elaboration that the brief names. The
+    // rules say whether its name is free once the run proposes it
+    // (rollway-takes-each-elaboration-of-an-intent-with-its-own-answer).
     for intent in &brief.intents {
-        if intent.state == IntentState::InProgress
-            && standing.elaboration_waiting(&intent.intent).is_none()
-        {
+        if intent.state == IntentState::InProgress {
             walked.elaborations.push(DueElaboration {
                 subject: intent.subject.clone(),
                 intents: vec![intent.intent.clone()],
@@ -1192,25 +1189,34 @@ mod tests {
         assert_eq!(walked.questions, []);
     }
 
-    /// Two intents in progress, the second with a next elaboration waiting
-    /// that covers it at an older version, after another intent: the walk
-    /// gives a next elaboration for the first alone, with its subject and
-    /// its kind.
+    /// Two intents in progress, the second with an elaboration of another name
+    /// waiting, and one that is only proposed: the walk gives a next elaboration
+    /// for each of the first two, with its subject and its kind.
     #[test]
-    fn two_intents_one_with_an_elaboration_waiting() {
+    fn an_elaboration_of_another_name_holds_none_back() {
+        let due = |intent: &str, state, kind: &str, subject: &str| DueIntent {
+            intent: intent.to_owned(),
+            state,
+            kind: kind.to_owned(),
+            subject: subject.to_owned(),
+        };
+        let in_progress = IntentState::InProgress;
+        let signs = "members-sign-every-act@5e6f7a8b9c0d";
+        let welcome = "a-reader-feels-welcome@5e6f7a8b9c0d";
         let intents = vec![
-            DueIntent {
-                intent: TRUSTS.to_owned(),
-                state: IntentState::InProgress,
-                kind: "research".to_owned(),
-                subject: "How a drive trusts an act".to_owned(),
-            },
-            DueIntent {
-                intent: "members-sign-every-act@5e6f7a8b9c0d".to_owned(),
-                state: IntentState::InProgress,
-                kind: "elaboration".to_owned(),
-                subject: "Which acts a member signs".to_owned(),
-            },
+            due(TRUSTS, in_progress, "research", "How a drive trusts an act"),
+            due(
+                signs,
+                in_progress,
+                "elaboration",
+                "Which acts a member signs",
+            ),
+            due(
+                welcome,
+                IntentState::Proposed,
+                "research",
+                "What greets a reader",
+            ),
         ];
         let mut standing = Standing::default();
         standing.elaborations.push(Elaboration {
@@ -1231,13 +1237,17 @@ mod tests {
             signals: Vec::new(),
         });
         let walked = walk(&brief(Vec::new(), intents), &standing, 0, &[]);
+        let given = |subject: &str, intent: &str, kind: &str| DueElaboration {
+            subject: subject.to_owned(),
+            intents: vec![intent.to_owned()],
+            kind: kind.to_owned(),
+        };
         assert_eq!(
             walked.elaborations,
-            [DueElaboration {
-                subject: "How a drive trusts an act".to_owned(),
-                intents: vec![TRUSTS.to_owned()],
-                kind: "research".to_owned(),
-            }]
+            [
+                given("How a drive trusts an act", TRUSTS, "research"),
+                given("Which acts a member signs", signs, "elaboration"),
+            ]
         );
     }
 }
