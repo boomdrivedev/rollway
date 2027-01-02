@@ -901,7 +901,7 @@ fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
         .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
         .collect();
     for proposal in &standing.proposals {
-        let made = View::of(proposal, &standing.plan, proposal.last_change())
+        let made = View::waiting(proposal, &standing.plan, proposal.last_change())
             .bolts
             .into_iter()
             .filter(|bolt| bolt.new)
@@ -1432,7 +1432,7 @@ fn bolt_name(standing: &Standing, id: &str) -> String {
         .proposals
         .iter()
         .find_map(|proposal| {
-            View::of(proposal, &standing.plan, proposal.last_change())
+            View::waiting(proposal, &standing.plan, proposal.last_change())
                 .bolts
                 .into_iter()
                 .find(|bolt| bolt.bolt == id)

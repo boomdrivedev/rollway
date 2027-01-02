@@ -649,7 +649,7 @@ fn is_empty(standing: &Standing, bolt: &str) -> bool {
         .filter(|proposal| proposal.waits());
     units.all(|unit| unit.bolt.as_deref() != Some(bolt) || unit.state == UnitState::Dropped)
         && !waiting.any(|proposal| {
-            let view = View::of(proposal, &standing.plan, proposal.last_change());
+            let view = View::waiting(proposal, &standing.plan, proposal.last_change());
             let is_in = view
                 .staying()
                 .any(|unit| unit.bolt.as_deref() == Some(bolt));

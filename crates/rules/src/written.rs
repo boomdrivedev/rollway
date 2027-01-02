@@ -133,7 +133,7 @@ fn owners_with_yes<'a>(
     unit: &str,
 ) -> Option<Vec<Option<&'a str>>> {
     let touches = || {
-        let view = View::of(proposal, &standing.plan, proposal.last_change());
+        let view = View::whole(proposal, &standing.plan, proposal.last_change());
         view.units.contains_key(unit)
     };
     if proposal.state != ProposalState::Approved || !touches() {

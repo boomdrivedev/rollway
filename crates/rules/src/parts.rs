@@ -104,7 +104,7 @@ fn bolt_of(view: &View, plan: &Plan, id: &str) -> Option<ProposedBolt> {
 
 /// The parts of `proposal` as its change `at` leaves it.
 fn parts_at(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<ProposalPart> {
-    parts_of(proposal, plan, &View::of(proposal, plan, at), at)
+    parts_of(proposal, plan, &View::shown(proposal, plan, at), at)
 }
 
 /// Where `part` of `proposal` stands at the change that left it as it is,
@@ -239,7 +239,7 @@ impl Standing {
             }
         }
 
-        let view = View::of(held, &self.plan, last);
+        let view = View::waiting(held, &self.plan, last);
         let (mut taken, mut dropped, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
         let mut own = BTreeSet::new();
         for part in self.part_standings(proposal, last).unwrap_or_default() {
@@ -313,7 +313,7 @@ pub fn parts_to_set(
     let Some(held) = standing.proposal(proposal) else {
         return Vec::new();
     };
-    let view = View::of(held, &standing.plan, held.last_change());
+    let view = View::waiting(held, &standing.plan, held.last_change());
     let newest = held.parts.last().map_or(&[][..], |set| &set.parts[..]);
     let mut by_owner: BTreeMap<Option<String>, Gathered> = BTreeMap::new();
     let mut add = |owner: Option<String>, intents: Vec<String>, unit: &ProposedUnit| {
@@ -400,7 +400,7 @@ pub(crate) fn set_parts(standing: &mut Standing, set: &SetParts) -> Result<(), R
         ));
     }
     let at = format!("proposal {} at change {last}", proposal.proposal);
-    let view = View::of(proposal, &standing.plan, last);
+    let view = View::waiting(proposal, &standing.plan, last);
     let mut owners = BTreeSet::new();
     let mut named = BTreeSet::new();
     for part in &set.parts {
@@ -521,7 +521,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
         answer.changes
     };
     let plan = &standing.plan;
-    let view = View::of(proposal, plan, changes);
+    let view = View::waiting(proposal, plan, changes);
     let parts = parts_of(proposal, plan, &view, changes);
     let whose = part_words(answer.owner.as_deref());
     let at = format!(
@@ -599,7 +599,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
             .iter()
             .all(|part| matches!(part.state, PartState::Approved | PartState::Dropped));
         if ended {
-            let last = View::of(proposal, plan, proposal.last_change());
+            let last = View::waiting(proposal, plan, proposal.last_change());
             next.found = Some(changes::found(&last, plan));
             let dropped: BTreeSet<&str> = standings
                 .iter()

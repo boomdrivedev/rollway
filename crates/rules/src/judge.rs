@@ -255,7 +255,7 @@ fn made_by_waiting(standing: &Standing, id: &str) -> Option<(String, String)> {
         .iter()
         .filter(|proposal| proposal.waits())
         .find_map(|proposal| {
-            let view = View::of(proposal, &standing.plan, proposal.last_change());
+            let view = View::waiting(proposal, &standing.plan, proposal.last_change());
             view.bolts
                 .into_iter()
                 .find(|bolt| bolt.new && bolt.bolt == id)
@@ -324,7 +324,7 @@ fn set_waits(standing: &mut Standing, set: &SetWaits) -> Result<(), Refusal> {
     }
     let mut waiting = standing.proposals.iter().filter(|each| each.waits());
     if let Some(proposal) = waiting.find(|proposal| {
-        let view = View::of(proposal, &standing.plan, proposal.last_change());
+        let view = View::waiting(proposal, &standing.plan, proposal.last_change());
         view.units.contains_key(&set.unit)
     }) {
         return Err(Refusal::new(

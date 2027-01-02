@@ -380,6 +380,13 @@ impl Proposal {
             .any(|covered| covered == repository)
     }
 
+    /// What its answers settled while the change numbered `last` was its last, in
+    /// their order.
+    pub(crate) fn settled_at(&self, last: u64) -> impl Iterator<Item = &Settled> {
+        let settled = self.settled.iter();
+        settled.filter(move |settled| settled.changes == last)
+    }
+
     /// The number of its last change, or 0 where it holds none.
     pub fn last_change(&self) -> u64 {
         self.changes.last().map_or(0, |change| change.number)
