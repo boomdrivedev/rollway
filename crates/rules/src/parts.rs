@@ -555,3 +555,93 @@ pub(crate) fn without(view: &View, dropped: &BTreeSet<&str>) -> View {
     kept.keep_places();
     kept
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::*;
+    use crate::judge::judge;
+    use crate::proposing::replays;
+    use crate::signed::proposal_hash_at;
+
+    fn id(n: usize) -> String {
+        format!("{n:032x}")
+    }
+
+    /// A waiting proposal of `bolts` bolts with two units each, the second of each put
+    /// in by a change.
+    fn waiting(bolts: usize) -> Standing {
+        let unit = |n: usize, bolt: usize| {
+            json!({
+                "id": id(n), "repository": "acme/site", "bolt": id(1000 + bolt),
+                "name": format!("unit-{n}"), "kind": "chore", "words": "Do it.", "points": 1,
+                "claims": [], "waits": [],
+            })
+        };
+        let made = (0..bolts).map(|bolt| {
+            let mut unit = unit(bolt, bolt);
+            unit["does"] = json!("add");
+            unit
+        });
+        let named = (0..bolts).map(|bolt| {
+            json!({
+                "bolt": id(1000 + bolt), "repository": "acme/site",
+                "name": format!("bolt-{bolt}"), "goal": "It holds.", "new": true,
+            })
+        });
+        let proposal = json!({
+            "proposal": id(9000), "repositories": ["acme/site"], "place": null, "point": 0,
+            "reasons": [], "bolts": named.collect::<Vec<Value>>(),
+            "units": made.collect::<Vec<Value>>(), "no_work": [],
+            "milestones": {"new": [], "places": []}, "at": "2026-12-12T10:00:00Z",
+        });
+        let mut standing = Standing::default();
+        let act = Act::from_event("v1.ProposalMade", proposal).unwrap();
+        judge(&mut standing, &act).unwrap();
+        for bolt in 0..bolts {
+            let change = json!({
+                "proposal": id(9000), "proposal_hash": proposal_hash(&standing, &id(9000)),
+                "number": bolt + 1, "change": {"act": "add", "unit": unit(500 + bolt, bolt)},
+            });
+            let act = Act::from_event("v1.ProposalChanged", change).unwrap();
+            judge(&mut standing, &act).unwrap();
+        }
+        standing
+    }
+
+    /// How often a yes that reads the change `changes` and is for the first `named` bolts
+    /// of `bolts` replays the proposal's changes.
+    fn replays_of(bolts: usize, named: usize, changes: u64) -> usize {
+        let mut standing = waiting(bolts);
+        let units = standing.part_yes_units(&id(9000), None, changes).unwrap();
+        let is_named = |unit: &AnsweredUnit| {
+            let mut named = (0..named).flat_map(|bolt| [id(bolt), id(500 + bolt)]);
+            named.any(|named| named == unit.unit)
+        };
+        let proposal = standing.proposal(&id(9000)).unwrap();
+        let parts = whole_parts(proposal, &standing.plan, changes);
+        let yes = AnswerPart {
+            proposal: id(9000),
+            proposal_hash: proposal_hash_at(&standing.plan, proposal, changes),
+            part_hash: hash_of(&id(9000), &parts[0]),
+            owner: None,
+            answer: Answer::Approved,
+            changes,
+            units: units.into_iter().filter(is_named).collect(),
+            read_up_to: Read { number: u64::MAX },
+        };
+        replays::of(|| answer_part(&mut standing, &yes).unwrap())
+    }
+
+    /// A yes reads the proposal's changes again as often for forty bolts as for four,
+    /// whether it is for one bolt or for each, and whether it read the last change.
+    #[test]
+    fn a_yes_replays_as_often_for_forty_bolts() {
+        let of_four = replays_of(4, 1, 4);
+        assert!(of_four > 0);
+        assert_eq!(replays_of(40, 1, 40), of_four);
+        assert_eq!(replays_of(40, 39, 40), of_four);
+        assert_eq!(replays_of(40, 1, 39), replays_of(4, 1, 3));
+    }
+}

@@ -120,6 +120,8 @@ impl View {
     /// leave it. What an answer settled is out of it, and a later change to that
     /// joins it from `plan` again.
     pub fn waiting(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        #[cfg(test)]
+        replays::count();
         let mut view = View::first(proposal);
         for change in up_to(proposal, last) {
             view.step(proposal, plan, change);
@@ -130,6 +132,8 @@ impl View {
     /// The whole of `proposal`, as its changes up to the one numbered `last` leave
     /// it, with what its answers settled. `plan` is the one that stands.
     pub fn whole(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        #[cfg(test)]
+        replays::count();
         let mut view = View::made(
             &proposal.bolts,
             &proposal.units,
@@ -1325,6 +1329,26 @@ fn waited_for(id: &str, name: &str, waiter: &Unit) -> Refusal {
             unit_words(waiter)
         ),
     )
+}
+
+/// How often the changes of a proposal were replayed, which a test counts
+/// (code-behaves-correctly-under-load).
+#[cfg(test)]
+pub(crate) mod replays {
+    use std::cell::Cell;
+
+    thread_local!(static REPLAYS: Cell<usize> = const { Cell::new(0) });
+
+    pub fn count() {
+        REPLAYS.set(REPLAYS.get() + 1);
+    }
+
+    /// How often `work` replays the changes of a proposal.
+    pub fn of(work: impl FnOnce()) -> usize {
+        let before = REPLAYS.get();
+        work();
+        REPLAYS.get() - before
+    }
 }
 
 #[cfg(test)]
