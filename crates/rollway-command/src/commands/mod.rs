@@ -61,6 +61,7 @@ pub mod record;
 pub mod run;
 pub mod show;
 pub mod signing;
+mod standing_now;
 pub mod start;
 mod starts;
 pub mod status;

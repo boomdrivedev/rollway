@@ -31,11 +31,11 @@ use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
 use super::amendments::{self, Known};
-use super::bolts::{self, Stands, Unanswered};
+use super::bolts::Stands;
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
-use super::run::{Clones, LANDED};
-use super::{next_command, Answer, Host, Outcome, Refused};
+use super::run::LANDED;
+use super::{next_command, standing_now, Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::new_work;
 use crate::passed;
@@ -75,25 +75,16 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
-    let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
-    let stands = match idle {
-        Some(_) => {
-            let mut clones = Clones::default();
-            let mut stands = bolts::merges(host, standing, &runs, &mut clones, &mut unanswered);
-            let units = units_stand(&*host.run, standing, &mut clones, &mut unanswered);
-            stands.extend(units);
-            stands
-        }
-        None => BTreeMap::new(),
-    };
+    let now = standing_now::gathered(host, standing, &runs);
+    let stands = &now.stands;
     let glance = Glance::of(&Given {
         standing,
         merged: &merged,
         landed: &landed,
-        stands: &stands,
+        stands,
         over: &over,
-        is_slow: unanswered.is_any(),
+        is_slow: now.is_slow,
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
         held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
         joins: new_work::of_drive(&standing.new_work, host.now()),
@@ -105,8 +96,8 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page(&host.look)
     };
-    let mut json = as_json(&known, &approvals, &merged, &stands, &over, &client);
-    if unanswered.is_any() {
+    let mut json = as_json(&known, &approvals, &merged, stands, &over, &client);
+    if now.is_slow {
         json["slow"] = json!(SLOW_WORK);
     }
     let drive = has_no_cloud.then(|| host.store.drive().as_str());
@@ -172,26 +163,6 @@ fn prioritized(
             _ => {}
         }
     }
-}
-
-/// Where each started unit of `standing` stands, by its id. A run's places
-/// belong to the drive, so no window is told of it. Once a place's one line
-/// gets no answer in time, which `unanswered` says, no other is asked for,
-/// and each stands as a run last knew it.
-fn units_stand(
-    run: &dyn Run,
-    standing: &Standing,
-    clones: &mut Clones,
-    unanswered: &mut Unanswered,
-) -> BTreeMap<String, Stands> {
-    let units = standing.plan.units.iter();
-    let mut all = BTreeMap::new();
-    for unit in units.filter(|unit| unit.state == UnitState::Started) {
-        if let Some(stands) = bolts::unit_stands(run, unit, clones, unanswered) {
-            all.insert(unit.id.clone(), stands);
-        }
-    }
-    all
 }
 
 /// `said` of a unit as the two fields of its JSON: what its agent `asks`,
