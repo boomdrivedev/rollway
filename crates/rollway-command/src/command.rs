@@ -161,9 +161,9 @@ enum Command {
         #[arg(long)]
         done: bool,
     },
-    /// Approve one part of a waiting proposal, or with --bolt one head of a
-    /// bolt, signed by your key. It prints the sheet first, and Ctrl-C before
-    /// the touch of the key changes nothing
+    /// Approve one part of a waiting proposal, with --only some of its bolts,
+    /// or with --bolt one head of a bolt, signed by your key. It prints the
+    /// sheet first, and Ctrl-C before the touch of the key changes nothing
     Approve(Approving),
     /// Send one part of a waiting proposal back, signed by your key
     SendBack(Answering),
@@ -329,7 +329,8 @@ struct Approving {
     #[arg(long, conflicts_with = "bolt")]
     part: Option<String>,
     /// Approve this bolt alone, by its name as the sheet gives it, and leave
-    /// the rest waiting. Give it once for each bolt
+    /// the rest waiting. Give it once for each bolt. A bolt becomes work once
+    /// each part that it is in has a yes for it
     #[arg(long, value_name = "BOLT", conflicts_with = "bolt")]
     only: Vec<String>,
     /// The answer's notes
