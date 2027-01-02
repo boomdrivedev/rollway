@@ -1,6 +1,6 @@
-//! `rollway milestones`, and the next open one for `rollway status`: the drive's milestones, the open ones in the drive's
+//! `rollway milestones`: the drive's milestones, the open ones in the drive's
 //! order and then the reached ones, each with its targets and what is known of
-//! each
+//! each. `rollway status` takes the first open one from here
 //! (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once;
 //! a-milestones-state-is-worked-out-and-only-its-reaching-is-stored).
 //!

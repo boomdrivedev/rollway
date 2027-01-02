@@ -1473,7 +1473,8 @@ mod tests {
             attach(&accounts, "a", &[("local", ROLLWAYS)]);
 
             let begun = Instant::now();
-            let listed = dispatch(&mut host, &terminal(), false, Command::Milestones);
+            let terminal = terminal();
+            let listed = dispatch(&mut host, &terminal, false, Command::Milestones);
             let listed = listed.await.unwrap();
             assert!(begun.elapsed() < REACHED_IN, "{:?}", begun.elapsed());
             let text = listed.text();
