@@ -278,6 +278,57 @@ mod tests {
         });
     }
 
+    /// The sheet in a terminal of 60 columns has each bolt's name whole on a line, one
+    /// that is as long as the line among them, and its end gives the command that takes
+    /// one. The name under the first title approves that bolt. Once one bolt waits, and
+    /// in a proposal of one, the end gives no such command.
+    #[test]
+    fn a_name_to_copy() {
+        const LONG: &str = "a-name-so-long-that-no-line-of-a-terminal-of-60-columns-has-room";
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let key = with_a_key(&kit, &mut host);
+            host.look = weir_terminal::Look::plain(60);
+            let bolts = [made_bolt(&id(0xb1), LONG), made_bolt(&id(0xb2), "short")];
+            let units = [(0xc1, 0xb1), (0xc2, 0xb2)];
+            let units =
+                units.map(|(n, bolt)| unit(&id(n), Some(&id(bolt)), &format!("unit-{n:x}"), &[]));
+            support::made(&host, &id(0xa1), &bolts, &units).await;
+            let drawn = |sheet: &crate::commands::Answer| -> String {
+                let look = weir_terminal::Look::plain(60);
+                sheet.pages.iter().map(|page| page.render(&look)).collect()
+            };
+            let sheet = drawn(&show(&mut host, None, false).await.unwrap());
+            assert!(
+                sheet.contains("Only some of it: rollway approve --only <bolt>\n"),
+                "{sheet}"
+            );
+            let (_, under) = sheet
+                .split_once(&format!("The goal of\n {LONG}\n"))
+                .unwrap();
+            let name = under
+                .split_once("new bolt")
+                .unwrap()
+                .1
+                .split_whitespace()
+                .next()
+                .unwrap();
+            assert_eq!(name, LONG);
+
+            let only = [name.to_owned()];
+            let asked = ToAnswer {
+                only: &only,
+                ..ToAnswer::of(Answering::Approve, Some(&key))
+            };
+            answer(&mut host, &asked).await.unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.bolts.len(), 1);
+            assert_eq!(standing.plan.bolts[0].name, LONG);
+            let sheet = drawn(&show(&mut host, None, false).await.unwrap());
+            assert!(!sheet.contains("--only"), "{sheet}");
+        });
+    }
+
     /// A drive whose ledger does not read: the sheet says so on its first
     /// line, with why, before what it asks, and its JSON says it too. Where
     /// the ledger reads, neither does.

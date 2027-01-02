@@ -188,6 +188,8 @@ pub struct Commands {
     /// Gives every word.
     every: String,
     approve: String,
+    /// Approves one bolt of the proposal, by the name that stands in its place.
+    only: String,
     send_back: String,
     drop: String,
 }
@@ -221,6 +223,7 @@ impl Commands {
         Commands {
             every: on_drive(&format!("rollway show{named} --full")),
             approve: answer("approve"),
+            only: on_drive(&format!("rollway approve{named} --only <bolt>")),
             send_back: answer("send-back"),
             drop: answer("drop"),
         }
@@ -777,7 +780,7 @@ pub fn drawn(
         // A number of the log is for the full sheet.
         passed::unnumbered(over, Some(plan), client)
     };
-    let end = ending(proposal, look, drawing.cut);
+    let end = ending(proposal, look, drawing.cut, waiting.bolts.len());
     let mut json = json!({
         "proposal": id,
         "state": state_json,
@@ -908,11 +911,12 @@ fn when_passed(count: usize, new: bool) -> String {
 }
 
 /// The end of the sheet of `proposal`: how the person gives the answer that
-/// they are about to sign, or where it is only shown the yes, the command
+/// they are about to sign, or where it is only shown the yes, and the yes for
+/// one bolt where `bolts`, how many wait, are several, the command
 /// that gives every word where some are `cut`, and the other answers. Of an
 /// answered proposal the command of every word alone, and on the full sheet
 /// the id.
-fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool) -> Page {
+fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool, bolts: usize) -> Page {
     let commands = &look.commands;
     let mut end = Page::new();
     if proposal.waits() {
@@ -921,6 +925,10 @@ fn ending(proposal: &Proposal, look: &Look<'_>, cut: bool) -> Page {
             None => {
                 let approve = format!("Approve it with your key: {}", commands.approve);
                 end.push(Item::new(State::Waits, approve).bold());
+                if bolts > 1 {
+                    let only = pages::pieces(&commands.only);
+                    end.push(Command::new("Only some of it: ", only).inset(2));
+                }
                 [&commands.send_back, &commands.drop]
             }
             Some((given, owner)) => {
