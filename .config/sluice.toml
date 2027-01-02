@@ -28,9 +28,9 @@ github = { workflow = ".github/workflows/sluice.yml", ref = "refs/heads/main" }
 # workflows. `sluice init actions --force` writes it there, and sluice
 # refuses a comment it did not write, so the version stands here alone.
 [pools.forge]
-github = { workflow = ".github/workflows/sluice.yml", action = "b82aaa5baf80ff032b1fff0ff209e8b90b35089d" } # sluice-03e7f72
+github = { workflow = ".github/workflows/sluice.yml", action = "4e71149c7988746430c95e2d45870e3775527e7b" } # sluice-f06eab7
 signer = "forge"
-runners = { pool-macos-arm64 = "macos-15", linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
+runners = { linux-x64 = "ubuntu-24.04", linux-arm64 = "ubuntu-24.04-arm" }
 setup = "proto"
 
 # The gates ask what the preset of .config/policy.toml asks. A merge into a bolt
@@ -66,7 +66,7 @@ remote = "origin"
 [branches."bolt/*".systems_for]
 "rollway:dist-x86_64-linux" = ["linux-x64"]
 "rollway:dist-aarch64-linux" = ["linux-arm64"]
-"rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+# "rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "rules:dist-wasm" = ["linux-x64"]
 "brief:dist-wasm" = ["linux-x64"]
 
@@ -78,10 +78,10 @@ require = [
   # nix:test holds main to this older tag. Each task that bears it bears one of the
   # two above, so it adds no check.
   "#check-fast",
-  # Off since 30 December 2026, until GitHub's jobs run the Sluice that deneb
-  # runs. Then they come back here, all together.
-  # "rollway:dist-x86_64-linux",
-  # "rollway:dist-aarch64-linux",
+  # GitHub builds for Linux alone. The Mac's archive is off since 31 December
+  # 2026.
+  "rollway:dist-x86_64-linux",
+  "rollway:dist-aarch64-linux",
   # "rollway:dist-aarch64-darwin",
   # "rules:dist-wasm",
   # "brief:dist-wasm",
@@ -100,7 +100,7 @@ reviews = 0
 [branches.main.systems_for]
 "rollway:dist-x86_64-linux" = ["linux-x64"]
 "rollway:dist-aarch64-linux" = ["linux-arm64"]
-"rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
+# "rollway:dist-aarch64-darwin" = ["pool-macos-arm64"]
 "rules:dist-wasm" = ["linux-x64"]
 "brief:dist-wasm" = ["linux-x64"]
 
@@ -112,7 +112,7 @@ reviews = 0
 "#check-fast" = ["hosts"]
 "rollway:dist-x86_64-linux" = ["forge"]
 "rollway:dist-aarch64-linux" = ["forge"]
-"rollway:dist-aarch64-darwin" = ["forge"]
+# "rollway:dist-aarch64-darwin" = ["forge"]
 "rules:dist-wasm" = ["forge"]
 "brief:dist-wasm" = ["forge"]
 "nix:*" = ["hosts"]
