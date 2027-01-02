@@ -12,6 +12,10 @@ What is there:
 - timber's process takes one more question on the same socket since protocol 15, `versions` (timber's spec `versions-question`, read at timber's 9227822754). It gives each channel's version, and for each version its tag and the installations that run it.
 - `commits::holds` asks git whether a commit holds landings, and `Clones` gives the computer's clone of a repository through flume.
 
+- `v1.WorkAttemptAmended` is no act of the plan, so a unit's `claims` in the plan stay as they were. A keep is such an amendment too, with the words that the unit had. `rollway_rules::rests_on(claims, amendments, refused)` says what an attempt rests on by its amendments, and `commands/amendments.rs` judges each from flume's, Boom's and the ledger's records: `attempts` reads them, and `Look::given` gives a `Judged` for each that the place did not take. Anything that writes the store can write an amendment.
+- A unit reads as `UnitState::Dropped` only by a member's signed act: a removal, or the yes to a proposal that drops it. A merged unit whose bolt was dropped keeps its state, and `never_lands` of `judge.rs` holds both cases.
+- `Standing::reasons_that_stand` gives each reason why a repository needs no work.
+
 timber has no question whether a place holds a landing, and its answer to `versions` says nothing of what a version pins.
 
 ## Goals / Non-Goals
@@ -39,40 +43,61 @@ pub enum Why<'a> {
     WaitsForWord { by: &'a str },
     Proposal,
     Landed { landed: usize, of: usize },
+    /// An amendment would have a unit count, and nobody can judge it.
+    NotJudged,
     NoWork { other_versions: usize },
     Planning { repositories: Vec<&'a str> },
     Holds { version: String },
     NotKnown { why: String },
 }
 
+/// What amendments say of units, each by the unit's id, as the caller judged them.
+#[derive(Clone, Debug, Default)]
+pub struct Amended {
+    /// The versions that amendments which stand put the unit on.
+    pub gives: BTreeMap<String, BTreeSet<String>>,
+    /// The versions that amendments would put it on which nobody can judge, and why.
+    pub not_judged: BTreeMap<String, (BTreeSet<String>, String)>,
+}
+
 impl Standing {
     /// The units that count for a claim, and what else the plan says of it.
-    pub fn work_of(&self, claim: &str) -> Work<'_>;
+    pub fn work_of(&self, claim: &str, amended: &Amended) -> Work<'_>;
 }
 ```
 
-`Work` holds the units that count, the count of the units on another version, whether a waiting proposal holds a unit for the claim, and the repositories for which planning has answered. The first rule that fits decides:
+`target_step` takes the same `&Amended` after its target. `Work` holds:
+
+- `units`, those that count;
+- `dropped`, each unit that names the claim at any version, or that `gives` has on the target's, and whose work was dropped by itself or with its bolt (`never_lands` of `judge.rs`, made `pub(crate)`);
+- `not_judged`, each other unit that `Amended::not_judged` has on the target's version and that does not count, with why;
+- `other_versions`, how many of the rest name the claim at another version;
+- `no_work`, the reasons for the claim at the target's version, one for each repository, the last that stands;
+- whether a waiting proposal holds a unit for the claim, and the repositories for which planning has answered.
+
+A unit is in one of the first four at most. The first rule that fits decides:
 
 | # | Where | State | Why |
 |---|---|---|---|
 | 1 | the milestone was reached | met | `Reached` |
 | 2 | a target in words, ended or not | met or left | `Ended` or `WaitsForWord` |
 | 3 | a waiting proposal holds a unit for the claim, at any version | left | `Proposal` |
-| 4 | no unit counts | no work | `NoWork` |
-| 5 | a unit that counts has not landed (`Plan::has_landed`) | left | `Landed` |
-| 6 | a repository has no answer of planning | not known | `Planning` |
-| 7 | Boom or the place is not known | not known | `NotKnown` |
-| 8 | the place holds the work | met | `Holds` |
+| 4 | a unit that counts has not landed (`Plan::has_landed`) | left | `Landed` |
+| 5 | `not_judged` holds a unit | not known | `NotJudged` |
+| 6 | no unit counts | no work | `NoWork` |
+| 7 | a repository has no answer of planning | not known | `Planning` |
+| 8 | Boom or the place is not known | not known | `NotKnown` |
+| 9 | the place holds the work | met | `Holds` |
 
-Rules 1 to 5 need the standing alone. So the function that decides comes in two steps: the first gives a state or "ask", and the second takes what the caller found. The command asks Boom, flume, git and timber only for a target that reached rule 6.
+Rules 1 to 6 need the standing and the amendments alone. So the function that decides comes in two steps: the first gives a state or "ask", and the second takes what the caller found. The command asks Boom, flume, git and timber only for a target that reached rule 7.
 
-A unit counts where it names the target's own `<name>@<version>` and was not dropped. Claims are compared by name with `intent_name` of `plan.rs`, or `claim_name` of `changes.rs`, never by a new split.
+A unit counts where its claims in the plan, or `gives`, hold the target's own `<name>@<version>`, and its work was not dropped. Claims are compared by name with `intent_name` of `plan.rs`, or `claim_name` of `changes.rs`, never by a new split.
 
 Not taken: a wider `milestone_standings`. The page's module gives its answer, and its JSON would change. The command calls it with the ids that the new function found met, so `left` has one owner.
 
 ### 2. When planning has answered
 
-A repository has its answer for the claim at the target's version where a unit that counts stands in it, or where a proposal in the state `Approved` has a `no_work` entry with that repository and that `<name>@<version>`. The repositories that owe one are those of the plan's units without an answer, where a unit names another version of the claim, or where Boom gives the claim as one that stands there (`boom::rules_for`, asked once for each repository in one command, in the words of the drive). Where Boom gives no answer, the state is not known with Boom's words.
+A repository has its answer for the claim at the target's version where a unit that counts stands in it, or where a reason of `Standing::reasons_that_stand` has that repository and that `<name>@<version>`. The repositories that owe one are those of the plan's units without an answer, where a unit names another version of the claim, or where Boom gives the claim as one that stands there (`boom::rules_for`, asked once for each repository in one command, in the words of the drive). Where Boom gives no answer, the state is not known with Boom's words.
 
 So a claim of the whole system reads as not known until planning has said something of each repository of the plan. That is what `a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9` asks in its point 3.
 
@@ -139,7 +164,7 @@ The mockup, plain at 80 columns. The builder writes the snapshots from it and fr
    next           the-api-gives-one-code-per-sign-in                       left
      On api/production. 1 of 2 units landed.
    next           the-api-sends-codes                           no work planned
-     On api/production.
+     On api/production. A member dropped the-code-mail.
    next           The sender's address is confirmed                        left
      Ends by the word of member-7f3a.
 
@@ -160,6 +185,8 @@ The mockup, plain at 80 columns. The builder writes the snapshots from it and fr
 - `left` by a proposal: `A proposal waits for its answer.` No work, with others: `1 unit is for another version of it.` Planning: `Planning has not said whether <repository> needs work for it.` The cloud: `Its N units landed, and the cloud knows where they run.` No head of the channel: `Its N units landed, and timber on this computer knows of no version there.` A unit of another repository: `<repository> holds work of it, and timber does not say what a version pins.` An ended target in words: `member-7f3a ended it on 2026-12-20.`
 - An open milestone with nothing left has, after its sentence, `Each target is met. Nobody has written it as reached yet.`
 - Each word of Boom, timber or git goes through `timber::plain`, so it controls no terminal. A name, a sentence and a target's words come from the store, which refused a secret when it took them.
+- After the words of a target of a claim, in any state, comes a sentence for what does not count, where there is some: `A member dropped the-code-mail.`, with `a, b and c` for more, and `Whether sign-in-mail counts is not known: the cloud judges its amendment.`, one for each such unit, whose reason goes through `part`. For `NotJudged` those sentences are the whole reason, and the page gives them once.
+- No work, with reasons: `acme/globe needs no work for it: It has no page.`, one sentence for each repository in their order, before the units on another version. With neither, the JSON's `why` is `No unit names it`, or `No unit is left for it` where one was dropped, and the page gives neither of the two.
 - A drive with none: `No milestone yet. Make one: rollway milestone make <file>`, the command by `next_command`, from one constant that the next unit uses too.
 
 The status's line is `milestone  sign-in-by-code: 3 of 4 targets left`, with `, 1 of them not known` after it where one is, or `milestone  <name>: each target is met, and nobody has written it as reached yet`. It stands after what is queued and before the amendments.
@@ -174,11 +201,51 @@ The status's line is `milestone  sign-in-by-code: 3 of 4 targets left`, with `, 
      "target": {"type": "channel", "id": "…", "claim": "…@…", "repository": "…", "component": "client", "channel": "stable"},
      "state": "met", "met": true, "why": "0.3.0 holds its 2 units",
      "units": [{"unit": "…", "repository": "…", "name": "…", "state": "merged", "landed": true}],
+     "dropped": [{"unit": "…", "repository": "…", "name": "the-code-mail"}],
+     "not_judged": [{"unit": "…", "repository": "…", "name": "…", "why": "the cloud judges its amendment"}],
      "ended_at": null}]}],
  "passed_over": []}
 ```
 
-`state` of a target is `met`, `left`, `no-work` or `not-known`. `units` is empty for a target in words, and lists for a claim the units that count, as found at this read.
+`state` of a target is `met`, `left`, `no-work` or `not-known`. `units`, `dropped` and `not_judged` are empty for a target in words. `units` lists for a claim the units that count, as found at this read.
+
+### 8. Which amendments count
+
+The rules get one function beside `rests_on` in `crates/rules/src/amendments.rs`, which is made of it and adds no rule of its own:
+
+```rust
+/// Each version that `amendments` put on an attempt whose unit names `claims`,
+/// also one that a later amendment replaced, without those of `claims`.
+pub fn put_on(claims: &[String], amendments: &[UnitAmendment], refused: &BTreeSet<String>)
+    -> BTreeSet<String>;   // `rests_on` of each beginning of the list
+```
+
+So a unit counts at its plan's version, and at each that an amendment gave it. A target can lag behind a claim's newest version, and the unit's work is for that target too.
+
+`commands/amendments.rs` gets the one function that fills `Amended`, for the claims `wanted`, those of the targets that are looked at:
+
+1. It reads the amendments, the standing, the last starts and the attempts in one reading of the store, and shuts it.
+2. It keeps the attempts, by unit and launch, of which an amendment names a `wanted` claim as its newer version, where the unit does not name it in the plan. An attempt is kept whole, since what an amendment follows is before it. With none, it gives an empty `Amended` and asks nothing.
+3. On a drive with the cloud, the broker judges the amendments and Rollway holds no answer of it. So each kept unit is in `not_judged`, with what `put_on` gives with nothing refused, and the words `the cloud judges its amendment`. Nothing is asked.
+4. On a drive with no cloud, `attempts` and `Look::given` judge, by the state of the unit:
+
+| Unit | Which attempt | Judged | What counts |
+|---|---|---|---|
+| started | the present one | `AsItEnded` | `put_on` with each amendment that reads as `Refused` left out. One that waits counts, as `rests_on` says |
+| merged | the one that merged | `AsItEnded` | the same. The judge refuses each that the place did not take, as `landed`. Where one waits, its place did not read: the unit is in `not_judged` with those words |
+| queued again or came back | its ended tries | `AsItWorked` | the newer version of each pair of `Standing::unanswered`, where `amended_tries` leaves out each that `cannot_stand` |
+| queued and never started, or dropped | none | no | nothing |
+
+The present attempt, and the one that merged, is that of the launch which the unit's start names, and else `launch_id` of the try after its ended ones. `started` in `planning/started.rs` works that out now, for a started unit alone. It moves into one function there that both call.
+
+Where a keep or a change did not reach the place before the work landed, the judge refused it, so planning's answer has no work behind it, and the target does not count the unit.
+
+`milestones` and `next` call this function before `found`, for the targets that each looks at, and give its answer in `Given`. In `rollway status` the `Clones` and the `Bolts` of the look at the amendments are made before the milestone and given to both, so flume's records are read once.
+
+Not taken:
+
+- The amended versions written into the plan's units, as `started::resting` does it for a planning run. It takes the plan's version away, and a target on that version would read as having no work.
+- Each amendment of the store counted as written. Anything that writes the store could then have a target read as met.
 
 ## Risks / Trade-offs
 
@@ -186,4 +253,6 @@ The status's line is `milestone  sign-in-by-code: 3 of 4 targets left`, with `, 
 - [The form of timber's answer is taken from its spec and its own test at 9227822754, and no answer of a real timber is in `tests/timber/answers.json`] → The reader passes over what it does not know, and a field that is missing reads as not known. The example `timber-answers` asks the question too from this change on, so the next run of it writes a real one.
 - [No test runs on this computer, so a snapshot by hand can be wrong by a space] → The tests run on another computer before the merge into main, and their words come back to this work.
 - [`rollway milestone make` does not exist until the next unit] → Both are in one bolt, and main takes the bolt whole.
+- [On a drive with the cloud an amended unit that landed keeps its target at not known] → The line names the unit and says who judges it. Its place is not asked for there either.
+- [A dropped unit that was amended to a claim of another name, which superseded its own, is not named] → `gives` has nothing of a dropped unit, since its tries are judged no more. Its plan names the older claim, and the target of that one names it.
 - [A first answer of timber's that takes more than 10 seconds reads as none] → timber keeps the indexes that it read, so a later run is fast.

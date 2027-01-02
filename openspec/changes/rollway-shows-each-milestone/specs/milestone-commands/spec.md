@@ -31,7 +31,7 @@ Each target SHALL read as `met`, `left`, `no work planned` or `not known`, with 
 
 ### Requirement: The work of a target is found through its claim
 
-The units of a target SHALL be those of the plan that name its claim at the target's version and were not dropped. Where there is none and no waiting proposal holds a unit for the claim, the target SHALL read as `no work planned`, and SHALL say how many units name another version of the claim, where some do.
+A unit SHALL count for a target where it is on the target's claim at the target's version, by the plan or by an amendment that stands, and was not dropped. Where none counts, no proposal with a unit for the claim waits, and no amendment is unjudged, the target SHALL read as `no work planned`. It SHALL then give each reason of planning why a repository needs no work for that version, and how many units are on another version alone.
 
 #### Scenario: A claim with no unit
 
@@ -42,6 +42,68 @@ The units of a target SHALL be those of the plan that name its claim at the targ
 
 - **WHEN** the one unit that names the claim names an older version than the target
 - **THEN** the target reads as `no work planned` and says that 1 unit is for another version
+
+#### Scenario: Planning said that no work is needed
+
+- **WHEN** no unit names the claim, and an approved proposal says why `acme/globe` needs no work for it at the target's version
+- **THEN** the target reads as `no work planned`, is not met, and gives `acme/globe` with that reason
+
+### Requirement: A unit that planning amended or kept counts at the newer version
+
+An amendment that stands SHALL have its unit count at each version that it puts the unit on, a keep as much as a change, and the unit SHALL go on counting at its plan's version. For work that merged, an amendment stands where the unit's place took it. For a unit at work or back from a try, it stands where the judge of the amendments does not refuse it (`a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9`).
+
+#### Scenario: A unit at work that was amended
+
+- **WHEN** the plan has the one unit of a claim on the older version, the unit works, and planning amended it to the target's version
+- **THEN** the target reads as `left`, says that 0 of 1 units landed, and its `units` hold the unit
+
+#### Scenario: A kept unit that landed
+
+- **WHEN** planning kept that unit at the target's version with its words as they were, its place took the amendment, and the unit landed
+- **THEN** the unit counts as landed, and the target does not read as `no work planned`
+
+#### Scenario: An amendment that was refused
+
+- **WHEN** the amendment of that unit names a planning run that the drive does not have
+- **THEN** the target reads as `no work planned` and says that 1 unit is for another version
+
+#### Scenario: Work that landed before its amendment
+
+- **WHEN** the unit landed, and its place never took the amendment
+- **THEN** the target reads as `no work planned` and says that 1 unit is for another version
+
+### Requirement: An amendment that nobody can judge is said
+
+Where nobody can tell whether an amendment stands that would have a unit count, the target SHALL name the unit with why, and SHALL read as `not known` unless it is `left` by a waiting proposal or by a unit that counts. On a drive with the cloud each amendment SHALL be such a one. Where no amendment would have a unit count for a target that is looked at, nothing SHALL be asked about amendments.
+
+#### Scenario: An amended unit on a drive with the cloud
+
+- **WHEN** the one unit of a claim was amended to the target's version on a drive with the cloud
+- **THEN** the target reads as `not known`, names the unit, and says that the cloud judges its amendment, and no program was asked
+
+#### Scenario: A place that does not read
+
+- **WHEN** the one unit of a claim landed with an amendment to the target's version, and flume gives no answer about its place
+- **THEN** the target reads as `not known`, names the unit, and gives the reason, and the command exits 0
+
+#### Scenario: An amendment to another claim
+
+- **WHEN** a unit of the plan was amended to a claim that no target names
+- **THEN** flume and Boom are asked nothing about it
+
+### Requirement: A target names each unit that a member dropped
+
+A target of a claim SHALL name each unit for its claim, at any version, that a member dropped, by itself or with its bolt, in whatever state the target is, and its JSON SHALL hold each as `dropped`. Such a unit SHALL NOT count (`a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9`, `a-target-with-no-work-asks-for-it-once@f0ac15ba6be9`).
+
+#### Scenario: The one unit was dropped
+
+- **WHEN** a member dropped the one unit `the-code-mail` of a target's claim
+- **THEN** the target reads as `no work planned`, says that a member dropped `the-code-mail`, and does not say that no unit names it
+
+#### Scenario: A dropped unit beside one that landed
+
+- **WHEN** one of a target's two units landed in a version that the place holds, and a member dropped the other
+- **THEN** the target reads as `met`, its `units` hold the first alone, and its text and its `dropped` name the second
 
 ### Requirement: A target says what is left of its work
 
@@ -59,7 +121,7 @@ A target SHALL read as `left` while a waiting proposal holds a unit for its clai
 
 ### Requirement: A target is not met while planning has not answered
 
-Where each unit of a target landed, the target SHALL read as `not known` while a repository of the plan has neither a unit of the target nor an approved reason why it needs no work for the claim at that version, and Boom gives the claim as one that stands there, or a unit there names another version of it. It SHALL name each such repository. Where Boom gives no answer, it SHALL read as `not known` with Boom's words.
+Where each unit of a target landed, the target SHALL read as `not known` while a repository of the plan has neither a unit of the target nor a reason of planning that stands why it needs no work for the claim at that version, and Boom gives the claim as one that stands there, or a unit there names another version of it. It SHALL name each such repository. Where Boom gives no answer, it SHALL read as `not known` with Boom's words.
 
 #### Scenario: A second repository with no answer
 
@@ -142,7 +204,7 @@ Where a drive has no milestone that is not dropped, `rollway milestones` SHALL s
 
 ### Requirement: The JSON gives each milestone and each target as data
 
-With `--json` the command SHALL give `milestones`, in the order of the text, each with `milestone`, `name`, `says`, `state`, `left`, `not_known`, `reached_at` and `targets`. `left` SHALL count each target that is not met, and `not_known` those of them that are not known. Each target SHALL have `target` as the store holds it, `state`, `met`, `why`, `units` and `ended_at`. Each time SHALL be RFC 3339 in UTC or null.
+With `--json` the command SHALL give `milestones`, in the order of the text, each with `milestone`, `name`, `says`, `state`, `left`, `not_known`, `reached_at` and `targets`. `left` SHALL count each target that is not met, and `not_known` those of them that are not known. Each target SHALL have `target` as the store holds it, `state`, `met`, `why`, `units`, `dropped`, `not_judged` and `ended_at`. Each time SHALL be RFC 3339 in UTC or null.
 
 #### Scenario: One met, one left and one not known
 
