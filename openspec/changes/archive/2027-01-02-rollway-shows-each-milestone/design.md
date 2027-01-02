@@ -22,7 +22,7 @@ timber has no question whether a place holds a landing, and its answer to `versi
 
 **Goals:** one function of the rules decides each target's state, and the two commands read it. No target reads as met, or as not met, where no record says so.
 
-**Non-Goals:** making, changing or reaching a milestone; the page and the WebAssembly module; asking timber on a drive with the cloud; a reader of what a version pins.
+**Non-Goals:** making, changing or reaching a milestone; the page and the WebAssembly module; asking timber on a drive with the cloud; a reader of what a version pins; the ask for work of a target that has none; the move of a target to its claim's new version. The units that hold what is left out are `a-person-makes-and-orders-milestones`, `a-reached-milestone-is-written-once`, `timber-answers-what-runs-where` of timber, `rollway-asks-timber-what-runs-where`, `a-target-with-no-work-asks-for-it-once` and `a-target-moves-to-its-claims-new-version`.
 
 ## Decisions
 
@@ -128,7 +128,7 @@ A small pure function of `commands/milestones.rs` takes the answer's value and t
 
 The landing of a unit in a bolt is the `revision` of the bolt's close (`Reading::merged`), and of a unit with no bolt its own (`Reading::merged_units`), the last of each. A unit of another repository than the target's reaches the place only through a pin, so it reads as not known with the repository's name, and git is not asked.
 
-**Where this departs.** `timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e` has timber answer whether a place holds a landing. timber has no such question yet. Its own words settle the two cases that Rollway takes: "A landing in the version itself answers yes, whatever the record says of pins", and for any other landing a version whose pins were not read answers "not known". Rollway answers no case beyond those two, and never "no". The reading is in one function, so timber's own answer takes its place there and nowhere else. This is one change's choice and no rule for other work, so no claim is proposed.
+**Where this departs.** `timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e` has timber answer whether a place holds a landing. timber has no such question yet. Its own words settle the two cases that Rollway takes: "A landing in the version itself answers yes, whatever the record says of pins", and for any other landing a version whose pins were not read answers "not known". Rollway answers no case beyond those two, and never "no". The reading is in one function, so timber's own answer takes its place there and nowhere else, by the units `timber-answers-what-runs-where` and `rollway-asks-timber-what-runs-where`. This is one change's choice and no rule for other work, so no claim is proposed.
 
 Not taken:
 

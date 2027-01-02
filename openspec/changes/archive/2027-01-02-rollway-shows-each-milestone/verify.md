@@ -2,22 +2,21 @@
 
 Read at 7ed4b4687, against `bolt/milestones-in-the-terminal`, from 5ea0a352c on.
 
-**The change is not archived.** The checks pass and the work holds against the specs, the design and the tasks. What is open is no fault of the work: four parts that `proposal.md` leaves out have no planned unit, and only the one who plans can say who holds them.
+The checks pass and the work holds, so the change is archived in the commit that holds this report.
 
-## What needs an answer
+## The parts that are left out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`: "The plan holds a unit for each part before the change lands, whatever the state of its claim's intents, or a person agreed to leave the part out." It lists as a breach "a list of parts that are out of scope, with no piece of work for one of them".
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that a planned unit holds each part before the change lands. The first unit below was read in the plan. The others are named by the answer to this stage's question, and this stage did not see them itself. `proposal.md`, `design.md` and `tasks.md` were mended by that answer after the checks ran, and no code changed.
 
-`proposal.md` names each part. The plan of the drive `local`, read on 2027-01-02 with its done units, holds a unit for the first alone, `a-person-makes-and-orders-milestones`, and no proposal waits. These four have none there:
-
-| Part | Its claim |
+| Part | Unit |
 |---|---|
-| Who writes that a milestone was reached. The brief leaves it out and names no unit | `a-milestones-state-is-worked-out-and-only-its-reaching-is-stored@ae97321c65a9` |
-| timber's own answer whether a place holds a landing, through pins too, and whether work can reach the place, with the name of a unit whose work never can | `timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e`, point 1 |
-| The ask for work of a target that has none, its offer as one act, and the order of planning | `a-target-with-no-work-asks-for-it-once@f0ac15ba6be9`, points 1, 2, 4 and 5 |
-| The move of a target to its claim's new version | `a-target-moves-to-its-claims-new-version-once-planning-has-answered@5437484da85b` |
+| Making and changing a milestone | `a-person-makes-and-orders-milestones`, next in this bolt |
+| Who writes that a milestone was reached | `a-reached-milestone-is-written-once` |
+| timber's own answer whether a place holds a landing, through pins too, and whether work can reach the place | `timber-answers-what-runs-where` of timber, and `rollway-asks-timber-what-runs-where`, which also names a unit whose work never can |
+| The ask for work of a target that has none, its offer as one act, and the order of planning | `a-target-with-no-work-asks-for-it-once` |
+| The move of a target to its claim's new version | `a-target-moves-to-its-claims-new-version` |
 
-Earlier changes of this repository had the planner's answer on such parts before their archive, as `2026-12-30-each-version-of-rollway-carries-its-rules-and-brief` and `2026-12-31-nothing-new-starts-while-a-drive-joins-a-cloud` did. Once each part has its unit, or a person's word that it is left out, `proposal.md` has to name it, and nothing else found here keeps the change from its archive.
+Each answer names planned units alone, and a claim names no plan (`a-claim-or-narrative-describes-the-system-and-names-no-plan`), so no claim is proposed for it (`each-answer-given-to-a-unit-becomes-a-claim-or-a-line-that-says-why-not`).
 
 ## Checks
 

@@ -40,7 +40,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
 - [x] 5.1 The files that you touched are formatted. Done when `sluice exec main -- moon run rules:format command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-rules -p rollway-command` and run it again.
 - [x] 5.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
 - [x] 5.3 The specs hold. Done when `sluice exec main -- check-openspec` passes.
-- [x] 5.4 Your report names the tests as written and not run, with the two commands that run all of them on the other computer, `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and the two parts of `proposal.md` that no planned piece of work holds (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has the three.
+- [x] 5.4 Your report names the tests as written and not run, with the two commands that run all of them on the other computer, `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part that `proposal.md` leaves out, with the unit that holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has the three.
 
 ## 6. The rules count amended units and name dropped ones
 
@@ -82,7 +82,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
 - [x] 8.1 The files that you touched are formatted. Done when `sluice exec main -- moon run rules:format command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-rules -p rollway-command` and run it again.
 - [x] 8.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
 - [x] 8.3 The specs hold. Done when `sluice exec main -- check-openspec` passes.
-- [x] 8.4 Your report names the tests of groups 6 and 7 as written and not run, with `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part of `proposal.md` that no planned piece of work holds (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
+- [x] 8.4 Your report names the tests of groups 6 and 7 as written and not run, with `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part that `proposal.md` leaves out, with the unit that holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
 
 ## 9. The tests hold the names of the acts and timber's answers
 
@@ -93,4 +93,4 @@ For every task: add no dependency, move no pin, and change no file under `crates
 
 - [x] 10.1 The files that you touched are formatted. Done when `sluice exec main -- moon run command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-command` and run it again.
 - [x] 10.2 The crate passes its type check over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run command:lint` passes.
-- [x] 10.3 Your report names the tests of group 9 as written and not run, with the commands of 9.1 and 9.2, and each part of `proposal.md` that no planned piece of work holds (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
+- [x] 10.3 Your report names the tests of group 9 as written and not run, with the commands of 9.1 and 9.2, and each part that `proposal.md` leaves out, with the unit that holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
