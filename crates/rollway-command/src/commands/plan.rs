@@ -58,13 +58,13 @@ const MERGED: usize = 5;
 /// units; its queued and started units with no bolt; and then each act on no
 /// proposal that the store passed over, in the store's order.
 pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
-    let (standing, approvals, (merged, landed), held, starts, client) = host
+    let (standing, approvals, merged, held, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
-                (reading.merged()?, reading.merged_units()?),
+                reading.merged()?,
                 Read::of(reading)?,
                 reading.starts()?,
                 reading.client().to_owned(),
@@ -81,7 +81,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let glance = Glance::of(&Given {
         standing,
         merged: &merged,
-        landed: &landed,
+        landed: &held.landed,
         stands,
         over,
         is_slow: now.is_slow,

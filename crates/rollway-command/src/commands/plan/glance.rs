@@ -8,12 +8,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::{turns, Bolt, Plan, Policy, Standing, Unit, UnitState};
+use rollway_rules::{turns, Bolt, Plan, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
+use super::super::standing_now::{head, needs_a_yes, yes};
 use super::super::unit::word_for;
 use super::super::{PLAN, STATUS};
 use super::{left_in, line, units_of, with_no_bolt};
@@ -206,28 +207,6 @@ fn after(plan: &Plan, unit: &Unit) -> Option<String> {
     })
 }
 
-/// The head of `bolt` that its merge is to take: that of `stands`, else the
-/// commit of its unit that merged last, of `landed`.
-fn head<'a>(
-    plan: &Plan,
-    bolt: &Bolt,
-    stands: Option<&'a Stands>,
-    landed: &'a [MergedUnit],
-) -> Option<&'a str> {
-    let given = stands.and_then(|stands| stands.head.as_deref());
-    given.or_else(|| newest(plan, bolt, landed))
-}
-
-/// The commit of the unit of `bolt` that merged last.
-fn newest<'a>(plan: &Plan, bolt: &Bolt, landed: &'a [MergedUnit]) -> Option<&'a str> {
-    let is_of_it = |merge: &&MergedUnit| {
-        let unit = plan.unit(&merge.unit);
-        unit.is_some_and(|unit| unit.bolt.as_ref() == Some(&bolt.bolt))
-    };
-    let merge = landed.iter().rev().find(is_of_it)?;
-    Some(&merge.revision)
-}
-
 impl Given<'_> {
     fn plan(&self) -> &Plan {
         &self.standing.plan
@@ -337,14 +316,10 @@ impl Given<'_> {
         let of = |is: fn(&Stands) -> bool| stands.is_some_and(is);
         let first = units_of(plan, &bolt.bolt).into_iter().next()?;
         let head = head(plan, bolt, stands, self.landed);
-        let is_let_through = bolt.policy != Some(Policy::Manual)
-            || bolt
-                .approvals
-                .iter()
-                .any(|yes| head.is_none_or(|head| head == yes.artifact));
-        let line = if !is_let_through {
+        let line = if needs_a_yes(bolt, head) {
             let words = format!("Send this to main? {goal}");
-            waits.yeses.push((words, self.yes(bolt, head)));
+            let yes = (self.on_drive)(&yes(plan, bolt, head, self.landed));
+            waits.yeses.push((words, yes));
             return Some(Line::new(State::Waits, goal, "needs approval"));
         } else if let Some(hold) = stands.and_then(|stands| stands.hold.as_ref()) {
             Line::held(goal, hold)
@@ -379,23 +354,6 @@ impl Given<'_> {
             Line::next(goal, "goes to main next")
         };
         Some(line.known(stands))
-    }
-
-    /// The command that approves `bolt` at `head`, which it names only where
-    /// the command would take another by itself.
-    fn yes(&self, bolt: &Bolt, head: Option<&str>) -> String {
-        let plan = self.plan();
-        let mut yes = format!("rollway approve --bolt {}", bolt.name);
-        let mut others = plan.bolts.iter();
-        if others.any(|other| {
-            other.is_open() && other.name == bolt.name && other.repository != bolt.repository
-        }) {
-            yes.push_str(&format!(" --repository {}", bolt.repository));
-        }
-        if let Some(head) = head.filter(|head| newest(plan, bolt, self.landed) != Some(head)) {
-            yes.push_str(&format!(" --artifact {head}"));
-        }
-        (self.on_drive)(&yes)
     }
 
     /// Each proposal that waits, by the question of its sheet, with the

@@ -1,5 +1,6 @@
 use rollway_rules::{
-    AmendedTry, Approval, BoltState, Does, Proposal, ProposalState, ProposedUnit, Try, TryEnd,
+    AmendedTry, Approval, BoltState, Does, Policy, Proposal, ProposalState, ProposedUnit, Try,
+    TryEnd,
 };
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Kit, Setup};

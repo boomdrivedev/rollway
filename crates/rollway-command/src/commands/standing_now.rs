@@ -1,24 +1,29 @@
 //! How the work of the plan stands now: where flume says that each started unit stands,
 //! and the merge of each bolt whose units have ended, with what each waits for and since
-//! when (each-wait-names-whom-or-what-it-waits-on). Each command that shows the plan
-//! takes it from here, so that no two of them differ.
+//! when (each-wait-names-whom-or-what-it-waits-on). The store alone gives the waits of a
+//! queued unit, of work that came back, of a bolt that a setting holds and of one whose
+//! merge nobody asked for. Each command that shows the plan takes them from here, so that
+//! no two of them differ.
 
 use std::collections::BTreeMap;
 
-use rollway_rules::long_waits::{For, MadeBy, Since, Waits, WaitsOn};
-use rollway_rules::{Bolt, Standing, Unit, UnitState};
+use rollway_rules::long_waits::{self, For, MadeBy, Since, Waits, WaitsOn};
+use rollway_rules::{Bolt, Plan, Policy, Standing, Unit, UnitState};
 
-use super::bolts::{self, OfMerge, Stands, Unanswered};
+use super::bolts::{self, since_or, OfMerge, Stands, Unanswered};
 use super::run::Clones;
 use super::unit::word_for;
-use super::{next_command, Host};
-use crate::store::drive_store::{Reading, Runs, WaitedSince};
+use super::{back, next_command, Host, STATUS};
+use crate::draft::is_id;
+use crate::store::drive_store::{BoltSince, MergedUnit, Reading, Runs, WaitedSince};
 use crate::store::tables::PassedOver;
 
 /// What the store holds beside the plan by which its work is read.
 pub(super) struct Read {
     pub(super) runs: Runs,
     pub(super) since: WaitedSince,
+    /// Each unit that merged, the newest last.
+    pub(super) landed: Vec<MergedUnit>,
     pub(super) over: Vec<PassedOver>,
 }
 
@@ -27,6 +32,7 @@ impl Read {
         Ok(Read {
             runs: reading.runs()?,
             since: reading.waited_since()?,
+            landed: reading.merged_units()?,
             over: reading.passed_over()?,
         })
     }
@@ -60,8 +66,8 @@ pub(super) fn gathered(host: &Host, standing: &Standing, read: &Read) -> Standin
 /// How `units` and `bolts` of `standing` stand, flume being asked of the bolts first and
 /// then of the units in their order. Once a place's one line gets no answer in time, no
 /// other is asked for. On a drive with the cloud, which runs its work itself, neither
-/// flume nor sluice is asked. A run's places belong to the drive, so no window is told of
-/// a read.
+/// flume nor sluice is asked, and the waits that the store holds are given alone. A run's
+/// places belong to the drive, so no window is told of a read.
 pub(super) fn of_work(
     host: &Host,
     standing: &Standing,
@@ -70,95 +76,240 @@ pub(super) fn of_work(
     bolts: &[&Bolt],
 ) -> StandingNow {
     let mut now = StandingNow::default();
-    if host.store.syncing().is_some() {
-        return now;
-    }
-    let (mut clones, mut unanswered) = (Clones::default(), Unanswered::of(host));
     let plan = &standing.plan;
-    let ended = bolts
-        .iter()
-        .filter(|bolt| bolt.is_open() && !bolt.came_back && plan.has_ended_units(&bolt.bolt));
-    for bolt in ended {
-        let of = OfMerge::of(&read.runs, &bolt.bolt);
-        let stands = bolts::merge_stands(host, bolt, of, &mut clones, &mut unanswered);
-        now.stands.insert(bolt.bolt.clone(), stands);
-    }
-    let started = units.iter().filter(|unit| unit.state == UnitState::Started);
-    for unit in started {
-        let stands = bolts::unit_stands(&*host.run, unit, &mut clones, &mut unanswered);
-        now.stands.insert(unit.id.clone(), stands);
-    }
-    now.is_slow = unanswered.is_any();
-    for unit in units {
-        let wait = now
-            .stands
-            .get(&unit.id)
-            .and_then(|stands| stands.wait.clone());
-        let show = || shows(host, standing, read, unit);
-        let wait = wait.map(|wait| with_show(wait, show));
-        now.waits.extend(wait.map(|wait| (unit.id.clone(), wait)));
-    }
-    for bolt in bolts {
-        let Some(wait) = now
-            .stands
-            .get(&bolt.bolt)
-            .and_then(|stands| stands.wait.clone())
-        else {
-            continue;
-        };
-        let first = plan
-            .units
-            .iter()
-            .find(|unit| unit.bolt.as_ref() == Some(&bolt.bolt));
-        let show = || first.map_or_else(String::new, |unit| shows(host, standing, read, unit));
-        let mut wait = with_show(wait, show);
-        // It waits since Rollway asked, and not since the merge queue took it up.
-        let asked = read
-            .since
-            .bolts
-            .get(&bolt.bolt)
-            .and_then(|since| since.asked);
-        if let (true, Some(asked)) = (is_by_its_branch(&wait), asked) {
-            wait.since = Since::At(asked);
+    if host.store.syncing().is_none() {
+        let (mut clones, mut unanswered) = (Clones::default(), Unanswered::of(host));
+        for bolt in bolts.iter().filter(|bolt| has_ended(plan, bolt)) {
+            let of = OfMerge::of(&read.runs, &bolt.bolt);
+            let stands = bolts::merge_stands(host, bolt, of, &mut clones, &mut unanswered);
+            now.stands.insert(bolt.bolt.clone(), stands);
         }
-        now.waits.insert(bolt.bolt.clone(), wait);
+        let started = units.iter().filter(|unit| unit.state == UnitState::Started);
+        for unit in started {
+            let stands = bolts::unit_stands(&*host.run, unit, &mut clones, &mut unanswered);
+            now.stands.insert(unit.id.clone(), stands);
+        }
+        now.is_slow = unanswered.is_any();
     }
+    let of = Of {
+        host,
+        standing,
+        read,
+        stands: &now.stands,
+    };
+    let of_units = units
+        .iter()
+        .filter_map(|unit| Some((unit.id.clone(), of.unit(unit)?)));
+    let of_bolts = bolts
+        .iter()
+        .filter_map(|bolt| Some((bolt.bolt.clone(), of.bolt(bolt)?)));
+    now.waits = of_units.chain(of_bolts).collect();
     now
 }
 
-/// `rollway show` of `unit`, by a word that names it alone, on the drive of `host`.
-fn shows(host: &Host, standing: &Standing, read: &Read, unit: &Unit) -> String {
-    let word = word_for(standing, &read.over, unit);
-    next_command(host, &format!("rollway show {word}"))
+/// Whether the units of the open `bolt` of `plan` have ended, and it did not come back.
+fn has_ended(plan: &Plan, bolt: &Bolt) -> bool {
+    bolt.is_open() && !bolt.came_back && plan.has_ended_units(&bolt.bolt)
 }
 
-/// Whether `wait` is for an approval that the policy of a branch asks.
-fn is_by_its_branch(wait: &Waits) -> bool {
-    let WaitsOn::Person { act, made_by, .. } = &wait.on else {
+/// Why a wait has no beginning where the store holds no moment of it.
+const NOT_HELD: &str = "the store does not hold since when";
+
+/// What the waits of the plan's work are found from.
+struct Of<'a> {
+    host: &'a Host,
+    standing: &'a Standing,
+    read: &'a Read,
+    stands: &'a BTreeMap<String, Stands>,
+}
+
+impl Of<'_> {
+    /// What `unit` waits for, or none where it waits for nothing that is known.
+    fn unit(&self, unit: &Unit) -> Option<Waits> {
+        let since = self.read.since.units.get(&unit.id);
+        let (on, since) = match unit.state {
+            UnitState::Merged | UnitState::Dropped => return None,
+            UnitState::Started => {
+                let wait = self.stands.get(&unit.id)?.wait.clone()?;
+                (wait.on, wait.since)
+            }
+            UnitState::CameBack => {
+                let back = back::units(self.host, self.standing).into_iter();
+                let mut back = back.filter(|(id, _)| *id == unit.id);
+                let command = back.next().and_then(|(_, back)| back.command);
+                let ended = since.and_then(|since| since.ended);
+                (to_move(command), since_or(ended, NOT_HELD))
+            }
+            UnitState::Queued => {
+                let queued = since.and_then(|since| since.queued);
+                let on = long_waits::queued(self.standing, unit)?;
+                (on, since_or(queued, NOT_HELD))
+            }
+        };
+        let on = with_show(on, || self.show(unit));
+        Some(Waits { on, since })
+    }
+
+    /// What the open `bolt` waits for, or none where it waits for nothing that is known,
+    /// as while a unit of it is in work.
+    fn bolt(&self, bolt: &Bolt) -> Option<Waits> {
+        let plan = &self.standing.plan;
+        let held = self.read.since.bolts.get(&bolt.bolt);
+        let held = held.cloned().unwrap_or_default();
+        if bolt.is_open() && bolt.came_back {
+            let back = back::bolts(self.host, self.standing).into_iter();
+            let mut back = back.filter(|(id, _)| *id == bolt.bolt);
+            let command = back.next().and_then(|(_, back)| back.command);
+            return Some(Waits {
+                on: with_show(to_move(command), || self.status()),
+                since: since_or(held.ended, NOT_HELD),
+            });
+        }
+        if !has_ended(plan, bolt) {
+            return None;
+        }
+        let stands = self.stands.get(&bolt.bolt);
+        let head = head(plan, bolt, stands, &self.read.landed);
+        if needs_a_yes(bolt, head) {
+            let yes = yes(plan, bolt, head, &self.read.landed);
+            let since = held.policy_at.max(held.units_ended).max(held.approved);
+            let on = WaitsOn::Person {
+                act: For::Approval,
+                command: Some(next_command(self.host, &yes)),
+                made_by: set_by(&held),
+            };
+            return Some(Waits {
+                on,
+                since: since_or(since, NOT_HELD),
+            });
+        }
+        let stands = stands?;
+        let Some(wait) = stands.wait.clone() else {
+            let is_for_a_run = stands.is_unasked && stands.not_known.is_none();
+            return is_for_a_run.then(|| Waits {
+                on: WaitsOn::Run,
+                since: since_or(held.units_ended, NOT_HELD),
+            });
+        };
+        // It waits since Rollway asked, and not since the merge queue took it up.
+        let asked = held.asked.filter(|_| is_by_its_branch(&wait.on));
+        let mut units = plan.units.iter();
+        let first = units.find(|unit| unit.bolt.as_ref() == Some(&bolt.bolt));
+        let show = || first.map_or_else(|| self.status(), |unit| self.show(unit));
+        Some(Waits {
+            on: with_show(wait.on, show),
+            since: asked.map_or(wait.since, Since::At),
+        })
+    }
+
+    /// `rollway show` of `unit`, by a word that names it alone.
+    fn show(&self, unit: &Unit) -> String {
+        let word = word_for(self.standing, &self.read.over, unit);
+        next_command(self.host, &format!("rollway show {word}"))
+    }
+
+    fn status(&self) -> String {
+        next_command(self.host, STATUS)
+    }
+}
+
+/// A wait for the person's move, by `command`.
+fn to_move(command: Option<String>) -> WaitsOn {
+    WaitsOn::Person {
+        act: For::Move,
+        command,
+        made_by: None,
+    }
+}
+
+/// Who set the policy of a bolt of which the store holds `held`: the place of an agent, by
+/// its id, or else a member (a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed).
+fn set_by(held: &BoltSince) -> Option<MadeBy> {
+    let (by, set_at) = (held.policy_by.clone()?, held.policy_at?);
+    Some(if is_id(&by) {
+        MadeBy::Agent { place: by, set_at }
+    } else {
+        MadeBy::Member { member: by, set_at }
+    })
+}
+
+/// Whether the merge of `bolt`, whose head is `head`, waits for an approval that a member
+/// or an agent had it wait for.
+pub(super) fn needs_a_yes(bolt: &Bolt, head: Option<&str>) -> bool {
+    let mut approvals = bolt.approvals.iter();
+    bolt.policy == Some(Policy::Manual)
+        && !approvals.any(|yes| head.is_none_or(|head| head == yes.artifact))
+}
+
+/// The command that approves `bolt` of `plan` at `head`, which it names only where
+/// the command would take another by itself, by the merges `landed`.
+pub(super) fn yes(plan: &Plan, bolt: &Bolt, head: Option<&str>, landed: &[MergedUnit]) -> String {
+    let mut yes = format!("rollway approve --bolt {}", bolt.name);
+    let mut others = plan.bolts.iter();
+    if others.any(|other| {
+        other.is_open() && other.name == bolt.name && other.repository != bolt.repository
+    }) {
+        yes.push_str(&format!(" --repository {}", bolt.repository));
+    }
+    if let Some(head) = head.filter(|head| newest(plan, bolt, landed) != Some(head)) {
+        yes.push_str(&format!(" --artifact {head}"));
+    }
+    yes
+}
+
+/// The head of `bolt` that its merge is to take: that of `stands`, else the
+/// commit of its unit that merged last, of `landed`.
+pub(super) fn head<'a>(
+    plan: &Plan,
+    bolt: &Bolt,
+    stands: Option<&'a Stands>,
+    landed: &'a [MergedUnit],
+) -> Option<&'a str> {
+    let given = stands.and_then(|stands| stands.head.as_deref());
+    given.or_else(|| newest(plan, bolt, landed))
+}
+
+/// The commit of the unit of `bolt` that merged last.
+fn newest<'a>(plan: &Plan, bolt: &Bolt, landed: &'a [MergedUnit]) -> Option<&'a str> {
+    let is_of_it = |merge: &&MergedUnit| {
+        let unit = plan.unit(&merge.unit);
+        unit.is_some_and(|unit| unit.bolt.as_ref() == Some(&bolt.bolt))
+    };
+    let merge = landed.iter().rev().find(is_of_it)?;
+    Some(&merge.revision)
+}
+
+/// Whether a wait on `on` is for an approval that the policy of a branch asks.
+fn is_by_its_branch(on: &WaitsOn) -> bool {
+    let WaitsOn::Person { act, made_by, .. } = on else {
         return false;
     };
     *act == For::Approval && matches!(made_by, Some(MadeBy::Branch { .. }))
 }
 
-/// `wait`, with the command `show` where it is for the person and names none, as sluice
-/// has no command that gives an approval by a branch's policy.
-fn with_show(mut wait: Waits, show: impl Fn() -> String) -> Waits {
-    if let WaitsOn::Person { command, .. } = &mut wait.on {
+/// `on`, with the command that `show` gives where it is for the person and names none:
+/// sluice has no command that gives an approval by a branch's policy.
+fn with_show(mut on: WaitsOn, show: impl Fn() -> String) -> WaitsOn {
+    if let WaitsOn::Person { command, .. } = &mut on {
         command.get_or_insert_with(show);
     }
-    wait
+    on
 }
 
 #[cfg(test)]
 mod tests {
+    use rollway_rules::act::WorkType;
+    use rollway_rules::launch_id;
     use rollway_rules::long_waits::InLine;
     use serde_json::{json, Value};
+    use time::format_description::well_known::Rfc3339;
     use time::OffsetDateTime;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
     use crate::commands::follow::world::{in_line, queued, works, Step, World, FIX};
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit};
+    use crate::ledger::given::ADA;
 
     /// A moment in seconds, before which each wait of these tests began.
     const SINCE: i64 = 1_798_867_213;
@@ -442,6 +593,160 @@ mod tests {
                 assert_eq!(why, Some("flume host answers on no socket"));
             }
             assert_eq!(standing.waits, BTreeMap::new());
+        });
+    }
+
+    /// The hour `hour` of the day on which the work of these tests is done.
+    fn hour(hour: u8) -> String {
+        format!("2026-12-30T{hour:02}:00:00Z")
+    }
+
+    fn since_hour(of: u8) -> Since {
+        Since::At(OffsetDateTime::parse(&hour(of), &Rfc3339).unwrap())
+    }
+
+    /// Starts the unit `unit` from `branch` at 2 o'clock, by its first launch.
+    async fn starts(host: &Host, unit: &str, branch: &str) -> String {
+        let launch = launch_id(host.store.drive().as_str(), WorkType::Unit, unit, 1);
+        let start = json!({
+            "work": {"type": "unit", "id": unit}, "launch": launch, "attempt": 1,
+            "branch": branch, "at": hour(2),
+        });
+        support::write(host, "v1.WorkAttemptStarted", start).await;
+        launch
+    }
+
+    /// Since when `id` was approved, as the store holds it.
+    async fn approved_at(host: &Host, id: &str) -> Since {
+        let read = host.store.reading(|reading| reading.waited_since());
+        Since::At(read.await.unwrap().units[id].queued.unwrap())
+    }
+
+    /// A unit that waits for a run, one that waits for that unit, and the first once its
+    /// launch ended without its work and once it is tried again.
+    #[test]
+    fn a_queued_unit_and_one_tried_again() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            host.run = Box::new(World::default());
+            let (tidy, lamp) = (id(0xc1), id(0xc2));
+            let mut waits = no_bolt(&lamp, "lamp");
+            waits["waits"] = json!([{"type": "merged", "unit": tidy}]);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy"), waits]).await;
+            let yes = approved_at(&host, &tidy).await;
+            let standing = now(&host).await;
+            let a_run = |since| Waits {
+                on: WaitsOn::Run,
+                since,
+            };
+            assert_eq!(standing.waits[&tidy], a_run(yes.clone()));
+            let wait = &standing.waits[&lamp];
+            let WaitsOn::Work { work } = &wait.on else {
+                panic!("{wait:?}")
+            };
+            let names: Vec<&str> = work.iter().map(|one| one.name.as_str()).collect();
+            assert_eq!((names, &wait.since), (vec!["tidy"], &yes));
+
+            let launch = starts(&host, &tidy, "main").await;
+            let work = json!({"type": "unit", "id": tidy});
+            let end = json!({
+                "work": work, "launch": launch, "outcome": "dropped", "words": null,
+                "head": null, "branch": null, "revision": null, "seq": 21, "at": hour(4),
+            });
+            support::write(&host, "v1.WorkAttemptFinished", end).await;
+            let to_try_again = Waits {
+                on: to_move(Some("rollway retry tidy".to_owned())),
+                since: since_hour(4),
+            };
+            assert_eq!(now(&host).await.waits[&tidy], to_try_again);
+
+            let retry = json!({
+                "work": work, "launch": launch, "words": null, "member": ADA,
+                "place": null, "request_number": null, "at": hour(5),
+            });
+            support::write(&host, "v1.WorkRetryRequested", retry).await;
+            assert_eq!(now(&host).await.waits[&tidy], a_run(since_hour(5)));
+        });
+    }
+
+    /// A bolt whose unit merged at 3 o'clock: with no setting it waits for a run that
+    /// asks for its merge, and one set to manual for the approval, since the later of the
+    /// setting and that merge, by the member or the agent's place that set it.
+    #[test]
+    fn a_bolt_whose_units_ended() {
+        for (by, set, since) in [
+            (None, 0, 3),
+            (Some("member-7f3a"), 1, 3),
+            (Some("member-7f3a"), 4, 4),
+            (Some(support::PLACE), 1, 3),
+        ] {
+            kit::run(Setup::default(), move |kit| async move {
+                let mut host = support::host(&kit, "");
+                host.run = Box::new(World::default());
+                let (bolt, first) = (id(0xb1), id(0xc1));
+                let units = [unit(&first, Some(&bolt), "first", &[])];
+                support::approved(&host, id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
+                let sets = by
+                    .map(|by| json!({"bolt": bolt, "policy": "manual", "by": by, "at": hour(set)}));
+                if let Some(sets) = sets.clone().filter(|_| set < 3) {
+                    support::write(&host, "v1.BoltPolicySet", sets).await;
+                }
+                starts(&host, &first, "bolt/the-bolt").await;
+                assert_eq!(now(&host).await.waits.get(&bolt), None);
+                let merged = json!({
+                    "unit": first, "branch": "bolt/the-bolt", "revision": "a".repeat(40),
+                    "seq": 20, "at": hour(3),
+                });
+                support::write(&host, "v1.UnitMerged", merged).await;
+                if let Some(sets) = sets.filter(|_| set > 3) {
+                    support::write(&host, "v1.BoltPolicySet", sets).await;
+                }
+                let on = by.map_or(WaitsOn::Run, |by| {
+                    let set_at = OffsetDateTime::parse(&hour(set), &Rfc3339).unwrap();
+                    let by_a_place = by == support::PLACE;
+                    let by = by.to_owned();
+                    WaitsOn::Person {
+                        act: For::Approval,
+                        // The fake flume gives each place the head `base`.
+                        command: Some("rollway approve --bolt the-bolt --artifact base".to_owned()),
+                        made_by: Some(if by_a_place {
+                            MadeBy::Agent { place: by, set_at }
+                        } else {
+                            MadeBy::Member { member: by, set_at }
+                        }),
+                    }
+                });
+                let expected = Waits {
+                    on,
+                    since: since_hour(since),
+                };
+                assert_eq!(now(&host).await.waits.get(&bolt), Some(&expected), "{by:?}");
+            });
+        }
+    }
+
+    /// On a drive with the cloud a started unit has no wait, the unit queued behind it has
+    /// its own, and neither flume nor sluice is asked.
+    #[test]
+    fn a_drive_with_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let (tidy, lamp) = (id(0xc1), id(0xc2));
+            let mut waits = no_bolt(&lamp, "lamp");
+            waits["waits"] = json!([{"type": "merged", "unit": tidy}]);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy"), waits]).await;
+            starts(&host, &tidy, "main").await;
+            let yes = approved_at(&host, &lamp).await;
+            support::with_a_silent_cloud(&kit, &mut host);
+            let standing = now(&host).await;
+            assert!(standing.stands.is_empty());
+            let waits: Vec<&String> = standing.waits.keys().collect();
+            assert_eq!(waits, [&lamp]);
+            assert!(matches!(standing.waits[&lamp].on, WaitsOn::Work { .. }));
+            assert_eq!(standing.waits[&lamp].since, yes);
+            assert!(world.0.lock().unwrap().calls.is_empty());
         });
     }
 
