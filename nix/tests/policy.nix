@@ -331,13 +331,17 @@ let
         "main"
         "bolt/*"
       ]
-    ++ lib.concatMap (
-      task:
-      let
-        place = gate.place.${task} or null;
-      in
-      t.expect (place == [ "forge" ]) "[place] puts ${task} on ${json place}, not forge alone"
-    ) built
+    ++
+      lib.concatMap
+        (
+          task:
+          let
+            place = gate.place.${task} or null;
+          in
+          t.expect (place == [ "forge" ]) "[place] puts ${task} on ${json place}, not forge alone"
+        )
+        # Off: no Mac builds at GitHub, and packages go to registry.timber.dev.
+        (lib.filter (task: !lib.hasSuffix "-darwin" task) built)
     ++ t.expect (lib.elem "#check-fast" (
       gate.branches.main.require or [ ]
     )) "[branches.main] requires no #check-fast"
