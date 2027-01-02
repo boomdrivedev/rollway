@@ -1004,14 +1004,23 @@ mod tests {
     fn milestones_take_the_accepted_version() {
         let boom = Scripted::default();
         let version = "1f0c2b3a4d5e";
-        shows(&boom, "held", Some(version), &["77ab01c2d3e4", version], &[]);
+        shows(
+            &boom,
+            "held",
+            Some(version),
+            &["77ab01c2d3e4", version],
+            &[],
+        );
         shows(&boom, "proposed", None, &[version], &[]);
         let why = json!({"format": "boom-error/1", "error": {
             "kind": "failed", "message": "no claim has the name gone", "next": []}});
         let said = Answer::code(1).stdout(why.to_string());
         boom.script("boom", &["show", "gone", "--json"], said);
 
-        assert_eq!(accepted(&boom, "held", "local"), Ok(Some(version.to_owned())));
+        assert_eq!(
+            accepted(&boom, "held", "local"),
+            Ok(Some(version.to_owned()))
+        );
         assert_eq!(accepted(&boom, "proposed", "local"), Ok(None));
         let why = accepted(&boom, "gone", "local").unwrap_err();
         assert!(why.contains("`boom show gone`"), "{why}");

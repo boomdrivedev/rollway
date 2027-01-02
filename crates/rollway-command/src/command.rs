@@ -1750,12 +1750,27 @@ mod tests {
             &["make", "next.toml"][..],
             &["make", "next.toml", "--key", "/h/.ssh/id_ed25519_sk"],
             &["describe", "a", "--name", "b"],
-            &["describe", "a", "--says", "It is read", "--targets", "t.toml"],
+            &[
+                "describe",
+                "a",
+                "--says",
+                "It is read",
+                "--targets",
+                "t.toml",
+            ],
             &["move", "a", "--first"],
             &["move", "a", "--after", "b", "--key", "k"],
             &["drop", "a", "--key", "k"],
             &["end", "a"],
-            &["end", "a", "The address", "--says", "I sent one", "--key", "k"],
+            &[
+                "end",
+                "a",
+                "The address",
+                "--says",
+                "I sent one",
+                "--key",
+                "k",
+            ],
         ] {
             assert!(parses(&[&["milestone"], args].concat()), "{args:?}");
         }

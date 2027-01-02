@@ -151,9 +151,7 @@ fn one(page: &mut Page, held: &mut Milestones, change: &MilestoneChange) {
 /// sentence with who ends it.
 fn target(page: &mut Page, target: &Target) {
     let (asks, ends) = match target {
-        Target::Words { words, by, .. } => {
-            (words.as_str(), format!("Ends by the word of {by}."))
-        }
+        Target::Words { words, by, .. } => (words.as_str(), format!("Ends by the word of {by}.")),
         target => (
             target.claim().unwrap_or_default(),
             format!("Runs on {}.", at_of(target).unwrap_or_default()),

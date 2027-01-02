@@ -332,9 +332,7 @@ async fn three(world: &World<'_>) {
 
 /// A file of one milestone, `new`, whose one target is `target`.
 fn of_one(target: &str) -> String {
-    format!(
-        "[[milestones]]\nname = \"new\"\nsays = \"It is new\"\ntargets = [{target}]\n"
-    )
+    format!("[[milestones]]\nname = \"new\"\nsays = \"It is new\"\ntargets = [{target}]\n")
 }
 
 /// A file of one milestone with the further line `more`.
@@ -347,9 +345,9 @@ fn with_line(name: &str, more: &str) -> String {
 /// What timber says of a repository that declares `channels` and
 /// `installations`, each a component and a name.
 fn declares(channels: &[(&str, &str)], installations: &[(&str, &str)]) -> Gives {
-    let channels = channels.iter().map(|(component, name)| {
-        json!({"channel": {"component": component, "name": name}, "notes": []})
-    });
+    let channels = channels.iter().map(
+        |(component, name)| json!({"channel": {"component": component, "name": name}, "notes": []}),
+    );
     let installations = installations.iter().map(|(component, name)| {
         json!({"installation": name, "component": component, "channel": "stable"})
     });
@@ -627,7 +625,10 @@ fn a_claim_that_nobody_accepted_or_that_boom_does_not_answer() {
         let refused = world.makes(&of("unheard-of@1f0c")).await;
         let words = refusal(&refused);
         let says = "nothing says whether unheard-of@1f0c is accepted: ";
-        assert!(words.starts_with(says) && words.len() > says.len(), "{words}");
+        assert!(
+            words.starts_with(says) && words.len() > says.len(),
+            "{words}"
+        );
         world.is_untouched(&[]).await;
     });
 }
@@ -670,7 +671,11 @@ fn a_channel_and_an_installation_by_their_names() {
             [api, client, api, client]
         );
         let warned = warned.take();
-        assert_eq!(warned.matches("Looking in 2 repositories").count(), 1, "{warned}");
+        assert_eq!(
+            warned.matches("Looking in 2 repositories").count(),
+            1,
+            "{warned}"
+        );
     });
 }
 
@@ -707,9 +712,7 @@ fn a_place_that_several_have_or_none() {
             "installations": {"error": {"kind": "unreadable", "message": "the policy is torn"}},
         });
         let silent = clone_of("acme/silent");
-        world
-            .timber
-            .declares(&silent, Gives::Given(broken));
+        world.timber.declares(&silent, Gives::Given(broken));
         let of = |on: &str| {
             of_one(&format!(
                 "{{ claim = \"a-person-signs-in-with-a-code@1f0c\", on = \"{on}\" }}"
@@ -847,7 +850,8 @@ fn a_name_set_free_and_a_sentence_of_a_reached_milestone() {
         let mut world = World::new(&kit);
         three(&world).await;
         world.reach_by_words(FIRST, 1).await;
-        let freed = with_line("b-second", "") + "\n[[changes]]\nmilestone = \"b-second\"\ndrop = true\n";
+        let freed =
+            with_line("b-second", "") + "\n[[changes]]\nmilestone = \"b-second\"\ndrop = true\n";
         world.makes(&freed).await.unwrap();
         assert_eq!(world.order().await, ["a-first", "c-third", "b-second"]);
 
@@ -860,7 +864,10 @@ fn a_name_set_free_and_a_sentence_of_a_reached_milestone() {
         changed.await.unwrap();
         let standing = world.standing().await;
         let held = standing.milestone(&id(FIRST)).unwrap();
-        assert_eq!((held.state, &*held.says), (MilestoneState::Reached, "It is read"));
+        assert_eq!(
+            (held.state, &*held.says),
+            (MilestoneState::Reached, "It is read")
+        );
     });
 }
 
@@ -990,13 +997,22 @@ fn an_agents_session_signs_nothing() {
         for refused in &refused {
             let refused = error(refused);
             let words = refused["message"].as_str().unwrap();
-            assert!(words.starts_with("A person changes the milestones"), "{words}");
-            assert!(words.ends_with("run: rollway milestone make next.toml"), "{words}");
+            assert!(
+                words.starts_with("A person changes the milestones"),
+                "{words}"
+            );
+            assert!(
+                words.ends_with("run: rollway milestone make next.toml"),
+                "{words}"
+            );
             assert_eq!(refused["next"], json!([]));
         }
         assert!(world.keys.asked().is_empty());
         let secret = Typed {
-            command: format!("rollway milestone describe a --says '{}'", support::with_a_secret()),
+            command: format!(
+                "rollway milestone describe a --says '{}'",
+                support::with_a_secret()
+            ),
             ..typed
         };
         let refused = drop_one(&mut world.host, &secret, "a", key).await;
@@ -1012,9 +1028,8 @@ type Picked = (u8, prop::sample::Index, [String; 4], bool);
 fn picked() -> impl Strategy<Value = Picked> {
     let name = "[a-z]{1,9}(-[a-z0-9]{1,9}){0,5}";
     let words = "[A-Za-z0-9',.:é]{1,20}( [A-Za-z0-9',.:é]{1,20}){0,12}";
-    let texts = [name, words, name, words].map(|form| {
-        proptest::string::string_regex(form).expect("a form of text")
-    });
+    let texts = [name, words, name, words]
+        .map(|form| proptest::string::string_regex(form).expect("a form of text"));
     (0..6u8, any::<prop::sample::Index>(), texts, any::<bool>())
 }
 
@@ -1287,7 +1302,13 @@ fn after_it_an_act_waits_for_the_cloud() {
         let mut world = World::new(&kit);
         let (store, cloud) = support::synced(&kit).await;
         world.host.store = store;
-        let ada = PublicKey::clone(world.keys.signer(&Key::at(&world.ada)).unwrap().public_key());
+        let ada = PublicKey::clone(
+            world
+                .keys
+                .signer(&Key::at(&world.ada))
+                .unwrap()
+                .public_key(),
+        );
         support::by_ledger(&mut world.host, &[(ada, ADA)]);
         three(&world).await;
         let push_for = Duration::from_millis(200);
@@ -1342,7 +1363,14 @@ fn end_by_the_start_of_the_sentence() {
         with_words(&world).await;
         let (words, says) = (Some("The sender"), Some("I sent one mail"));
         let key = Some(&*world.ada);
-        let ends = end(&mut world.host, &person(), "sign-in-by-code", words, says, key);
+        let ends = end(
+            &mut world.host,
+            &person(),
+            "sign-in-by-code",
+            words,
+            says,
+            key,
+        );
         let answer = ends.await.unwrap();
         let told = flat(&world.keys.told());
         for says in [
@@ -1437,7 +1465,14 @@ fn end_with_a_secret() {
         let before = world.logged().await;
         let secret = support::with_a_secret();
         let key = Some(&*world.ada);
-        let ends = end(&mut world.host, &person(), "a-first", None, Some(&secret), key);
+        let ends = end(
+            &mut world.host,
+            &person(),
+            "a-first",
+            None,
+            Some(&secret),
+            key,
+        );
         let refused = ends.await;
         support::repeats_no_secret(&format!("{refused:?}"));
         assert_eq!(error(&refused)["secret"]["field"], "/says");

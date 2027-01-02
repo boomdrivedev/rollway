@@ -197,7 +197,9 @@ fn text_of(file: &Path) -> Result<(String, String), Refused> {
     let name = plain(&file.display().to_string());
     match std::fs::read_to_string(file) {
         Ok(text) => Ok((name, text)),
-        Err(error) => Err(Refused::InvalidInput(format!("{name} is not read: {error}"))),
+        Err(error) => Err(Refused::InvalidInput(format!(
+            "{name} is not read: {error}"
+        ))),
     }
 }
 
@@ -442,10 +444,7 @@ fn declared_in(value: &Value, repository: &str, component: &str) -> Result<Vec<S
         list.flatten().ok_or_else(|| {
             let error = &part["error"];
             let why = error["message"].as_str().or(error["said"].as_str());
-            why.map_or_else(
-                || format!("timber's answer gives no {name}"),
-                str::to_owned,
-            )
+            why.map_or_else(|| format!("timber's answer gives no {name}"), str::to_owned)
         })
     };
     let spot = |of: &Value, at: Option<At>| {
@@ -496,8 +495,8 @@ async fn signed_off(host: &mut Host, prepared: Prepared, key: Option<&Path>) -> 
         signer: member.clone(),
     };
     let mut next_id = || ids.next().ok_or_else(|| "no id is left".to_owned());
-    let changes = changing::changes(&first, &asked, &facts, &mut next_id)
-        .map_err(Refused::InvalidInput)?;
+    let changes =
+        changing::changes(&first, &asked, &facts, &mut next_id).map_err(Refused::InvalidInput)?;
     if changes.is_empty() {
         return Err(Refused::Words(
             "Nothing changes: the milestones stand as this asks.".to_owned(),
@@ -624,7 +623,9 @@ pub async fn end(
     };
     let ends = EndTarget {
         milestone: held.milestone.clone(),
-        target: target.map(|target| target.id().to_owned()).unwrap_or_default(),
+        target: target
+            .map(|target| target.id().to_owned())
+            .unwrap_or_default(),
         milestones_hash: milestones_hash(&first),
     };
     let (ended, in_milestone) = (ends.target.clone(), ends.milestone.clone());

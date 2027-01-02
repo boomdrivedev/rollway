@@ -30,8 +30,7 @@ fn drive() -> Standing {
     ];
     let made = milestones(&standing, &made);
     takes(&mut standing, "v1.MilestonesChanged", made);
-    let reached =
-        json!({"milestone": id(4), "targets": [on_channel(40, SAYS, "beta")], "at": AT});
+    let reached = json!({"milestone": id(4), "targets": [on_channel(40, SAYS, "beta")], "at": AT});
     takes(&mut standing, "v1.MilestoneReached", reached);
     standing
 }
@@ -228,7 +227,10 @@ fn what_is_refused_before_anything_is_asked() {
         (
             "a make after a later one of the file",
             asks(
-                vec![make("new", one(), after("newer")), make("newer", one(), None)],
+                vec![
+                    make("new", one(), after("newer")),
+                    make("newer", one(), None),
+                ],
                 vec![],
             ),
             Rule::MilestoneUnknown,
@@ -236,7 +238,10 @@ fn what_is_refused_before_anything_is_asked() {
         ),
         (
             "a move after none",
-            asks(vec![], vec![of("milestone-1", placed(after("milestone-9")))]),
+            asks(
+                vec![],
+                vec![of("milestone-1", placed(after("milestone-9")))],
+            ),
             Rule::MilestoneUnknown,
             "milestone-9",
         ),
@@ -352,7 +357,11 @@ fn what_is_refused_before_anything_is_asked() {
         let refusal = may_ask(&standing, &asked).expect_err(case);
         assert_eq!(refusal.rule, rule, "{case}: {}", refusal.words);
         assert!(refusal.words.contains(names), "{case}: {}", refusal.words);
-        assert_eq!(refusal.next.as_deref(), Some("rollway milestones"), "{case}");
+        assert_eq!(
+            refusal.next.as_deref(),
+            Some("rollway milestones"),
+            "{case}"
+        );
     }
 }
 
@@ -492,7 +501,12 @@ fn the_changes_that_an_entry_makes() {
                 )],
                 vec![],
             ),
-            json!([made(0xe0, "new", &[target(0xe1), in_words(0xe2, ADA)], None)]),
+            json!([made(
+                0xe0,
+                "new",
+                &[target(0xe1), in_words(0xe2, ADA)],
+                None
+            )]),
         ),
         (
             "another sentence alone",
@@ -735,7 +749,8 @@ fn where_a_place_is() {
 /// The target that the end of one in words names.
 #[test]
 fn the_target_that_a_word_ends() {
-    let words = |n: u8, words: &str| json!({"type": "words", "id": id(n), "words": words, "by": ADA});
+    let words =
+        |n: u8, words: &str| json!({"type": "words", "id": id(n), "words": words, "by": ADA});
     let mut standing = Standing::default();
     let targets = [
         words(10, "The address is confirmed"),
@@ -765,8 +780,14 @@ fn the_target_that_a_word_ends() {
 
     for asked in [None, Some("The address")] {
         let several = to(1, asked).unwrap_err();
-        assert!(several.contains("\nThe address is confirmed\n"), "{several}");
-        assert!(several.contains("\nThe address is confirmed again"), "{several}");
+        assert!(
+            several.contains("\nThe address is confirmed\n"),
+            "{several}"
+        );
+        assert!(
+            several.contains("\nThe address is confirmed again"),
+            "{several}"
+        );
         assert!(!several.contains("The mail is read"), "{several}");
     }
     assert!(to(1, Some("A word")).unwrap_err().contains("A word"));

@@ -332,7 +332,14 @@ impl Ask for OnHost {
                 "`{STATUS}` is not run here, and it alone says what a repository declares"
             ));
         };
-        let asked = ["status", "--json", "--component", component, "--drive", drive];
+        let asked = [
+            "status",
+            "--json",
+            "--component",
+            component,
+            "--drive",
+            drive,
+        ];
         let mut command = timber(&asked);
         command.current_dir(folder);
         by(&**run, STATUS, command, read_unversioned)
@@ -356,7 +363,13 @@ impl Give for OnHost {
 /// timber's command, run by `run`, given `head` on its standard input.
 fn given_to_command(run: &dyn Run, head: &StoreHead) -> Taken {
     let input = serde_json::to_vec(head).expect("a head's JSON is always written");
-    let ended = ended(run, HEAD, timber(&["ledger", "head", "--json"]), input, TAKES_FOR);
+    let ended = ended(
+        run,
+        HEAD,
+        timber(&["ledger", "head", "--json"]),
+        input,
+        TAKES_FOR,
+    );
     let ended = match ended {
         Ok(ended) => ended,
         Err(why) => return Taken::Unread(why),
@@ -445,12 +458,7 @@ fn by_command(run: &dyn Run, question: Question) -> Answer {
 
 /// The answer of `command`, which a person writes as `what` and `run` runs, as
 /// `read` reads its document.
-fn by(
-    run: &dyn Run,
-    what: &str,
-    command: Command,
-    read: fn(&Value) -> Option<Answer>,
-) -> Answer {
+fn by(run: &dyn Run, what: &str, command: Command, read: fn(&Value) -> Option<Answer>) -> Answer {
     let ended = match ended(run, what, command, Vec::new(), TRY_FOR) {
         Ok(ended) => ended,
         Err(why) => return Answer::Unread(why),
@@ -1455,7 +1463,14 @@ mod tests {
         let timber = OnHost::at(None, Box::new(keeps));
         let answer = timber.declared("local", Path::new("/clones/acme/client"), "client");
         assert_eq!(answer, Answer::Given(json!({"branch": "main"})));
-        let asked = ["status", "--json", "--component", "client", "--drive", "local"];
+        let asked = [
+            "status",
+            "--json",
+            "--component",
+            "client",
+            "--drive",
+            "local",
+        ];
         assert_eq!(
             *calls.lock().unwrap(),
             [(

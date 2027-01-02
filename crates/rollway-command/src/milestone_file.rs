@@ -15,7 +15,13 @@ use crate::timber::plain;
 const OF_FILE: &[&str] = &["milestones", "changes"];
 const OF_MILESTONE: &[&str] = &["name", "says", "targets", "first", "after"];
 const OF_CHANGE: &[&str] = &[
-    "milestone", "name", "says", "targets", "first", "after", "drop",
+    "milestone",
+    "name",
+    "says",
+    "targets",
+    "first",
+    "after",
+    "drop",
 ];
 const OF_TARGET: &[&str] = &[
     "claim",

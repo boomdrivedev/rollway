@@ -412,12 +412,7 @@ fn none_after_itself(
     asked: &Asked,
     changed: &[&Milestone],
 ) -> Result<(), Refusal> {
-    let itself = |name: &str| {
-        refused(
-            Rule::LineAfterItself,
-            format!("{name} is put after itself"),
-        )
-    };
+    let itself = |name: &str| refused(Rule::LineAfterItself, format!("{name} is put after itself"));
     for make in &asked.makes {
         if after(make.place.as_ref()) == Some(make.name.as_str()) {
             return Err(itself(&make.name));
@@ -823,7 +818,11 @@ pub fn to_end<'a>(milestone: &'a Milestone, words: Option<&str>) -> Result<&'a T
         (Some(said), Target::Words { words, .. }) => words.starts_with(said),
         (Some(said), _) => target.claim().is_some_and(|claim| claim.starts_with(said)),
     };
-    let named: Vec<&Target> = milestone.targets.iter().filter(|each| begins(each)).collect();
+    let named: Vec<&Target> = milestone
+        .targets
+        .iter()
+        .filter(|each| begins(each))
+        .collect();
     let open: Vec<&Target> = named
         .iter()
         .filter(|target| {

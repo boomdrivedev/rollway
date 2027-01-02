@@ -47,7 +47,10 @@ fn listed(targets: &[AskedTarget]) -> String {
 fn shown(asked: &Asked) -> String {
     let mut lines = Vec::new();
     for make in &asked.makes {
-        lines.push(format!("make {}: {}, {:?}", make.name, make.says, make.place));
+        lines.push(format!(
+            "make {}: {}, {:?}",
+            make.name, make.says, make.place
+        ));
         lines.push(listed(&make.targets));
     }
     for change in &asked.changes {
