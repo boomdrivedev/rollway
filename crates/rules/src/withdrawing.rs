@@ -127,7 +127,7 @@ pub(crate) fn withdraw(standing: &mut Standing, withdraw: &Withdraw) -> Result<(
             ),
         ));
     }
-    let view = View::of(proposal, &standing.plan, proposal.last_change());
+    let view = View::waiting(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&view, &standing.plan);
     let mut held = standing.proposals.iter_mut();
     if let Some(proposal) = held.find(|held| held.proposal == *id) {

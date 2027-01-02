@@ -21,20 +21,23 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
 use crate::act::{
-    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, Approve, ChangeMilestones,
-    ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt, MoveTo, OnBolt,
-    OnUnit, Outcome, OwnBolt, OwnIntent, Propose, ProposeElaboration, ReachMilestone, Read,
-    ReadSignals, Remove, RenameElaboration, Retry, SetParts, SetPolicy, SetWaits, StartElaboration,
-    StartTry, UnownBolt, Withdraw, Work, WorkType,
+    AddUnit, Answer, AnswerElaboration, AnswerPart, AnswerProposal, AnsweredUnit, Approve,
+    ChangeMilestones, ChangeProposal, EndElaboration, EndTarget, FinishTry, IntentOf, MoveBolt,
+    MoveTo, OnBolt, OnUnit, Outcome, OwnBolt, OwnIntent, Propose, ProposeElaboration,
+    ReachMilestone, Read, ReadSignals, Remove, RenameElaboration, Retry, SetParts, SetPolicy,
+    SetWaits, StartElaboration, StartTry, UnownBolt, Withdraw, Work, WorkType,
 };
 use crate::elaborations::{elaboration_launch_id, first_elaboration, Cause};
 use crate::events::v1;
 use crate::milestones::{
     Milestone, MilestoneChange, MilestonePlace, NewMilestone, Offered, OfferedMilestone, Target,
 };
+use crate::parts::whole_parts;
 use crate::proposing::View;
 use crate::records;
-use crate::signed::{elaboration_hash, milestones_hash, part_hash, proposal_hash, FORMAT};
+use crate::signed::{
+    elaboration_hash, hash_of, milestones_hash, proposal_hash, proposal_hash_at, FORMAT,
+};
 use crate::tries::Try;
 use crate::{
     judge_at, launch_id, Act, Bolt, Change, ClosedBy, Does, Elaboration, IntentOutcome, LookedAt,
@@ -773,10 +776,10 @@ fn set_parts(standing: &Standing, seed: &Seed) -> Act {
     })
 }
 
-/// An answer to one part of a waiting proposal: mostly a yes that names
-/// the part's units that the proposal adds, changes or moves at the change
-/// it read, a send back or a drop, of a part that the proposal has, and
-/// now and then of a member's part that it does not have.
+/// An answer to one part of a waiting proposal: mostly a yes, a send back or a drop,
+/// of a part that the proposal has, and now and then of a member's part that it does
+/// not have. A yes names the units of the whole part that wait at the change that it
+/// read, or those of some of its bolts ([`of_some_bolts`]).
 fn answer_part(standing: &Standing, seed: &Seed, fresh: &Fresh) -> Act {
     let read_up_to = Read {
         number: read_up_to(seed, fresh),
@@ -808,26 +811,61 @@ fn answer_part(standing: &Standing, seed: &Seed, fresh: &Fresh) -> Act {
     };
     let (answer, units) = match seed.b % 4 {
         0 | 1 if seed.d.is_multiple_of(16) => (Answer::Approved, Vec::new()),
-        0 | 1 => (
-            Answer::Approved,
-            standing
-                .part_yes_units(&proposal.proposal, owner.as_deref(), changes)
-                .unwrap_or_default(),
-        ),
+        0 | 1 => {
+            let whole = standing.part_yes_units(&proposal.proposal, owner.as_deref(), changes);
+            let whole = whole.unwrap_or_default();
+            let units = if seed.c.is_multiple_of(3) {
+                whole
+            } else {
+                of_some_bolts(standing, seed, proposal, changes, whole)
+            };
+            (Answer::Approved, units)
+        }
         2 => (Answer::SentBack, Vec::new()),
         _ => (Answer::Dropped, Vec::new()),
     };
     Act::AnswerPart(AnswerPart {
         proposal: proposal.proposal.clone(),
-        proposal_hash: hash_by(standing, seed, &proposal.proposal),
-        part_hash: part_hash(standing, &proposal.proposal, owner.as_deref())
-            .unwrap_or_else(no_hash),
+        proposal_hash: if seed.d % 16 == 15 {
+            no_hash()
+        } else {
+            proposal_hash_at(&standing.plan, proposal, changes)
+        },
+        part_hash: whole_parts(proposal, &standing.plan, changes)
+            .iter()
+            .find(|part| part.owner == owner)
+            .map_or_else(no_hash, |part| hash_of(&proposal.proposal, part)),
         owner,
         answer,
         changes,
         units,
         read_up_to,
     })
+}
+
+/// Those of `whole`, the units of a part of `proposal` at its change `changes`, that are
+/// in one or two of its bolts, and now and then not each of them: a yes for half a bolt.
+/// A bolt that one of them waits for can be left out.
+fn of_some_bolts(
+    standing: &Standing,
+    seed: &Seed,
+    proposal: &Proposal,
+    changes: u64,
+    whole: Vec<AnsweredUnit>,
+) -> Vec<AnsweredUnit> {
+    let view = View::waiting(proposal, &standing.plan, changes);
+    let bolt_of = |unit: &AnsweredUnit| view.units.get(&unit.unit)?.bolt.clone();
+    let mut bolts: Vec<Option<String>> = whole.iter().map(bolt_of).collect();
+    bolts.sort();
+    bolts.dedup();
+    let first = pick(&bolts, seed.d / 4);
+    let second = pick(&bolts, seed.a / 4).filter(|_| seed.a.is_multiple_of(2));
+    let mut named = whole;
+    named.retain(|unit| [first, second].contains(&Some(&bolt_of(unit))));
+    if seed.d.is_multiple_of(7) {
+        named.pop();
+    }
+    named
 }
 
 /// A bolt left with no owner because one of the members left, of a bolt
@@ -901,7 +939,7 @@ fn owned_bolt(standing: &Standing, seed: &Seed) -> (String, String) {
         .map(|bolt| (bolt.bolt.clone(), bolt.repository.clone()))
         .collect();
     for proposal in &standing.proposals {
-        let made = View::of(proposal, &standing.plan, proposal.last_change())
+        let made = View::waiting(proposal, &standing.plan, proposal.last_change())
             .bolts
             .into_iter()
             .filter(|bolt| bolt.new)
@@ -1432,7 +1470,7 @@ fn bolt_name(standing: &Standing, id: &str) -> String {
         .proposals
         .iter()
         .find_map(|proposal| {
-            View::of(proposal, &standing.plan, proposal.last_change())
+            View::waiting(proposal, &standing.plan, proposal.last_change())
                 .bolts
                 .into_iter()
                 .find(|bolt| bolt.bolt == id)

@@ -564,7 +564,7 @@ fn a_unit_in_two_parts() {
 }
 
 /// A send back counts whatever part changed after its member read the
-/// proposal. A yes and a drop do not.
+/// proposal. A drop does not, and neither does a yes whose bolt changed.
 #[test]
 fn a_part_answered_after_a_change() {
     let [_, key, _] = keys();
@@ -587,8 +587,14 @@ fn a_part_answered_after_a_change() {
         if let Some(state) = state {
             assert_eq!(store.takes(PART, &act), Ok(()), "{answer}");
             assert_eq!(states(&store, 2), [state, PartState::Waiting]);
-        } else {
+        } else if answer == "dropped" {
             store.passes_over(PART, &act, "is not as the maker");
+        } else {
+            let before = store.standing.clone();
+            let (rule, words) = store.takes(PART, &act).unwrap_err();
+            assert_eq!(rule, Rule::ProposalChangedSince, "{words}");
+            assert!(words.contains(&id(0xb1)), "{words}");
+            assert_eq!(store.standing, before);
         }
     }
 }
@@ -596,8 +602,9 @@ fn a_part_answered_after_a_change() {
 /// A yes that was taken back never stands again under another unit's id. Ada
 /// approves her part. Changes that nobody signed take its unit out and put the
 /// same work in under another id, in the part of no owner, which she sends
-/// back, or drops. Two more changes put her unit back as it was, by which her
-/// part is as her yes read it, and Sam approves his own. Nothing starts.
+/// back, or drops, and the drop takes that unit out. Her unit is then put back as it
+/// was, by which her part is as her yes read it, and Sam approves his own. Nothing
+/// starts.
 #[test]
 fn a_yes_taken_back_under_another_units_id() {
     let [_, key, sams] = keys();
@@ -609,29 +616,33 @@ fn a_yes_taken_back_under_another_units_id() {
         assert_eq!(store.takes(PART, &yes), Ok(()));
         let read = part_hash(&store.standing, &id(1), Some(ADA)).unwrap();
 
-        let swap = |store: &mut Store, number: u64, out: u8, put: u8| {
+        let swap = |store: &mut Store, out: Option<u8>, put: u8| {
             let unit = json!({
                 "id": id(put), "repository": "acme/site", "bolt": id(0xb1), "name": "tidy-1",
                 "kind": "chore", "words": "Tidy.", "points": 1, "claims": [], "waits": [],
             });
-            for (number, act) in [
-                (number, json!({"act": "drop", "unit": id(out)})),
-                (number + 1, json!({"act": "add", "unit": unit})),
-            ] {
+            let out = out.map(|out| json!({"act": "drop", "unit": id(out)}));
+            let add = json!({"act": "add", "unit": unit});
+            for act in out.into_iter().chain([add]) {
+                let number = store.standing.proposals[0].last_change() + 1;
                 let args = change(number, &act);
                 assert_eq!(store.changes(&args), Ok(()));
             }
         };
-        swap(&mut store, 2, 0xc1, 0xc9);
+        swap(&mut store, Some(0xc1), 0xc9);
         let back = store.of_part(1, None, no, Some(act_hash(&yes)), &key);
         assert_eq!(store.takes(PART, &back), Ok(()), "{no}");
-        swap(&mut store, 4, 0xc9, 0xc1);
+        swap(&mut store, (no == "sent-back").then_some(0xc9), 0xc1);
         let again = part_hash(&store.standing, &id(1), Some(ADA)).unwrap();
         assert_eq!(again, read);
 
         let sams_yes = store.of_part(1, SAM, "approved", None, &sams);
         assert_eq!(store.takes(PART, &sams_yes), Ok(()));
-        assert_eq!(states(&store, 5), [PartState::Waiting, PartState::Approved]);
+        let last = store.standing.proposals[0].last_change();
+        assert_eq!(
+            states(&store, last),
+            [PartState::Waiting, PartState::Approved]
+        );
         assert!(store.standing.proposals[0].waits());
         assert_eq!(store.standing.plan.units, []);
     }
@@ -733,8 +744,8 @@ fn a_send_back_of_a_part_that_changed() {
 }
 
 /// A yes and a drop that a no overtook are passed over: while Ada reads, Sam
-/// sends his part back or drops it, or the very same parts are set again.
-/// Sam's yes refuses neither. Once she has read what came, her answer counts.
+/// sends his part back or drops it. So is a drop where the very same parts are set
+/// again, and not a yes, which is held to its bolts. Sam's yes refuses neither. Once she has read what came, her answer counts.
 #[test]
 fn an_answer_that_a_no_overtook() {
     let [_, key, sams] = keys();
@@ -742,7 +753,7 @@ fn an_answer_that_a_no_overtook() {
         for (came, counts) in [
             ("sent-back", false),
             ("dropped", false),
-            ("set", false),
+            ("set", late == "approved"),
             ("approved", true),
         ] {
             let mut store = of_two_units();

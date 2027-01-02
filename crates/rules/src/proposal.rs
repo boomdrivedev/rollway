@@ -41,7 +41,9 @@ pub struct Proposal {
     /// that such a standing reads and writes as it did.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub parts: Vec<PartsSet>,
-    /// Each part's newest answer, in the order that the rules took them.
+    /// Each part's newest answer, in the order that the rules took them. A yes that
+    /// leaves some of its part waiting stands after the send back before it, which the
+    /// planner still has to answer, so one part can have both.
     /// Absent and left out where none, as `parts` is.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub answers: Vec<PartAnswer>,
@@ -65,6 +67,67 @@ pub struct Proposal {
     /// standing written before the rules kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<Plan>,
+    /// What left it while the rest waits, and what ended it, in the order of the
+    /// answers: the bolts and units that became work, and those that a drop took
+    /// out. Left out of the text where nothing did, as `parts` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Settled>,
+    /// Each yes for a bolt, or for a unit with no bolt, that is not work yet, in
+    /// the order that the rules took them. Left out of the text where there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub yeses: Vec<ShareYes>,
+    /// The number, in the store's order, of its newest send back or drop of a
+    /// part, which a yes must have read. 0 and left out where there is none.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub last_no: u64,
+}
+
+/// What one answer took out of a waiting proposal: bolts and units that became
+/// work, or units of a dropped part
+/// (a-proposal-takes-a-yes-for-each-owners-part).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    /// The proposal's last change when the answer was taken. A later change can
+    /// join one of them again.
+    pub changes: u64,
+    pub how: How,
+    /// The parts whose yeses made the work, or the part that was dropped, by
+    /// their owners.
+    pub owners: Vec<Option<String>>,
+    /// The bolts that left the proposal, by their ids.
+    pub bolts: Vec<String>,
+    /// The units that left the proposal, by their ids.
+    pub units: Vec<String>,
+    /// What they touch of the plan, as the answer found it.
+    pub found: Plan,
+}
+
+/// How a part of a proposal left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum How {
+    Work,
+    Dropped,
+}
+
+/// What a yes takes whole: a bolt with every unit that the proposal still has in
+/// it, or one unit with no bolt, each by its id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Share {
+    Bolt(String),
+    Unit(String),
+}
+
+/// A yes of the part of one owner for one share that is not work yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareYes {
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub share: Share,
+    /// The share as the yes read it: the yes stands only while the share has this
+    /// hash. It is never signed or shown.
+    pub hash: String,
 }
 
 /// A proposal's parts as of one of its changes: the store's
@@ -319,14 +382,21 @@ impl Proposal {
             .any(|covered| covered == repository)
     }
 
+    /// What its answers settled while the change numbered `last` was its last, in
+    /// their order.
+    pub(crate) fn settled_at(&self, last: u64) -> impl Iterator<Item = &Settled> {
+        let settled = self.settled.iter();
+        settled.filter(move |settled| settled.changes == last)
+    }
+
     /// The number of its last change, or 0 where it holds none.
     pub fn last_change(&self) -> u64 {
         self.changes.last().map_or(0, |change| change.number)
     }
 
     /// Puts its bolts and its units in the order of their ids, and its
-    /// changes in their order. Its repositories, and each unit's waits, stay
-    /// in the order that the proposal gives them.
+    /// changes in their order. Its repositories, what answers settled, and each
+    /// unit's waits, stay in the order that the proposal gives them.
     pub fn normalize(&mut self) {
         self.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
         self.units.sort_by(|a, b| a.id.cmp(&b.id));
@@ -338,20 +408,63 @@ impl Proposal {
         }
     }
 
-    /// Keeps `answer` in place of its owner's part's answer before it, and
-    /// takes away each kept yes for which `goes` holds.
-    pub(crate) fn take_answer(&mut self, answer: PartAnswer, goes: impl Fn(&PartAnswer) -> bool) {
-        self.answers.retain(|kept| {
-            kept.owner != answer.owner && !(kept.answer == Answer::Approved && goes(kept))
-        });
-        self.answers.push(answer);
+    /// Whether a yes made work of what it does to the unit `unit`, which it names, also
+    /// while the rest of it waits. One with nothing settled was approved whole, or by an
+    /// older build, and its state says it.
+    pub fn made_work(&self, unit: &str) -> bool {
+        if self.settled.is_empty() {
+            return self.state == ProposalState::Approved;
+        }
+        self.settled_as_work(unit)
+    }
+
+    /// Whether a yes made work of any of it.
+    pub(crate) fn has_work(&self) -> bool {
+        self.state == ProposalState::Approved || self.work().next().is_some()
+    }
+
+    /// Whether an answer to a part made the unit `unit` of it work.
+    pub(crate) fn settled_as_work(&self, unit: &str) -> bool {
+        self.work_of(unit).is_some()
+    }
+
+    /// The newest answer that made the unit `unit` of it work, as it settled it.
+    pub(crate) fn work_of(&self, unit: &str) -> Option<&Settled> {
+        let mut work = self.work();
+        work.rfind(|work| work.units.iter().any(|own| own == unit))
+    }
+
+    /// What became work, in the order of the answers.
+    fn work(&self) -> impl DoubleEndedIterator<Item = &Settled> {
+        let settled = self.settled.iter();
+        settled.filter(|settled| settled.how == How::Work)
+    }
+
+    /// The parts that hold the unit `unit`, by the newest parts set that names it. One
+    /// of a unit that is work can be older than the newest set.
+    pub(crate) fn parts_with(&self, unit: &str) -> Vec<&Part> {
+        let holds = |part: &&Part| part.units.iter().any(|held| held == unit);
+        let names = |set: &&PartsSet| set.parts.iter().any(|part| holds(&part));
+        let set = self.parts.iter().rfind(names);
+        let parts = set.into_iter().flat_map(|set| &set.parts);
+        parts.filter(holds).collect()
     }
 
     /// The newest answer of the part of `owner`, if it was answered.
     pub fn answer_of(&self, owner: Option<&str>) -> Option<&PartAnswer> {
         self.answers
             .iter()
-            .find(|answer| answer.owner.as_deref() == owner)
+            .rfind(|answer| answer.owner.as_deref() == owner)
+    }
+
+    /// Whether a yes of the part of `owner` made work of the unit `unit` of it.
+    pub(crate) fn has_yes_for(&self, owner: Option<&str>, unit: &str) -> bool {
+        match self.work_of(unit) {
+            Some(work) => work.owners.iter().any(|held| held.as_deref() == owner),
+            None => self
+                .answer_of(owner)
+                .is_some_and(|answer| answer.answer == Answer::Approved),
+        }
     }
 
     /// Whether a parts set or a part's answer was taken for it.

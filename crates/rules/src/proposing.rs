@@ -17,17 +17,59 @@ use crate::judge::{
 use crate::milestones::{self, Offered};
 use crate::plan::{on_scale, Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use crate::proposal::{
-    Change, Does, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt, ProposedUnit,
+    Change, Does, How, NumberedChange, Proposal, ProposalState, Proposed, ProposedBolt,
+    ProposedUnit, Settled,
 };
 use crate::reasons::{self, NoWork};
 use crate::signed::{proposal_hash, unchanged};
 use crate::tries::drop_empty;
 use crate::verdict::{Refusal, Rule};
 
+/// Where a reading of a proposal finds a bolt or a unit of the plan that a change
+/// joins: as the first answer that settled it found it, else in the plan.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Before<'a> {
+    plan: &'a Plan,
+    settled: &'a [Settled],
+}
+
+impl<'a> Before<'a> {
+    /// The plan as it stands.
+    pub fn plan(plan: &'a Plan) -> Before<'a> {
+        Before { plan, settled: &[] }
+    }
+
+    /// The plan before `proposal`, whatever its answers have settled, where `plan`
+    /// is the one that stands.
+    pub fn whole(proposal: &'a Proposal, plan: &'a Plan) -> Before<'a> {
+        Before {
+            plan: changes::before(proposal, plan).unwrap_or(plan),
+            settled: &proposal.settled,
+        }
+    }
+
+    fn unit(&self, id: &str) -> Option<&'a Unit> {
+        let mut settled = self.settled.iter();
+        let first = settled.find(|settled| settled.units.iter().any(|unit| unit == id));
+        let found = first.and_then(|settled| settled.found.unit(id));
+        found.or_else(|| self.plan.unit(id))
+    }
+
+    pub fn bolt(&self, id: &str) -> Option<&'a Bolt> {
+        let mut settled = self.settled.iter();
+        let first = settled.find(|settled| settled.bolts.iter().any(|bolt| bolt == id));
+        let found = first.and_then(|settled| settled.found.bolt(id));
+        found.or_else(|| self.plan.bolt(id))
+    }
+}
+
 /// A proposal as its changes up to one leave it: the bolts that it makes
 /// or names, in its order, the units that it touches, and why a claim needs no
 /// work and what it offers the milestones.
-#[derive(Clone, Debug)]
+///
+/// There are two readings. [`View::waiting`] holds what still waits, and
+/// [`View::whole`] holds what answers settled too, so no answer changes it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct View {
     pub bolts: Vec<ProposedBolt>,
     pub units: BTreeMap<String, ProposedUnit>,
@@ -54,23 +96,87 @@ impl View {
         }
     }
 
-    /// `proposal` as its changes up to the one numbered `last` leave it,
-    /// each unit or bolt that a change joins read from `plan`.
-    pub fn of(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+    /// `proposal` before its first change, without what its answers settled there.
+    pub fn first(proposal: &Proposal) -> View {
         let mut view = View::made(
             &proposal.bolts,
             &proposal.units,
             &proposal.no_work,
             &proposal.milestones,
         );
-        for change in proposal
-            .changes
-            .iter()
-            .filter(|change| change.number <= last)
-        {
-            view.apply(plan, &change.change);
+        view.take_out_at(proposal, 0);
+        view
+    }
+
+    /// Takes the reading of what waits in `proposal` over its next change,
+    /// `change`: each unit or bolt that it joins is read from `plan`, and what the
+    /// answers after it settled goes out.
+    pub fn step(&mut self, proposal: &Proposal, plan: &Plan, change: &NumberedChange) {
+        self.apply(&Before::plan(plan), &change.change);
+        self.take_out_at(proposal, change.number);
+    }
+
+    /// What of `proposal` still waits, as its changes up to the one numbered `last`
+    /// leave it. What an answer settled is out of it, and a later change to that
+    /// joins it from `plan` again.
+    pub fn waiting(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        #[cfg(test)]
+        replays::count();
+        let mut view = View::first(proposal);
+        for change in up_to(proposal, last) {
+            view.step(proposal, plan, change);
         }
         view
+    }
+
+    /// The whole of `proposal`, as its changes up to the one numbered `last` leave
+    /// it, with what its answers settled. `plan` is the one that stands.
+    pub fn whole(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        #[cfg(test)]
+        replays::count();
+        let mut view = View::made(
+            &proposal.bolts,
+            &proposal.units,
+            &proposal.no_work,
+            &proposal.milestones,
+        );
+        let before = Before::whole(proposal, plan);
+        for change in up_to(proposal, last) {
+            view.apply(&before, &change.change);
+        }
+        view
+    }
+
+    /// What a reader of `proposal` is shown: what still waits while it waits, and
+    /// the whole once it ended.
+    pub fn shown(proposal: &Proposal, plan: &Plan, last: u64) -> View {
+        if proposal.waits() {
+            View::waiting(proposal, plan, last)
+        } else {
+            View::whole(proposal, plan, last)
+        }
+    }
+
+    /// Takes out each bolt and unit that an answer settled while the change
+    /// numbered `last` was the last of `proposal`. The places in the milestones
+    /// that the work among them took go with it, and so does each new milestone
+    /// that it made.
+    fn take_out_at(&mut self, proposal: &Proposal, last: u64) {
+        for settled in proposal.settled_at(last) {
+            let out = settled.units.iter();
+            let out: Vec<ProposedUnit> = out.filter_map(|unit| self.units.remove(unit)).collect();
+            self.bolts
+                .retain(|bolt| !settled.bolts.contains(&bolt.bolt));
+            if settled.how == How::Work {
+                let work: Vec<ProposedUnit> = out
+                    .into_iter()
+                    .filter(|unit| unit.does != Does::Drop)
+                    .collect();
+                let taken = self.milestones.of_units(&work);
+                self.milestones.take_out(&taken);
+            }
+            self.keep_places();
+        }
     }
 
     /// The reasons that `proposal` gives as its changes up to the one numbered
@@ -93,7 +199,7 @@ impl View {
 
     /// The unit whose id is `id`, joined from `plan` as `does` where the
     /// proposal does not touch it yet.
-    fn join(&mut self, plan: &Plan, id: &str, does: Does) -> Option<&mut ProposedUnit> {
+    fn join(&mut self, plan: &Before<'_>, id: &str, does: Does) -> Option<&mut ProposedUnit> {
         if !self.units.contains_key(id) {
             let unit = plan.unit(id)?;
             self.units.insert(id.to_owned(), proposed(unit, does));
@@ -103,7 +209,7 @@ impl View {
 
     /// The bolt whose id is `id`, joined from `plan` where the proposal
     /// does not name it yet.
-    fn join_open(&mut self, plan: &Plan, id: &str) -> Option<&mut ProposedBolt> {
+    fn join_open(&mut self, plan: &Before<'_>, id: &str) -> Option<&mut ProposedBolt> {
         if self.bolt(id).is_none() {
             let open = plan.bolt(id)?;
             self.bolts.push(ProposedBolt {
@@ -118,9 +224,9 @@ impl View {
     }
 
     /// Applies `change`, which the rules took, reading from `plan` each
-    /// unit or bolt that it joins. A drop of a unit that the proposal adds
-    /// takes it out of the proposal.
-    pub fn apply(&mut self, plan: &Plan, change: &Change) {
+    /// unit or bolt that it joins. A drop of a unit that the proposal adds takes it
+    /// out of the proposal. A reading of what waits goes by [`View::step`].
+    pub fn apply(&mut self, plan: &Before<'_>, change: &Change) {
         match change {
             Change::Move { unit, bolt } => {
                 if let Some(unit) = self.join(plan, unit, Does::Move) {
@@ -132,13 +238,17 @@ impl View {
                 repository,
                 name,
                 goal,
-            } => self.bolts.push(ProposedBolt {
-                bolt: bolt.clone(),
-                repository: repository.clone(),
-                name: name.clone(),
-                goal: goal.clone(),
-                new: true,
-            }),
+            } => {
+                // One that a drop took out with its units can be made again.
+                self.bolts.retain(|held| held.bolt != *bolt);
+                self.bolts.push(ProposedBolt {
+                    bolt: bolt.clone(),
+                    repository: repository.clone(),
+                    name: name.clone(),
+                    goal: goal.clone(),
+                    new: true,
+                });
+            }
             Change::RenameUnit { unit, name } => {
                 if let Some(unit) = self.join(plan, unit, Does::Change) {
                     unit.name.clone_from(name);
@@ -177,8 +287,13 @@ impl View {
                 self.keep_places();
             }
             Change::Add { unit } => {
+                // One that it drops is work of the plan, which this changes.
+                let does = match self.units.get(&unit.id) {
+                    Some(_) => Does::Change,
+                    None => Does::Add,
+                };
                 self.units
-                    .insert(unit.id.clone(), ProposedUnit::of(unit, Does::Add));
+                    .insert(unit.id.clone(), ProposedUnit::of(unit, does));
             }
             Change::NoWork { no_work } => self.no_work.clone_from(no_work),
             Change::Milestones { milestones } => self.milestones.clone_from(milestones),
@@ -286,7 +401,7 @@ impl Standing {
     /// made.
     pub fn yes_units(&self, proposal: &str, changes: u64) -> Option<Vec<AnsweredUnit>> {
         let proposal = self.proposal(proposal)?;
-        let view = View::of(proposal, &self.plan, changes);
+        let view = View::shown(proposal, &self.plan, changes);
         Some(
             view.staying()
                 .map(|unit| AnsweredUnit {
@@ -302,7 +417,8 @@ impl Standing {
     /// a change names, and its units in the order of their ids, each unit
     /// of the plan that a change touches read from the plan before the
     /// proposal; and what it changes of each. None where no proposal
-    /// `proposal` is made.
+    /// `proposal` is made. Of one that waits it is what still waits, and of one
+    /// that ended the whole.
     pub fn proposed(&self, proposal: &str, changes: u64) -> Option<Proposed> {
         self.proposed_with(proposal, changes, &[])
     }
@@ -318,11 +434,32 @@ impl Standing {
     ) -> Option<Proposed> {
         let proposal = self.proposal(proposal)?;
         let before = changes::before(proposal, &self.plan);
-        let view = View::of(proposal, before.unwrap_or(&self.plan), changes);
+        let view = View::shown(proposal, &self.plan, changes);
         let mut proposed = changes::read(view, before, &self.plan, replaced);
         proposed.left_out = self.left_out(proposal, &proposed.milestones);
         Some(proposed)
     }
+}
+
+impl Standing {
+    /// The units that a yes of the proposal `proposal` dropped from the plan, by their
+    /// ids, also while the rest of it waits. None where no proposal `proposal` is made.
+    pub fn dropped_by_yes(&self, proposal: &str) -> Option<BTreeSet<String>> {
+        let proposal = self.proposal(proposal)?;
+        if !proposal.has_work() {
+            return Some(BTreeSet::new());
+        }
+        let whole = View::whole(proposal, &self.plan, proposal.last_change());
+        let units = whole.units.into_values();
+        let dropped = units.filter(|unit| unit.does == Does::Drop && proposal.made_work(&unit.id));
+        Some(dropped.map(|unit| unit.id).collect())
+    }
+}
+
+/// The changes of `proposal` up to the one numbered `last`, in their order.
+fn up_to(proposal: &Proposal, last: u64) -> impl Iterator<Item = &NumberedChange> {
+    let changes = proposal.changes.iter();
+    changes.filter(move |change| change.number <= last)
 }
 
 /// `unit` of the plan, as a proposal that does `does` to it touches it.
@@ -415,6 +552,9 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
     milestones::may_offer(standing, &propose.milestones, view.staying())?;
     standing.proposals.push(Proposal {
         must_read: 0,
+        settled: Vec::new(),
+        yeses: Vec::new(),
+        last_no: 0,
         proposal: id.clone(),
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),
@@ -648,13 +788,13 @@ pub(crate) fn change(
     }
     unchanged(standing, proposal, &change.proposal_hash, None)?;
     let plan = &standing.plan;
-    let view = View::of(proposal, plan, last);
+    let view = View::waiting(proposal, plan, last);
     touches(plan, &view, proposal, &change.change)?;
     if let Change::Milestones { milestones } = &change.change {
         milestones::may_offer(standing, milestones, view.staying())?;
     }
     let mut next = view.clone();
-    next.apply(plan, &change.change);
+    next.apply(&Before::plan(plan), &change.change);
     let left = next.leaves(plan);
     if let Err(mut refusal) = holds(&left, &view, plan, &change.change) {
         if offering {
@@ -744,6 +884,14 @@ fn touches(plan: &Plan, view: &View, proposal: &Proposal, change: &Change) -> Re
         }
         Change::Add { unit } => {
             let named = format!("unit {} ({})", unit.id, unit.name);
+            // A log of an older build drops a unit that waits and adds it again under its
+            // id, where a yes now made it work before: it changes that unit.
+            let is_dropped = |unit: &ProposedUnit| unit.does == Does::Drop;
+            if proposal.settled_as_work(&unit.id)
+                && view.units.get(&unit.id).is_some_and(is_dropped)
+            {
+                return placed(plan, view, &ProposedUnit::of(unit, Does::Change));
+            }
             if let Some(existing) = plan.unit(&unit.id) {
                 return Err(unit_exists(&named, existing));
             }
@@ -990,12 +1138,12 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
             ),
         ));
     }
-    let last = View::of(proposal, &standing.plan, proposal.last_change());
+    let last = View::waiting(proposal, &standing.plan, proposal.last_change());
     let found = changes::found(&last, &standing.plan);
     let mut applies = None;
     let state = match answer.answer {
         Answer::Approved => {
-            let view = View::of(proposal, &standing.plan, answer.changes);
+            let view = View::waiting(proposal, &standing.plan, answer.changes);
             let at = format!(
                 "proposal {} at change {}",
                 proposal.proposal, answer.changes
@@ -1032,9 +1180,7 @@ pub(crate) fn answer(standing: &mut Standing, answer: &AnswerProposal) -> Result
 
 /// Approves the proposal at `index` of `standing` as `view` holds it: the plan
 /// is as the view leaves it, but for each bolt that this leaves empty, which is
-/// dropped, and the drive's milestones take what the view offers them. Each yes
-/// that changes the plan does so here, and so does [`Standing::closes`] on a
-/// copy, so what a person reads before their yes is what it does.
+/// dropped, and the drive's milestones take what the view offers them.
 pub(crate) fn apply(standing: &mut Standing, index: usize, view: &View) {
     let takes_from = view.takes_from(&standing.plan);
     standing.plan = view.leaves(&standing.plan);
@@ -1053,15 +1199,8 @@ pub(crate) fn units_agree(
     at: &str,
 ) -> Result<(), Refusal> {
     let differ = |words: String| Err(Refusal::new(Rule::AnswerUnitsDiffer, words));
-    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for unit in given {
-        let claims = unit.claims.iter().map(String::as_str).collect();
-        if named.insert(&unit.unit, claims).is_some() {
-            return differ(format!("the approval names unit {} twice", unit.unit));
-        }
-    }
+    let named = named_units(given)?;
     for unit in staying {
-        let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
         match named.get(unit.id.as_str()) {
             None => {
                 return differ(format!(
@@ -1069,16 +1208,7 @@ pub(crate) fn units_agree(
                     unit.id, unit.name
                 ));
             }
-            Some(given) if *given != claims => {
-                return differ(format!(
-                    "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
-                    unit.id,
-                    unit.name,
-                    listed(given),
-                    listed(&claims)
-                ));
-            }
-            Some(_) => {}
+            Some(claims) => claims_agree(unit, claims, at)?,
         }
     }
     for unit in named.keys() {
@@ -1089,6 +1219,46 @@ pub(crate) fn units_agree(
         }
     }
     Ok(())
+}
+
+/// The units that a yes names, `given`, each once, with their claims.
+pub(crate) fn named_units(
+    given: &[AnsweredUnit],
+) -> Result<BTreeMap<&str, BTreeSet<&str>>, Refusal> {
+    let mut named: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for unit in given {
+        let claims = unit.claims.iter().map(String::as_str).collect();
+        if named.insert(&unit.unit, claims).is_some() {
+            return Err(Refusal::new(
+                Rule::AnswerUnitsDiffer,
+                format!("the approval names unit {} twice", unit.unit),
+            ));
+        }
+    }
+    Ok(named)
+}
+
+/// That a yes names `unit` with the claims that it has, where `given` are those that
+/// the yes gives it and `at` names what the yes answers.
+pub(crate) fn claims_agree(
+    unit: &ProposedUnit,
+    given: &BTreeSet<&str>,
+    at: &str,
+) -> Result<(), Refusal> {
+    let claims: BTreeSet<&str> = unit.claims.iter().map(String::as_str).collect();
+    if *given == claims {
+        return Ok(());
+    }
+    Err(Refusal::new(
+        Rule::AnswerUnitsDiffer,
+        format!(
+            "the approval names unit {} ({}) with the claims {}, and {at} gives it {}",
+            unit.id,
+            unit.name,
+            listed(given),
+            listed(&claims)
+        ),
+    ))
 }
 
 /// `claims` in words.
@@ -1174,6 +1344,26 @@ fn waited_for(id: &str, name: &str, waiter: &Unit) -> Refusal {
             unit_words(waiter)
         ),
     )
+}
+
+/// How often the changes of a proposal were replayed, which a test counts
+/// (code-behaves-correctly-under-load).
+#[cfg(test)]
+pub(crate) mod replays {
+    use std::cell::Cell;
+
+    thread_local!(static REPLAYS: Cell<usize> = const { Cell::new(0) });
+
+    pub fn count() {
+        REPLAYS.set(REPLAYS.get() + 1);
+    }
+
+    /// How often `work` replays the changes of a proposal.
+    pub fn of(work: impl FnOnce()) -> usize {
+        let before = REPLAYS.get();
+        work();
+        REPLAYS.get() - before
+    }
 }
 
 #[cfg(test)]
@@ -1303,5 +1493,76 @@ mod tests {
     #[test]
     fn proposed_gives_none_for_an_unknown_id() {
         assert_eq!(standing().proposed(&id(0xe), 2), None);
+    }
+
+    /// The standing of [`standing`] in which an answer at change 2 made work of
+    /// `b` with `u`.
+    fn settled() -> Standing {
+        let mut standing = standing();
+        let view = View::waiting(&standing.proposals[0], &standing.plan, 2);
+        let found = changes::found(&view, &standing.plan);
+        standing.plan = view.leaves(&standing.plan);
+        standing.proposals[0].settled.push(Settled {
+            changes: 2,
+            how: How::Work,
+            owners: vec![None],
+            bolts: vec![id(0xb)],
+            units: vec![id(0x1)],
+            found,
+        });
+        standing
+    }
+
+    /// The change 3 of the proposal, which sets the points of `u`.
+    fn points(points: u32) -> NumberedChange {
+        let unit = id(0x1);
+        NumberedChange {
+            number: 3,
+            change: Change::Points { unit, points },
+        }
+    }
+
+    /// What waits is without the bolt and the unit that became work, and a
+    /// reading at the change before the answer has both.
+    #[test]
+    fn what_waits_is_without_a_settled_bolt() {
+        let standing = settled();
+        let waiting = |last| View::waiting(&standing.proposals[0], &standing.plan, last);
+        assert!(waiting(2).bolts.is_empty() && waiting(2).units.is_empty());
+        assert_eq!(waiting(1).bolts.len(), 1);
+    }
+
+    /// A later change to the unit that became work joins it again, as a change to
+    /// a unit of the plan, where it now is.
+    #[test]
+    fn a_change_joins_a_settled_unit_from_the_plan() {
+        let mut standing = settled();
+        standing.plan.units[0].words = "Keep it so.".to_owned();
+        standing.proposals[0].changes.push(points(8));
+        let waiting = View::waiting(&standing.proposals[0], &standing.plan, 3);
+        assert!(waiting.bolts.is_empty());
+        let unit = &waiting.units[&id(0x1)];
+        assert_eq!((unit.does, unit.points), (Does::Change, 8));
+        assert_eq!(unit.bolt, Some(id(0xb)));
+        assert_eq!(unit.words, "Keep it so.");
+    }
+
+    /// The whole is the same before the bolt became work and after, whatever the
+    /// plan then does to the unit.
+    #[test]
+    fn the_whole_is_unchanged_by_what_became_work() {
+        let whole =
+            |standing: &Standing, last| View::whole(&standing.proposals[0], &standing.plan, last);
+        let before = standing();
+        let mut after = settled();
+        assert_eq!(whole(&after, 2), whole(&before, 2));
+        after.plan.units[0].state = UnitState::Merged;
+        after.plan.units[0].words = "Kept.".to_owned();
+        after.plan.bolts[0].name = "the-plan-that-was".to_owned();
+        assert_eq!(whole(&after, 2), whole(&before, 2));
+        after.proposals[0].changes.push(points(8));
+        let unit = &whole(&after, 3).units[&id(0x1)];
+        assert_eq!((unit.does, unit.points), (Does::Move, 8));
+        assert_eq!(unit.words, "Keep it.");
     }
 }

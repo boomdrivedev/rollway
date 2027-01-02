@@ -14,7 +14,7 @@ use rollway_rules::records::{
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
-    Due, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, Unit, UnitState,
+    Due, Given, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -400,12 +400,17 @@ fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: 
         "ProposalAnswered"
     };
     let yes = made(&standing, act, own, &maker()).unwrap();
-    let said = [None, Some((Answer::Approved, None))].map(|answered| {
-        let closes = standing.closes(&proposal, answered).into_iter();
+    let of_part = Given {
+        answer: Answer::Approved,
+        owner: None,
+        units: None,
+    };
+    let said = [None, Some(&of_part)].map(|given| {
+        let closes = standing.closes(&proposal, given).into_iter();
         closes.map(|closed| closed.bolt).collect::<Vec<String>>()
     });
-    let stays = [None, Some((Answer::Approved, None))].map(|answered| {
-        let stays = standing.stays_for_merged(&proposal, answered).into_iter();
+    let stays = [None, Some(&of_part)].map(|given| {
+        let stays = standing.stays_for_merged(&proposal, given).into_iter();
         stays.map(|stays| stays.bolt).collect::<Vec<String>>()
     });
     takes(&mut standing, &format!("v1.{act}"), yes);

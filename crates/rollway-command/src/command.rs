@@ -22,7 +22,7 @@ use std::sync::Arc;
 
 use crate::background;
 use crate::commands::amendments;
-use crate::commands::answer::Answering as Given;
+use crate::commands::answer::{Answering as Given, ToAnswer};
 use crate::commands::ask::{Asked, Asking};
 use crate::commands::back::Named;
 use crate::commands::follow::{Followed, Head, Last, Screen};
@@ -161,9 +161,9 @@ enum Command {
         #[arg(long)]
         done: bool,
     },
-    /// Approve one part of a waiting proposal, or with --bolt one head of a
-    /// bolt, signed by your key. It prints the sheet first, and Ctrl-C before
-    /// the touch of the key changes nothing
+    /// Approve one part of a waiting proposal, with --only some of its bolts,
+    /// or with --bolt one head of a bolt, signed by your key. It prints the
+    /// sheet first, and Ctrl-C before the touch of the key changes nothing
     Approve(Approving),
     /// Send one part of a waiting proposal back, signed by your key
     SendBack(Answering),
@@ -328,6 +328,11 @@ struct Approving {
     /// owner; the proposal's one part where it has one
     #[arg(long, conflicts_with = "bolt")]
     part: Option<String>,
+    /// Approve this bolt alone, by its name as the sheet gives it, and leave
+    /// the rest waiting. Give it once for each bolt. A bolt becomes work once
+    /// each part that it is in has a yes for it
+    #[arg(long, value_name = "BOLT", conflicts_with = "bolt")]
+    only: Vec<String>,
     /// The answer's notes
     #[arg(long, conflicts_with = "bolt")]
     notes: Option<String>,
@@ -1059,6 +1064,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
         Command::Approve(Approving {
             proposal,
             part,
+            only,
             notes,
             full,
             key,
@@ -1071,12 +1077,12 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
                 full,
                 key,
             };
-            let approved = answer(host, Given::Approve, answering).await?;
+            let approved = answer(host, Given::Approve, &only, answering).await?;
             approved
                 .goes_on(host, window(terminal, host.offset, json).as_mut())
                 .await
         }
-        Command::SendBack(answering) => answer(host, Given::SendBack, answering)
+        Command::SendBack(answering) => answer(host, Given::SendBack, &[], answering)
             .await
             .map(|written| written.returned(host)),
         Command::Drop(Dropping {
@@ -1088,7 +1094,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             let work = unit.as_deref().map(Named::Unit);
             let work = work.or(bolt.as_deref().map(Named::Bolt));
             let dropped = match work {
-                None => answer(host, Given::Drop, answering).await,
+                None => answer(host, Given::Drop, &[], answering).await,
                 Some(work) => {
                     let key = answering.key.as_deref();
                     commands::back::drop(host, work, repository.as_deref(), key).await
@@ -1169,18 +1175,30 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
     }
 }
 
-/// Runs a member's answer `given` with its arguments `answering`.
-async fn answer(host: &mut Host, given: Given, answering: Answering) -> Result<Written, Refused> {
-    commands::answer::answer(
-        host,
-        given,
-        answering.proposal.as_deref(),
-        answering.part.as_deref(),
-        answering.notes.as_deref(),
-        answering.key.as_deref(),
-        answering.full,
-    )
-    .await
+/// Runs a member's answer `given` with its arguments `answering`, an approval for the
+/// bolts `only` alone where it names any.
+async fn answer(
+    host: &mut Host,
+    given: Given,
+    only: &[String],
+    answering: Answering,
+) -> Result<Written, Refused> {
+    let asked = ToAnswer {
+        answering: given,
+        proposal: answering.proposal.as_deref(),
+        part: answering.part.as_deref(),
+        only,
+        notes: answering.notes.as_deref(),
+        key: answering.key.as_deref(),
+        full: answering.full,
+    };
+    commands::answer::answer(host, &asked).await
+}
+
+/// Whether the command line takes the arguments of `line`.
+#[cfg(test)]
+pub(crate) fn takes(line: &str) -> bool {
+    Cli::try_parse_from(line.split_whitespace()).is_ok()
 }
 
 #[cfg(test)]

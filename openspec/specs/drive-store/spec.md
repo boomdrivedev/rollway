@@ -618,7 +618,7 @@ The store's tables SHALL hold the plan, its proposals with their parts and answe
 
 ### Requirement: The tables hold what an answered proposal found
 
-The store's tables SHALL hold, for each proposal that an answer ended, what the proposal touches of the plan as that answer found it, and nothing of it while the proposal waits.
+The store's tables SHALL hold, for each proposal that an answer ended, what the proposal touches of the plan as the answers found it, each bolt and unit as the answer that settled it did. While the proposal waits they SHALL hold that only of what is settled.
 
 #### Scenario: A yes read back
 
@@ -862,7 +862,7 @@ The store's tables SHALL hold each wait of a unit, of the plan and of a proposal
 
 ### Requirement: The tables hold the position and when each unit entered the plan
 
-The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where it took none. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that approved the proposal which makes it. An answer that the rules passed over SHALL NOT change that time.
+The store's tables SHALL hold the greatest `seq` of the unit runs in the store that the rules took, and 0 where it took none. A run that the rules passed over SHALL not move it, and nor SHALL the end of a bolt's launch, which changes nothing of the plan. They SHALL hold when each unit entered the plan: the time of the answer that made it work. An answer that the rules passed over SHALL NOT change that time.
 
 #### Scenario: The greatest number of a run
 
@@ -881,12 +881,12 @@ The store's tables SHALL hold the greatest `seq` of the unit runs in the store t
 
 #### Scenario: When each unit entered
 
-- **WHEN** a proposal is approved and answered again later, and another proposal is approved in two parts
+- **WHEN** a proposal is approved and answered again later, and another proposal of one bolt is approved in two parts
 - **THEN** the first proposal's unit entered at the first answer, and the units of both parts at the last part's answer
 
 ### Requirement: The tables hold by which event work entered the plan
 
-The store's tables SHALL hold of each bolt and each unit the number, in the store's order, of the event that put it in the plan: the yes that ended its proposal, or the act that added the unit.
+The store's tables SHALL hold of each bolt and each unit the number, in the store's order, of the event that put it in the plan: the yes or the drop that made it work, or the act that added the unit.
 
 #### Scenario: Two yeses read back
 
@@ -1012,3 +1012,12 @@ A command whose build is not the resident's SHALL read none of its tables. Where
 
 - **WHEN** a command that borrowed the store is killed
 - **THEN** the resident serves the store again, and the log holds each event that it held
+
+### Requirement: The tables hold what of a proposal is work
+
+The store's tables SHALL hold, of each proposal, which bolts and units each answer made work or took out, with what of the plan they touch as that answer found it, and each yes that stands for a bolt that is not work yet. The standing that the tables give SHALL be the one that the rules leave.
+
+#### Scenario: One bolt of three read back
+
+- **WHEN** a store takes a yes for one of a proposal's three bolts, is shut, and is read again
+- **THEN** the standing has that bolt as work and the other two in the waiting proposal, and a yes for one of them is taken

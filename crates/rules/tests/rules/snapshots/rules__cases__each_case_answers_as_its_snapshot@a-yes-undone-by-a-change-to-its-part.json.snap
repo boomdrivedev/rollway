@@ -132,7 +132,25 @@ input_file: crates/rules/tests/cases/a-yes-undone-by-a-change-to-its-part.json
             "part_hash": "7e06ca03d4a08770a9e28ada81d7f5aec9dc21334a512a4cfabc745f7da02fc0"
           }
         ],
-        "member_signed": true
+        "member_signed": true,
+        "settled": [
+          {
+            "changes": 1,
+            "how": "dropped",
+            "owners": [
+              "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18"
+            ],
+            "bolts": [],
+            "units": [
+              "a0000000000000000000000000000008"
+            ],
+            "found": {
+              "bolts": [],
+              "units": [],
+              "lines": {}
+            }
+          }
+        ]
       }
     ]
   }

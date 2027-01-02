@@ -1,0 +1,24 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: lists(&mut host).await
+---
+== 80 columns
+ Build these 11 units?                             33 points, because you asked
+
+ rollway: 4 bolts wait
+   checkout-takes-gift-cards   3 units
+   orders-can-be-split         2 units   after checkout-takes-gift-cards
+   a-cart-lasts-a-week         4 units
+     mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40's
+   prices-show-their-tax       1 + 1
+     mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40's and
+     mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a's
+== 120 columns
+ Build these 11 units?                                             33 points, because you asked
+
+ rollway: 4 bolts wait
+   checkout-takes-gift-cards   3 units
+   orders-can-be-split         2 units   after checkout-takes-gift-cards
+   a-cart-lasts-a-week         4 units   mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40's
+   prices-show-their-tax       1 + 1
+     mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40's and mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a's

@@ -226,7 +226,7 @@ mod tests {
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
-    use crate::commands::answer::{answer, Answering};
+    use crate::commands::answer::{answer, Answering, ToAnswer};
     use crate::commands::printed;
     use crate::commands::support::flat;
     use crate::commands::support::{self, id, made_bolt, no_bolt, unit, AT, PLACE, ROLLWAY};
@@ -335,6 +335,12 @@ mod tests {
                      \n\
                      Build these 3 units?   9 points, because you asked\n\
                      \n\
+                     rollway: 1 bolt waits\n\
+                     \x20  a-drive-plans-in-rollway   2 units\n\
+                     \n\
+                     flume: no bolt waits\n\
+                     \x20  1 unit with no bolt   a yes to the whole takes it\n\
+                     \n\
                      rollway\n\
                      A drive plans with Rollway's commands\n\
                      new bolt a-drive-plans-in-rollway\n\
@@ -438,17 +444,9 @@ mod tests {
             let key = kit.state().join("id_ed25519_sk");
             keys.make(&key, Made::Ed25519Sk);
             host.keys = Box::new(keys);
-            answer(
-                &mut host,
-                Answering::Approve,
-                None,
-                None,
-                None,
-                Some(&key),
-                false,
-            )
-            .await
-            .unwrap();
+            answer(&mut host, &ToAnswer::of(Answering::Approve, Some(&key)))
+                .await
+                .unwrap();
             let plan = crate::commands::plan::plan(&mut host, false).await.unwrap();
             assert_eq!(named(&plan.json["repositories"]), order);
         });
@@ -803,6 +801,44 @@ mod tests {
         });
     }
 
+    /// A draft for a proposal of which one bolt is work: its unit for that bolt joins
+    /// what waits, waiting for a unit of it, and the plan, with the unit that the
+    /// draft gives again, stays as it was.
+    #[test]
+    fn a_draft_for_a_bolt_that_is_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let host = support::host(&kit, "");
+            let (waiting, work, waits) = (id(0xa1), id(0xb1), id(0xb2));
+            let bolts = [(&work, "at-work"), (&waits, "waits")];
+            let bolts = bolts.map(|(bolt, name)| support::made_bolt(bolt, name));
+            let first = support::unit(&id(0xc1), Some(&work), "first", &[]);
+            let second = support::unit(&id(0xc2), Some(&waits), "second", &[]);
+            support::made(&host, &waiting, &bolts, &[first, second]).await;
+            support::approved_only(&host, &waiting, None, &[&work]).await;
+            let (before, _) = host.store.read().await.unwrap();
+
+            let third = drafted(ROLLWAY, Some("at-work"), "third", &["first"]);
+            let answer = proposed(&kit, Some(PLACE), &of(None, &[third])).await;
+            let answer = answer.unwrap();
+            assert_eq!(answer.json["proposal"], json!(waiting));
+            let (after, _) = host.store.read().await.unwrap();
+            assert_eq!(after.plan, before.plan);
+            let third = unit_of(&after, &waiting, "third").unwrap();
+            assert_eq!(third.bolt.as_ref(), Some(&work));
+            assert_eq!(third.waits, [rollway_rules::Wait::merged(id(0xc1))]);
+            let left = after.waiting_bolts(&waiting).unwrap();
+            let left = left
+                .bolts
+                .iter()
+                .map(|bolt| (bolt.name.as_str(), bolt.units.len()));
+            assert_eq!(left.collect::<Vec<_>>(), [("waits", 1), ("at-work", 1)]);
+            let set = after.proposal(&waiting).unwrap().parts.last().unwrap();
+            let mut units = [third.id, id(0xc2)];
+            units.sort();
+            assert_eq!(set.parts[0].units, units);
+        });
+    }
+
     /// `unit` of a draft with the words `words`.
     fn reworded(mut unit: Value, words: &str) -> Value {
         unit["words"] = json!(words);
@@ -975,7 +1011,7 @@ mod tests {
             keys.make(&key, Made::Ed25519Sk);
             host.keys = Box::new(keys);
             let yes = Answering::Approve;
-            answer(&mut host, yes, None, None, None, Some(&key), false)
+            answer(&mut host, &ToAnswer::of(yes, Some(&key)))
                 .await
                 .unwrap();
             let (standing, _) = host.store.read().await.unwrap();

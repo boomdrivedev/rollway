@@ -4,6 +4,13 @@ expression: sheet
 ---
  Build these 3 units, and change your plan like this?               6 points, because you asked
 
+ bakery: 2 bolts wait
+   a-shop-window   3 units
+   bread-by-noon   1 unit
+
+ orchard: no bolt waits
+   1 unit with no bolt   a yes to the whole takes it
+
  bakery
  The window shows what is fresh
  new bolt a-shop-window
@@ -44,5 +51,6 @@ expression: sheet
     Goes to main by itself when it has passed its checks.
 
  waits for you  Approve it with your key: rollway approve
+   Only some of it: rollway approve --only <bolt>
    Every word that the agents get: rollway show --full
    Not like this: rollway send-back, or rollway drop

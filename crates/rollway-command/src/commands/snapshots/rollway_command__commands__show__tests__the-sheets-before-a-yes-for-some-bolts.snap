@@ -1,0 +1,86 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: sheets
+---
+== one of four
+ Build these 3 units?                                               9 points, because you asked
+
+ 3 bolts of this plan stay and wait.
+
+ rollway
+ The goal of checkout-takes-gift-cards
+ new bolt checkout-takes-gift-cards
+
+ 1  unit c1                                                                    change, 3 points
+    The words of unit-c1.
+    rule: rollway-keeps-the-plan
+
+ 2  unit c2                                                                    change, 3 points
+    The words of unit-c2.
+    rule: rollway-keeps-the-plan
+
+ 3  unit c3                                                                    change, 3 points
+    The words of unit-c3.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when all three have passed their checks.
+
+ waits for you  Touch your key to approve.
+   Ctrl-C leaves, and nothing changes.
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back, or rollway drop
+
+== two of two parts
+ Build these 7 units?                                              21 points, because you asked
+ you answer the part of mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40: unit c6, unit c7, unit c8 and
+ unit c9
+ you answer the part of no owner: unit c1, unit c2 and unit c3
+
+ 2 bolts of this plan stay and wait.
+
+ rollway
+ The goal of checkout-takes-gift-cards
+ new bolt checkout-takes-gift-cards
+
+ 1  unit c1                                                                    change, 3 points
+    The words of unit-c1.
+    rule: rollway-keeps-the-plan
+
+ 2  unit c2                                                                    change, 3 points
+    The words of unit-c2.
+    rule: rollway-keeps-the-plan
+
+ 3  unit c3                                                                    change, 3 points
+    The words of unit-c3.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when all three have passed their checks.
+
+ The goal of a-cart-lasts-a-week
+ new bolt a-cart-lasts-a-week
+
+ 4  unit c6                                                                    change, 3 points
+    The words of unit-c6.
+    rule: rollway-keeps-the-plan
+
+ 5  unit c7                                                                    change, 3 points
+    The words of unit-c7.
+    rule: rollway-keeps-the-plan
+
+ 6  unit c8                                                                    change, 3 points
+    The words of unit-c8.
+    rule: rollway-keeps-the-plan
+
+ 7  unit c9                                                                    change, 3 points
+    The words of unit-c9.
+    rule: rollway-keeps-the-plan
+
+ The bolt goes to main by itself when all four have passed their checks.
+
+ waits for you  Touch your key to approve: 1 of 2, for the part of
+                mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40.
+   Ctrl-C leaves, and nothing changes.
+   Every word that the agents get: rollway show --full
+   Not like this: rollway send-back --part mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40,
+   or rollway drop --part mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40
+ waits for you  Touch your key to approve: 2 of 2, for the part of no owner.
