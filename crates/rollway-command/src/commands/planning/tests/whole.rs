@@ -55,6 +55,7 @@ fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&s
         "body": body,
         "contexts": contexts,
         "paths": paths,
+        "supersedes": [],
     });
     boom.script("boom", &["show", claim, "--json"], gives(&whole));
     alone(boom, claim);
@@ -64,7 +65,7 @@ fn says(boom: &Scripted, claim: &str, body: &str, contexts: &[&str], paths: &[&s
 /// one. The first of a claim's versions that is scripted is the one it gives.
 fn alone(boom: &Scripted, cited: &str) {
     let (name, version) = cited.split_once('@').unwrap_or((cited, ""));
-    let versions = json!({"versions": [{"version": version, "base": null}]});
+    let versions = json!({"versions": [{"version": version, "status": "accepted", "base": null}]});
     boom.script("boom", &["show", name, "--json"], gives(&versions));
 }
 

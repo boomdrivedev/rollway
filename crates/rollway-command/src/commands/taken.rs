@@ -521,7 +521,7 @@ mod tests {
                 });
                 let (name, at) = CLAIM.split_once('@').unwrap();
                 let versions = json!({
-                    "accepted": at, "versions": [{"version": at, "base": null}],
+                    "accepted": at, "versions": [{"version": at, "status": "accepted", "base": null}],
                     "superseded_by": [],
                 });
                 let says = |asked: &str, answer: &Value| {
