@@ -86,7 +86,7 @@ Step 3 is what keeps an older log whole. There, a member could say yes at change
 
 `PartAnswer` stays the part's newest answer. A yes that leaves a share of its part waiting keeps the part's standing send back beside it, since the planner still has to answer that. So `answers` can hold two for one owner: a send back, and a later yes.
 
-The state of a part while the proposal waits: `approved` where each of its shares has a standing yes of its owner, else `sent-back` where its send back stands, else `waiting`. A part with nothing left that waits is no part. Once the proposal ended, a part is `approved` where any of its work became work, else as its newest answer.
+The state of a part while the proposal waits: `approved` where each of its shares has a standing yes of its owner, else `sent-back` where its send back stands, else `waiting`. A part with nothing left that waits is no part. Once the proposal ended, a part is `approved` where any of its work became work, else `dropped`, also where the drop was of another part that held the same units.
 
 ### 6. When a share becomes work
 

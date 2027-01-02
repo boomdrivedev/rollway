@@ -134,7 +134,7 @@ pub fn proposal_hash(standing: &Standing, proposal: &str) -> Option<String> {
 }
 
 /// The hash of `proposal` over `plan` as its change `at` left it.
-fn proposal_hash_at(plan: &Plan, proposal: &Proposal, at: u64) -> String {
+pub(crate) fn proposal_hash_at(plan: &Plan, proposal: &Proposal, at: u64) -> String {
     hash_of_whole(proposal, &View::whole(proposal, plan, at), at)
 }
 

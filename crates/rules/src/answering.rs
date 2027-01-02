@@ -502,7 +502,7 @@ fn settle(
 /// The bolts that the answers of `proposal` took a unit out of, where `plan` holds
 /// that unit in them no more. One that was spared, since work was still to come into
 /// it, is among them again at the next answer.
-fn emptied(proposal: &Proposal, plan: &Plan) -> BTreeSet<String> {
+pub(crate) fn emptied(proposal: &Proposal, plan: &Plan) -> BTreeSet<String> {
     let work = proposal.settled.iter().filter(|each| each.how == How::Work);
     let units = work.flat_map(|each| each.units.iter().filter_map(|id| each.found.unit(id)));
     let left = units.filter_map(|was| {

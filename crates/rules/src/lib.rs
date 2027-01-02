@@ -89,7 +89,7 @@ pub use milestones::{
 };
 pub use missing::{missing, with_missing, MISSING};
 pub use order::InOrder;
-pub use parts::{parts_to_set, OwnedIntent};
+pub use parts::{parts_to_set, Given, OwnedIntent};
 pub use plan::{
     Approval, Bolt, BoltState, ClosedBy, Elaboration, ElaborationState, Ended, HandedOn,
     IntentOutcome, NewUnit, NewWork, Owner, OwnerSource, Plan, Policy, Standing, Unit, UnitState,

@@ -573,8 +573,13 @@ pub fn drawn(
     for lacks in columns.reasons.iter().filter_map(lacks) {
         page.push(Item::new(State::Waits, format!("missing for {lacks}")));
     }
+    let answering = look.answering.map(|(answer, owner)| rollway_rules::Given {
+        answer,
+        owner,
+        units: None,
+    });
     let closing = Closing {
-        closes: standing.closes(id, look.answering),
+        closes: standing.closes(id, answering.as_ref()),
         emptied: standing.closes(id, None),
         given: look.answering.map_or(Given::Approved, |(given, _)| given),
     };

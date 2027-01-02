@@ -7,16 +7,16 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::act::{Act, Answer, AnswerPart, AnsweredUnit, Read, SetParts};
-use crate::answering::answer_part;
+use crate::answering::{answer_part, emptied};
 use crate::plan::{Plan, Standing};
 use crate::proposal::{
-    Does, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart,
-    ProposedBolt, ProposedUnit,
+    Does, Part, PartStanding, PartState, PartsSet, Proposal, ProposalPart, ProposedBolt,
+    ProposedUnit,
 };
 use crate::proposing::{apply, not_waiting, unknown, Before, View};
 use crate::shares::Reading;
 use crate::signed::{hash_of, part_hash, proposal_hash};
-use crate::tries::{closed, ClosedBolt};
+use crate::tries::{closed, drop_empty, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, in the reading `view`,
@@ -155,33 +155,36 @@ fn standings(proposal: &Proposal, now: &Reading) -> Vec<PartStanding> {
     now.parts.iter().map(part_standing).collect()
 }
 
-/// Where `part` of `proposal`, which ended, stands: approved where any of its work
-/// became work, else as its newest answer left it. In a standing that an older build
-/// wrote, where nothing is settled, its answer stands where the part is the one that it
-/// read.
+/// Where `part` of `proposal`, which ended, stands, with its newest answer: approved
+/// where any of its work became work, and else dropped, also where the drop was of
+/// another part that held the same units. In a standing that an older build wrote,
+/// where nothing is settled, and of a proposal that no part's answer ended, its answer
+/// says so where the part is the one that it read.
 fn ended_standing(proposal: &Proposal, part: ProposalPart) -> PartStanding {
     let answer = proposal.answer_of(part.owner.as_deref()).cloned();
-    let became_work = part
-        .units
-        .iter()
-        .any(|unit| proposal.settled_as_work(&unit.id));
-    let read_it = |answer: &PartAnswer| {
-        !proposal.settled.is_empty() || answer.part_hash == hash_of(&proposal.proposal, &part)
-    };
-    let state = match &answer {
-        _ if became_work => PartState::Approved,
-        Some(answer) if read_it(answer) => match answer.answer {
+    let mut units = part.units.iter();
+    let became_work = units.any(|unit| proposal.settled_as_work(&unit.id));
+    let by_answer = || {
+        let answer = answer.as_ref()?;
+        let read_it = answer.part_hash == hash_of(&proposal.proposal, &part);
+        read_it.then_some(match answer.answer {
             Answer::Approved => PartState::Approved,
             Answer::SentBack => PartState::SentBack,
             Answer::Dropped => PartState::Dropped,
-        },
-        _ => PartState::Waiting,
+        })
+    };
+    let state = if became_work {
+        PartState::Approved
+    } else if proposal.settled.is_empty() {
+        by_answer().unwrap_or(PartState::Waiting)
+    } else {
+        PartState::Dropped
     };
     PartStanding {
+        stands: state != PartState::Waiting && answer.is_some(),
         part,
         state,
         answer,
-        stands: state != PartState::Waiting,
     }
 }
 
@@ -247,19 +250,12 @@ impl Standing {
     /// The open bolts that an answer to the waiting proposal
     /// `proposal`, as its last change leaves it, closes, since it leaves nothing
     /// of them to do and nothing of them merged; none where no such proposal
-    /// waits.
+    /// waits, or where the rules refuse the answer.
     ///
-    /// `answered` is the answer and the owner of its part. One that ends the
-    /// proposal closes what the rules close at it. A yes to a part beside which
-    /// others still wait changes no plan yet, and closes each bolt that its part
-    /// takes a unit out of, where nothing is left of it once this part and those
-    /// approved are applied, and no part that waits puts work in it. With none
-    /// given, it is a yes to each part that is not dropped.
-    pub fn closes(
-        &self,
-        proposal: &str,
-        answered: Option<(Answer, Option<&str>)>,
-    ) -> Vec<ClosedBolt> {
+    /// The answer is `given`, as a member who read all of the store gives it, and is
+    /// judged on a copy, so what a person reads before it is what it does. With none
+    /// given, it is a yes to everything that waits.
+    pub fn closes(&self, proposal: &str, given: Option<&Given<'_>>) -> Vec<ClosedBolt> {
         let mut proposals = self.proposals.iter();
         let index = proposals.position(|each| each.proposal == proposal && each.waits());
         let Some(index) = index else {
@@ -267,69 +263,45 @@ impl Standing {
         };
         let held = &self.proposals[index];
         let last = held.last_change();
-        if let Some((answer, owner)) = answered {
-            let mut after = self.clone();
-            let act = AnswerPart {
-                proposal: proposal.to_owned(),
-                proposal_hash: proposal_hash(self, proposal).unwrap_or_default(),
-                part_hash: part_hash(self, proposal, owner).unwrap_or_default(),
-                owner: owner.map(str::to_owned),
-                answer,
-                changes: last,
-                units: match answer {
-                    Answer::Approved => self.part_yes_units(proposal, owner, last),
-                    Answer::SentBack | Answer::Dropped => None,
-                }
-                .unwrap_or_default(),
-                read_up_to: Read { number: u64::MAX },
-            };
-            // One that the rules refuse leaves the proposal waiting, and closes
-            // nothing by itself.
-            let _ = answer_part(&mut after, &act);
-            if answer != Answer::Approved || !after.proposals[index].waits() {
-                return closed(self, &after);
-            }
-        }
-
-        let view = View::waiting(held, &self.plan, last);
-        let (mut taken, mut dropped, mut waiting) = (Vec::new(), Vec::new(), Vec::new());
-        let mut own = BTreeSet::new();
-        for part in self.part_standings(proposal, last).unwrap_or_default() {
-            let is_answered =
-                answered.is_some_and(|(_, owner)| part.part.owner.as_deref() == owner);
-            let units = part.part.units;
-            if is_answered {
-                own.extend(units.iter().map(|unit| unit.id.clone()));
-            }
-            match part.state {
-                _ if is_answered => taken.extend(units),
-                PartState::Dropped => dropped.extend(units),
-                PartState::Approved => taken.extend(units),
-                PartState::Waiting | PartState::SentBack if answered.is_none() => {
-                    taken.extend(units);
-                }
-                PartState::Waiting | PartState::SentBack => waiting.extend(units),
-            }
-        }
-        let is_in = |units: &[ProposedUnit], id: &str| units.iter().any(|unit| unit.id == id);
-        let units = view.units.keys().map(String::as_str);
-        let out = units.filter(|id| is_in(&dropped, id) || !is_in(&taken, id));
-        let kept = without(&view, &out.collect());
         let mut after = self.clone();
-        apply(&mut after, index, &kept);
-        let mut closed = closed(self, &after);
-        if answered.is_some() {
-            let mut of_part = kept;
-            of_part.units.retain(|id, _| own.contains(id));
-            let takes_from = of_part.takes_from(&self.plan);
-            let gets_work = |bolt: &str| {
-                let mut stays = waiting.iter().filter(|unit| unit.does != Does::Drop);
-                stays.any(|unit| unit.bolt.as_deref() == Some(bolt))
-            };
-            closed.retain(|each| takes_from.contains(&each.bolt) && !gets_work(&each.bolt));
+        let Some(given) = given else {
+            apply(&mut after, index, &View::waiting(held, &self.plan, last));
+            let emptied = emptied(held, &after.plan);
+            drop_empty(&mut after, &emptied);
+            return closed(self, &after);
+        };
+        let units = match (given.answer, given.units) {
+            (Answer::Approved, Some(units)) => units.to_vec(),
+            (Answer::Approved, None) => self
+                .part_yes_units(proposal, given.owner, last)
+                .unwrap_or_default(),
+            (Answer::SentBack | Answer::Dropped, _) => Vec::new(),
+        };
+        let act = AnswerPart {
+            proposal: proposal.to_owned(),
+            proposal_hash: proposal_hash(self, proposal).unwrap_or_default(),
+            part_hash: part_hash(self, proposal, given.owner).unwrap_or_default(),
+            owner: given.owner.map(str::to_owned),
+            answer: given.answer,
+            changes: last,
+            units,
+            read_up_to: Read { number: u64::MAX },
+        };
+        match answer_part(&mut after, &act) {
+            Ok(()) => closed(self, &after),
+            Err(_) => Vec::new(),
         }
-        closed
     }
+}
+
+/// An answer that a member is about to give to one part of a proposal.
+#[derive(Clone, Copy, Debug)]
+pub struct Given<'a> {
+    pub answer: Answer,
+    /// The owner of the part, or none for the part of no owner.
+    pub owner: Option<&'a str>,
+    /// The units that a yes for some bolts names, or none for one to the whole part.
+    pub units: Option<&'a [AnsweredUnit]>,
 }
 
 /// An intent that a unit comes from, by its version, and its owner or none.

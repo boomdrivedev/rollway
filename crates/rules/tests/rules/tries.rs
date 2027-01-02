@@ -14,7 +14,7 @@ use rollway_rules::records::{
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
-    Due, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
+    Due, Given, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -400,8 +400,13 @@ fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: 
         "ProposalAnswered"
     };
     let yes = made(&standing, act, own, &maker()).unwrap();
-    let said = [None, Some((Answer::Approved, None))].map(|answered| {
-        let closes = standing.closes(&proposal, answered).into_iter();
+    let of_part = Given {
+        answer: Answer::Approved,
+        owner: None,
+        units: None,
+    };
+    let said = [None, Some(&of_part)].map(|given| {
+        let closes = standing.closes(&proposal, given).into_iter();
         closes.map(|closed| closed.bolt).collect::<Vec<String>>()
     });
     takes(&mut standing, &format!("v1.{act}"), yes);

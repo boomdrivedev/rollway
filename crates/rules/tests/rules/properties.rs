@@ -5,8 +5,8 @@
 //! is taken with the refused change after it, a part's answer closes the bolts
 //! that the rules said before it, the next elaborations keep
 //! their shape apart from the plan, a bolt set manual stays manual, each
-//! owner names a bolt, a proposal that a part's answer approves or drops
-//! had a yes or a drop that stands of each of its parts, the units
+//! owner names a bolt, a proposal ends just where nothing of it waits, no unit that
+//! waits in one is in the plan, no answer changes its hash, the units
 //! whose turn has come are the starts that the rules take outside bolts that
 //! came back, and none has its turn while its drive joins a cloud. The crate's generator
 //! (`generate`, which the store's property test takes too) gives each
@@ -24,9 +24,9 @@ use rollway_rules::act::{
 use rollway_rules::generate::{self, Event, Fresh, Seed, INTENTS, OWNERS, REPOSITORIES};
 use rollway_rules::signed::{elaboration_hash, part_hash, proposal_hash};
 use rollway_rules::{
-    held_back, judge, turns, Act, AmendedTry, BoltState, Change, Elaboration, ElaborationState,
-    NewWork, Newest, Offered, OwnerSource, Part, PartState, Policy, Proposal, ProposalState,
-    ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
+    held_back, judge, turns, Act, AmendedTry, BoltState, Change, Does, Elaboration,
+    ElaborationState, Given, How, NewWork, Newest, Offered, OwnerSource, Part, PartStanding,
+    PartState, Policy, ProposalState, ProposedBolt, Refusal, Rule, Standing, Unit, UnitState,
 };
 use serde_json::json;
 use time::OffsetDateTime;
@@ -235,36 +235,59 @@ fn owner_of_no_bolt(standing: &Standing) -> Option<String> {
         .map(|owner| owner.bolt.clone())
 }
 
-/// Why the proposal that `act`, a part's answer, approved or dropped from
-/// `before` to `after` should not have ended, if it should not: a part of
-/// it, as the change that the answer read leaves it, with no yes or drop
-/// that stands there, read over the plan as it stood before the answer
-/// (a-parts-answer-stands-while-its-part-is-as-the-answer-read-it).
-fn ended_with_a_part_waiting(before: &Standing, act: &Act, after: &Standing) -> Option<String> {
+/// Why the proposal that `act` answered by a part did not end as it should have, where
+/// it waited `before`: it ends just where nothing of it waits, approved where any of it
+/// became work and else dropped, and each part that had work then has a yes or a drop.
+fn ended_otherwise(before: &Standing, act: &Act, after: &Standing) -> Option<String> {
     let Act::AnswerPart(answer) = act else {
         return None;
     };
-    let waited = before
-        .proposal(&answer.proposal)
-        .is_some_and(Proposal::waits);
-    let ended = after.proposal(&answer.proposal).is_some_and(|proposal| {
-        matches!(
-            proposal.state,
-            ProposalState::Approved | ProposalState::Dropped
-        )
-    });
-    if !(waited && ended) {
-        return None;
+    let waited = before.proposal(&answer.proposal)?;
+    let held = after.proposal(&answer.proposal)?;
+    let last = held.last_change();
+    let became_work = held.settled.iter().any(|settled| settled.how == How::Work);
+    let state = if became_work {
+        ProposalState::Approved
+    } else {
+        ProposalState::Dropped
+    };
+    if held.waits() {
+        let left = after.proposed(&answer.proposal, last)?.units;
+        let ends = left.is_empty() && answer.answer != Answer::SentBack;
+        return ends.then(|| "it waits with no unit left".to_owned());
     }
-    let mut read = after.clone();
-    read.plan = before.plan.clone();
-    // The answer that ended it says at which change the rules took it.
-    let at = after.proposal(&answer.proposal)?.answers.last()?.changes;
-    let parts = read.part_standings(&answer.proposal, at)?;
-    parts
-        .into_iter()
-        .find(|part| !matches!(part.state, PartState::Approved | PartState::Dropped))
-        .map(|part| format!("the part of {:?} is {:?}", part.part.owner, part.state))
+    if held.state != state {
+        return Some(format!("it is {:?}, not {state:?}", held.state));
+    }
+    // What waited before is work, or a part of no work that was dropped.
+    let settled: BTreeSet<&String> = held.settled.iter().flat_map(|each| &each.units).collect();
+    let units = before.proposed(&answer.proposal, last)?.units;
+    if let Some(left) = units.iter().find(|unit| !settled.contains(&unit.id)) {
+        return Some(format!("unit {} was neither approved nor dropped", left.id));
+    }
+    assert!(waited.waits());
+    let parts = after.part_standings(&answer.proposal, last)?;
+    let is_open =
+        |part: &PartStanding| !matches!(part.state, PartState::Approved | PartState::Dropped);
+    let open = parts.into_iter().find(is_open);
+    open.map(|part| format!("the part of {:?} is {:?}", part.part.owner, part.state))
+}
+
+/// A unit that a proposal of `standing` still waits to add and that the plan holds or
+/// gives its turn, by its id.
+fn waits_and_is_work(standing: &Standing) -> Option<String> {
+    let turns: Vec<&str> = turns(standing)
+        .iter()
+        .map(|unit| unit.id.as_str())
+        .collect();
+    let waiting = standing.proposals.iter().filter(|each| each.waits());
+    let units = waiting.flat_map(|each| {
+        let left = standing.proposed(&each.proposal, each.last_change());
+        left.map_or_else(Vec::new, |left| left.units)
+    });
+    let mut new = units.filter(|unit| unit.does == Does::Add);
+    let is_work = |unit: &str| standing.plan.unit(unit).is_some() || turns.contains(&unit);
+    new.find(|unit| is_work(&unit.id)).map(|unit| unit.id)
 }
 
 /// What the judge gave for one act.
@@ -545,23 +568,55 @@ proptest! {
         });
     }
 
-    /// Each proposal that a part's answer approves or drops had, at the
-    /// change that the answer read, a yes or a drop that stands of each of
-    /// its parts (a-proposal-takes-a-yes-for-each-owners-part).
+    /// A part's answer ends its proposal just where nothing of it waits then, each
+    /// part approved or dropped (a-proposal-takes-a-yes-for-each-owners-part).
     #[test]
     fn a_proposal_ends_only_on_each_parts_answer(events in generate::sequences()) {
         drive(&events, |before, act, judged, after| {
             if judged.is_ok() {
-                if let Some(why) = ended_with_a_part_waiting(before, act, after) {
-                    panic!("{act:?} ends its proposal while {why}");
+                if let Some(why) = ended_otherwise(before, act, after) {
+                    panic!("after {act:?}: {why}");
                 }
             }
         });
     }
 
-    /// Before each part's answer that the rules take and that ends its
-    /// proposal, [`Standing::closes`] gives just the open bolts that the answer
-    /// then drops. A send back and a drop that end nothing close none.
+    /// After each act, no unit that a waiting proposal still adds is in the plan or has
+    /// its turn (a-proposal-takes-a-yes-for-each-owners-part).
+    #[test]
+    fn no_unit_that_waits_is_work(events in generate::sequences()) {
+        drive(&events, |_, act, _, after| {
+            let mut open = after.clone();
+            open.new_work = NewWork::Starts;
+            if let Some(unit) = waits_and_is_work(&open) {
+                panic!("after {act:?} unit {unit} waits and is work");
+            }
+        });
+    }
+
+    /// No answer to a part changes the hash of its proposal, nor that of a part
+    /// (a-signed-act-links-only-what-is-fixed-when-it-is-signed).
+    #[test]
+    fn no_answer_changes_a_hash(events in generate::sequences()) {
+        drive(&events, |before, act, judged, after| {
+            let Act::AnswerPart(answer) = act else {
+                return;
+            };
+            if judged.is_err() {
+                return;
+            }
+            let id = &answer.proposal;
+            assert_eq!(proposal_hash(before, id), proposal_hash(after, id), "{act:?}");
+            let last = before.proposal(id).unwrap().last_change();
+            for part in before.parts(id, last).unwrap() {
+                let owner = part.owner.as_deref();
+                assert_eq!(part_hash(before, id, owner), part_hash(after, id, owner), "{act:?}");
+            }
+        });
+    }
+
+    /// Before each part's answer that read the last change and that the rules take,
+    /// [`Standing::closes`] gives just the open bolts that the answer then drops.
     #[test]
     fn an_answer_closes_the_bolts_that_were_said(events in generate::sequences()) {
         drive(&events, |before, act, judged, after| {
@@ -570,12 +625,15 @@ proptest! {
             };
             let read_all = before.proposal(&answer.proposal)
                 .is_some_and(|proposal| proposal.last_change() == answer.changes);
-            let ended = !after.proposal(&answer.proposal).is_some_and(Proposal::waits);
-            if judged.is_err() || !read_all || (!ended && answer.answer == Answer::Approved) {
+            if judged.is_err() || !read_all {
                 return;
             }
-            let given = Some((answer.answer, answer.owner.as_deref()));
-            let said = before.closes(&answer.proposal, given).into_iter();
+            let given = Given {
+                answer: answer.answer,
+                owner: answer.owner.as_deref(),
+                units: (answer.answer == Answer::Approved).then_some(&answer.units[..]),
+            };
+            let said = before.closes(&answer.proposal, Some(&given)).into_iter();
             let mut said: Vec<String> = said.map(|closed| closed.bolt).collect();
             said.sort();
             let open = before.plan.bolts.iter().filter(|bolt| bolt.is_open());
@@ -969,7 +1027,7 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
     for act in [first_yes, points] {
         let before = standing.clone();
         judge(&mut standing, &act).unwrap();
-        assert_eq!(ended_with_a_part_waiting(&before, &act, &standing), None);
+        assert_eq!(ended_otherwise(&before, &act, &standing), None);
         assert!(standing.proposals[0].waits());
     }
     let second_yes = yes(&standing, OWNERS[1], 1);
@@ -979,6 +1037,6 @@ fn a_proposal_ends_on_the_yes_of_its_last_part() {
     let before = standing.clone();
     judge(&mut standing, &again).unwrap();
     assert_eq!(standing.proposals[0].state, ProposalState::Approved);
-    assert_eq!(ended_with_a_part_waiting(&before, &again, &standing), None);
+    assert_eq!(ended_otherwise(&before, &again, &standing), None);
     assert!(standing.plan.unit(&first).is_some() && standing.plan.unit(&second).is_some());
 }
