@@ -320,6 +320,8 @@ mod tests {
                     format!(
                         "This drive is joining a cloud since {since}. What has started goes on, \
                          and nothing new starts here. nothing came back \
+                         waited tidy since 9:00 AM UTC on 10 December, for the drive's join to a cloud \
+                         waited next since 9:00 AM UTC on 10 December, for tidy \
                          queued tidy waits for this drive to join a cloud \
                          queued next waits for tidy"
                     )
