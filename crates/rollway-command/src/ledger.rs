@@ -638,6 +638,14 @@ impl Ask for Heard {
         }
         answer
     }
+
+    fn versions(&self, drive: &str, repository: &str) -> Answer {
+        self.timber.versions(drive, repository)
+    }
+
+    fn declared(&self, drive: &str, folder: &Path, component: &str) -> Answer {
+        self.timber.declared(drive, folder, component)
+    }
 }
 
 /// Where a drive's ledger is read from.
@@ -2085,6 +2093,10 @@ pub(crate) mod tests {
             }
             first.unwrap_or_else(|| self.then.clone())
         }
+
+        fn declared(&self, _: &str, _: &Path, _: &str) -> Answer {
+            Answer::Unread("it says nothing of a policy".to_owned())
+        }
     }
 
     /// Where another process takes the ledger during a read, the read goes on
@@ -2153,6 +2165,10 @@ pub(crate) mod tests {
             *log = log.clone().with_key(&plain(*asked + 1), &plain(1));
             assert!(read_own(self.data, log.given()).is_ok());
             given
+        }
+
+        fn declared(&self, _: &str, _: &Path, _: &str) -> Answer {
+            Answer::Unread("it says nothing of a policy".to_owned())
         }
     }
 

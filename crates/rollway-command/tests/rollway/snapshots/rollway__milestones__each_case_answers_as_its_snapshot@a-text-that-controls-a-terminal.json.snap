@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-text-that-controls-a-terminal.json
+---
+refused: next.toml: `says` of [[milestones]] 1 holds an end of a line, a tab or a character that controls a terminal

@@ -1,0 +1,5 @@
+{
+  "file": "next.toml",
+  "text": "targets = [\n  { claim = \"a-person-signs-in-with-a-code@1f0c\", on = \"client/stable\" },\n  { words = \"The mail is read\", by = \"mbr-ada\" },\n]\n",
+  "is_targets": true
+}

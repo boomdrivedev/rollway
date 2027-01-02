@@ -122,7 +122,9 @@ pub enum Rule {
     WorkChangedSince,
     /// A unit that a proposal gives another repository than its own.
     UnitOfAnotherRepository,
-    /// A name that an open bolt or a unit in work of the repository holds.
+    /// A name that an open bolt or a unit in work of the repository holds, or
+    /// one that a person gives a milestone where another that is not dropped has
+    /// it.
     NameTaken,
     /// Points that are no Fibonacci number from 1 to 89.
     PointsOffScale,

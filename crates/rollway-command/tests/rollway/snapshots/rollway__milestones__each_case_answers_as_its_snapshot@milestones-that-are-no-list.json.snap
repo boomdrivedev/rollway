@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/milestones-that-are-no-list.json
+---
+refused: next.toml: `milestones` of the file is no list of tables: write [[milestones]]

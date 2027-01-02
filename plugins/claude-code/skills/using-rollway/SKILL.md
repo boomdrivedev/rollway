@@ -41,6 +41,7 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | The plan whole: each repository's line of open bolts, each with its owner, its policy, its approved head, where its merge stands and its units, its units with no bolt, and the bolts that merged last | `rollway --json plan` |
 | The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands | `rollway plan` |
 | The done units, each with where it landed | `rollway plan --done` |
+| The drive's milestones in their order, each with its targets: which are met, which have no work planned, and why | `rollway milestones` |
 | The proposals that need approval, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal: what it asks of a member, the intents that it is for, the bolts that wait by their names and how many are work already, its units by number, and how the member approves it, sends it back or drops it | `rollway show <id or prefix>` |
@@ -391,8 +392,11 @@ person runs. You can run it there to propose one unit, with
 out of your session's variables to make it start. Tell the member what
 waits.
 
-An agent never runs `rollway approve`, `rollway send-back` or
-`rollway drop`. When a proposal waits, tell the
+An agent never runs `rollway approve`, `rollway send-back`,
+`rollway drop` or any part of `rollway milestone`, which an agent's session
+refuses. When a member wants a milestone made, changed, moved or dropped,
+write the TOML file for it, and give the person the file and the command,
+`rollway milestone make <file>`. When a proposal waits, tell the
 member its id, its parts' owners, and that `rollway show <id>` gives
 its sheet. Where several bolts wait, `bolts_waiting` of its JSON names them,
 and the member can approve some of them with `--only`. When a

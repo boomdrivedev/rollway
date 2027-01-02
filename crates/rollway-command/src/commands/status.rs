@@ -6,10 +6,11 @@
 //! (each-wait-names-whom-or-what-it-waits-on), and each bolt that waits for an approval
 //! for less than that or of whose merge nobody knows where it stands; then each started
 //! unit as one that runs, one that waits or one not known, and what is still to start;
-//! then each amendment that no place took ([`super::amendments`]). Rollway's store holds
-//! each end of a unit's launch and of a bolt's, and flume and sluice say where a started
-//! unit and a bolt's merge stand, on a drive with no cloud ([`super::standing_now`]).
-//! Before all of it stands that the drive is joining a cloud, where it is.
+//! then the next open milestone ([`super::milestones`]); then each amendment that no
+//! place took ([`super::amendments`]). Rollway's store holds each end of a unit's launch
+//! and of a bolt's, and flume and sluice say where a started unit and a bolt's merge
+//! stand, on a drive with no cloud ([`super::standing_now`]). Before all of it stands
+//! that the drive is joining a cloud, where it is.
 
 use rollway_rules::long_waits::{For, WaitsOn};
 use rollway_rules::records::branch;
@@ -25,7 +26,7 @@ use super::plan::glance::NOT_KNOWN;
 use super::plan::{name_in, new_work_json, waits_words};
 use super::run::Clones;
 use super::standing_now::{self, long, Piece, Read, StandingNow};
-use super::{back, Answer, Host, Now, Outcome, Refused};
+use super::{back, milestones, Answer, Host, Now, Outcome, Refused};
 use crate::flume;
 use crate::ledger::Told;
 use crate::new_work;
@@ -90,10 +91,11 @@ fn in_one_line(why: &str) -> String {
 pub async fn status(host: &mut Host) -> Outcome {
     let read = host.store.reading(|reading| {
         let not_yet = reading.acts_not_yet(|_| true)?;
-        let held = (reading.standing()?, Read::of(reading)?);
+        let milestones = (reading.merged()?, reading.milestone_times()?);
+        let held = (reading.standing()?, Read::of(reading)?, milestones);
         Ok((held, not_yet))
     });
-    let ((standing, held), not_yet) = read.await.map_err(Refused::Words)?;
+    let ((standing, held, (merged, times)), not_yet) = read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
@@ -199,11 +201,19 @@ pub async fn status(host: &mut Host) -> Outcome {
         });
         json[key] = Value::Array(listed.collect());
     }
+    // The milestone and the amendments below it read flume's records once.
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let given = milestones::Given::new(standing, &merged, &held.landed, &times);
+    json["milestone"] = Value::Null;
+    let next = milestones::next(host, given, &mut clones, &mut bolts).await?;
+    if let Some((line, milestone)) = next {
+        pages.push(pages::plain(&line));
+        json["milestone"] = milestone;
+    }
     // The broker answers each amendment of a drive with the cloud, and Rollway
     // does not say what it did.
     json["amendments"] = Value::Null;
     if host.store.syncing().is_none() {
-        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
         let read = (&host.store, &*host.run);
         let look = amendments::looked(read, &mut clones, &mut bolts).await;
         let given = look.map_err(Refused::Words)?.given();

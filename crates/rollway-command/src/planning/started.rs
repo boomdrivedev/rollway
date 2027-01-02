@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rollway_rules::act::WorkType;
 use rollway_rules::amendments::rests_on;
 use rollway_rules::records;
-use rollway_rules::{launch_id, Standing, UnitState};
+use rollway_rules::{launch_id, Standing, Unit, UnitState};
 
 use super::reasons::Left;
 use super::walk::{newer, Questions};
@@ -36,6 +36,23 @@ pub struct Started {
     pub last: Option<String>,
 }
 
+/// The launch of the present attempt of `unit`, which has started, or of the one
+/// that merged, in `standing`, the plan of `drive`, where `starts` has the last
+/// start of each unit: the one that its start names
+/// (a-launch-belongs-to-the-unit-whose-start-names-its-id). A `v1.UnitStarted`
+/// names none, and the launch is then the one that the rules make for its try.
+pub fn present_launch(
+    drive: &str,
+    (standing, starts): (&Standing, &BTreeMap<String, records::Started>),
+    unit: &Unit,
+) -> String {
+    let named = starts.get(&unit.id).and_then(|start| start.launch.clone());
+    named.unwrap_or_else(|| {
+        let attempt = standing.tries(&unit.id).len() + 1;
+        launch_id(drive, WorkType::Unit, &unit.id, attempt)
+    })
+}
+
 /// Each started unit of `standing`, the plan of `drive`, where `starts` has the
 /// last start of each unit, `amended` are the amendments of the drive's store in
 /// its order and `refused` the ids of those that were refused, as the run's brief
@@ -44,8 +61,7 @@ pub struct Started {
 /// The plan alone says that a unit has started, so one whose launch flume does
 /// not hold yet is as any other
 /// (a-unit-starts-in-the-plan-before-its-launch-is-asked-for). Its attempt is
-/// that of the launch that its start names. A `v1.UnitStarted` names none, and
-/// the launch is then the one that the rules make for its try.
+/// that of [`present_launch`].
 pub fn started(
     drive: &str,
     (standing, starts): (&Standing, &BTreeMap<String, records::Started>),
@@ -56,11 +72,7 @@ pub fn started(
     let units = units.filter(|unit| unit.state == UnitState::Started);
     units
         .map(|unit| {
-            let named = starts.get(&unit.id).and_then(|start| start.launch.clone());
-            let launch = named.unwrap_or_else(|| {
-                let attempt = standing.tries(&unit.id).len() + 1;
-                launch_id(drive, WorkType::Unit, &unit.id, attempt)
-            });
+            let launch = present_launch(drive, (standing, starts), unit);
             let of_attempt = amended.iter();
             let of_attempt =
                 of_attempt.filter(|one| one.unit.0 == unit.id && one.launch.0 == launch);

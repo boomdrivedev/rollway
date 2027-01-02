@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/two-keys-that-exclude-each-other.json
+---
+refused: next.toml: [[milestones]] 1 has both `first` and `after`: give one

@@ -1,0 +1,13 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/the-whole-file.json
+---
+make sign-in-by-code: A person signs in with a code, Some(First)
+  a-person-signs-in-with-a-code@1f0c: Named { component: "client", place: "stable", repository: None }
+  the-api-gives-one-code-per-sign-in@77ab: Named { component: "api", place: "production", repository: Some("acme/api") }
+  the-mail-is-sent@5d0c: Whole(Spot { repository: "acme/mail", component: "mail", at: Channel("stable") })
+  The sender's address is confirmed: Signer
+change codes-by-message: Some("codes-by-mail"), Some("A person gets the code by mail"), Some(After("sign-in-by-code"))
+  a-code-comes-by-mail@0a1b: Named { component: "client", place: "stable", repository: None }
+drop titles-on-each-screen

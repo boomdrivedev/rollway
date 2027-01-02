@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-file-that-is-empty.json
+---
+refused: next.toml: the file is empty: write one [[milestones]] or one [[changes]] or more

@@ -1751,6 +1751,46 @@ pub fn approvals<E: Display>(
     .collect()
 }
 
+/// When each milestone was reached and each target in words ended, as the
+/// tables hold it. The standing of the rules holds no time.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MilestoneTimes {
+    /// By the milestone's id. An open one is not here.
+    pub reached: BTreeMap<String, String>,
+    /// By the milestone's id and the target's.
+    pub ended: BTreeMap<(String, String), String>,
+}
+
+/// The times of the drive's milestones, read through `query`.
+pub fn milestone_times<E: Display>(
+    query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
+) -> Result<MilestoneTimes, String> {
+    let mut times = MilestoneTimes::default();
+    let table = "milestones";
+    for row in read(
+        &query,
+        table,
+        "SELECT milestone, reached_at FROM milestones",
+    )? {
+        if let Some(at) = optional_of(table, &row, "reached_at")? {
+            times.reached.insert(text_of(table, &row, "milestone")?, at);
+        }
+    }
+    let table = "milestone_ends";
+    for row in read(
+        &query,
+        table,
+        "SELECT milestone, target, at FROM milestone_ends",
+    )? {
+        let of = (
+            text_of(table, &row, "milestone")?,
+            text_of(table, &row, "target")?,
+        );
+        times.ended.insert(of, text_of(table, &row, "at")?);
+    }
+    Ok(times)
+}
+
 /// An answer of a part of a proposal, as a row of `part_answers` holds it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PartAnswerColumns {
@@ -3211,7 +3251,8 @@ pub(crate) mod tests {
 
     /// A milestone made, its target in words ended and the milestone reached:
     /// the tables give its place, its state, the word with its signature and
-    /// its time, and the targets that it was reached with.
+    /// its time, and the targets that it was reached with. The read of the
+    /// times gives both, and none of a milestone that is open.
     #[test]
     fn a_milestone_reached_reads_back() {
         kit::run(Setup::default(), |kit| async move {
@@ -3243,9 +3284,16 @@ pub(crate) mod tests {
                 "words": "It is.", "signature": SIGNATURE, "at": AT,
             });
             committed(&store, "v1.MilestoneTargetEnded", ended).await;
+            let times = || milestone_times(|sql, binds| query(&store, sql, binds)).unwrap();
+            let mut expected = MilestoneTimes::default();
+            let of_word = (milestone.clone(), word.clone());
+            expected.ended.insert(of_word, AT.to_owned());
+            assert_eq!(times(), expected);
             let newer = [in_words, on("rollway-keeps-the-plan@ba9876543210")];
             let reached = json!({"milestone": milestone, "targets": newer, "at": AT});
             committed(&store, "v1.MilestoneReached", reached).await;
+            expected.reached.insert(milestone.clone(), AT.to_owned());
+            assert_eq!(times(), expected);
 
             let held_rows = rows(&store, "milestones");
             assert_eq!(held_rows.len(), 1, "{held_rows:?}");

@@ -1,0 +1,11 @@
+---
+source: crates/rollway-command/src/commands/milestone/tests.rs
+expression: "pages.collect::<String>()"
+---
+ Signed at 9:00 AM UTC.
+
+ Your milestones                                              2 open, 1 reached
+ sign-in-by-code                                                      3 targets
+ codes-by-message                                                      1 target
+ the-plan-is-kept                                                       reached
+ See what is left: rollway milestones
