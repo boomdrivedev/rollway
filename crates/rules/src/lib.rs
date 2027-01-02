@@ -94,8 +94,9 @@ pub use plan::{
     Wait,
 };
 pub use proposal::{
-    Change, Does, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal,
-    ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
+    Change, Does, How, NumberedChange, Part, PartAnswer, PartStanding, PartState, PartsSet,
+    Proposal, ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit, Settled, Share,
+    ShareYes,
 };
 pub use reasons::{LookedAt, NoWork};
 pub use tries::{closed_with, launch_id, ClosedBolt, Try, TryEnd};

@@ -957,6 +957,9 @@ mod tests {
             parts: Vec::new(),
             answers: Vec::new(),
             must_read: 0,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: None,
         });
         assert_eq!(
@@ -1156,6 +1159,9 @@ mod tests {
                 part_hash: String::new(),
             }],
             must_read: 3,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: None,
         });
         let part_hash = rollway_rules::signed::part_hash(&standing, &proposal, Some(ada));

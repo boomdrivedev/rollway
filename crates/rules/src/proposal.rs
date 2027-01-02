@@ -65,6 +65,67 @@ pub struct Proposal {
     /// standing written before the rules kept it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub found: Option<Plan>,
+    /// What left it while the rest waits, and what ended it, in the order of the
+    /// answers: the bolts and units that became work, and those that a drop took
+    /// out. Left out of the text where nothing did, as `parts` is.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub settled: Vec<Settled>,
+    /// Each yes for a bolt, or for a unit with no bolt, that is not work yet, in
+    /// the order that the rules took them. Left out of the text where there is none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub yeses: Vec<ShareYes>,
+    /// The number, in the store's order, of its newest send back or drop of a
+    /// part, which a yes must have read. 0 and left out where there is none.
+    #[serde(default, skip_serializing_if = "is_no_event")]
+    pub last_no: u64,
+}
+
+/// What one answer took out of a waiting proposal: bolts and units that became
+/// work, or units of a dropped part
+/// (a-proposal-takes-a-yes-for-each-owners-part).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settled {
+    /// The proposal's last change when the answer was taken. A later change can
+    /// join one of them again.
+    pub changes: u64,
+    pub how: How,
+    /// The parts whose yeses made the work, or the part that was dropped, by
+    /// their owners.
+    pub owners: Vec<Option<String>>,
+    /// The bolts that left the proposal, by their ids.
+    pub bolts: Vec<String>,
+    /// The units that left the proposal, by their ids.
+    pub units: Vec<String>,
+    /// What they touch of the plan, as the answer found it.
+    pub found: Plan,
+}
+
+/// How a part of a proposal left it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum How {
+    Work,
+    Dropped,
+}
+
+/// What a yes takes whole: a bolt with every unit that the proposal still has in
+/// it, or one unit with no bolt, each by its id.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Share {
+    Bolt(String),
+    Unit(String),
+}
+
+/// A yes of the part of one owner for one share that is not work yet.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShareYes {
+    #[serde(deserialize_with = "present")]
+    pub owner: Option<String>,
+    pub share: Share,
+    /// The share as the yes read it: the yes stands only while the share has this
+    /// hash. It is never signed or shown.
+    pub hash: String,
 }
 
 /// A proposal's parts as of one of its changes: the store's
@@ -325,8 +386,8 @@ impl Proposal {
     }
 
     /// Puts its bolts and its units in the order of their ids, and its
-    /// changes in their order. Its repositories, and each unit's waits, stay
-    /// in the order that the proposal gives them.
+    /// changes in their order. Its repositories, what answers settled, and each
+    /// unit's waits, stay in the order that the proposal gives them.
     pub fn normalize(&mut self) {
         self.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
         self.units.sort_by(|a, b| a.id.cmp(&b.id));

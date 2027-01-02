@@ -415,6 +415,9 @@ pub(crate) fn propose(standing: &mut Standing, propose: &Propose) -> Result<(), 
     milestones::may_offer(standing, &propose.milestones, view.staying())?;
     standing.proposals.push(Proposal {
         must_read: 0,
+        settled: Vec::new(),
+        yeses: Vec::new(),
+        last_no: 0,
         proposal: id.clone(),
         repositories: propose.repositories.clone(),
         bolts: propose.bolts.clone(),

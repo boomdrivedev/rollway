@@ -125,6 +125,9 @@ fn standing(units: Vec<Unit>, proposes: Proposes, touched: ProposedUnit) -> Stan
         state: rollway_rules::ProposalState::Waiting,
         answers: Vec::new(),
         must_read: 0,
+        settled: Vec::new(),
+        yeses: Vec::new(),
+        last_no: 0,
         found: None,
     });
     if proposes == Proposes::PartSentBack {

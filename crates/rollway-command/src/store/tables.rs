@@ -1334,6 +1334,9 @@ pub fn standing<E: Display>(
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
             must_read: event_of(table, &row, "must_read")?,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: match optional_of(table, &row, "found")? {
                 Some(_) => Some(json_of(table, &row, "found")?),
                 None => None,
