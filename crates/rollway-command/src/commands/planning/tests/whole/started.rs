@@ -317,7 +317,7 @@ fn amendments_are_written_once() {
                 args: act.event.args(),
                 questions: act.questions.clone(),
             };
-            let all = writes(&composed);
+            let all = writes(&composed.composed);
             assert_eq!(all.len(), 2);
             let kept = Kept {
                 proposed: Proposed::default(),
@@ -326,6 +326,7 @@ fn amendments_are_written_once() {
                     .iter()
                     .map(|acts| acts.iter().map(act).collect())
                     .collect(),
+                already_there: Vec::new(),
             };
             commit::put(&run.folder, PROPOSED, &commit::pretty(&kept)).unwrap();
             let events = |acts: &[Composed]| -> Vec<Event> {

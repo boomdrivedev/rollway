@@ -92,14 +92,14 @@ The walk SHALL write its questions, the next elaborations that are due, the clai
 - **WHEN** the walk runs in a git worktree on a brief with one due repository
 - **THEN** the worktree's branch holds one new commit, which holds `.rollway-planning/questions.json` alone, and the command exits 0
 
-### Requirement: An intent in progress with no waiting elaboration is due one
+### Requirement: An intent in progress is due the elaboration that its brief names
 
-The walk SHALL give a next elaboration for each intent of the brief that is in progress and has no next elaboration waiting in the store, with the subject and the kind that the brief gives it. It SHALL give none for any other intent of the brief.
+The walk SHALL give a next elaboration for each intent of the brief that is in progress, with the subject and the kind that the brief gives it, whatever elaborations of it the store holds. It SHALL give none for any other intent of the brief.
 
-#### Scenario: Two intents, one with an elaboration waiting
+#### Scenario: Two intents, one with an elaboration of another name waiting
 
-- **WHEN** the brief names two intents in progress, and the store holds a waiting next elaboration of the second at an older version
-- **THEN** the walk gives a next elaboration for the first alone
+- **WHEN** the brief names two intents in progress, and the store holds a waiting elaboration of the second by another name
+- **THEN** the walk gives a next elaboration for each of the two
 
 ### Requirement: Each answer answers its question in the form of its kind
 
@@ -216,16 +216,44 @@ For a due repository that a waiting proposal covers, the run SHALL write its new
 
 ### Requirement: The run proposes each due intent's next elaboration
 
-The run SHALL write one `v1.ElaborationProposed` for each next elaboration that the walk gave, naming the subject that the brief gives it, the intent by version as its one intent, the kind that the brief gives it, and the brief's place.
+The run SHALL write one `v1.ElaborationProposed` for each next elaboration that the walk gave and whose name is free, naming the subject that the brief gives it, the intent by version as its one intent, the kind that the brief gives it, and the brief's place.
 
 #### Scenario: An elaboration proposed
 
 - **WHEN** the walk gave a next elaboration of one intent in progress, with the kind `research`
 - **THEN** the store holds one `v1.ElaborationProposed` naming the brief's subject, the intent at the brief's version, the kind `research` and the brief's place
 
+### Requirement: An elaboration that is there already stops no plan
+
+Where an elaboration that waits or is open has the name of a next elaboration under one of its intents, matched by the intent's name at any version, `propose` and `change` SHALL leave the next one out and write every other act of the run. They SHALL do so also where the store refuses the name only at its head (`rollway-takes-each-elaboration-of-an-intent-with-its-own-answer`).
+
+#### Scenario: An open elaboration of the name
+
+- **WHEN** the brief's next elaboration has the name of an open one of its intent, and one rule is new
+- **THEN** the store holds the proposal and no second elaboration, and the command names the open one and exits 0
+
+#### Scenario: A name that is free
+
+- **WHEN** the intent's other elaborations wait or are open by another name, or had the name and were dropped, sent back or closed
+- **THEN** the run proposes the next elaboration
+
+#### Scenario: Another run takes the name before the write
+
+- **WHEN** another run proposes an elaboration of the name after this run read the store and before it writes
+- **THEN** the store holds this run's proposal and its `v1.RepositoriesPlanned`, where it writes one, and no second elaboration, and the command exits 0
+
+### Requirement: A run names the elaboration that is there already
+
+Where `propose` or `change` leaves a next elaboration out, it SHALL name the elaboration that has the name in one line, once, and give the line in `already_there` of `proposed.json` and of the answer's JSON.
+
+#### Scenario: One elaboration of two intents
+
+- **WHEN** the brief gives two intents one subject, and an open elaboration of that name covers both
+- **THEN** the run proposes no elaboration, and names the open one once
+
 ### Requirement: The run writes each act at the head and commits what it wrote
 
-The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, it SHALL stop, commit the clashes naming that act and its refusal, with `.rollway-planning/proposed.json`, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
+The run SHALL write each act through Rollway's store, judged at the head of the host's copy. Where the store refuses one, but for a next elaboration whose name is taken, it SHALL stop, commit the clashes naming that act and its refusal, with `.rollway-planning/proposed.json`, and exit 3. Otherwise it SHALL commit `.rollway-planning/proposed.json`, naming each event that it wrote, and exit 0.
 
 #### Scenario: A run that proposes
 
