@@ -749,7 +749,12 @@ pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Re
         answer.pages.extend(of_ledger);
         return Ok(Written::alone(answer));
     }
-    let state = after.proposal(&id).map(|proposal| proposal.state);
+    // Work can have joined the proposal while the key waited, and waits beside the answer.
+    let now_held = host.store.reading(|reading| reading.standing()).await;
+    let held = now_held.as_ref().unwrap_or(after);
+    let waits = held.waiting_bolts(&id).unwrap_or_default();
+    let of_bolts = Done::of((standing, &waited), (held, &waits), &id, &judged);
+    let state = held.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
     args["bolts"] = of_bolts.json();
     args["bolts_waiting"] = sheet::waiting_json(&waits);
@@ -810,9 +815,10 @@ pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Re
         unread = line.clone();
         answer.json["starts"] = json!(0);
     } else {
+        let changes = held.proposal(&id).map_or(changes, Proposal::last_change);
         let signed = format!(
             "Signed at {time}: {whose} {done}, and {}.",
-            proposal_words(after, &id, changes)
+            proposal_words(held, &id, changes)
         );
         let signed = if makes_work && of_bolts.is_in_part {
             sentences(&[&signed, &of_bolts.work_words()])
@@ -830,7 +836,7 @@ pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Re
         }
     }
     // The answer stands whatever flume says.
-    if has_place && planned::is_answered(after, &id) {
+    if has_place && planned::is_answered(held, &id) {
         if let Err(why) = end_place(host).await {
             let again = match host.store.syncing() {
                 None => ", and the next `rollway run` asks again",
@@ -2690,6 +2696,111 @@ mod tests {
                 .collect();
             let [_, second, third, last] = support::FOUR;
             assert_eq!(waits, [(second, 2), (third, 5), (last, 2)]);
+        });
+    }
+
+    /// One bolt of four while the resident runs, then two more: each answer names what is
+    /// work with it and how many bolts wait, counts the units that start, and ends with the
+    /// commands for what waits and for the work. The units of the first yes are no units
+    /// of the second.
+    #[test]
+    fn only_says_what_is_work_and_what_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            support::four_bolts(&host, None).await;
+            let [first, second, third, last] = support::FOUR;
+            let one = approve_only(&mut host, &[first], None, &path)
+                .await
+                .unwrap();
+            let ends = "See what still waits: rollway show\nSee it: rollway run --follow\n";
+            assert_eq!(
+                one.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {first} is work now. 3 bolts wait. 3 units start now.\n{ends}"))
+            );
+            assert_eq!(looks.get(), 1);
+            assert_eq!(
+                one.json["next"],
+                json!(["rollway run --follow", "rollway show"])
+            );
+            let names = |bolts: &Value| -> Vec<String> {
+                let bolts = bolts.as_array().unwrap().iter();
+                bolts
+                    .map(|bolt| bolt["name"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            assert_eq!(names(&one.json["bolts"]), [first]);
+            assert_eq!(names(&one.json["bolts_waiting"]), [second, third, last]);
+
+            let two = approve_only(&mut host, &[second, third], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(
+                two.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {second} and {third} are work now. 1 bolt waits. 8 units start now, 3 of them from before.\n{ends}"))
+            );
+            assert_eq!(names(&two.json["bolts"]), [second, third]);
+            assert_eq!(two.json["starts"], 8);
+            assert_eq!(two.json["from_before"].as_array().unwrap().len(), 3);
+        });
+    }
+
+    /// More than three bolts are given by their number, and the yes that ends a proposal
+    /// says nothing of bolts that wait.
+    #[test]
+    fn only_says_how_many_bolts_are_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            support::wakes(&mut host, true);
+            support::four_bolts(&host, None).await;
+            let all = approve_only(&mut host, &support::FOUR, None, &path)
+                .await
+                .unwrap();
+            let text = all.text();
+            let says = "4 bolts are work now. 10 units start now.";
+            assert!(
+                text.contains(says) && !text.contains("still waits"),
+                "{text}"
+            );
+            assert_eq!(all.json["state"], "approved");
+            assert_eq!(all.json["bolts_waiting"], json!([]));
+        });
+    }
+
+    /// A yes of one of a bolt's two parts makes no work: the words before the key signs
+    /// and the answer say whose yes it waits for, no resident is looked for, and the
+    /// answer gives no run. The other part's yes then makes it work.
+    #[test]
+    fn only_says_whose_yes_a_bolt_waits_for() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            support::four_bolts(&host, Some([ADA, SAM])).await;
+            let last = support::FOUR[3];
+            let first = approve_only(&mut host, &[last], Some(ADA), &path)
+                .await
+                .unwrap();
+            let waits = format!("{last} waits for the yes of {SAM}.");
+            assert_eq!(
+                first.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {waits} No unit starts yet.\nSee what still waits: rollway show\n"))
+            );
+            assert!(flat(&keys.told()).contains(&flat(&format!(
+                "The plan does not change with it yet. {waits}"
+            ))));
+            assert_eq!(looks.get(), 0);
+            assert_eq!(first.json["next"], json!(["rollway show"]));
+            assert_eq!(first.json["bolts"], json!([]));
+            let held = &first.json["bolts_waiting"][3]["owners"];
+            assert_eq!(held[0], json!({"owner": ADA, "units": 1, "approved": true}));
+            assert_eq!(held[1]["approved"], false);
+
+            let second = approve_only(&mut host, &[last], Some(SAM), &path)
+                .await
+                .unwrap();
+            let says = format!("{last} is work now. 3 bolts wait. 2 units start now.");
+            assert!(second.text().contains(&flat(&says)), "{}", second.text());
+            assert_eq!(looks.get(), 1);
         });
     }
 
