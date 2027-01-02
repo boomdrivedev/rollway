@@ -441,6 +441,21 @@ impl Standing {
     }
 }
 
+impl Standing {
+    /// The units that a yes of the proposal `proposal` dropped from the plan, by their
+    /// ids, also while the rest of it waits. None where no proposal `proposal` is made.
+    pub fn dropped_by_yes(&self, proposal: &str) -> Option<BTreeSet<String>> {
+        let proposal = self.proposal(proposal)?;
+        if !proposal.has_work() {
+            return Some(BTreeSet::new());
+        }
+        let whole = View::whole(proposal, &self.plan, proposal.last_change());
+        let units = whole.units.into_values();
+        let dropped = units.filter(|unit| unit.does == Does::Drop && proposal.made_work(&unit.id));
+        Some(dropped.map(|unit| unit.id).collect())
+    }
+}
+
 /// The changes of `proposal` up to the one numbered `last`, in their order.
 fn up_to(proposal: &Proposal, last: u64) -> impl Iterator<Item = &NumberedChange> {
     let changes = proposal.changes.iter();

@@ -10,7 +10,8 @@ use rollway_brief::{Brief, Claim, ClaimIntent, IntentState, Reason, Repository};
 use rollway_rules::act::Answer as Answers;
 use rollway_rules::waiting::Until;
 use rollway_rules::{
-    NewWork, Part, PartAnswer, PartsSet, Plan, Proposal, ProposedUnit, Try, TryEnd, Unit,
+    NewWork, Part, PartAnswer, PartsSet, Plan, Proposal, ProposalState, ProposedUnit, Try, TryEnd,
+    Unit,
 };
 
 use weir_bounded::Halt;

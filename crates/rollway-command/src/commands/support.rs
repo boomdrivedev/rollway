@@ -645,6 +645,31 @@ pub(crate) async fn yes_of(host: &Host, proposal: &str, key: &SoftKey) -> Value 
     signed_by(key, yes)
 }
 
+/// Approves `bolts` alone of the part of `owner` of the proposal `proposal`, as the
+/// member of [`a_key`].
+pub(crate) async fn approved_only(
+    host: &Host,
+    proposal: &str,
+    owner: Option<&str>,
+    bolts: &[&str],
+) {
+    let read = |reading: &Reading<'_>| Ok((reading.standing()?, reading.acts()?));
+    let (standing, acts) = host.store.reading(read).await.unwrap();
+    let last = standing.proposal(proposal).unwrap().last_change();
+    let waiting = standing.waiting_bolts(proposal).unwrap().bolts.into_iter();
+    let named = waiting.filter(|bolt| bolts.contains(&bolt.bolt.as_str()));
+    let named: Vec<String> = named.flat_map(|bolt| bolt.units).collect();
+    let mut units = standing.part_yes_units(proposal, owner, last).unwrap();
+    units.retain(|unit| named.contains(&unit.unit));
+    let own = json!({
+        "proposal": proposal, "owner": owner, "answer": "approved", "changes": last,
+        "units": units, "notes": "", "at": AT,
+    });
+    let maker = acts.maker(Some(&a_key().public_key()));
+    let yes = signed::made(&standing, "ProposalPartAnswered", own, &maker).unwrap();
+    write(host, "v1.ProposalPartAnswered", signed_by(&a_key(), yes)).await;
+}
+
 /// Changes the proposal `proposal` by `change`, as the member of [`a_key`],
 /// who signs it.
 pub(crate) async fn a_member_changes(host: &Host, proposal: &str, change: Value) {

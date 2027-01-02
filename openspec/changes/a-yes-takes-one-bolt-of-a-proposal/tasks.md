@@ -46,7 +46,7 @@ Each refusal is a case under `crates/rules/tests/cases/`, a standing and an act 
 
 - [x] 5.1 The tables hold `settled`, `yeses` and `last_no`, and the answers that the rules keep: for one owner a send back and a later yes can both stand, so `taken_away` in `materialize.rs`, `Acts::answers` and `walk::sent_back` find a row by its owner and its answer. `event_columns` gives the proposal and the time to each bolt and unit that any yes or drop made work. Done when `one_bolt_of_three_read_back` and `a_send_back_beside_a_later_yes` pass: `sluice exec main -- moon run command:test-files -- --lib store::tables`
 - [x] 5.2 The tables equal the rules after each event of any sequence. Done when `sluice exec main -- moon run command:test-files -- --test rollway properties::` passes with the yeses of 3.7 among the sequences.
-- [ ] 5.3 `taken.rs` gives `dropped-by-plan` for a unit that a yes dropped while the rest waits, and a planning run that joins such a proposal touches only what waits. Done when a test of the first passes, `sluice exec main -- moon run command:test-files -- --lib commands::taken`, and one of a draft that adds a unit to a bolt that is work, `sluice exec main -- moon run command:test-files -- --lib commands::propose::tests::a_draft_for_a_bolt_that_is_work`
+- [x] 5.3 `taken.rs` gives `dropped-by-plan` for a unit that a yes dropped while the rest waits, and a planning run that joins such a proposal touches only what waits. Done when a test of the first passes, `sluice exec main -- moon run command:test-files -- --lib commands::taken`, and one of a draft that adds a unit to a bolt that is work, `sluice exec main -- moon run command:test-files -- --lib commands::propose::tests::a_draft_for_a_bolt_that_is_work`
 
 ## 6. The command
 
