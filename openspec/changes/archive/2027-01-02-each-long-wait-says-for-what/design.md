@@ -45,8 +45,8 @@ An example of Flume's line, and of sluice's answer:
 
 **Non-Goals:**
 
-- The policy that an approved plan names (proposal.md, "Left out of this change"). `a-member-signs-a-bolts-wait` holds it.
-- Who may set a bolt to wait. Until that unit lands, an agent's setting counts as it does now, and this change says that an agent made it. Once it lands, such a setting holds no bolt, and the words for it are drawn no more.
+- The policy that an approved plan names (proposal.md, "Left out of this change"). `rollway-speaks-the-new-forms` holds it.
+- Who may set a bolt to wait. `only-a-member-sets-a-bolt-to-wait` holds it. Until that unit lands, an agent's setting counts as it does now, and this change says that an agent made it. Once it lands, such a setting holds no bolt, and the words for it are drawn no more.
 - Waiting proposals. They are no work yet, and the plan gives them already.
 - What a follow or a resident says.
 
@@ -209,5 +209,5 @@ The change departs from none, but for the part that proposal.md names as left ou
 - [`rollway status` asks Flume once or twice for each started unit, about 0.2 seconds each here] → It asks a place for its one line first, and after the first line with no answer it asks for no other.
 - [Sluice's `awaiting_approval` was read from its source, not from a live answer] → Where the field is absent, the bolt reads as waiting for the merge queue, which is so too.
 - [The bolt `flumes-holds-are-gone` takes holds out of the same files] → `Hold` is one variant and one arm of each match. Whoever merges second takes it out, with its row in the specs.
-- [`a-member-signs-a-bolts-wait` works in the same bolt, on `policy_by`] → This change only reads the two columns.
+- [`rollway-speaks-the-new-forms` and `only-a-member-sets-a-bolt-to-wait` work on `policy_by` too] → This change only reads the two columns.
 - [A head that moved after an approval makes a bolt wait anew, and the store does not hold when] → The wait counts from the approval, which is the latest act that is known.

@@ -7,7 +7,7 @@ These hold for each task:
 - A comment in the code says its point in plain words, and names a rule only by its claim's name (`a-code-comment-says-its-point-or-names-a-claim@78105795d12c`).
 - A test runs on fakes, in its own process, and reads no file under the home of the host (`a-test-reads-no-file-of-its-hosts-home@ca9854ac7889`).
 - No test, text or example names a client or a private person (`public-design-names-no-client@9af78a449ba8`).
-- Build nothing for a policy that an approved plan names. The unit `a-member-signs-a-bolts-wait` holds it. Write no word that says there are only two sources.
+- Build nothing for a policy that an approved plan names. The unit `rollway-speaks-the-new-forms` holds it, and `only-a-member-sets-a-bolt-to-wait` holds who may set a bolt to wait. Write no word that says there are only two sources.
 
 ## 1. The rules of a wait
 

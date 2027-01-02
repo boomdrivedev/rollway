@@ -16,7 +16,7 @@ Work stands still for hours and no command says so. `rollway plan` reads a unit 
 
 ### Left out of this change
 
-**The policy that an approved plan names.** A bolt can wait by the member, by the approved plan or by its branch's policy. This change names the first and the last. In the schema set that Rollway pins (`boomdrivedev/schemas` at `8636a05e`), a proposal's bolt holds `bolt`, `goal`, `name`, `new` and `repository` alone. So no plan can name a policy, and no bolt waits because of one today. The unit `a-member-signs-a-bolts-wait`, in this same bolt, holds that part, with the member's signature: both come with the next publish of the schemas. The words and the JSON here leave room for that third source, and nothing is built for it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`).
+**The policy that an approved plan names.** A bolt can wait by the member, by the approved plan or by its branch's policy. This change names the first and the last. In the schema set that Rollway pins (`boomdrivedev/schemas` at `8636a05e`), a proposal's bolt holds `bolt`, `goal`, `name`, `new` and `repository` alone. So no plan can name a policy, and no bolt waits because of one today. The unit `rollway-speaks-the-new-forms` holds that part, with the member's signature on a bolt's policy: both come once the published schemas have the fields. The unit `only-a-member-sets-a-bolt-to-wait` holds that only a member sets a bolt to wait. The words and the JSON here leave room for that third source, and nothing is built for it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`).
 
 Also not in it: who may set a bolt to wait, a message or a card when something waits too long, and any change in Flume or sluice.
 
@@ -35,8 +35,8 @@ Also not in it: who may set a bolt to wait, a message or a card when something w
 | Rule | What the work does to keep it |
 |---|---|
 | `each-wait-names-whom-or-what-it-waits-on@0976537a1238` | Each wait names a person, an agent, other work, the merge queue, an approval, room or who stopped it. A wait for a person or an agent says for what: an answer or a move |
-| `a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed@0a22210d8e8a` | Each place that shows a bolt that waits says who or what made it wait, and since when. The approved plan is left to `a-member-signs-a-bolts-wait` |
-| `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` | The part left out is named above, with the unit that holds it |
+| `a-bolts-landing-policy-is-auto-or-manual-and-its-approval-is-signed@0a22210d8e8a` | Each place that shows a bolt that waits says who or what made it wait, and since when. The approved plan and the member's signature are left to `rollway-speaks-the-new-forms`, and that only a member sets a bolt to wait to `only-a-member-sets-a-bolt-to-wait` |
+| `a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` | Each part left out is named above, with the unit that holds it |
 | `a-figure-a-tool-cannot-measure-is-absent-with-its-reason@dcc7ca47e4d6` | A time or a state that no tool gives is absent, with the reason, and never a guess |
 | `a-recorded-time-is-rfc-3339-in-a-field-named-at@3033ec0a79ec` | Each time in the JSON is RFC 3339 in UTC, in `since_at`, `set_at` or `until_at` |
 | `decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database@d2f974ff6e6f` | Which waits are long, their order and a queued unit's wait are decided in `rollway-rules`, which calls nothing |

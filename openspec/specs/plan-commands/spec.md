@@ -124,7 +124,7 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 #### Scenario: A slow flume
 
 - **WHEN** flume gives no answer in time for the first of two started units
-- **THEN** the plan says once that flume is slow, gives both as at work where no run recorded a wait of either, and neither as not recorded, and flume is not asked for the second
+- **THEN** the plan says once that flume is slow, gives both as `not known` where no run recorded a wait of either, and neither as not recorded, and flume is not asked for the second
 
 #### Scenario: A question whose words come late
 
@@ -133,7 +133,7 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 
 ### Requirement: A slow flume leaves what was last known
 
-Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait or the hold that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be at work.
+Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait or the hold that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be `not known`.
 
 #### Scenario: A question that a run found before
 
@@ -143,7 +143,7 @@ Where flume does not say in time how a place stands, `rollway plan` and `rollway
 #### Scenario: Work that went on since
 
 - **WHEN** the run recorded after the question that the agent works again
-- **THEN** the unit reads `at work`
+- **THEN** the unit reads `not known`, and not the question
 
 ### Requirement: A place that stopped never reads as at work
 
@@ -443,17 +443,22 @@ A queued unit whose turn has come SHALL count as a unit that waits for a run, an
 
 ### Requirement: The plan says first how much is done, at work and to come
 
-The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, how many units are done, at work, to come and came back, each number of 0 left out. A merged unit is done, a started one at work, and a queued one to come. A dropped unit SHALL count nowhere. Where no unit is at work, came back or is to come, no bolt whose units have merged is still to land, and nothing waits for the person, the plan SHALL say that nothing is left to do.
+The text of `rollway plan` SHALL begin with `Your plan` and, at the right edge, how many units are done, at work, waiting, not known, to come and came back, each 0 left out. A merged unit is done, a queued one to come, and a started one at work, or waiting or not known where `work-waits` says so. A dropped unit SHALL count nowhere. With no unit started, back or to come, no ended bolt still to land and nothing that waits for the person, it SHALL say that nothing is left to do.
 
 #### Scenario: The counts
 
-- **WHEN** a plan with four merged units, two started, six queued and one dropped is printed
+- **WHEN** a plan with four merged units, two started whose agents work, six queued and one dropped is printed
 - **THEN** its first line is `Your plan` with `4 done, 2 at work, 6 to come` at the right edge
 
 #### Scenario: A plan with no work left
 
 - **WHEN** a plan whose units have all merged, with no proposal that waits, is printed
 - **THEN** its first line gives how many are done and no other number, and it says that nothing is left to do
+
+#### Scenario: Started units that are not at work
+
+- **WHEN** a plan has one unit at work, one that waits for a seat and one of which Flume gives no answer, all started
+- **THEN** its first line gives `1 at work, 1 waiting, 1 not known`
 
 ### Requirement: The plan gives next what waits for the person
 
@@ -499,7 +504,7 @@ After what waits, the plan's text SHALL give each repository with a unit that is
 
 ### Requirement: A unit's line says where it stands or what it waits for
 
-A started unit's line SHALL say `held`, by whom, since when and until what, where somebody holds it, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
+A started unit's line SHALL say `held`, with by whom, since when and until what, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, `waits for a free seat`, `waits for the merge queue` or `not known` as `work-waits` says, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later`.
 
 #### Scenario: Queued units
 
@@ -570,14 +575,14 @@ An open bolt that holds a merged unit and no queued or started one SHALL have a 
 - **WHEN** three bolts whose units have merged are printed, one manual with no approval, one under test and one that came back
 - **THEN** each has one line by its goal, with `needs approval`, `checks run` and `came back`
 
-### Requirement: A bolt of which flume is slow says that it is on its way
+### Requirement: A bolt of which flume is slow reads as not known
 
-Where flume gives no answer in time on the merge of a bolt whose units have merged, nothing in Rollway's store says that the bolt waits for the person, and no run recorded a wait of it, its line SHALL say `on its way to main` with the mark of work.
+Where flume gives no answer in time on the merge of a bolt whose units have merged, nothing in Rollway's store says that the bolt waits for the person, and no run recorded a wait of it, its line SHALL say `not known`, with no mark of work.
 
 #### Scenario: A slow flume and an ended bolt
 
 - **WHEN** flume gives no answer in time for the place of a bolt whose units have merged and that needs no approval, and `rollway plan` is run
-- **THEN** the bolt's line says `on its way to main`, and nothing of it waits for the person
+- **THEN** the bolt's line says `not known`, and nothing of it waits for the person
 
 ### Requirement: A bolt that an agent mends says so
 
@@ -599,12 +604,17 @@ Where a fix's agent waits for the person and asks no question, the bolt's line S
 
 ### Requirement: The units under a repository stand by what they need
 
-Under a repository, the lines SHALL stand in this order: what waits for the person or failed, what is at work, what has its turn, and what comes later. Within each, the bolts stand in the order of the repository's line, then the units with no bolt.
+Under a repository, the lines SHALL stand in this order: what waits for the person or failed, what is at work, what started and waits for something else or is not known, what has its turn, and what comes later. Within each, the bolts stand in the order of the repository's line, then the units with no bolt.
 
 #### Scenario: A question in the second bolt
 
 - **WHEN** the first bolt of a line holds a started unit, and the second one whose agent asks a question
 - **THEN** the second bolt's unit stands above the first's
+
+#### Scenario: A unit that waits for a seat
+
+- **WHEN** a repository has a queued unit with its turn, a started one that waits for a seat and one at work
+- **THEN** the one at work stands first, then the one that waits for a seat, then the queued one
 
 ### Requirement: The done units are listed with --done
 
@@ -715,12 +725,17 @@ Where flume says that an agent addressed its question to a role, Rollway SHALL s
 
 ### Requirement: rollway status gives first what waits for a person
 
-`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. It SHALL then give each unit that runs, and each that is queued with what it waits for, in the order in which they start.
+`rollway status` SHALL give first each unit that came back, with how its launch ended, the words of that end, and the two commands that answer it, `rollway retry` and `rollway drop --unit`. On a drive with no cloud it SHALL give, after each bolt that came back, each bolt whose merge failed, with the command that tries it again and `rollway drop --bolt`. Then come the started units, each as `runs`, `waits` or `not known`, and the queued ones, each with what it waits for, as they start.
 
 #### Scenario: A unit that came back
 
 - **WHEN** a unit's place was dropped, a second unit waits for it, and `rollway status` is run
 - **THEN** its first line names the unit, that its place was dropped, and both commands, and the second unit stands after it as queued
+
+#### Scenario: Started units that do not run
+
+- **WHEN** of three started units one works, one waits for a seat and Flume refuses to say where the third stands, and `rollway status` is run
+- **THEN** their lines start with `runs`, `waits` and `not known`, the second says that it waits for a free seat, and the JSON gives all three under `started`
 
 ### Requirement: The line of a unit that came back names the amendment of its ended try
 
