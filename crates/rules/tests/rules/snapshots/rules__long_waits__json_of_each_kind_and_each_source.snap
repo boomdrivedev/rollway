@@ -12,7 +12,6 @@ expression: "lines.join(\"\\n\")"
 {"waits_on":{"kind":"merge-queue"},"since_at":"1970-01-01T03:00:00Z"}
 {"waits_on":{"kind":"room","room":"pool","place_in_line":2,"in_line":3,"until_at":"1970-01-01T03:00:00Z"},"since_at":"1970-01-01T03:00:00Z"}
 {"waits_on":{"kind":"room","room":null,"place_in_line":null,"in_line":null},"since_at":"1970-01-01T03:00:00Z"}
-{"waits_on":{"kind":"hold","by":"example/planner"},"since_at":"1970-01-01T03:00:00Z"}
 {"waits_on":{"kind":"planning"},"since_at":"1970-01-01T03:00:00Z"}
 {"waits_on":{"kind":"boom"},"since_at":"1970-01-01T03:00:00Z"}
 {"waits_on":{"kind":"join"},"since_at":"1970-01-01T03:00:00Z"}

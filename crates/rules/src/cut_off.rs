@@ -32,15 +32,13 @@ pub struct Wait<'a> {
     /// The stage that the move is of, or none.
     pub stage: Option<&'a str>,
     pub cut_off_by: Option<CutOff>,
-    /// Whether somebody holds the move.
-    pub is_held: bool,
 }
 
 /// Whether Rollway's run answers `wait`: a retry of a stage that a stop cut
-/// off and that nobody holds.
+/// off.
 pub fn is_the_runs(wait: &Wait<'_>) -> bool {
     let is_of_a_stage = wait.stage.is_some_and(|stage| !stage.is_empty());
-    wait.act == "retry" && is_of_a_stage && wait.cut_off_by.is_some() && !wait.is_held
+    wait.act == "retry" && is_of_a_stage && wait.cut_off_by.is_some()
 }
 
 /// The asks for the retry of one question so far.

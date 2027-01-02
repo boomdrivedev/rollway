@@ -53,8 +53,6 @@ pub enum WaitsOn {
         line: Option<InLine>,
         until: Option<OffsetDateTime>,
     },
-    /// The end of a hold, with who holds it where that is known.
-    Hold { by: Option<String> },
     /// A plan that rests on a rule as it stands.
     Planning,
     /// Boom's word on whether a rule changed.
@@ -144,7 +142,6 @@ impl WaitsOn {
                 }
                 of_room
             }
-            WaitsOn::Hold { by } => json!({"kind": "hold", "by": by}),
             WaitsOn::Planning => json!({"kind": "planning"}),
             WaitsOn::Boom => json!({"kind": "boom"}),
             WaitsOn::Join => json!({"kind": "join"}),

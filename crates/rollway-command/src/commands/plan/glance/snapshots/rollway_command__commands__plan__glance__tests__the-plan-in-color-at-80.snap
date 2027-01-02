@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/plan/glance/tests.rs
 expression: color(80)
 ---
- <bold>Your plan</>    <dim>6 done, 2 at work, 6 waiting, 1 not known, 8 to come, 1 came back</>
+ <bold>Your plan</>    <dim>6 done, 2 at work, 5 waiting, 1 not known, 8 to come, 1 came back</>
 
  <yellow>?</> <bold>10 wait on you</>
    Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for
@@ -30,8 +30,6 @@ expression: color(80)
      <dim>since 1:20 PM, for A spare lamp stands by</>
    <dim>·</> A mirror stands behind the flame
      <dim>since 2:00 PM, for an answer from design</>
-   <dim>·</> A key winds the clockwork
-     <dim>since 2:30 PM, for the end of a hold by planner</>
    <dim>·</> A gauge shows how much oil is left             <dim>since 3:00 PM, for planning</>
    <dim>·</> A flue draws the heat away                         <dim>since 3:10 PM, for Boom</>
    <dim>·</> A bracket bears the spare lamp
@@ -55,7 +53,6 @@ expression: color(80)
    <dim>·</> A wire holds the glass               <dim>waits for a free seat, 2 of 3 in line</>
    <dim>·</> A mirror stands behind the flame                               <dim>asks design</>
    <dim>·</> A vent lets the smoke out                        <dim>waits for the merge queue</>
-   <dim>·</> A key winds the clockwork            <dim>held, by planner, until it is started</>
    <dim>·</> A rope stays dry                                                 <dim>not known</>
    <dim>·</> A hook holds the lamp                                                 <dim>next</>
    <dim>·</> A gauge shows how much oil is left                                    <dim>next</>

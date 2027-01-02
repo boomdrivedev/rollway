@@ -2,7 +2,7 @@
 source: crates/rollway-command/src/commands/plan/glance/tests.rs
 expression: look(120)
 ---
- Your plan                    6 done, 2 at work, 6 waiting, 1 not known, 8 to come, 1 came back
+ Your plan                    6 done, 2 at work, 5 waiting, 1 not known, 8 to come, 1 came back
 
  waits for you  10 wait on you
    Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for it  rollway host
@@ -27,7 +27,6 @@ expression: look(120)
    next           A spare lamp hangs beside the       since 1:20 PM, for A spare lamp stands by
                   first
    next           A mirror stands behind the flame     since 2:00 PM, for an answer from design
-   next           A key winds the clockwork     since 2:30 PM, for the end of a hold by planner
    next           A gauge shows how much oil is left                since 3:00 PM, for planning
    next           A flue draws the heat away                            since 3:10 PM, for Boom
    next           A bracket bears the spare      since 3:20 PM, for the drive's join to a cloud
@@ -50,7 +49,6 @@ expression: look(120)
    next           A wire holds the glass                  waits for a free seat, 2 of 3 in line
    next           A mirror stands behind the flame                                  asks design
    next           A vent lets the smoke out                           waits for the merge queue
-   next           A key winds the clockwork               held, by planner, until it is started
    next           A rope stays dry                                                    not known
    next           A hook holds the lamp                                                    next
    next           A gauge shows how much oil is left                                       next
