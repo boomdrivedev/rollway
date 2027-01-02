@@ -155,6 +155,23 @@ impl Registered {
             .map(|one| one.name)
             .collect()
     }
+
+    /// Each repository that it names by a remote, `<owner>/<name>`, once.
+    pub fn repositories(&self) -> BTreeSet<String> {
+        let remotes = self.repositories.iter();
+        let remotes = remotes.filter_map(|one| one.remote.as_deref());
+        remotes.filter_map(repository_of).collect()
+    }
+}
+
+/// The repository, `<owner>/<name>`, whose remote is `remote`: an address with
+/// a scheme or without, or the short form of `git@<host>:`.
+fn repository_of(remote: &str) -> Option<String> {
+    let remote = remote.trim_end_matches('/');
+    let remote = remote.strip_suffix(".git").unwrap_or(remote);
+    let (before, name) = remote.rsplit_once('/')?;
+    let (_, owner) = before.rsplit_once(['/', ':'])?;
+    (!owner.is_empty() && !name.is_empty()).then(|| format!("{owner}/{name}"))
 }
 
 /// Whether `remote` is a remote of `repository`, `<owner>/<name>`.
@@ -609,6 +626,14 @@ impl Asking<'_> {
     }
 }
 
+/// The accepted version of the claim `name`, or none where it has none; or
+/// Boom's words, where it does not say so, as of a claim that it does not hold.
+pub fn accepted(run: &dyn Run, name: &str, drive: &str) -> Result<Option<String>, String> {
+    let standing: Standing =
+        answered(run, &["show", name], drive).map_err(|unsaid| unsaid.words())?;
+    Ok(standing.accepted)
+}
+
 /// Where a version came from: of what Boom gives, an elaboration,
 /// `<repository>/<name>`, and none for a file.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
@@ -970,5 +995,49 @@ mod tests {
         let accepts = accepts(&boom, LOCAL).unwrap();
         let signed: Vec<_> = accepts.iter().map(|entry| entry.signed.as_str()).collect();
         assert_eq!(signed, ["the act 2", "the act 4"]);
+    }
+
+    /// The accepted version of a claim that a milestone's target names, none
+    /// where nobody accepted one, and Boom's words where it does not hold the
+    /// claim or does not answer: silence never reads as a claim with none.
+    #[test]
+    fn milestones_take_the_accepted_version() {
+        let boom = Scripted::default();
+        let version = "1f0c2b3a4d5e";
+        shows(&boom, "held", Some(version), &["77ab01c2d3e4", version], &[]);
+        shows(&boom, "proposed", None, &[version], &[]);
+        let why = json!({"format": "boom-error/1", "error": {
+            "kind": "failed", "message": "no claim has the name gone", "next": []}});
+        let said = Answer::code(1).stdout(why.to_string());
+        boom.script("boom", &["show", "gone", "--json"], said);
+
+        assert_eq!(accepted(&boom, "held", "local"), Ok(Some(version.to_owned())));
+        assert_eq!(accepted(&boom, "proposed", "local"), Ok(None));
+        let why = accepted(&boom, "gone", "local").unwrap_err();
+        assert!(why.contains("`boom show gone`"), "{why}");
+        for is_late in [false, true] {
+            let silent = Silent {
+                is_late,
+                calls: AtomicUsize::new(0),
+            };
+            assert!(accepted(&silent, "held", "local").is_err());
+            assert_eq!(silent.calls.load(Ordering::Relaxed), 1);
+        }
+    }
+
+    /// The repository of each remote, however its address is written, and
+    /// nothing for a repository with no remote.
+    #[test]
+    fn milestones_find_each_repository_by_its_remote() {
+        let registered: Registered = serde_json::from_value(json!({"repositories": [
+            {"name": "client", "remote": "https://github.com/acme/client.git"},
+            {"name": "client-again", "remote": "https://github.com/acme/client"},
+            {"name": "api", "remote": "git@github.com:acme/api.git"},
+            {"name": "mail", "remote": "github.com/acme/mail"},
+            {"name": "at-home", "remote": null},
+        ]}))
+        .unwrap();
+        let found: Vec<String> = registered.repositories().into_iter().collect();
+        assert_eq!(found, ["acme/api", "acme/client", "acme/mail"]);
     }
 }
