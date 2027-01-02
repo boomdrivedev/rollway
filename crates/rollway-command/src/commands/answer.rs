@@ -2518,10 +2518,186 @@ mod tests {
         }
     }
 
+    /// Approves the bolts `only` of the proposal that waits, of the part of `part` where
+    /// it is given.
+    async fn approve_only(
+        host: &mut Host,
+        only: &[&str],
+        part: Option<&str>,
+        key: &Path,
+    ) -> Outcome {
+        let only: Vec<String> = only.iter().map(|name| (*name).to_owned()).collect();
+        let asked = ToAnswer {
+            only: &only,
+            part,
+            ..ToAnswer::of(Answering::Approve, Some(key))
+        };
+        let written = super::answer(host, &asked).await;
+        written.map(|written| written.returned(host))
+    }
+
+    /// The arguments of each answer that the log holds, in its order.
+    async fn answers(kit: &Kit) -> Vec<Value> {
+        let events = support::events(kit).await.into_iter();
+        let answers = events.filter(|(name, _)| name == v1::ProposalPartAnswered::NAME);
+        answers.map(|(_, args)| args).collect()
+    }
+
+    /// The names of the bolts of the plan, and of those that wait.
+    async fn work_and_waits(host: &Host) -> (Vec<String>, Vec<String>) {
+        let (standing, _) = host.store.read().await.unwrap();
+        let work = standing.plan.bolts.iter().map(|bolt| bolt.name.clone());
+        let waits = standing.waiting_bolts(&id(0xa1)).unwrap().bolts.into_iter();
+        (work.collect(), waits.map(|bolt| bolt.name).collect())
+    }
+
+    /// A yes for one bolt: its event names the units of that bolt alone, which are in
+    /// the plan, queued, and the other bolts wait. A yes with no bolt named then takes
+    /// each of them, and the proposal is approved.
+    #[test]
+    fn only_one_bolt_of_several() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let first = approve_only(&mut host, &support::FOUR[..1], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(first.json["state"], "waiting");
+            let yeses = answers(&kit).await;
+            let named = yeses[0]["units"].as_array().unwrap().iter();
+            let named: Vec<&Value> = named.map(|named| &named["unit"]).collect();
+            assert_eq!(named, [&id(0xc1), &id(0xc2), &id(0xc3)]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let units: Vec<(&str, UnitState)> = standing
+                .plan
+                .units
+                .iter()
+                .map(|unit| (unit.name.as_str(), unit.state))
+                .collect();
+            let queued = UnitState::Queued;
+            assert_eq!(
+                units,
+                [
+                    ("unit-c1", queued),
+                    ("unit-c2", queued),
+                    ("unit-c3", queued)
+                ]
+            );
+            let (work, waits) = work_and_waits(&host).await;
+            assert_eq!(work, support::FOUR[..1]);
+            assert_eq!(waits, support::FOUR[1..]);
+
+            let yes = Answering::Approve;
+            let rest = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            assert_eq!(rest.unwrap().json["state"], "approved");
+            assert_eq!(
+                work_and_waits(&host).await,
+                (support::FOUR.map(str::to_owned).to_vec(), vec![])
+            );
+            assert_eq!(keys.signatures(), 2);
+        });
+    }
+
+    /// Two bolts of one part, one of which waits for the other, are approved by one
+    /// signature, in whichever order they are named.
+    #[test]
+    fn only_two_bolts_by_one_signature() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let [first, second, ..] = support::FOUR;
+            approve_only(&mut host, &[second, first, second], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(keys.signatures(), 1);
+            let (work, waits) = work_and_waits(&host).await;
+            assert_eq!(work, [first, second]);
+            assert_eq!(waits, support::FOUR[2..]);
+        });
+    }
+
+    /// A yes for a bolt that waits for one that it leaves out is refused naming that
+    /// one, and no key is asked.
+    #[test]
+    fn only_a_bolt_that_waits_for_one_left_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let refused = approve_only(&mut host, &support::FOUR[1..2], None, &path).await;
+            let Err(Refused::Rules(refusal)) = refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(refusal.rule, Rule::BoltLeftOut);
+            assert!(
+                refusal.words.contains(support::FOUR[0]),
+                "{}",
+                refusal.words
+            );
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+        });
+    }
+
+    /// A part adds a unit to one bolt and drops one of an open bolt: a yes for the first
+    /// bolt alone would be signed as one for the whole, so it is refused naming the
+    /// open bolt and the command that takes both, and no key is asked.
+    #[test]
+    fn only_a_bolt_beside_one_that_loses_a_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let open = id(0xb9);
+            let held = [0xd1, 0xd2].map(|n| unit(&id(n), Some(&open), &format!("held-{n:x}"), &[]));
+            support::approved(&host, id(0xa2), &[made_bolt(&open, "loses-one")], &held).await;
+            let mut dropped = held[0].clone();
+            dropped["does"] = json!("drop");
+            let added = unit(&id(0xc1), Some(&id(0xb1)), "added", &[]);
+            let bolts = [made_bolt(&id(0xb1), "gets-one")];
+            support::made(&host, &id(0xa1), &bolts, &[added, dropped]).await;
+            let refused = approve_only(&mut host, &["gets-one"], None, &path).await;
+            let Err(Refused::NotFound { words, next }) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(
+                words.contains("loses-one") && words.contains("`rollway approve`"),
+                "{words}"
+            );
+            assert_eq!(next, ["rollway approve"]);
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+        });
+    }
+
+    /// A draft puts a unit into another bolt while the key of a yes for one waits for
+    /// its touch: the yes is taken, and the added unit waits with its bolt.
+    #[test]
+    fn only_one_bolt_while_work_joins_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            host.keys = Box::new(Meanwhile {
+                keys,
+                bolt: Some(support::FOUR[2]),
+                store: RefCell::new(Some(support::store(&kit))),
+            });
+            approve_only(&mut host, &support::FOUR[..1], None, &path)
+                .await
+                .unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.proposals[0].last_change(), 1);
+            assert_eq!(standing.plan.units.len(), 3);
+            let waits = standing.waiting_bolts(&id(0xa1)).unwrap().bolts;
+            let waits: Vec<(&str, usize)> = waits
+                .iter()
+                .map(|bolt| (bolt.name.as_str(), bolt.units.len()))
+                .collect();
+            let [_, second, third, last] = support::FOUR;
+            assert_eq!(waits, [(second, 2), (third, 5), (last, 2)]);
+        });
+    }
+
     /// Keys whose first signature waits until an agent has proposed a draft of
-    /// one unit more to the drive's store.
+    /// one unit more, in `bolt` or in none, to the drive's store.
     struct Meanwhile {
         keys: SoftKeys,
+        bolt: Option<&'static str>,
         store: RefCell<Option<DriveStore>>,
     }
 
@@ -2540,10 +2716,11 @@ mod tests {
 
         fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
             if let Some(store) = self.1.store.take() {
+                let bolt = self.1.bolt;
                 let joined = std::thread::spawn(move || {
                     let draft = json!({"bolts": [], "units": [{
                         "repository": support::ROLLWAY,
-                        "bolt": null,
+                        "bolt": bolt,
                         "name": "third",
                         "kind": "chore",
                         "words": "The words of third.",
@@ -2578,6 +2755,7 @@ mod tests {
             let proposal = waiting(&host).await;
             host.keys = Box::new(Meanwhile {
                 keys,
+                bolt: None,
                 store: RefCell::new(Some(support::store(&kit))),
             });
             let (before, _) = host.store.read().await.unwrap();

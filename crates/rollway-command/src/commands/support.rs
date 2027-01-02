@@ -479,6 +479,55 @@ pub(crate) fn no_bolt(id: &str, name: &str) -> Value {
     })
 }
 
+/// The names of the bolts of [`four_bolts`], in the order of the proposal: of three
+/// units; of two, of which one waits for a unit of the first; of four; and of two.
+pub(crate) const FOUR: [&str; 4] = [
+    "checkout-takes-gift-cards",
+    "orders-can-be-split",
+    "a-cart-lasts-a-week",
+    "prices-show-their-tax",
+];
+
+/// Makes the waiting proposal `0xa1` of the bolts [`FOUR`], `0xb1` to `0xb4`, with the
+/// units `0xc1` to `0xcb` in their order. With `owners` the third bolt is in the part of
+/// the first, the last has a unit of each, and the rest is of no owner; with none no
+/// parts are set.
+pub(crate) async fn four_bolts(host: &Host, owners: Option<[&str; 2]>) -> String {
+    let proposal = id(0xa1);
+    let bolts: Vec<Value> = (0xb1..)
+        .zip(FOUR)
+        .map(|(bolt, name)| made_bolt(&id(bolt), name))
+        .collect();
+    let in_bolts = [(0xb1, 3), (0xb2, 2), (0xb3, 4), (0xb4, 2)];
+    let in_bolts = in_bolts
+        .into_iter()
+        .flat_map(|(bolt, count)| vec![id(bolt); count]);
+    let mut units: Vec<Value> = (0xc1..)
+        .zip(in_bolts)
+        .map(|(n, bolt)| unit(&id(n), Some(&bolt), &format!("unit-{n:x}"), &[]))
+        .collect();
+    // A unit waits for one of another bolt by where its work runs.
+    units[3]["waits"] = json!([{
+        "type": "channel", "unit": id(0xc1), "repository": ROLLWAY, "component": "rollway",
+        "channel": "beta",
+    }]);
+    made(host, &proposal, &bolts, &units).await;
+    if let Some([ada, sam]) = owners {
+        let part = |owner: Option<&str>, bolts: &[u8], units: std::ops::RangeInclusive<u8>| {
+            let ids = |all: Vec<u8>| all.into_iter().map(id).collect::<Vec<String>>();
+            json!({"owner": owner, "intents": [], "bolts": ids(bolts.to_vec()), "units": ids(units.collect())})
+        };
+        let parts = [
+            part(Some(ada), &[0xb3, 0xb4], 0xc6..=0xca),
+            part(Some(sam), &[0xb4], 0xcb..=0xcb),
+            part(None, &[0xb1, 0xb2], 0xc1..=0xc5),
+        ];
+        let set = json!({"proposal": proposal, "change": 0, "parts": parts, "at": AT});
+        write(host, "v1.ProposalPartsSet", set).await;
+    }
+    proposal
+}
+
 /// The arguments of `v1.ProposalMade` of `proposal` for each repository of
 /// `bolts` and `units`, made by `PLACE` after 7 events, because a member
 /// asked.
