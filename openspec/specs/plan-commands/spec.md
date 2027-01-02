@@ -105,17 +105,12 @@ A command that is refused SHALL write no event, SHALL give why on standard error
 
 ### Requirement: The plan gives what a unit's agent asks
 
-On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`, and its hold as `hold`. A unit on hold SHALL have an empty `asks`, and one that is not a null `hold`.
+On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each started unit, and of each live fix of a bolt whose units have ended. Its text SHALL say which agent waits for the person, and its JSON SHALL give what the agent waits for, with the command that answers it, a unit's as `asks`.
 
 #### Scenario: A question of an agent
 
 - **WHEN** the agent of a started unit asks which color to take, and `rollway plan` is run
 - **THEN** the text says that an agent asks a question, with `rollway show` and the unit's name, and the unit's `asks` holds the question and the `flume retry` that answers it
-
-#### Scenario: A hold as JSON
-
-- **WHEN** `rollway plan` is run with `--json` while a unit is on hold
-- **THEN** the unit has each field that it has with no hold, its `asks` is empty, and its `hold` gives the hold's record
 
 ### Requirement: A slow flume makes nothing of the plan read as lost
 
@@ -133,7 +128,7 @@ On a drive with no cloud, `rollway plan` SHALL ask flume for the place of each s
 
 ### Requirement: A slow flume leaves what was last known
 
-Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait or the hold that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be at work.
+Where flume does not say in time how a place stands, `rollway plan` and `rollway show` SHALL give the wait that the drive's run last recorded of it, with `known since` and the time and day (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), also of a bolt's merge and its fixes. Its JSON SHALL give that time as `known_since_at`, and a `flume status` or null as its `command`, never one that answers it. With no such record it SHALL be at work.
 
 #### Scenario: A question that a run found before
 
@@ -147,7 +142,7 @@ Where flume does not say in time how a place stands, `rollway plan` and `rollway
 
 ### Requirement: A place that stopped never reads as at work
 
-Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer, that it is held, or, while a run is at work, that it goes on. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
+Where flume gives the one line of a place and not its whole status in time, and the line says that the place waits, `rollway plan` SHALL count it among what waits for the person, unless the last record says that a role is to answer, or, while a run is at work, that it goes on. A state that is no question, as `stopped` or `stalled`, SHALL stand as the unit's state where no record does. A state that Rollway does not know SHALL count as one that waits.
 
 #### Scenario: An agent that stalled
 
@@ -179,12 +174,12 @@ The JSON of `rollway plan` SHALL give each unit as `priority` the number that it
 
 ### Requirement: A unit's read gives what its place waits for
 
-On a drive with no cloud, `rollway show` given a started unit SHALL give what its place waits for from a person, with the command that answers it, as `asks` in the JSON, or its hold, as `hold`. Of a hold it SHALL name the command that lets it go, and say that this starts the work.
+On a drive with no cloud, `rollway show` given a started unit SHALL give what its place waits for from a person, with the command that answers it, as `asks` in the JSON.
 
-#### Scenario: A held unit, read alone
+#### Scenario: A unit that asks, read alone
 
-- **WHEN** `rollway show` is given a started unit that is held
-- **THEN** the answer gives the hold, and the command that lets it go, said to start the work
+- **WHEN** `rollway show` is given a started unit whose agent asks a question
+- **THEN** the answer gives the question, and the unit's `asks` in the JSON holds it with the `flume retry` that answers it
 
 ### Requirement: The plan gives each bolt's owner, and each unit its bolt's owner
 
@@ -499,7 +494,7 @@ After what waits, the plan's text SHALL give each repository with a unit that is
 
 ### Requirement: A unit's line says where it stands or what it waits for
 
-A started unit's line SHALL say `held`, by whom, since when and until what, where somebody holds it, `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
+A started unit's line SHALL say `asks you`, or `asks` and the role, where its agent asks, `checks run` where the merge queue tests it, and else `at work`. A queued unit's SHALL say `after its bolt` where its bolt came back, `after` and the title of the first unmerged unit that it waits for, with how many more, `next` where its turn has come, and else `later` (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`).
 
 #### Scenario: Queued units
 
@@ -669,35 +664,6 @@ The line that says that nothing runs the drive's work SHALL be in the look's bol
 
 - **WHEN** `rollway proposals` prints to a pipe on a drive whose work nothing runs
 - **THEN** its first word is `Nothing`, and it holds no code of a color
-
-### Requirement: A hold is no question
-
-Where flume gives a hold on the move that a unit's place, a bolt's merge or its fix waits for, `rollway plan`, `rollway show` and a run SHALL say `held, by <who>, since <when>, until <what>`, with its reason (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`). None SHALL count it among what waits for the person, or give a command as its answer. Where flume does not give by whom, they SHALL say so, and leave out what else it does not give.
-
-#### Scenario: One on hold beside one that asks
-
-- **WHEN** a plan holds one started unit whose stage the role `example/planner` holds back with a reason, and one whose agent asks a question, and the plan is printed
-- **THEN** one thing waits for the person, and not two; the first unit reads `held, by example/planner`, with since when and `until it is started`, and the reason under it; and the second reads `asks you`
-
-#### Scenario: A question that is held
-
-- **WHEN** a unit's agent asked a question, and the role `example/planner` put a hold with a reason on it
-- **THEN** the unit reads `held, by example/planner`, with since when and `until its question is answered`, and is not counted among what waits for the person
-
-#### Scenario: A hold on a later move
-
-- **WHEN** a unit's submission is on hold, and its agent asks a question that no hold covers
-- **THEN** the unit reads `asks you`, and is counted among what waits for the person
-
-#### Scenario: A hold with no name and no reason
-
-- **WHEN** flume gives of a hold on a submission neither who put it, nor since when, nor why
-- **THEN** the unit reads `held, flume does not say by whom, until it is sent to the merge queue`
-
-#### Scenario: One unit on hold, whole
-
-- **WHEN** `rollway show` is given a unit whose hold has a reason of five lines and covers a question
-- **THEN** the text gives the hold, the whole reason, the question as what it waited for before the hold, and no command that answers it
 
 ### Requirement: A question to an agent does not wait for the person
 

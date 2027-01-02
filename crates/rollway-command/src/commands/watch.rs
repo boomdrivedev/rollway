@@ -1648,9 +1648,9 @@ mod tests {
         });
     }
 
-    /// The live line of a window: an agent at work beside what asks and what
-    /// is on hold, one that waits for its own task, none at work and a slow
-    /// flume, each with the note on Ctrl-C.
+    /// The live line of a window: an agent at work beside what asks, one that
+    /// waits for its own task, none at work and a slow flume, each with the
+    /// note on Ctrl-C.
     #[test]
     fn the_live_line_of_a_window() {
         kit::run(Setup::default(), |kit| async move {
@@ -1678,7 +1678,6 @@ mod tests {
             };
             let waiting = Now {
                 asks_you: 1,
-                on_hold: 1,
                 ..one(None)
             };
             let idle = Now {
@@ -1689,7 +1688,7 @@ mod tests {
             };
             for (now, is_slow, expected) in [
                 (one(None), false, "1 at work for 130s"),
-                (waiting, false, "1 at work for 130s, 1 asks you, 1 held"),
+                (waiting, false, "1 at work for 130s, 1 asks you"),
                 (idle, false, "nothing at work for 130s, 1 asks you, 1 asks an agent"),
                 (
                     one(Some(own)),

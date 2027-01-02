@@ -1,7 +1,6 @@
 //! `rollway show <unit>`: one unit of the plan whole, for the agent that
 //! builds it and for a person: where it stands, with the question of its
-//! agent or the merge queue's words and the command that answers them, or the
-//! hold on it with its whole reason and nothing to answer; its
+//! agent or the merge queue's words and the command that answers them; its
 //! outcome, the intents that it serves with how to read each whole, its
 //! claims, its bolt with the goal, the policy, the approval and the owner,
 //! the units beside it with their state, what merged before it and what
@@ -18,9 +17,7 @@ use super::amendments::{Known, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::bolts::{self, OfMerge, Stands, Unanswered};
 use super::follow::{Change, What, SLOW_WORK};
 use super::plan::glance::title;
-use super::plan::{
-    approved, asks_and_hold, name_in, owner_words, policy_words, state_words, wait_json,
-};
+use super::plan::{approved, name_in, owner_words, policy_words, state_words, wait_json};
 use super::record::Asks;
 use super::run::Clones;
 use super::{names, Answer, Host, Refused, PLAN};
@@ -189,10 +186,6 @@ impl On<'_> {
                 pages::add(page, Weight::Plain, 2, why);
             }
         }
-        if let Some(stands) = self.stands {
-            add_hold(page, "It", stands.hold.as_ref());
-            add_hold(page, "A fix of it", stands.fix_hold.as_ref());
-        }
         let stands = self.stands.into_iter();
         for change in stands.flat_map(|stands| &stands.said) {
             let is_sent_back = self.stands.is_some_and(|stands| stands.is_sent_back);
@@ -230,33 +223,6 @@ impl On<'_> {
                 add_words(page, change);
             }
         }
-    }
-}
-
-/// Adds to `page` that `what` is held by the record `held`, with the whole
-/// reason, what it waited for before, whose command is not given since nobody
-/// is to answer it now, and the command that lets the hold go.
-fn add_hold(page: &mut Page, what: &str, held: Option<&Change>) {
-    let Some((held, hold)) = held.and_then(|held| Some((held, held.hold.as_ref()?))) else {
-        return;
-    };
-    page.blank();
-    let known = held.known().map(|known| format!(", {known}"));
-    let says = format!("{what} is {}{}", hold.line(), known.unwrap_or_default());
-    page.push(Item::new(State::Next, says).bold());
-    pages::add(
-        page,
-        Weight::Plain,
-        2,
-        held.words.as_deref().unwrap_or_default(),
-    );
-    if let Some(before) = &hold.before {
-        let before = format!("before the hold: {before}");
-        pages::add(page, Weight::Plain, 2, &before);
-    }
-    if !hold.let_go.is_empty() {
-        let label = "let it go, which starts the work: ";
-        page.push(pages::command(label, &hold.let_go).inset(2));
     }
 }
 
@@ -572,7 +538,7 @@ fn drawn(
     // What is said of the merge of its bolt is none of the unit's own.
     let own = on.stands.filter(|_| unit.state == UnitState::Started);
     let said = own.into_iter().flat_map(|stands| &stands.said);
-    (shown["asks"], shown["hold"]) = asks_and_hold(said);
+    shown["asks"] = json!(said.collect::<Vec<_>>());
     let intents = serves.purpose.intents.iter();
     shown["intents"] = intents.map(Served::json).collect();
     let mut answer = Answer::new(
@@ -992,37 +958,6 @@ mod tests {
             let text = answer.text();
             assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
             assert!(!text.contains("does not say"), "{text}");
-        });
-    }
-
-    /// A unit that a role holds back: who put it and until when, its whole
-    /// reason, the question that it keeps back with no command that answers it,
-    /// the command that lets the hold go, and nothing that waits for the
-    /// person.
-    #[test]
-    fn a_unit_on_hold_gives_its_reason_whole() {
-        kit::run(Setup::default(), |kit| async move {
-            let (mut host, world) = begun(&kit, false).await;
-            let reason = "One.\nTwo.\nThree.\nFour.\nFive.";
-            let held = json!({
-                "current": "code",
-                "stages": [{"name": "code", "state": "stopped", "starts": 1}],
-                "holds": [{
-                    "on": "waiting", "by": "example/planner", "words": reason,
-                }],
-                "waiting_on": {
-                    "act": "retry", "stage": "code", "why": "answer", "words": "Which color?",
-                },
-            });
-            world.goes("change--first", &[Step::Is(held)]);
-            let text = show(&mut host, Some("first"), false).await.unwrap().text();
-            let whole = "next It is held, by example/planner, until its question is answered \
-                         One. Two. Three. Four. Five. before the hold: Which color? let it go, which starts the work: \
-                         flume retry change--first --stage code";
-            assert!(text.contains(whole), "{text}");
-            for no in ["waits for you", "Answer it"] {
-                assert!(!text.contains(no), "{no}: {text}");
-            }
         });
     }
 

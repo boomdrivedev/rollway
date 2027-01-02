@@ -42,7 +42,7 @@ use weir_resident::children::Run;
 use weir_resident::store::DriveId;
 
 use super::follow::{
-    as_going_on, changes, flume_command, waits, Change, Followed, Hold, Told, What, SILENT,
+    as_going_on, changes, flume_command, waits, Change, Followed, Told, What, SILENT,
 };
 use super::known::Known;
 use super::places::Endings;
@@ -354,7 +354,7 @@ fn is_unqueued(run: &dyn Run, drive: &str, place: &Place, of: OfMerge<'_>) -> Re
 pub(super) fn as_told(mut place: Place, is_unasked: bool) -> Place {
     let given = place.submission.as_ref();
     let is_withdrawn = given.is_some_and(|given| given.is_withdrawn());
-    if is_unasked && is_withdrawn && place.hold().is_none() {
+    if is_unasked && is_withdrawn {
         place.waiting_on = None;
     }
     place
@@ -1299,36 +1299,26 @@ pub(super) fn waiting(host: &Host, standing: &Standing, runs: &Runs) -> Vec<Chan
 /// The state of a place whose agent stopped, where flume gives no word of it.
 const STOPPED: &str = "does not go on";
 
-/// The state of a place that waits by `change`: none where that is a hold or
-/// a question.
+/// The state of a place that waits by `change`: none where that is a question.
 fn state_of(change: &Change) -> Option<String> {
     let is_question = change.shown.asks.is_some();
-    (change.change == What::Waits && !is_question).then(|| STOPPED.to_owned())
-}
-
-/// Whether `change` says that somebody holds it.
-fn is_hold(change: &Change) -> bool {
-    change.change == What::Held
+    (!is_question).then(|| STOPPED.to_owned())
 }
 
 /// Where flume says that a started unit stands, or a bolt whose units have
 /// ended.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct Stands {
-    /// What a person is told of it: what it waits for from them, the hold on
-    /// it, where its merge stands, or why flume refuses to say it.
+    /// What a person is told of it: what it waits for from them, where its
+    /// merge stands, or why flume refuses to say it.
     pub(super) said: Vec<Change>,
     /// The head of its branch, where flume gives it.
     pub(super) head: Option<String>,
-    /// Whether its own place waits for the person: not where it is on hold,
-    /// nor where its agent asks a role.
+    /// Whether its own place waits for the person: not where its agent asks a
+    /// role.
     pub(super) is_for_a_person: bool,
-    /// The hold that covers the next move of its own place.
-    pub(super) hold: Option<Change>,
     /// The role that its own agent asks.
     pub(super) role: Option<String>,
-    /// The hold of a fix of it.
-    pub(super) fix_hold: Option<Change>,
     /// The role that the agent of a fix of it asks.
     pub(super) fix_role: Option<String>,
     pub(super) is_under_test: bool,
@@ -1354,7 +1344,6 @@ impl Stands {
         let queued = place.submission.as_ref().and_then(|given| given.queued());
         let queued = queued.map(|(_, queued)| queued);
         let waits = waits(unit, place);
-        let hold = waits.clone().filter(is_hold);
         let role = match waits.as_ref().and_then(|waits| waits.shown.asks.as_ref()) {
             Some(Asks::Role(role)) => Some(role.clone()),
             _ => None,
@@ -1363,8 +1352,7 @@ impl Stands {
             said: Vec::new(),
             state: waits.as_ref().and_then(state_of),
             head: place.head.clone(),
-            is_for_a_person: waits.is_some() && hold.is_none() && role.is_none(),
-            hold,
+            is_for_a_person: waits.is_some() && role.is_none(),
             role,
             is_under_test: queued == Some(Queued::UnderTest),
             is_sent_back: matches!(queued, Some(Queued::Failed(_))) && !place.is_unsubmitted(),
@@ -1378,10 +1366,8 @@ impl Stands {
             Some(Asks::Role(role)) => Some(role.clone()),
             _ => None,
         };
-        let hold = Some(last.clone()).filter(is_hold);
         Stands {
-            is_for_a_person: hold.is_none() && role.is_none(),
-            hold,
+            is_for_a_person: role.is_none(),
             role,
             state: state_of(&last),
             known: last.known(),
@@ -1396,7 +1382,6 @@ impl Stands {
         self.is_fix_asking |= fix.is_for_a_person && fix.state.is_none();
         self.fix_state = self.fix_state.take().or(fix.state);
         self.said.extend(fix.said);
-        self.fix_hold = self.fix_hold.take().or(fix.hold);
         self.fix_role = self.fix_role.take().or(fix.role);
         self.known = self.known.take().or(fix.known);
     }
@@ -1444,8 +1429,8 @@ impl Unanswered {
     }
 
     /// Where the place of `unit` of `repository` stood when a run last found
-    /// that it waits or is held, or none. `reads` is the command that shows
-    /// how it stands now.
+    /// that it waits, or none. `reads` is the command that shows how it stands
+    /// now.
     fn last(&mut self, repository: &str, unit: &str, reads: Option<String>) -> Option<Stands> {
         let known = self.known();
         let last = known.last(repository, unit, reads)?;
@@ -1500,11 +1485,10 @@ impl Unanswered {
 
     /// Whether `unit`, of whose place flume gives the line `line` alone, goes
     /// on by itself: the follow at work said so last, and the line, which does
-    /// not say what cut a stage off, names no hold and no question since.
+    /// not say what cut a stage off, names no question since.
     fn still_goes_on(&mut self, unit: &Followed, line: &flume::Line) -> bool {
-        let is_another = line.is_held() || line.is_question();
         let (repository, name) = (&unit.repository, &unit.name);
-        !is_another && self.is_followed() && self.known().goes_on(repository, name)
+        !line.is_question() && self.is_followed() && self.known().goes_on(repository, name)
     }
 
     /// Whether flume was slow with a read.
@@ -1615,25 +1599,11 @@ fn place_stands(run: &dyn Run, unit: &Followed, unanswered: &mut Unanswered) -> 
     if unanswered.still_goes_on(unit, &line) {
         return Some(Stands::default());
     }
-    let last = unanswered.last(&unit.repository, &unit.name, reads.clone());
-    let last = last.filter(|last| last.hold.is_some() == line.is_held());
-    if let Some(last) = last {
+    if let Some(last) = unanswered.last(&unit.repository, &unit.name, reads.clone()) {
         // The line has flume's own word for one that stopped.
         return Some(Stands {
             state: last.state.as_ref().map(|_| line.state.clone()),
             ..last
-        });
-    }
-    if line.is_held() {
-        // The line says neither who holds it nor until when.
-        let held = Change {
-            hold: Some(Hold::default()),
-            ..Change::of(&unit.repository, &unit.name, What::Held)
-        };
-        return Some(Stands {
-            said: vec![held.clone()],
-            hold: Some(held),
-            ..Stands::default()
         });
     }
     let words = format!("{}, whose words flume gives here", line.state);
