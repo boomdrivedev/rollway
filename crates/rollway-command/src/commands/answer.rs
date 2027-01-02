@@ -3367,4 +3367,83 @@ mod tests {
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
         });
     }
+
+    /// Makes the proposal `id` of `named`'s bolts, `bolts` of them, with `units` units of
+    /// about a thousand characters, of which those past the first `made` came by changes.
+    async fn a_proposal_of(host: &Host, id: usize, named: &str, counts: [usize; 3]) {
+        let [bolts, units, made] = counts;
+        let of = |kind: usize, n: usize| format!("{:032x}", (id << 24) | (kind << 16) | n);
+        let repository = format!("boomdrivedev/{named}");
+        let words = "The page says how much is left on the card, in the shop's money. ".repeat(16);
+        let unit = |n: usize| {
+            let (bolt, name) = (of(1, n % bolts), format!("{named}-unit-{n}"));
+            let before = n.checked_sub(bolts).map(|before| of(2, before));
+            let waits: Vec<&str> = before.iter().map(String::as_str).collect();
+            let mut unit = unit(&of(2, n), Some(&bolt), &name, &waits);
+            unit["words"] = json!(words.trim_end());
+            unit["repository"] = json!(repository);
+            unit
+        };
+        let all: Vec<Value> = (0..bolts)
+            .map(|n| {
+                let mut bolt = made_bolt(&of(1, n), &format!("{named}-bolt-{n}"));
+                bolt["repository"] = json!(repository);
+                bolt
+            })
+            .collect();
+        let first: Vec<Value> = (0..made).map(&unit).collect();
+        support::made(host, &of(0, 0), &all, &first).await;
+        for n in made..units {
+            let mut added = unit(n);
+            added.as_object_mut().unwrap().remove("does");
+            let change = json!({
+                "proposal": of(0, 0),
+                "number": n - made + 1,
+                "change": {"act": "add", "unit": added},
+                "place": PLACE,
+                "signature": null,
+                "at": AT,
+            });
+            support::write(host, "v1.ProposalChanged", change).await;
+        }
+    }
+
+    /// Three proposals wait, one of 444 units in 40 bolts, of which 222 came by changes:
+    /// how long its sheet takes, and a yes for one of its bolts, each from the opening
+    /// of the store, by a key in software that is touched at once.
+    #[test]
+    #[ignore = "it measures the release build by hand, and a busy host would fail a limit in seconds"]
+    fn a_large_plan() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, keys, path) = host_with_key(&kit);
+            a_proposal_of(&host, 1, "large", [40, 444, 222]).await;
+            a_proposal_of(&host, 2, "second", [6, 60, 30]).await;
+            a_proposal_of(&host, 3, "third", [6, 60, 30]).await;
+            drop(host);
+            let large = format!("{:032x}", 1 << 24);
+            let open = || {
+                let mut host = support::host(&kit, "");
+                host.keys = Box::new(keys.clone());
+                host
+            };
+
+            let start = std::time::Instant::now();
+            let shown = crate::commands::show::show(&mut open(), Some(&large), false).await;
+            let drawn = support::plain(&shown.unwrap().pages);
+            println!("show: {:.2?}", start.elapsed());
+            assert!(drawn.contains("large: 40 bolts wait"), "{drawn}");
+
+            let only = ["large-bolt-7".to_owned()];
+            let asked = ToAnswer {
+                only: &only,
+                proposal: Some(&large),
+                ..ToAnswer::of(Answering::Approve, Some(&path))
+            };
+            let start = std::time::Instant::now();
+            let written = super::answer(&mut open(), &asked).await.unwrap();
+            println!("approve --only: {:.2?}", start.elapsed());
+            let json = written.returned(&open()).json;
+            assert_eq!(json["bolts_waiting"].as_array().unwrap().len(), 39);
+        });
+    }
 }
