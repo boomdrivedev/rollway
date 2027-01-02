@@ -1,0 +1,180 @@
+{
+  "standing": {
+    "plan": {
+      "bolts": [
+        {
+          "bolt": "b0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "name": "the-rules-judge",
+          "goal": "The the rules judge lands.",
+          "state": "open"
+        }
+      ],
+      "units": [
+        {
+          "id": "a0000000000000000000000000000001",
+          "repository": "boomdrivedev/rollway",
+          "bolt": "b0000000000000000000000000000001",
+          "name": "judge-each-act",
+          "kind": "change",
+          "words": "Make judge each act hold.",
+          "points": 3,
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+          "waits": [],
+          "state": "queued"
+        }
+      ],
+      "lines": {
+        "boomdrivedev/rollway": ["b0000000000000000000000000000001"]
+      }
+    },
+    "proposals": [
+      {
+        "proposal": "e0000000000000000000000000000001",
+        "repositories": ["boomdrivedev/rollway"],
+        "bolts": [
+          {
+            "bolt": "b0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "name": "the-page-draws-a-proposal",
+            "goal": "The the page draws a proposal lands.",
+            "new": true
+          }
+        ],
+        "units": [
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000009",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000009",
+            "name": "draw-the-sheet",
+            "kind": "change",
+            "words": "Make draw the sheet hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          },
+          {
+            "does": "add",
+            "id": "a0000000000000000000000000000008",
+            "repository": "boomdrivedev/rollway",
+            "bolt": "b0000000000000000000000000000009",
+            "name": "draw-the-card",
+            "kind": "change",
+            "words": "Make draw the card hold.",
+            "points": 3,
+            "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"],
+            "waits": []
+          }
+        ],
+        "changes": [
+          {
+            "number": 1,
+            "change": {
+              "act": "add",
+              "unit": {
+                "id": "a0000000000000000000000000000007",
+                "repository": "boomdrivedev/rollway",
+                "bolt": "b0000000000000000000000000000009",
+                "name": "draw-the-list",
+                "kind": "change",
+                "words": "Make draw the list hold.",
+                "points": 3,
+                "claims": [
+                  "rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"
+                ],
+                "waits": []
+              }
+            }
+          }
+        ],
+        "state": "waiting",
+        "parts": [
+          {
+            "change": 0,
+            "parts": [
+              {
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+                "intents": ["every-act-is-signed-with-a-passkey@4b6d8f0a2c1e"],
+                "bolts": ["b0000000000000000000000000000009"],
+                "units": ["a0000000000000000000000000000009"]
+              },
+              {
+                "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+                "intents": ["a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d"],
+                "bolts": ["b0000000000000000000000000000009"],
+                "units": ["a0000000000000000000000000000008"]
+              }
+            ]
+          },
+          {
+            "change": 1,
+            "parts": [
+              {
+                "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+                "intents": ["every-act-is-signed-with-a-passkey@4b6d8f0a2c1e"],
+                "bolts": ["b0000000000000000000000000000009"],
+                "units": ["a0000000000000000000000000000009"]
+              },
+              {
+                "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+                "intents": ["a-promotion-names-what-it-makes-hold@9e1c3a5f7b2d"],
+                "bolts": ["b0000000000000000000000000000009"],
+                "units": ["a0000000000000000000000000000007", "a0000000000000000000000000000008"]
+              }
+            ]
+          }
+        ],
+        "answers": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "answer": "approved",
+            "changes": 0,
+            "part_hash": "e7d5b9495545104037e3eb78aac75a9dfb2dec1835087ce0ebf0879d2d1864ec"
+          }
+        ],
+        "yeses": [
+          {
+            "owner": "mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40",
+            "share": {
+              "bolt": "b0000000000000000000000000000009"
+            },
+            "hash": "8fba8e2ff1694c2d8e143659710adf5517d4ed08905539b73a4534f1a7a954c4"
+          }
+        ]
+      }
+    ]
+  },
+  "act": {
+    "name": "v1.ProposalPartAnswered",
+    "args": {
+      "format": "rollway-act/1",
+      "act": "ProposalPartAnswered",
+      "drive": "local",
+      "proposal": "e0000000000000000000000000000001",
+      "proposal_hash": "d5ebd67ed07344f2ad1b6388c0064e081f429103ab9db8222a4d886799a0697d",
+      "part_hash": "1f8cf2f9ea7f870d99242ce0f489ea18d9f245aa50eb04b8c20ace7a82f38fe5",
+      "read_up_to": {
+        "number": 40,
+        "head": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "signers_last_act": null,
+      "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+      "answer": "approved",
+      "changes": 1,
+      "units": [
+        {
+          "unit": "a0000000000000000000000000000007",
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"]
+        },
+        {
+          "unit": "a0000000000000000000000000000008",
+          "claims": ["rollways-rules-judge-each-act-against-the-plan-as-it-stands@0123456789ab"]
+        }
+      ],
+      "notes": "",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQ==\n-----END SSH SIGNATURE-----\n",
+      "at": "2026-12-15T09:00:00Z"
+    }
+  }
+}
