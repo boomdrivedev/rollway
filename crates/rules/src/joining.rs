@@ -155,22 +155,22 @@ fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
                         is_held: true,
                     }),
                 }
-                &unit.id
+                Some(&unit.id)
             }
             Change::Move { unit, .. }
             | Change::RenameUnit { unit, .. }
             | Change::Kind { unit, .. }
             | Change::Points { unit, .. }
             | Change::Waits { unit, .. }
-            | Change::Drop { unit } => unit,
+            | Change::Drop { unit } => Some(unit),
             Change::NewBolt { .. }
             | Change::RenameBolt { .. }
             | Change::NoWork { .. }
-            | Change::Milestones { .. } => continue,
+            | Change::Milestones { .. } => None,
         };
-        if let Some(put) = puts.iter_mut().find(|put| put.unit.id == *id) {
+        if let Some(put) = puts.iter_mut().find(|put| Some(&put.unit.id) == id) {
             put.is_members |= signed;
-            let now = view.units.get(id);
+            let now = view.units.get(&put.unit.id);
             put.is_held = now.is_some();
             if let Some(now) = now {
                 put.unit.clone_from(now);
@@ -318,9 +318,20 @@ impl Names<'_> {
         };
         let dropped = "which a member dropped from the plan that waits";
         let put = found(self.puts, repository, wait).map(|at| &self.puts[at]);
-        let is_here = |of: &str, name: &str| of == repository && name == wait;
+        // A unit that was renamed is found by either name, so the draft can take
+        // out by one the unit that it waits for by the other.
+        let is_out = |put: &Put| {
+            self.drafted.take_out.iter().any(|one| {
+                let out = found(self.puts, &one.repository, &one.name);
+                out.is_some_and(|at| self.puts[at].unit.id == put.unit.id)
+            })
+        };
+        if put.is_some_and(|put| put.is_held && !put.is_members && is_out(put)) {
+            return refused("which the draft takes out");
+        }
         let mut drafted = self.drafted.units.iter();
-        if let Some(drafted) = drafted.find(|one| is_here(&one.repository, &one.name)) {
+        if let Some(drafted) = drafted.find(|one| one.repository == *repository && one.name == wait)
+        {
             return match put {
                 Some(put) if !put.is_held && put.is_members => refused(dropped),
                 Some(put) => Ok(put.unit.id.clone()),
@@ -328,10 +339,6 @@ impl Names<'_> {
             };
         }
         if let Some(put) = put.filter(|put| put.is_held) {
-            let mut out = self.drafted.take_out.iter();
-            if !put.is_members && out.any(|one| is_here(&one.repository, &one.name)) {
-                return refused("which the draft takes out");
-            }
             return Ok(put.unit.id.clone());
         }
         if let Some(held) = self.plan.unit_in_work_named(repository, wait, "") {

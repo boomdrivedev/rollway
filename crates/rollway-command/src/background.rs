@@ -279,7 +279,6 @@ struct Does {
     doing: Vec<DoesOne>,
     asks_you: usize,
     asks_an_agent: usize,
-    on_hold: usize,
     idle_since_at: Option<String>,
 }
 
@@ -289,7 +288,6 @@ impl From<&Now> for Does {
             doing: now.doing.iter().map(DoesOne::from).collect(),
             asks_you: now.asks_you,
             asks_an_agent: now.asks_an_agent,
-            on_hold: now.on_hold,
             idle_since_at: now.idle_since.map(moment),
         }
     }
@@ -301,7 +299,6 @@ impl From<Does> for Now {
             doing: does.doing.into_iter().map(Doing::from).collect(),
             asks_you: does.asks_you,
             asks_an_agent: does.asks_an_agent,
-            on_hold: does.on_hold,
             idle_since: read_moment(does.idle_since_at),
         }
     }
@@ -945,7 +942,6 @@ mod tests {
                 doing: doing.to_vec(),
                 asks_you: 1,
                 asks_an_agent: 2,
-                on_hold: 3,
                 idle_since: None,
             };
             let idle = Now {

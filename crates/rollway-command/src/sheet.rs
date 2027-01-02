@@ -1639,7 +1639,7 @@ fn title_by_id(proposed: &Proposed, plan: &Plan, id: &str) -> String {
 /// The first two lines that `look` makes of `text` at `inset`, blank lines
 /// aside, the second ending with `...` where there is more; none where there is
 /// no more.
-pub(crate) fn first_two(text: &str, inset: usize, look: &weir_terminal::Look) -> Option<String> {
+fn first_two(text: &str, inset: usize, look: &weir_terminal::Look) -> Option<String> {
     let rows = |text: &str| -> Vec<String> {
         let mut page = Page::new();
         pages::add(&mut page, Weight::Plain, inset, text);
@@ -1665,7 +1665,7 @@ pub(crate) fn first_two(text: &str, inset: usize, look: &weir_terminal::Look) ->
 }
 
 /// `text` with no empty line.
-pub(crate) fn with_no_empty_line(text: &str) -> String {
+fn with_no_empty_line(text: &str) -> String {
     let lines: Vec<&str> = text
         .lines()
         .filter(|line| !line.trim().is_empty())

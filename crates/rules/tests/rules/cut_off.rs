@@ -11,7 +11,6 @@ fn the_run_answers_a_stage_that_a_stop_cut_off() {
         act: "retry",
         stage: Some("main.apply#1/1"),
         cut_off_by: Some(CutOff::ComputerStopped),
-        is_held: false,
     };
     for (wait, expected) in [
         (restarted, true),
@@ -25,13 +24,6 @@ fn the_run_answers_a_stage_that_a_stop_cut_off() {
         (
             Wait {
                 cut_off_by: None,
-                ..restarted
-            },
-            false,
-        ),
-        (
-            Wait {
-                is_held: true,
                 ..restarted
             },
             false,

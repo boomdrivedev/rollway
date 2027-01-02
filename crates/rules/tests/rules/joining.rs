@@ -14,6 +14,9 @@ use rollway_rules::{
     judge, Act, Change, Does, Milestone, MilestonePlace, MilestoneState, NewUnit, Offered,
     Proposal, Proposed, ProposedUnit, Refusal, Rule, Standing, Target, Wait,
 };
+use serde_json::json;
+
+use crate::acts::{act, takes, AT};
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 const PROPOSAL: &str = "e0000000000000000000000000000001";
@@ -405,6 +408,83 @@ fn a_unit_taken_out_comes_back_under_its_id() {
     assert_eq!(counts(&joining), (1, 0, 0));
     assert!(waiting.unit("a1").is_some());
     assert_eq!(waiting.unit("f1"), None);
+}
+
+/// A draft that takes out a renamed unit by one of its names and waits for it
+/// by the other is refused, whether or not it gives that unit too.
+#[test]
+fn a_wait_for_a_unit_taken_out_by_its_other_name() {
+    let mut waiting = Waiting::of(&[unit("a1", "first", &[])]);
+    let renamed = Change::RenameUnit {
+        unit: "a1".to_owned(),
+        name: "the-start".to_owned(),
+    };
+    waiting.change(renamed, false).unwrap();
+    for (out, wait) in [("the-start", "first"), ("first", "the-start")] {
+        let second = drafted("a2", "second", &[wait]);
+        let as_it_stands = DraftedUnit {
+            words: "The words of first.".to_owned(),
+            claims: vec!["first-holds@0123456789ab".to_owned()],
+            ..drafted("f1", "the-start", &[])
+        };
+        let mut drafts = vec![vec![second.clone()]];
+        if out == "first" {
+            drafts.push(vec![as_it_stands, second]);
+        }
+        for units in drafts {
+            let draft = Drafted {
+                take_out: vec![TakenOut {
+                    repository: ROLLWAY.to_owned(),
+                    name: out.to_owned(),
+                }],
+                ..draft(units)
+            };
+            let refused = waiting.joining(&draft).unwrap_err();
+            let words = format!("waits for {wait}, which the draft takes out");
+            assert!(refused.contains(&words), "{refused}");
+        }
+    }
+}
+
+/// A unit that a part's drop settled is none of the proposal's, also where the
+/// last change before the drop names no unit: a draft can't take it out, and one
+/// that gives its name adds a new unit.
+#[test]
+fn a_unit_that_a_drop_settled_after_a_change_to_a_bolt() {
+    let mut waiting = Waiting::of(&[unit("a1", "first", &[]), unit("a2", "second", &[])]);
+    waiting.member(Change::NewBolt {
+        bolt: "b1".to_owned(),
+        repository: ROLLWAY.to_owned(),
+        name: "the-bolt".to_owned(),
+        goal: "The bolt lands.".to_owned(),
+    });
+    let part = |owner: &str, unit: &str| json!({"owner": owner, "intents": [], "bolts": [], "units": [unit]});
+    let parts = json!({
+        "proposal": PROPOSAL, "change": 1, "at": AT,
+        "parts": [part("mbr-ada", "a1"), part("mbr-sam", "a2")],
+    });
+    takes(&mut waiting.standing, "v1.ProposalPartsSet", parts);
+    let drop = json!({
+        "proposal": PROPOSAL, "owner": "mbr-ada", "answer": "dropped", "changes": 1,
+        "units": [], "notes": "",
+    });
+    let drop = act(&waiting.standing, "ProposalPartAnswered", drop);
+    takes(&mut waiting.standing, "v1.ProposalPartAnswered", drop);
+    assert_eq!(waiting.unit("a1"), None);
+
+    let out = Drafted {
+        take_out: vec![TakenOut {
+            repository: ROLLWAY.to_owned(),
+            name: "first".to_owned(),
+        }],
+        ..draft(Vec::new())
+    };
+    let refused = waiting.joining(&out).unwrap_err();
+    assert!(refused.contains("which is no unit"), "{refused}");
+
+    let joining = waiting.join(&draft(vec![drafted("f1", "first", &[])]));
+    assert_eq!(counts(&joining), (1, 0, 0));
+    assert_eq!(waiting.unit("f1").unwrap().name, "first");
 }
 
 /// A unit given as the proposal holds it, and one as a member left it,

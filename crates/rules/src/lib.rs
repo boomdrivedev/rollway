@@ -40,6 +40,7 @@ pub mod generate;
 pub mod joining;
 mod json;
 mod judge;
+pub mod long_waits;
 pub mod milestones;
 mod missing;
 mod order;
