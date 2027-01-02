@@ -357,8 +357,8 @@ impl<'a> Judged<'a> {
         });
         let mut maker = head.acts.maker(Some(key));
         let signed = before.iter().map(Event::args);
-        let signed = signed.filter(|args| args["signature"].is_string());
-        if let Some(last) = signed.last() {
+        let mut signed = signed.filter(|args| args["signature"].is_string());
+        if let Some(last) = signed.next_back() {
             maker.signers_last_act = Some(act_hash(&last));
         }
         made(&self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)

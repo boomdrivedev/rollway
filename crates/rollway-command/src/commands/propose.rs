@@ -825,7 +825,7 @@ mod tests {
             assert_eq!(after.plan, before.plan);
             let third = unit_of(&after, &waiting, "third").unwrap();
             assert_eq!(third.bolt.as_ref(), Some(&work));
-            assert_eq!(third.waits, [rollway_rules::Wait::merged(&id(0xc1))]);
+            assert_eq!(third.waits, [rollway_rules::Wait::merged(id(0xc1))]);
             let left = after.waiting_bolts(&waiting).unwrap();
             let left = left
                 .bolts
