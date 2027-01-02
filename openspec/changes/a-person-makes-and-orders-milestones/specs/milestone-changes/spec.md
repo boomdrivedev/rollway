@@ -191,7 +191,7 @@ The act SHALL name the milestones as the command first read them. Once Boom and 
 
 ### Requirement: The member reads what stands after the touch
 
-Once the act is written, the command SHALL say when it was signed and give the milestones as the store then holds them: the open ones in their order, then the reached ones, each with how many targets it has, and the command that shows what is left. Where the act waits for the cloud, it SHALL say that and give no such list.
+Once the act is written, the command SHALL say when it was signed and give the milestones as the store then holds them: the open ones in their order, each with how many targets it has, then the reached ones, each as reached, and the command that shows what is left. Where the act waits for the cloud, it SHALL say that and give no such list.
 
 #### Scenario: After a move
 
