@@ -106,9 +106,11 @@ pub fn tables() -> Vec<Table> {
             .column(Column::text("unit").primary_key())
             .column(Column::integer("position").primary_key())
             .column(Column::json("wait")),
-        // Each proposal, with the number of the event that a yes and a drop
-        // of a part must have read, as the rules leave it, 0 where none
-        // (a-proposal-takes-a-yes-for-each-owners-part), and what it touches of
+        // Each proposal, with the number of the event that a drop of a part must
+        // have read, and that of the one that a yes must, as the rules leave them,
+        // 0 where none, what its answers settled, in their order, and each yes for
+        // a bolt that is not work yet
+        // (a-proposal-takes-a-yes-for-each-owners-part), what it touches of
         // the plan as the answer that ended it found it, null while it waits,
         // the reasons that it was made with why a claim needs no work, and what
         // it was made to offer the drive's milestones, with the places that
@@ -118,6 +120,9 @@ pub fn tables() -> Vec<Table> {
             .column(Column::json("repositories"))
             .column(Column::text("state"))
             .column(Column::integer("must_read"))
+            .column(Column::integer("last_no"))
+            .column(Column::json("settled"))
+            .column(Column::json("yeses"))
             .column(Column::json("found").nullable())
             .column(Column::json("no_work"))
             .column(Column::json("milestones"))
@@ -522,6 +527,9 @@ const SHAPES: [Shape; 17] = [
             "repositories",
             "state",
             "must_read",
+            "last_no",
+            "settled",
+            "yeses",
             "found",
             "no_work",
             "milestones",
@@ -754,6 +762,9 @@ fn rows(standing: &Standing) -> [Rows; 17] {
                 json(&proposal.repositories),
                 word(&proposal.state),
                 SqlValue::Integer(number(proposal.must_read)),
+                SqlValue::Integer(number(proposal.last_no)),
+                json(&proposal.settled),
+                json(&proposal.yeses),
                 proposal.found.as_ref().map_or(SqlValue::Null, json),
                 json(&proposal.no_work),
                 json(&proposal.milestones),
@@ -1314,7 +1325,7 @@ pub fn standing<E: Display>(
     for row in read(
         &query,
         table,
-        "SELECT proposal, repositories, state, must_read, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
+        "SELECT proposal, repositories, state, must_read, last_no, settled, yeses, found, no_work, milestones, left_out, member_signed, withdrawn FROM proposals ORDER BY proposal",
     )? {
         let id = text_of(table, &row, "proposal")?;
         proposals.push(Proposal {
@@ -1334,9 +1345,9 @@ pub fn standing<E: Display>(
             parts: parts.remove(&id).unwrap_or_default(),
             answers: answers.remove(&id).unwrap_or_default(),
             must_read: event_of(table, &row, "must_read")?,
-            settled: Vec::new(),
-            yeses: Vec::new(),
-            last_no: 0,
+            last_no: event_of(table, &row, "last_no")?,
+            settled: json_of(table, &row, "settled")?,
+            yeses: json_of(table, &row, "yeses")?,
             found: match optional_of(table, &row, "found")? {
                 Some(_) => Some(json_of(table, &row, "found")?),
                 None => None,
@@ -2984,6 +2995,43 @@ pub(crate) mod tests {
                     .each_ref()
                     .map(|unit| (unit.as_str(), UnitState::Started))
             );
+        });
+    }
+
+    /// The older log's waiting proposal takes a yes for one of its three bolts: that
+    /// bolt is work, and the other two wait.
+    #[test]
+    fn an_older_proposal_takes_a_yes_for_one_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            client_is(kit.data(), OTHER);
+            let store = opened(&kit).await;
+            for (name, args) in older_log() {
+                committed(&store, &name, args).await;
+            }
+            let of_list = [id(0xc1), id(0xc2)];
+            let named = of_list.each_ref().map(|unit| {
+                let claims = &held(&store).proposed(&id(0xa1), 1).unwrap().units;
+                let proposed = claims.iter().find(|proposed| proposed.id == *unit);
+                json!({"unit": unit, "claims": proposed.unwrap().claims})
+            });
+            let yes = part_answered(&id(0xa1), None, "approved", 1, json!(named), "", AT);
+            committed(&store, "v1.ProposalPartAnswered", yes).await;
+
+            assert_eq!(passed(&store), Vec::new());
+            let standing = held(&store);
+            for unit in &of_list {
+                let work = standing.plan.unit(unit).unwrap();
+                assert_eq!(work.bolt, Some(id(0xb1)));
+                assert_eq!(work.state, UnitState::Queued);
+            }
+            assert!(standing.proposal(&id(0xa1)).unwrap().waits());
+            let waits = standing.proposed(&id(0xa1), 1).unwrap();
+            let bolts: Vec<&String> = waits.bolts.iter().map(|bolt| &bolt.bolt).collect();
+            assert_eq!(bolts, [&id(0xb2), &id(0xb3)]);
+            assert_eq!(waits.units.len(), 4);
+            for unit in &waits.units {
+                assert!(standing.plan.unit(&unit.id).is_none());
+            }
         });
     }
 

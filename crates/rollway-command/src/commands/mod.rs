@@ -601,6 +601,7 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ChangeUnknown
         | Rule::ProposalChangedSince
         | Rule::AnswerUnitsDiffer
+        | Rule::BoltLeftOut
         | Rule::PartsDiffer
         | Rule::PartUnknown
         | Rule::ProposalHasParts
@@ -629,7 +630,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::WaitWithinBolt
         | Rule::WaitNotMerged
         | Rule::WaitNotRunning
-        | Rule::WaitsSetSince => Some(PLAN),
+        | Rule::WaitsSetSince
+        | Rule::BoltAlreadyWork => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
@@ -1086,6 +1088,7 @@ mod tests {
                     "change-unknown",
                     "proposal-changed-since",
                     "answer-units-differ",
+                    "bolt-left-out",
                     "parts-differ",
                     "part-unknown",
                     "proposal-has-parts",
@@ -1103,6 +1106,7 @@ mod tests {
                     "bolt-has-work",
                     "bolt-manual",
                     "bolt-auto",
+                    "bolt-already-work",
                     "policy-unchanged",
                     "unit-exists",
                     "unit-unknown",
