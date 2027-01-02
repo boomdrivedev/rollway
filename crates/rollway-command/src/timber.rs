@@ -1428,11 +1428,14 @@ mod tests {
         assert_eq!(nothing_listens.ask(Question::Ledger), of_the_command);
     }
 
+    /// One call: its arguments and the folder that it runs in.
+    type Kept = (Vec<String>, Option<PathBuf>);
+
     /// A child call that keeps the arguments and the folder of each call, and
     /// answers as another one.
     struct Keeps {
         says: Says,
-        calls: std::sync::Arc<std::sync::Mutex<Vec<(Vec<String>, Option<PathBuf>)>>>,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<Kept>>>,
     }
 
     impl Run for Keeps {

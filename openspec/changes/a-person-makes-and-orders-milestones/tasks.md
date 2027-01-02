@@ -48,6 +48,6 @@ For every task:
 ## 6. What runs on this computer
 
 - [x] 6.1 The files that you touched are formatted. Done when `sluice exec main -- moon run rules:format command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-rules -p rollway-command` and run it again.
-- [ ] 6.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
+- [x] 6.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
 - [ ] 6.3 The specs hold. Done when `sluice exec main -- check-openspec` passes.
 - [ ] 6.4 Your report names the tests as written and not run, with the two commands that run all of them on the other computer, `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part that `proposal.md` leaves out, with who holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.

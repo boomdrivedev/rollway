@@ -522,14 +522,16 @@ fn a_file_that_changes_nothing() {
 fn a_move_by_arguments() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let key = Some(&*world.ada);
-        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        let moved = move_to(&mut world.host, &typed, "c-third", Place::First, key);
         moved.await.unwrap();
         assert_eq!(world.order().await, ["c-third", "a-first", "b-second"]);
         assert_eq!(world.keys.signatures(), 1);
         let after = Place::After("b-second".to_owned());
-        let moved = move_to(&mut world.host, &person(), &id(FIRST), after, key);
+        let first = id(FIRST);
+        let moved = move_to(&mut world.host, &typed, &first, after, key);
         moved.await.unwrap();
         assert_eq!(world.order().await, ["c-third", "b-second", "a-first"]);
     });
@@ -540,6 +542,7 @@ fn a_move_by_arguments() {
 fn another_sentence_and_other_targets() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let file = world.file(
             r#"targets = [{ claim = "a-person-signs-in-with-a-code@1f0c", repository = "acme/client", component = "client", channel = "stable" }]"#,
@@ -550,7 +553,7 @@ fn another_sentence_and_other_targets() {
             ..Described::default()
         };
         let key = Some(&*world.ada);
-        let changed = describe(&mut world.host, &person(), "a-first", described, key);
+        let changed = describe(&mut world.host, &typed, "a-first", described, key);
         changed.await.unwrap();
         let args = world.last().await;
         assert_eq!(
@@ -571,16 +574,17 @@ fn another_sentence_and_other_targets() {
 fn a_drop_and_a_milestone_that_nobody_has() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let before = world.logged().await;
         let key = Some(&*world.ada);
-        let refused = drop_one(&mut world.host, &person(), "d-fourth", key).await;
+        let refused = drop_one(&mut world.host, &typed, "d-fourth", key).await;
         let refused = error(&refused);
         assert_eq!(refused["rule"], "milestone-unknown");
         assert!(refused["message"].as_str().unwrap().contains("d-fourth"));
         assert_eq!(refused["next"], json!(["rollway milestones"]));
         world.is_untouched(&before).await;
-        let dropped = drop_one(&mut world.host, &person(), "b-second", key);
+        let dropped = drop_one(&mut world.host, &typed, "b-second", key);
         dropped.await.unwrap();
         assert_eq!(world.order().await, ["a-first", "c-third"]);
     });
@@ -795,6 +799,7 @@ fn a_word_of_ones_own() {
 fn a_file_that_does_not_read() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         let refused = world.makes(&TWO.replacen("targets", "tragets", 1)).await;
         let words = refusal(&refused);
         for says in ["next.toml", "milestones", "tragets", "targets"] {
@@ -806,7 +811,7 @@ fn a_file_that_does_not_read() {
         assert!(!words.contains('\u{1b}'), "{words}");
         let missing = world.kit.state().join("missing.toml");
         let key = Some(&*world.ada);
-        let refused = make(&mut world.host, &person(), &missing, key).await;
+        let refused = make(&mut world.host, &typed, &missing, key).await;
         assert!(refusal(&refused).contains("missing.toml is not read"));
         assert!(world.run.calls().is_empty());
         assert!(world.asked_timber_in().is_empty());
@@ -821,6 +826,7 @@ fn a_file_that_does_not_read() {
 fn arguments_that_are_not_taken() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let before = world.logged().await;
         let secret = support::with_a_secret();
@@ -830,7 +836,7 @@ fn arguments_that_are_not_taken() {
                 ..Described::default()
             };
             let key = Some(&*world.ada);
-            let refused = describe(&mut world.host, &person(), "a-first", described, key).await;
+            let refused = describe(&mut world.host, &typed, "a-first", described, key).await;
             support::repeats_no_secret(&format!("{refused:?}"));
             let refused = error(&refused);
             match field {
@@ -848,6 +854,7 @@ fn arguments_that_are_not_taken() {
 fn a_name_set_free_and_a_sentence_of_a_reached_milestone() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         world.reach_by_words(FIRST, 1).await;
         let freed =
@@ -860,7 +867,7 @@ fn a_name_set_free_and_a_sentence_of_a_reached_milestone() {
             ..Described::default()
         };
         let key = Some(&*world.ada);
-        let changed = describe(&mut world.host, &person(), "a-first", described, key);
+        let changed = describe(&mut world.host, &typed, "a-first", described, key);
         changed.await.unwrap();
         let standing = world.standing().await;
         let held = standing.milestone(&id(FIRST)).unwrap();
@@ -1266,9 +1273,10 @@ targets = [
 fn after_it_as_json() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let key = Some(&*world.ada);
-        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        let moved = move_to(&mut world.host, &typed, "c-third", Place::First, key);
         let answer = moved.await.unwrap();
         let first = answer.text();
         assert!(first.starts_with("Signed at 9:00 AM UTC."), "{first}");
@@ -1300,6 +1308,7 @@ fn after_it_as_json() {
 fn after_it_an_act_waits_for_the_cloud() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         let (store, cloud) = support::synced(&kit).await;
         world.host.store = store;
         let ada = PublicKey::clone(
@@ -1319,7 +1328,7 @@ fn after_it_an_act_waits_for_the_cloud() {
             .waiting(Duration::from_secs(5), push_for);
         cloud.hold_pushes_of(TOKEN);
         let key = Some(&*world.ada);
-        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        let moved = move_to(&mut world.host, &typed, "c-third", Place::First, key);
         let answer = moved.await.unwrap();
         let text = answer.text();
         let says = "The change of the milestones, of 9:00 AM UTC, waits to reach the cloud";
@@ -1360,17 +1369,11 @@ async fn with_words(world: &World<'_>) {
 fn end_by_the_start_of_the_sentence() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         with_words(&world).await;
         let (words, says) = (Some("The sender"), Some("I sent one mail"));
         let key = Some(&*world.ada);
-        let ends = end(
-            &mut world.host,
-            &person(),
-            "sign-in-by-code",
-            words,
-            says,
-            key,
-        );
+        let ends = end(&mut world.host, &typed, "sign-in-by-code", words, says, key);
         let answer = ends.await.unwrap();
         let told = flat(&world.keys.told());
         for says in [
@@ -1417,6 +1420,7 @@ fn end_with_no_words_where_one_is_open() {
 fn end_of_a_target_that_is_refused() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         with_words(&world).await;
         world
             .change(&[made_as(
@@ -1445,7 +1449,7 @@ fn end_of_a_target_that_is_refused() {
         ];
         for (milestone, words, says) in table {
             let key = Some(&*world.ada);
-            let ends = end(&mut world.host, &person(), milestone, words, None, key);
+            let ends = end(&mut world.host, &typed, milestone, words, None, key);
             let refused = refusal(&ends.await);
             for says in says {
                 assert!(refused.contains(says), "{words:?}: {refused}");
@@ -1461,18 +1465,12 @@ fn end_of_a_target_that_is_refused() {
 fn end_with_a_secret() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
+        let typed = person();
         three(&world).await;
         let before = world.logged().await;
         let secret = support::with_a_secret();
         let key = Some(&*world.ada);
-        let ends = end(
-            &mut world.host,
-            &person(),
-            "a-first",
-            None,
-            Some(&secret),
-            key,
-        );
+        let ends = end(&mut world.host, &typed, "a-first", None, Some(&secret), key);
         let refused = ends.await;
         support::repeats_no_secret(&format!("{refused:?}"));
         assert_eq!(error(&refused)["secret"]["field"], "/says");
