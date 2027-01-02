@@ -17,7 +17,7 @@ These hold for each task:
 
 ## 2. What the store holds
 
-- [ ] 2.1 Add `Reading::waited_since` in `store/drive_store.rs`: for each unit the later of `units.entered` and its last `unit_tries.retried`, and the end of its last launch; for each bolt `policy_by` and `policy_at`, the end of its last launch, the end of its last unit, its last approval and its newest ask for the merge. An end is the `at` of `v1.UnitMerged` or `v1.WorkAttemptFinished`, by the generated names, and only of an event that the rules took. Change no table. A test writes the events of a unit that merged, one that came back and was tried again, and a bolt set to manual and approved, and reads each moment back. Done when `sluice exec main -- moon run command:test-files -- store::drive_store::tests::waited_since` passes.
+- [x] 2.1 Add `Reading::waited_since` in `store/drive_store.rs`: for each unit the later of `units.entered` and its last `unit_tries.retried`, and the end of its last launch; for each bolt `policy_by` and `policy_at`, the end of its last launch, the end of its last unit, its last approval and its newest ask for the merge. An end is the `at` of `v1.UnitMerged` or `v1.WorkAttemptFinished`, by the generated names, and only of an event that the rules took. Change no table. A test writes the events of a unit that merged, one that came back and was tried again, and a bolt set to manual and approved, and reads each moment back. Done when `sluice exec main -- moon run command:test-files -- store::drive_store::tests::waited_since` passes.
 
 ## 3. What Flume and sluice give
 
