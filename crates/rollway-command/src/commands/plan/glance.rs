@@ -1,7 +1,7 @@
 //! The plan as a person reads it at a glance: how much is done, what waits
 //! for them with the one command that answers each, then what has waited for
-//! over ten minutes, and then each repository's units by title with where each stands. [`Glance::of`] finds these facts,
-//! and calls nothing; [`Glance::page`] and [`Glance::done_page`] draw them.
+//! over ten minutes, and then each repository's units by title with where each
+//! stands or what it waits for. [`Glance::of`] finds these facts, and calls nothing; [`Glance::page`] and [`Glance::done_page`] draw them.
 //! No line holds an id, a commit, a stage or an event's name, but for the
 //! start of an id or a commit in a command that cannot run without it. The
 //! plan's JSON gives all of them.

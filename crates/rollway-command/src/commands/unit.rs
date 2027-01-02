@@ -6,8 +6,8 @@
 //! hold on it with its whole reason and nothing to answer; its
 //! outcome, the intents that it serves with how to read each whole, its
 //! claims, its bolt with the goal, the policy, the approval and the owner,
-//! the units beside it with their state and what each started one waits for, what merged before it and what
-//! waits for it, then the acts on it or on its bolt that the store passed
+//! the units beside it with their state and what each started one waits for,
+//! what merged before it and what waits for it, then the acts on it or on its bolt that the store passed
 //! over
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //! A person can name it by its title, as the plan does.

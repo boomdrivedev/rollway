@@ -13,11 +13,14 @@
 //! an-approval-lets-through-only-the-artifact-it-names;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
-//! On a drive with no cloud, flume says where the merge of a bolt whose units
-//! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person. A place that a role
-//! holds back asks nothing, and the plan says who holds it, until when and why
-//! (each-wait-names-whom-or-what-it-waits-on). flume's record of a
+//! Each unit and each bolt has what it waits for and since when, and those that
+//! have waited for over ten minutes stand together, the longest first
+//! (each-wait-names-whom-or-what-it-waits-on). The store gives a part of these
+//! waits. On a drive with no cloud, flume and sluice give the others, with where
+//! each started unit and the merge of each bolt whose units have ended stand, or
+//! that this is not known ([`super::standing_now`]). A place that a role
+//! holds back asks nothing, and the plan says who holds it, until when and why.
+//! flume's record of a
 //! unit's launch gives the priority that the unit was launched with. Where
 //! approved work is left there and nothing runs it, that is the first of what
 //! waits for the person ([`super::idle`]).

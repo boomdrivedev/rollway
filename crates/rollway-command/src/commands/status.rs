@@ -3,11 +3,13 @@
 //! the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then each unit and each bolt that
 //! has waited for over ten minutes, the longest first, with since when and for what
-//! (each-wait-names-whom-or-what-it-waits-on); then each started unit as one that runs,
-//! one that waits or one not known, and what is still to start; then each amendment that no place took
-//! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
-//! and of a bolt's, and flume says where a started unit and a bolt's merge stand, on a
-//! drive with no cloud ([`super::standing_now`]). Before all of it stands that the drive is joining a cloud, where it is.
+//! (each-wait-names-whom-or-what-it-waits-on), and each bolt that waits for an approval
+//! for less than that or of whose merge nobody knows where it stands; then each started
+//! unit as one that runs, one that waits or one not known, and what is still to start;
+//! then each amendment that no place took ([`super::amendments`]). Rollway's store holds
+//! each end of a unit's launch and of a bolt's, and flume and sluice say where a started
+//! unit and a bolt's merge stand, on a drive with no cloud ([`super::standing_now`]).
+//! Before all of it stands that the drive is joining a cloud, where it is.
 
 use rollway_rules::long_waits::{For, WaitsOn};
 use rollway_rules::records::branch;
