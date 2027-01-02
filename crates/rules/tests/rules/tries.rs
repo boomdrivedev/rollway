@@ -14,7 +14,7 @@ use rollway_rules::records::{
 use rollway_rules::signed::{made, Maker, ReadUpTo};
 use rollway_rules::{
     due, judge, launch_id, turns, unit_brief, Act, AmendedTry, BoltPlace, BoltStage, BoltState,
-    Due, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, UnitState,
+    Due, GoesOn, Newest, Refusal, Rule, Standing, TryEnd, Unit, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -376,8 +376,8 @@ fn touched(does: &str, n: u8, bolt: u8) -> Value {
 }
 
 /// The plan once a yes to a later plan of `bolts` and `units`, whole or by
-/// its one part, is taken. What the rules say before it that it closes is what
-/// it then closes.
+/// its one part, is taken. What the rules say before it that it closes, and that
+/// it leaves open for merged work alone, is what it then closes and leaves.
 fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: bool) -> Standing {
     let proposal = id(0xa1);
     takes(
@@ -404,7 +404,16 @@ fn by_a_plan(mut standing: Standing, bolts: &Value, units: Vec<Value>, by_part: 
         let closes = standing.closes(&proposal, answered).into_iter();
         closes.map(|closed| closed.bolt).collect::<Vec<String>>()
     });
+    let stays = [None, Some((Answer::Approved, None))].map(|answered| {
+        let stays = standing.stays_for_merged(&proposal, answered).into_iter();
+        stays.map(|stays| stays.bolt).collect::<Vec<String>>()
+    });
     takes(&mut standing, &format!("v1.{act}"), yes);
+    let of_bolt = |unit: &&Unit| unit.bolt == Some(id(BOLT)) && unit.state != UnitState::Dropped;
+    let mut left = standing.plan.units.iter().filter(of_bolt).peekable();
+    let is_kept = left.peek().is_some() && left.all(|unit| unit.state == UnitState::Merged);
+    let kept: Vec<String> = is_kept.then(|| id(BOLT)).into_iter().collect();
+    assert_eq!(stays, [kept.clone(), kept]);
     let closed = standing.plan.bolts[0].state == BoltState::Dropped;
     let closed: Vec<String> = closed.then(|| id(BOLT)).into_iter().collect();
     assert_eq!(said, [closed.clone(), closed]);
@@ -460,6 +469,25 @@ fn a_bolt_whose_units_a_later_plan_moved() {
         assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
         assert_eq!(standing.plan.bolts[1].state, BoltState::Open);
         assert_eq!(standing.plan.lines["acme/atlas"], [id(OTHER)]);
+    }
+}
+
+/// A bolt whose last units a yes moves to no bolt closes as dropped too, and
+/// the units stay queued by themselves.
+#[test]
+fn a_bolt_whose_units_a_later_plan_moved_to_no_bolt() {
+    for by_part in [false, true] {
+        let alone = |n| {
+            let mut unit = touched("move", n, BOLT);
+            unit["bolt"] = Value::Null;
+            unit
+        };
+        let moved = [FIRST, SECOND, THIRD].map(alone).to_vec();
+        let standing = by_a_plan(planned(), &json!([]), moved, by_part);
+        assert_eq!(states(&standing), [UnitState::Queued; 3]);
+        assert!(standing.plan.units.iter().all(|unit| unit.bolt.is_none()));
+        assert_eq!(standing.plan.bolts[0].state, BoltState::Dropped);
+        assert!(standing.plan.lines.is_empty());
     }
 }
 
