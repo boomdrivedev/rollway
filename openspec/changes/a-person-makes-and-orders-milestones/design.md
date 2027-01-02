@@ -210,6 +210,25 @@ It is read from the store after the write, in the order of `rollway milestones`:
 
 These are choices of one change, which guide no other work, so no claim is proposed. It departs from one rule, `a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`: a member shows by id, since no copy on a computer holds an alias.
 
+### 11. The tables of wrong input
+
+`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d` asks for one table for each input, one case for each kind of refusal, and a snapshot for each answer. No expected message stands in a test's code. Two inputs are new here.
+
+**The file.** `crates/rollway-command/tests/milestones/*.json`, read by `tests/rollway/milestones.rs`. A kind of refusal is one `Err` of `src/milestone_file.rs`, and not each key that it can name. `milestones` and `changes` go through one branch, so one case holds both. `targets` has a branch and words of its own, so it has a case of its own.
+
+**timber's answer about a policy.** `OnHost::declared` reads the command's end and the outer document, and `declared_in` the two lists in it. They are two halves of the reading of one input, so one table goes through both: `declared_answers_as_its_snapshot` in `commands/milestone/tests.rs`, in the form of `each_case_answers_as_its_snapshot` of `sign.rs`, with a named snapshot for each case. For that:
+
+- `OnHost::at` becomes `pub(crate)`, and the kit's `Scripted` is what it runs, which finds no program where nothing is scripted.
+- The `match` on timber's `Answer` in `declared` of `commands/milestone.rs` becomes a function beside `declared_in`, which the command and the table both call:
+
+```rust
+/// The places that `answer` gives of `component` in `repository`, or why timber
+/// does not say.
+fn places(answer: timber::Answer, repository: &str, component: &str) -> Result<Vec<Spot>, String>;
+```
+
+What the command says and does stays as it is. The tests in `timber.rs` keep what is no reading of an answer: the arguments and the folder of the call, and that the resident's `OnHost` and `HandedOver` give `Unread`.
+
 ## Risks / Trade-offs
 
 - [A place written whole can be misspelled, and its target then never reads as met] → The page shows it before the touch, and `rollway milestones` says that timber knows no version there.

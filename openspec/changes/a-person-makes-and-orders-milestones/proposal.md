@@ -36,7 +36,7 @@ None. The acts and their refusals stand in `plan-rules`, and `milestone-commands
 - `each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`: each test runs the whole command in its own process, on fakes.
 - `timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e`: timber names the places, and Rollway reads no policy file and no store of timber's.
 - `a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused@9a5dab7e209a`: the file is no settings file, and is held to the same: an unknown key is refused by file, table and key.
-- `wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d` and `a-rule-over-every-input-is-one-property-test@e907c4f925b9`: one table holds what the file's reader answers, and one property test holds that what is signed was shown.
+- `wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d` and `a-rule-over-every-input-is-one-property-test@e907c4f925b9`: one table holds what the file's reader answers and another what Rollway reads in timber's answer about a policy, each with a case for each kind of refusal and a snapshot for each case, and one property test holds that what is signed was shown.
 - `no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`: a secret in the file is refused by its field and never repeated.
 
 ## What this leaves out
@@ -44,7 +44,8 @@ None. The acts and their refusals stand in `plan-rules`, and `milestone-commands
 | Part | What stays meanwhile | Who holds it |
 |---|---|---|
 | A milestone's page (`a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once@800fce569cd8`, point 5) | A member uses the terminal | Planned in boomdrive-cloud |
-| An agent's proposal of a change, and the line of a proposal for a milestone (the same point, and `a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone@05a43833bcde`) | An agent is told that a person makes the change | The unit `a-proposal-says-which-milestone-it-serves` of Rollway. Its card on the page is planned in boomdrive-cloud |
+| The line of a proposal for a milestone (the same point, and `a-proposal-offers-each-claim-it-plans-a-place-in-a-milestone@05a43833bcde`) | A member puts the claims into a milestone by `rollway milestone` | The unit `a-proposal-says-which-milestone-it-serves` of Rollway. Its card on the page is planned in boomdrive-cloud |
+| An agent's own proposal of a change of the milestones (the same point) | An agent is told that a person makes the change | The unit `an-agent-proposes-a-change-of-the-milestones` of Rollway, which waits for a later form of the records |
 | How a milestone orders the work that starts (`a-bolt-stands-in-the-order-of-the-first-milestone-it-serves@67d855ca929e`) | Work starts in the order that the plan has now | The unit `a-bolts-first-milestone-orders-its-launches` of Rollway |
 | The ask for work of a target that has none, once it is set (`a-target-with-no-work-asks-for-it-once@f0ac15ba6be9`) | `rollway milestones` says that no work is planned, and a member runs `rollway ask` | The unit `a-target-with-no-work-asks-for-it-once`, as the archived change `rollway-shows-each-milestone` names it |
 | A member shown by name and alias (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | A member shows by id, as in `rollway milestones` | The unit `a-waiting-bolts-owner-shows-by-name` of Rollway |

@@ -30,7 +30,37 @@ For every task:
 
 - [x] 3.1 The reader of the file, by decisions 1 and 2. Red first: a table of cases in `crates/rollway-command/tests/milestones/*.json`, each with a file's name and its text, and `crates/rollway-command/tests/rollway/milestones.rs`, named in `main.rs`, which compares each answer with its snapshot as `settings.rs` beside it does (`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`). One case for each kind of answer: the whole file of decision 1, and a file of `targets` alone. One for each kind of refusal: no TOML, an unknown key with a close one, a missing key, two keys that exclude each other, a text that controls a terminal, space twice in a row, an empty file, and a secret, made at the test's run as `support::with_a_secret` makes one and in no file of the tree (`no-credential-in-the-repository`), so its case is a test beside the table. Write the snapshots by hand, with the head that those of `drafts` have. Then write `src/milestone_file.rs` and name it in `lib.rs`. A refusal names the file, the table and the key (`a-settings-file-with-a-key-that-its-tool-does-not-know-is-refused@9a5dab7e209a`), and repeats no secret (`no-tool-repeats-a-secret-or-a-private-name@05fee066a88b`). Done when each case has its snapshot and its branch. They are run by `sluice exec main -- moon run command:test-files -- --test rollway milestones::`
 - [x] 3.2 What Boom says, by decisions 4 and 5: `boom::accepted`, and the method `repositories` of `Registered`. Red first, in the tests of `crates/rollway-command/src/boom.rs`, each name begun with `milestones`: an accepted version, a claim with none, a claim that Boom does not have, a Boom that does not answer, and the address of a remote by `https`, by `git@` and with no scheme. Done when the tests and the code are written. They are run by `sluice exec main -- moon run command:test-files -- --lib boom::tests::milestones`
-- [x] 3.3 What timber declares, by decision 5: the method `declared` of `Ask` with no default body, in `OnHost`, `HandedOver`, `Heard` and `Script`, and in the three made-up ones of the tests of `ledger.rs` and `heads.rs`. Red first, in the tests of `crates/rollway-command/src/timber.rs`, each name begun with `declared`: the command's arguments and its folder, an `ok`, an `error`, a timber that is not on the `PATH`, and an `OnHost` that starts no program. No policy file and no store of timber's is read (`timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e`). Done when the tests and the code are written. They are run by `sluice exec main -- moon run command:test-files -- --lib timber::tests::declared`
+- [x] 3.3 What timber declares, by decision 5: the method `declared` of `Ask` with no default body, in `OnHost`, `HandedOver`, `Heard` and `Script`, and in the three made-up ones of the tests of `ledger.rs` and `heads.rs`. Red first, in the tests of `crates/rollway-command/src/timber.rs`, each name begun with `declared`: the command's arguments and its folder with an `ok`, and an `OnHost` that starts no program. What Rollway reads in each answer is the table of 3.5. No policy file and no store of timber's is read (`timber-answers-what-runs-where-and-rollways-rules-take-the-answer@81accb293a2e`). Done when the tests and the code are written. They are run by `sluice exec main -- moon run command:test-files -- --lib timber::tests::declared`
+- [ ] 3.4 The table of the file's cases has one case for each kind of refusal, by decision 11 (`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`). Add these nine to `crates/rollway-command/tests/milestones/`, each `{ "file", "text" }` as `a-missing-key.json` has it, and right but for its one fault:
+
+  | Case | Its fault | Branch of `src/milestone_file.rs` |
+  |---|---|---|
+  | `a-text-that-is-empty.json` | `says = ""` | `shows` |
+  | `a-text-with-space-at-an-end.json` | `says = "A person signs in with a code "` | `shows` |
+  | `a-value-that-is-no-text.json` | `says = 3` | `Entry::text` |
+  | `milestones-that-are-no-list.json` | `[milestones]` in place of `[[milestones]]` | `Entry::entries` |
+  | `targets-that-are-no-list.json` | `targets = "a-person-signs-in-with-a-code@1f0c"` | `Entry::targets` |
+  | `a-target-that-is-no-table.json` | `targets = ["a-person-signs-in-with-a-code@1f0c"]` | `Entry::targets` |
+  | `a-target-with-no-claim-and-no-words.json` | `targets = [{ on = "client/stable" }]` | `target` |
+  | `an-on-with-no-place.json` | `on = "client"` | `on` |
+  | `a-claim-that-says-no-place.json` | a target with its `claim` alone | `on` |
+
+  Write each snapshot by hand under `crates/rollway-command/tests/rollway/snapshots/`, as `rollway__milestones__each_case_answers_as_its_snapshot@<case>.json.snap`, with the head of those that stand and the words that the branch gives, to the letter. `src/milestone_file.rs` and `tests/rollway/milestones.rs` stay as they are. Done when each of the nine has its case and its snapshot, and each refusal of `src/milestone_file.rs` is the answer of a case, or of the test beside the table for the secret. Only the error of `serde_json::to_value` in `table` has none, since no TOML that reads gives it. They are run by `sluice exec main -- moon run command:test-files -- --test rollway milestones::`
+- [ ] 3.5 What Rollway reads in timber's answer about a policy is one table with snapshots, by decision 11 (`wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`). In `crates/rollway-command/src/commands/milestone/tests.rs` write `declared_answers_as_its_snapshot`: for each case it asks `declared` of an `OnHost::at(None, …)` over the kit's `Scripted`, in the drive `local` and for the component `client`, gives the answer to `places`, and compares a line for each place as `at` names it, `no place`, or `refused: ` and why, with the snapshot of the case's name. The cases:
+
+  | Case | What `timber status` gives |
+  |---|---|
+  | `declared-two-places` | an `ok` with a channel and an installation of `client`, and a channel of `api`, which is not in the answer |
+  | `declared-nothing` | an `ok` with two empty lists |
+  | `declared-an-error` | exit 4, an `error` of kind `unreadable` whose message has two lines |
+  | `declared-a-list-that-is-an-error` | an `ok` whose `installations` is an `error` with a `message` |
+  | `declared-a-list-with-the-words-of-a-program` | an `ok` whose `channels` is an `error` with `said` and no `message` |
+  | `declared-a-list-that-is-not-there` | an `ok` with `channels` and no `installations` |
+  | `declared-no-answer` | exit 1, nothing on its output and words on its errors |
+  | `declared-a-timber-that-is-too-old` | exit 2, nothing on its output and `error: unexpected argument '--component' found` on its errors |
+  | `declared-no-timber` | nothing scripted, so no program is found |
+
+  Write the snapshots by hand under `crates/rollway-command/src/commands/milestone/snapshots/`, as `rollway_command__commands__milestone__tests__<case>.snap`, with the head that insta writes for this test. Then make `OnHost::at` `pub(crate)` and take `places` out of `declared` in `commands/milestone.rs`; no word that the command says changes. In `crates/rollway-command/src/timber.rs` take the table with its three messages out of `declared_says_why_there_is_no_answer`, and keep its other half, the `OnHost` and the `HandedOver` that run no program, as `declared_is_asked_of_no_program_by_the_resident`. A call that its time or a halt ends is no answer to read, and stays with the tests of `timber.rs` for every command. Done when each case has its snapshot, and `grep -c "declared_says_why_there_is_no_answer" crates/rollway-command/src/timber.rs` counts 0. They are run by `sluice exec main -- moon run command:test-files -- --lib commands::milestone::tests::declared` and `sluice exec main -- moon run command:test-files -- --lib timber::tests::declared`
 
 ## 4. The five commands
 
@@ -47,7 +77,7 @@ For every task:
 
 ## 6. What runs on this computer
 
-- [x] 6.1 The files that you touched are formatted. Done when `sluice exec main -- moon run rules:format command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-rules -p rollway-command` and run it again.
-- [x] 6.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
-- [x] 6.3 The specs hold. Done when `sluice exec main -- check-openspec` passes.
-- [x] 6.4 Your report names the tests as written and not run, with the two commands that run all of them on the other computer, `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part that `proposal.md` leaves out, with who holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
+- [ ] 6.1 The files that you touched are formatted. Done when `sluice exec main -- moon run rules:format command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-rules -p rollway-command` and run it again.
+- [ ] 6.2 Both crates pass their type check, once, over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run rules:lint command:lint` passes.
+- [ ] 6.3 The specs hold. Done when `sluice exec main -- check-openspec` passes.
+- [ ] 6.4 Your report names the tests as written and not run, with the two commands that run all of them on the other computer, `sluice exec main -- moon run rules:test` and `sluice exec main -- moon run command:test`, and each part that `proposal.md` leaves out, with who holds it (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
