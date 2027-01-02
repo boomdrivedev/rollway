@@ -1,4 +1,4 @@
-//! `rollway milestones`: the drive's milestones, the open ones in the drive's
+//! `rollway milestones`, and the next open one for `rollway status`: the drive's milestones, the open ones in the drive's
 //! order and then the reached ones, each with its targets and what is known of
 //! each
 //! (a-milestone-lists-claims-and-where-each-must-run-and-is-reached-once;
@@ -79,6 +79,29 @@ pub async fn milestones(host: &mut Host) -> Outcome {
     let mut answer = Answer::new(page, json);
     answer.then(over.page);
     Ok(answer)
+}
+
+/// The first open milestone of the drive's order, as the line of `rollway status`
+/// and as its JSON, or none where no milestone is open.
+pub(super) fn next(host: &Host, given: &Given<'_>) -> Option<(String, Value)> {
+    let found = found(host, given, Which::Next).pop()?;
+    let (name, of) = (&found.milestone.name, found.targets.len());
+    let (left, not_known) = (found.left, found.not_known());
+    let how = match (left, not_known) {
+        (0, _) => "each target is met, and nobody has written it as reached yet".to_owned(),
+        (left, 0) => format!("{left} of {of} targets left"),
+        (left, not_known) => {
+            format!("{left} of {of} targets left, {not_known} of them not known")
+        }
+    };
+    let json = json!({
+        "milestone": found.milestone.milestone,
+        "name": name,
+        "targets": of,
+        "left": left,
+        "not_known": not_known,
+    });
+    Some((format!("milestone  {name}: {how}"), json))
 }
 
 /// What the facts are found from.

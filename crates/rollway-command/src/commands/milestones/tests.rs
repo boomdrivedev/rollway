@@ -10,6 +10,7 @@ use crate::commands::support::{
     self, id, kind, logged, made_bolt, no_bolt, tagged, AT, CLAIM, OTHER, PLACE, ROLLWAY,
     SIGNATURE,
 };
+use crate::commands::status::status;
 use crate::commands::{printed, Answer};
 use crate::drive::local;
 use crate::timber::script::Script;
@@ -1153,5 +1154,102 @@ fn the_times_of_the_json() {
             let read = OffsetDateTime::parse(at.as_str().unwrap(), &Rfc3339);
             assert!(read.unwrap().offset().is_utc(), "{at}");
         }
+    });
+}
+
+/// The status names the first open milestone alone, after what is queued, with
+/// what is left of it. timber is asked for that one alone.
+#[test]
+fn status_gives_the_next_of_two_open_milestones() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let second = [in_words(1), in_words(2), on_stable(3, CLAIM)];
+        world
+            .change(&[
+                makes(FIRST, "the-plan-is-made", &[on_stable(1, CLAIM)], None),
+                makes(SECOND, "the-plan-is-kept", &second, Some(FIRST)),
+                makes(
+                    THIRD,
+                    "the-plan-is-read",
+                    &[on_stable(1, CLAIM)],
+                    Some(SECOND),
+                ),
+            ])
+            .await;
+        world.reach(FIRST, AT).await;
+        world.end(SECOND, 1).await;
+        world.has_landed().await;
+        world
+            .plans(0xa2, &[work(0xc2, ROLLWAY, OTHER_CLAIM)])
+            .await;
+        let answer = status(&mut world.host).await.unwrap();
+        let text = answer.text();
+        let line = "milestone the-plan-is-kept: 2 of 3 targets left, 1 of them not known";
+        assert!(text.contains(line), "{text}");
+        assert!(text.find("unit-c2").unwrap() < text.find(line).unwrap());
+        for other in ["the-plan-is-made", "the-plan-is-read"] {
+            assert!(!text.contains(other), "{text}");
+        }
+        let milestone = json!({
+            "milestone": id(SECOND), "name": "the-plan-is-kept", "targets": 3, "left": 2,
+            "not_known": 1,
+        });
+        assert_eq!(answer.json["milestone"], milestone);
+        assert_eq!(world.timber.asked_versions(), [ROLLWAY]);
+    });
+}
+
+/// A drive with no milestone, and one whose only one was reached: the status names
+/// none.
+#[test]
+fn status_with_no_open_milestone() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        for is_reached in [false, true] {
+            if is_reached {
+                let made = makes(FIRST, "the-plan-is-kept", &[on_stable(1, CLAIM)], None);
+                world.change(&[made]).await;
+                world.reach(FIRST, AT).await;
+            }
+            let answer = status(&mut world.host).await.unwrap();
+            assert_eq!(answer.json.get("milestone"), Some(&Value::Null));
+            assert!(!answer.text().contains("milestone"), "{}", answer.text());
+        }
+    });
+}
+
+/// An open milestone with nothing left says that it is not yet written as reached.
+#[test]
+fn status_of_a_milestone_with_nothing_left() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world
+            .change(&[makes(FIRST, "the-plan-is-kept", &[in_words(1)], None)])
+            .await;
+        world.end(FIRST, 1).await;
+        let answer = status(&mut world.host).await.unwrap();
+        let line = "milestone the-plan-is-kept: each target is met, and nobody has written it as \
+                    reached yet";
+        assert!(answer.text().contains(line), "{}", answer.text());
+        assert_eq!(answer.json["milestone"]["left"], 0);
+    });
+}
+
+/// A first milestone that the plan decides: timber and Boom are asked nothing for
+/// it.
+#[test]
+fn status_of_a_milestone_that_the_plan_decides() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let targets = [on_stable(1, CLAIM), on_stable(2, OTHER_CLAIM), in_words(3)];
+        world
+            .change(&[makes(FIRST, "the-plan-is-kept", &targets, None)])
+            .await;
+        world.plans(0xa1, &[work(0xc1, ROLLWAY, CLAIM)]).await;
+        let answer = status(&mut world.host).await.unwrap();
+        let line = "milestone the-plan-is-kept: 3 of 3 targets left";
+        assert!(answer.text().contains(line), "{}", answer.text());
+        assert!(!answer.text().contains("not known"), "{}", answer.text());
+        world.asked_for_nothing();
     });
 }
