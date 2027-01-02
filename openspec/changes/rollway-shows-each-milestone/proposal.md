@@ -42,6 +42,8 @@ Rollway's rules and its store keep a drive's milestones, and no command shows on
 - `each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`: timber's answer comes through the seam that `Host` has already.
 - `each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows@1a346a0e0ed1`: the list ends with each act on the milestones that the store passed over.
 - `each-wait-names-whom-or-what-it-waits-on@0976537a1238` and `a-figure-a-tool-cannot-measure-is-absent-with-its-reason@dcc7ca47e4d6`: a target that is not met says what it waits for, and one that is not known says why.
+- `a-reader-names-each-event-by-its-stores-generated-definition@0f28ed886071`: the acts on milestones are selected by their generated names, and a test holds that selection to the definition's list of names.
+- `wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d`: one table holds how timber's answer gives the version at a place, with one case for each kind of refusal and each answer as a snapshot.
 - `a-recorded-time-is-rfc-3339-in-a-field-named-at@3033ec0a79ec`: the JSON has `reached_at` and `ended_at`.
 - `the-service-manager-starts-each-resident@976f5b94d4e5`: the command starts no process of timber's.
 

@@ -146,7 +146,7 @@ Not taken:
 
 `Host::store.syncing()` is some on a drive with the cloud. Then timber, flume and git are asked nothing.
 
-An act on the milestones is known by its event's name, compared with the `NAME` of `v1::MilestonesChanged`, `v1::MilestoneTargetEnded` and `v1::MilestoneReached`, as `passed::ON_PROPOSALS` does it. `passed::on` says `nothing named` of such an act, and says `the milestones` from now on.
+An act on the milestones is known by its event's name, compared with the `NAME` of `v1::MilestonesChanged`, `v1::MilestoneTargetEnded` and `v1::MilestoneReached`, as `passed::ON_PROPOSALS` does it. The list is `passed::ON_MILESTONES`, and a test holds it to the schema's names (decision 9). `passed::on` says `nothing named` of such an act, and says `the milestones` from now on.
 
 ### 6. The text
 
@@ -246,6 +246,23 @@ Not taken:
 
 - The amended versions written into the plan's units, as `started::resting` does it for a planning run. It takes the plan's version away, and a target on that version would read as having no work.
 - Each amendment of the store counted as written. Anything that writes the store could then have a target read as met.
+
+### 9. Two tests hold what the command reads
+
+**The names of the acts.** `a-reader-names-each-event-by-its-stores-generated-definition@0f28ed886071` has a test hold each selection of events by name to the definition's list of names. `each_example_reads_as_the_rules_read_it` in `crates/rollway-command/src/lib.rs` is that test: it walks `events::NAMES`, reads each example as the rules do, and holds each place that selects by name to the names that read as its acts. `passed::ON_MILESTONES` is held there to the names that read as `Act::ChangeMilestones`, `Act::EndTarget` or `Act::ReachMilestone`. So a new version of one of the three events fails that test until the list has it. The list is `pub`, as `ON_PROPOSALS` is, so that the test reaches it.
+
+**timber's answer.** `wrong-input-is-one-table-of-cases-for-each-input@6bd7d05b989d` asks for one table, one case for each kind of refusal and of answer, and each answer as a snapshot. `version_at` has two kinds of answer and four of refusal, each told by its words:
+
+| Snapshot | The case | The answer |
+|---|---|---|
+| `the-version-of-a-channel` | `stable` has a head | `0.3.0 at the tag v0.3.0` |
+| `the-version-of-an-installation` | `production` runs a version | `0.3.0 at the tag v0.3.0` |
+| `no-version-at-the-place` | `channels` is empty | `refused: timber on this computer knows of no version there` |
+| `an-error-for-what-runs` | `runs` of a version is an `error` | `refused: the registry gave no answer` |
+| `a-head-of-no-known-form` | the head is `{}` | `refused: timber on this computer does not say which version is there` |
+| `a-version-with-no-tag` | the `tag` of the channel's version is null | `refused: timber on this computer gives no tag of 0.3.0` |
+
+A repository that timber does not know, an installation that nothing runs, a head that is an `error` and a head that no version has each give one of these refusals again by another field, which the rule forbids as a case. The snapshots are one file for each case, as those of `each_case_answers_as_its_snapshot` in `src/sign.rs` are.
 
 ## Risks / Trade-offs
 
