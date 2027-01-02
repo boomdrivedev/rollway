@@ -61,6 +61,9 @@ in
     # The answers of rollway:dist-cases, which it compares byte for byte with
     # what crates/rollway/dist.sh answers over each case.
     "crates/rollway/dist-cases/*/said.txt"
+    # The drawing of the structure: root:lint-structure checks its format with
+    # LikeC4's own formatter.
+    "structure/*.c4"
     # Build outputs and caches.
     "crates/brief/dist/**"
     "crates/rollway/dist/**"
@@ -134,6 +137,8 @@ in
       "crates/rollway-command/tests/timber/*.json"
       "plugins/boomdrive/tests/examples/*.json"
       "plugins/claude-code/.claude-plugin/*.json"
+      # The settings of the drawing of the structure.
+      "structure/*.json"
     ];
   };
 

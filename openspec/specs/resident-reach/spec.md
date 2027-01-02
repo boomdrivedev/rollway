@@ -7,7 +7,7 @@ What a command of Rollway does with the resident `rollway host` that answers it,
 
 ### Requirement: A newer command has an older resident end
 
-A command that finds a resident of an older version SHALL ask it to give way before it reads or writes, one time, a read too. It SHALL then go on with the next resident. A command that is not newer, or that is older than the newest that has run as the resident, SHALL use the resident as it is and ask it nothing that ends it.
+A command that finds a resident of an older version SHALL ask it to give way before it reads or writes, one time, a read too. It SHALL then go on with the next resident. A command that is not newer, or that is older than the newest that has run as the resident, SHALL use the resident as it is and ask it nothing that ends it. Versions SHALL order by SemVer, a prerelease below its release.
 
 #### Scenario: An update
 
