@@ -11,6 +11,9 @@
 //! give the same answer again. The store is shut for each call of another
 //! program (a-rollway-command-opens-its-store-only-to-read-or-write-it).
 //!
+//! [`amended_to`] says by the same judge which units count for a milestone's
+//! target by an amendment.
+//!
 //! What does not read makes an amendment wait and never refuses it, since a
 //! refusal is final to whoever wrote it.
 
@@ -20,7 +23,8 @@ use std::sync::Arc;
 
 use rollway_rules::act::{Act, OnUnit, WorkType};
 use rollway_rules::amendments::{
-    amendments, Answer, Attempt as Of, Given, Is, PlanningRun, Reason, Stands, Version, Written,
+    amendments, put_on, Answer, Attempt as Of, Given, Is, PlanningRun, Reason, Stands, Version,
+    Written,
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
@@ -39,7 +43,7 @@ use crate::flume::{self, Amended, Fault, Over};
 use crate::ledger::Ledger;
 use crate::new_work;
 use crate::planning::find::same_rule;
-use crate::planning::started::started;
+use crate::planning::started::{present_launch, started};
 use crate::planning::walk::awaited;
 use crate::store::drive_store::Ran;
 use crate::store::DriveStore;
@@ -387,8 +391,150 @@ pub(super) async fn refused_before(
         attempts: attempts(of, amended, &plan, clones, bolts, Judges::AsItWorked),
         ledger: Some(ledger),
     };
-    let refused = look.given().into_iter().filter(Judged::cannot_stand);
-    Ok(refused.map(|each| each.id).collect())
+    Ok(look.cannot_stand())
+}
+
+/// Why nobody on this computer can judge an amendment of a drive with the cloud.
+const CLOUD_JUDGES: &str = "the cloud judges its amendment";
+
+/// What the amendments of the host's store say of the units that one of them would
+/// put on a claim of `wanted`, each `<name>@<version>`, that the unit does not name
+/// in the plan (a-milestones-state-is-worked-out-and-only-its-reaching-is-stored).
+/// flume and Boom are asked only where there is such a unit, with the store shut.
+///
+/// An amendment counts by no word of its own. The judge of a look answers each: for
+/// work that merged, the amendments that its place took count; for a unit at work,
+/// each that the judge does not refuse, as its attempt rests on them; and for one that
+/// came back or is queued again, each for which it waits for planning. Where the
+/// place of work that merged does not read, and on a drive with the cloud, whose
+/// broker judges them, nobody here can say it.
+pub(super) async fn amended_to(
+    (store, run): (&DriveStore, &dyn Run),
+    wanted: &BTreeSet<String>,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+) -> Result<rollway_rules::Amended, String> {
+    let mut said = rollway_rules::Amended::default();
+    if wanted.is_empty() {
+        return Ok(said);
+    }
+    let read = store.reading(|reading| {
+        let amended = reading.amendments()?;
+        if amended.is_empty() {
+            return Ok(None);
+        }
+        let standing = reading.standing()?;
+        let amended = of_attempts_on(amended, &standing, wanted);
+        if amended.is_empty() {
+            return Ok(None);
+        }
+        let plan = (standing, reading.attempts()?);
+        Ok(Some((amended, plan, reading.starts()?, reading.ledger())))
+    });
+    let Some((amended, plan, starts, ledger)) = read.await? else {
+        return Ok(said);
+    };
+    let standing = &plan.0;
+    if store.syncing().is_some() {
+        for ((id, _), written) in by_attempt(amended) {
+            let Some(unit) = standing.plan.unit(&id) else {
+                continue;
+            };
+            let versions = put_on(&unit.claims, &whole(&written), &BTreeSet::new());
+            let nobody = || (BTreeSet::new(), CLOUD_JUDGES.to_owned());
+            let held = said.not_judged.entry(id).or_insert_with(nobody);
+            held.0.extend(versions);
+        }
+        return Ok(said);
+    }
+
+    let drive = store.drive().as_str();
+    let is_merged = |id: &str| {
+        let unit = standing.plan.unit(id);
+        unit.is_some_and(|unit| unit.state == UnitState::Merged)
+    };
+    let is_present = |one: &&WorkAttemptAmended| {
+        let unit = standing.plan.unit(&one.unit.0);
+        let unit = unit.filter(|unit| matches!(unit.state, UnitState::Started | UnitState::Merged));
+        unit.is_some_and(|unit| present_launch(drive, (standing, &starts), unit) == one.launch.0)
+    };
+    let present: Vec<WorkAttemptAmended> = amended.iter().filter(is_present).cloned().collect();
+    // Units that are queued or came back, whose tries with an amendment are over.
+    let ended = standing.amended_tries(&amended, &BTreeSet::new());
+    let is_ended =
+        |one: &&WorkAttemptAmended| ended.iter().any(|ended| ended.launch == one.launch.0);
+    let ended: Vec<WorkAttemptAmended> = amended.iter().filter(is_ended).cloned().collect();
+
+    if !present.is_empty() {
+        let judges = Judges::AsItEnded;
+        for attempt in attempts((drive, run), present, &plan, clones, bolts, judges) {
+            let answers = attempt.judged(&*ledger);
+            let refused = answers.iter().filter(|each| each.answer == Is::Refuse);
+            let refused = refused.map(|each| each.amendment_id.clone()).collect();
+            let given = &attempt.given;
+            let versions = put_on(&given.attempt.claims, &whole(&given.amendments), &refused);
+            let unit = attempt.unit.unit.clone();
+            // Landed work has each amendment that its place did not take refused, so
+            // one that waits is of a place that does not read.
+            let waits = answers.into_iter().find(|each| each.answer == Is::Wait);
+            match waits.filter(|_| is_merged(&unit)) {
+                Some(waits) => {
+                    let why = waits.words.unwrap_or_default();
+                    said.not_judged.insert(unit, (versions, why));
+                }
+                None => drop(said.gives.insert(unit, versions)),
+            }
+        }
+    }
+    if !ended.is_empty() {
+        let judges = Judges::AsItWorked;
+        let look = Look {
+            attempts: attempts((drive, run), ended.clone(), &plan, clones, bolts, judges),
+            ledger: Some(ledger),
+        };
+        let tries = standing.amended_tries(&ended, &look.cannot_stand());
+        let standing = standing.with_amended(&tries);
+        for unit in &standing.plan.units {
+            let unanswered = standing.unanswered(unit).into_iter();
+            let pairs = unanswered.flat_map(|one| &one.amendment.claims);
+            let versions: BTreeSet<String> = pairs.map(|pair| pair.claim.clone()).collect();
+            if !versions.is_empty() {
+                said.gives.insert(unit.id.clone(), versions);
+            }
+        }
+    }
+    Ok(said)
+}
+
+/// Those of `amended` whose attempt has one that puts its unit on a claim of
+/// `wanted` which the unit does not name in the plan of `standing`. An attempt is
+/// kept whole, since what an amendment follows stands before it.
+fn of_attempts_on(
+    amended: Vec<WorkAttemptAmended>,
+    standing: &Standing,
+    wanted: &BTreeSet<String>,
+) -> Vec<WorkAttemptAmended> {
+    let puts_on = |one: &&WorkAttemptAmended| {
+        let unit = standing.plan.unit(&one.unit.0);
+        let mut pairs = one.amendment.claims.iter();
+        unit.is_some_and(|unit| {
+            pairs.any(|pair| wanted.contains(&pair.claim) && !unit.claims.contains(&pair.claim))
+        })
+    };
+    let attempts: BTreeSet<(String, String)> = amended
+        .iter()
+        .filter(puts_on)
+        .map(|one| (one.unit.0.clone(), one.launch.0.clone()))
+        .collect();
+    let of_one =
+        |one: &WorkAttemptAmended| attempts.contains(&(one.unit.0.clone(), one.launch.0.clone()));
+    amended.into_iter().filter(of_one).collect()
+}
+
+/// The amendments of `written`, in their order.
+fn whole(written: &[Written]) -> Vec<UnitAmendment> {
+    let each = written.iter();
+    each.map(|written| written.amendment.clone()).collect()
 }
 
 /// Why Boom did not say which version is in force in the place of each version, by
@@ -1099,7 +1245,14 @@ impl Look {
         answers.collect()
     }
 
-    /// The same, once each amendment that is due is handed to flume.
+    /// The id of each amendment that is refused for what it is.
+    fn cannot_stand(&self) -> BTreeSet<String> {
+        let refused = self.given().into_iter().filter(Judged::cannot_stand);
+        refused.map(|each| each.id).collect()
+    }
+
+    /// The same as [`Look::given`], once each amendment that is due is handed to
+    /// flume.
     pub(super) fn handed_over(self, run: &dyn Run) -> Vec<Judged> {
         let Some(ledger) = self.ledger else {
             return Vec::new();
@@ -1119,6 +1272,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
 
+    use rollway_rules::signed::milestones_hash;
     use rollway_rules::{NewWork, Newest};
     use weir_bounded::Halt;
     use weir_resident::children::{Call, Ended};
@@ -1130,6 +1284,7 @@ mod tests {
     use crate::commands::follow::world::{follows, screen};
     use crate::commands::follow::{passed, Told, What};
     use crate::commands::idle::Idle;
+    use crate::commands::milestones::milestones;
     use crate::commands::plan::plan;
     use crate::commands::run::{pass, run, scripts::plan_now, scripts::says_yes};
     use crate::commands::show::show;
@@ -1137,7 +1292,7 @@ mod tests {
     use crate::commands::status::status;
     use crate::commands::support::{
         self, a_key, approved, by_ledger, commit, flat, id, logged, unit, with_a_silent_cloud,
-        write, AT, ROLLWAY,
+        write, AT, ROLLWAY, SIGNATURE,
     };
     use crate::commands::{Host, Refused};
     use crate::planning::acts::{self, Amending};
@@ -3549,6 +3704,205 @@ mod tests {
             assert_eq!(shown.json["amendments"], Value::Null);
             assert_eq!(programs.calls("boom"), Vec::<String>::new());
             assert_eq!(programs.calls("flume status"), Vec::<String>::new());
+        });
+    }
+
+    /// Makes a milestone in the store of `host` whose one target names the second
+    /// version of the claim 1, which no unit of [`planned`] names in the plan.
+    async fn with_a_milestone(host: &Host) {
+        let standing = host.store.reading(|reading| reading.standing()).await;
+        let made = json!({
+            "milestones_hash": milestones_hash(&standing.unwrap()),
+            "changes": [{"act": "make", "after": null, "milestone": {
+                "milestone": id(0xd1), "name": "the-rule-binds", "says": "The rule binds.",
+                "targets": [{
+                    "type": "channel", "id": id(0xe1), "claim": claim(1, 2),
+                    "repository": ROLLWAY, "component": "rollway", "channel": "stable",
+                }],
+            }}],
+            "signature": SIGNATURE, "at": AT,
+        });
+        write(host, "v1.MilestonesChanged", made).await;
+    }
+
+    /// The target of [`with_a_milestone`] as `rollway milestones` gives it.
+    async fn target(host: &mut Host) -> Value {
+        let listed = milestones(host).await.unwrap();
+        listed.json["milestones"][0]["targets"][0].clone()
+    }
+
+    /// The names of the units of `target` under `field`.
+    fn named<'a>(target: &'a Value, field: &str) -> Vec<&'a str> {
+        let units = target[field].as_array().unwrap().iter();
+        units.map(|unit| unit["name"].as_str().unwrap()).collect()
+    }
+
+    /// That no unit counts for `target`, and that one is for another version.
+    fn is_for_another_version(target: &Value) {
+        assert_eq!(target["state"], "no-work", "{target}");
+        assert_eq!(target["why"], "1 unit is for another version of it");
+        assert_eq!(named(target, "units"), Vec::<&str>::new());
+        assert_eq!(named(target, "not_judged"), Vec::<&str>::new());
+    }
+
+    /// A unit at work counts at the version that planning amended it to, and the
+    /// store is shut at each call of another program.
+    #[test]
+    fn milestones_count_a_unit_at_work_that_was_amended() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            programs.forgets_calls();
+            let folders = folders(&kit);
+            programs.state().at_each = Some(Box::new(move || {
+                assert_eq!(plan_now(&folders).plan.units.len(), 1);
+            }));
+            let target = target(&mut host).await;
+            assert_eq!(target["state"], "left", "{target}");
+            assert_eq!(target["why"], "0 of 1 units landed");
+            assert_eq!(named(&target, "units"), ["unit-1"]);
+            assert_eq!(programs.calls("boom log").len(), 1);
+            assert_eq!(programs.calls("flume amend"), Vec::<String>::new());
+        });
+    }
+
+    /// A unit that planning kept with its words counts once it landed, where its
+    /// place took the amendment, also once flume's store alone holds the place.
+    #[test]
+    fn milestones_count_a_kept_unit_that_landed() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            let mut keeps = amendment(1, None, 1);
+            keeps["words"] = json!("The words of unit-1.");
+            amends(&kit, 1, 1, &keeps).await;
+            programs.holds(1, 1, std::slice::from_ref(&keeps));
+            ends(&host, &programs, 1, 1, "landed").await;
+            for is_removed in [false, true] {
+                if is_removed {
+                    programs.removes(1, 1, Some(std::slice::from_ref(&keeps)));
+                }
+                let target = target(&mut host).await;
+                assert_ne!(target["state"], "no-work", "{target}");
+                assert_eq!(named(&target, "units"), ["unit-1"]);
+                assert_eq!(target["units"][0]["landed"], true);
+                assert_eq!(named(&target, "not_judged"), Vec::<&str>::new());
+            }
+        });
+    }
+
+    /// An amendment proves nothing of itself: one that no planning run of the drive
+    /// made has no unit count.
+    #[test]
+    fn milestones_count_no_amendment_that_was_refused() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            let mut forged = amendment(1, None, 1);
+            forged["made_by"] = json!("0".repeat(32));
+            amends(&kit, 1, 1, &forged).await;
+            is_for_another_version(&target(&mut host).await);
+        });
+    }
+
+    /// Work that landed before its amendment reached its place has nothing behind
+    /// planning's answer.
+    #[test]
+    fn milestones_count_no_work_that_landed_before_its_amendment() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            ends(&host, &programs, 1, 1, "landed").await;
+            is_for_another_version(&target(&mut host).await);
+        });
+    }
+
+    /// Where flume gives no answer about the place of landed work, nobody can judge
+    /// its amendment. The command says it and answers.
+    #[test]
+    fn milestones_say_that_a_place_does_not_read() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            ends(&host, &programs, 1, 1, "landed").await;
+            host.run = Box::new(Scripted::default());
+            let target = target(&mut host).await;
+            assert_eq!(target["state"], "not-known", "{target}");
+            assert_eq!(named(&target, "units"), Vec::<&str>::new());
+            assert_eq!(named(&target, "not_judged"), ["unit-1"]);
+            let why = target["not_judged"][0]["why"].as_str().unwrap();
+            assert!(!why.is_empty());
+            assert!(target["why"].as_str().unwrap().contains(why), "{target}");
+        });
+    }
+
+    /// A unit that is queued again counts by the amendment of its ended try, for
+    /// which it waits.
+    #[test]
+    fn milestones_count_a_unit_queued_again_that_was_amended() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _) = tried_again(&kit, false).await;
+            with_a_milestone(&host).await;
+            let target = target(&mut host).await;
+            assert_eq!(target["state"], "left", "{target}");
+            assert_eq!(target["why"], "0 of 1 units landed");
+            assert_eq!(named(&target, "units"), ["unit-1"]);
+        });
+    }
+
+    /// On a drive with the cloud the broker judges each amendment, so nobody here
+    /// can tell, and no program is asked.
+    #[test]
+    fn milestones_leave_an_amendment_to_the_cloud() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            with_a_silent_cloud(&kit, &mut host);
+            programs.forgets_calls();
+            let target = target(&mut host).await;
+            assert_eq!(target["state"], "not-known", "{target}");
+            assert_eq!(named(&target, "not_judged"), ["unit-1"]);
+            assert_eq!(target["not_judged"][0]["why"], CLOUD_JUDGES);
+            assert_eq!(programs.calls("flume"), Vec::<String>::new());
+            assert_eq!(programs.calls("boom"), Vec::<String>::new());
+        });
+    }
+
+    /// An amendment to a claim that no target names is not looked at.
+    #[test]
+    fn milestones_ask_nothing_of_an_amendment_to_another_claim() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 2)).await;
+            programs.forgets_calls();
+            is_for_another_version(&target(&mut host).await);
+            assert_eq!(programs.calls("flume"), Vec::<String>::new());
+            assert_eq!(programs.calls("boom"), Vec::<String>::new());
+        });
+    }
+
+    /// The status counts the amended unit of the first open milestone, and reads
+    /// flume's records once for it and for the amendments below it.
+    #[test]
+    fn milestones_status_counts_an_amended_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            programs.forgets_calls();
+            let shown = status(&mut host).await.unwrap();
+            let text = shown.text();
+            let line = "the-rule-binds: 1 of 1 targets left";
+            assert!(flat(&text).contains(line), "{text}");
+            // Left, and not for want of an answer.
+            assert_eq!(shown.json["milestone"]["not_known"], 0);
+            assert_eq!(answers(&shown.json), [(1, "due", None)]);
+            assert_eq!(programs.calls("flume launches").len(), 1);
         });
     }
 }

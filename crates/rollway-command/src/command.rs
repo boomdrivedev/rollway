@@ -173,6 +173,10 @@ enum Command {
     /// What needs you, each unit and bolt that came back with how it
     /// ended and the commands that answer it, then what runs and what is to start
     Status,
+    /// The drive's milestones: the open ones in their order, then the reached
+    /// ones, each with its targets, which of them are met, and why the others
+    /// are not or are not known
+    Milestones,
     /// Try a unit again that came back, with what is known of it, or with
     /// --bolt a bolt. In a session with a place, an agent's, the place asks,
     /// for a unit alone
@@ -999,6 +1003,7 @@ fn only_reads(command: &Command) -> bool {
             | Command::Show { .. }
             | Command::Plan { .. }
             | Command::Status
+            | Command::Milestones
             | Command::Run {
                 follow: true,
                 for_host: false,
@@ -1097,6 +1102,7 @@ async fn dispatched(host: &mut Host, terminal: &Terminal, json: bool, command: C
             dropped.map(|written| written.returned(host))
         }
         Command::Status => commands::status::status(host).await,
+        Command::Milestones => commands::milestones::milestones(host).await,
         Command::Retry {
             unit,
             bolt,
@@ -1214,7 +1220,8 @@ mod tests {
                 Command::Proposals { .. }
                 | Command::Show { .. }
                 | Command::Plan { .. }
-                | Command::Status => Reads,
+                | Command::Status
+                | Command::Milestones => Reads,
                 Command::Propose { .. }
                 | Command::Ask { .. }
                 | Command::Start { .. }
@@ -1242,6 +1249,7 @@ mod tests {
             ("show a", Reads),
             ("plan", Reads),
             ("status", Reads),
+            ("milestones", Reads),
             ("propose", Changes),
             ("ask weir a-claim", Changes),
             ("start fix weir words", Changes),
@@ -1440,6 +1448,45 @@ mod tests {
         });
     }
 
+    /// The milestones with no way to the cloud: the command answers at once from
+    /// the copy and its first line gives how old that is (drive-store, "The
+    /// milestones with no network").
+    #[test]
+    fn the_milestones_with_no_network() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (store, _cloud) = support::synced(&kit).await;
+            host.store = store;
+            let standing = host.store.reading(|reading| reading.standing()).await;
+            let made = json!({
+                "milestones_hash": rollway_rules::signed::milestones_hash(&standing.unwrap()),
+                "changes": [{"act": "make", "after": null, "milestone": {
+                    "milestone": id(0xd1), "name": "the-plan-is-kept", "says": "The plan is kept",
+                    "targets": [{
+                        "type": "words", "id": id(1), "words": "It is kept", "by": "member-7f3a",
+                    }],
+                }}],
+                "signature": support::SIGNATURE, "at": AT,
+            });
+            support::write(&host, "v1.MilestonesChanged", made).await;
+            let accounts = kit.state().join("accounts");
+            attach(&accounts, "a", &[("local", ROLLWAYS)]);
+
+            let begun = Instant::now();
+            let terminal = terminal();
+            let listed = dispatch(&mut host, &terminal, false, Command::Milestones);
+            let listed = listed.await.unwrap();
+            assert!(begun.elapsed() < REACHED_IN, "{:?}", begun.elapsed());
+            let text = listed.text();
+            let line = "As last read: the cloud can't be reached now. It last held all";
+            assert!(text.starts_with(line), "{text}");
+            assert!(text.contains("s ago. Your milestones"), "{text}");
+            assert!(text.contains("the-plan-is-kept"), "{text}");
+            let why = listed.json["as_last_read"]["why"].as_str().unwrap();
+            assert!(why.starts_with("no connection to 127.0.0.1:9"), "{why}");
+        });
+    }
+
     /// A computer that keeps no key for the cloud: a read and a write each say
     /// so with what to do and wait for nothing, whether the cloud answers or
     /// is out of reach, and a planning run's read is refused in the same words
@@ -1516,6 +1563,7 @@ mod tests {
             (&["show"], true),
             (&["proposals"], true),
             (&["status"], true),
+            (&["milestones"], true),
             (&["approve"], false),
             (&["drop"], false),
             (&["run"], false),
@@ -1602,6 +1650,8 @@ mod tests {
                 "The policy is mended.",
             ],
             &["status"],
+            &["milestones"],
+            &["milestones", "--json", "--drive", "local"],
             &["approve", "--bolt", "the-bolt", "--artifact", commit],
             &["bolt", "policy", "the-bolt", "manual", "--place", place],
         ] {

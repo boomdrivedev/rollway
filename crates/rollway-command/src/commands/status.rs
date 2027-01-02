@@ -2,7 +2,8 @@
 //! came back with how its launch ended, and each bolt whose merge failed, with
 //! the commands that answer it
 //! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
-//! what is still to start; then each amendment that no place took
+//! what is still to start; then the next open milestone
+//! ([`super::milestones`]); then each amendment that no place took
 //! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
 //! and of a bolt's, and flume says where a bolt's merge stands, on a drive with
 //! no cloud. Before all of it stands that the drive is joining a cloud, where it is.
@@ -16,7 +17,7 @@ use super::bolts::Bolts;
 use super::idle::Idle;
 use super::plan::{name_in, new_work_json, waits_words};
 use super::run::Clones;
-use super::{back, bolts, Answer, Host, Outcome, Refused};
+use super::{back, bolts, milestones, Answer, Host, Outcome, Refused};
 use crate::ledger::Told;
 use crate::new_work;
 use crate::pages;
@@ -26,10 +27,13 @@ use crate::sheet;
 pub async fn status(host: &mut Host) -> Outcome {
     let read = host.store.reading(|reading| {
         let not_yet = reading.acts_not_yet(|_| true)?;
-        let read = (reading.standing()?, reading.runs()?);
+        let times = reading.milestone_times()?;
+        let landed = (reading.merged()?, reading.merged_units()?, times);
+        let read = (reading.standing()?, reading.runs()?, landed);
         Ok((read, not_yet))
     });
-    let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
+    let ((standing, runs, (merged, landed, times)), not_yet) =
+        read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
@@ -116,11 +120,19 @@ pub async fn status(host: &mut Host) -> Outcome {
         });
         json[key] = Value::Array(listed.collect());
     }
+    // The milestone and the amendments below it read flume's records once.
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let given = milestones::Given::new(standing, &merged, &landed, &times);
+    json["milestone"] = Value::Null;
+    let next = milestones::next(host, given, &mut clones, &mut bolts).await?;
+    if let Some((line, milestone)) = next {
+        pages.push(pages::plain(&line));
+        json["milestone"] = milestone;
+    }
     // The broker answers each amendment of a drive with the cloud, and Rollway
     // does not say what it did.
     json["amendments"] = Value::Null;
     if host.store.syncing().is_none() {
-        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
         let read = (&host.store, &*host.run);
         let look = amendments::looked(read, &mut clones, &mut bolts).await;
         let given = look.map_err(Refused::Words)?.given();

@@ -619,7 +619,7 @@ pub(crate) fn waits_in_reach(plan: &Plan, unit: &Unit) -> Result<(), Refusal> {
 
 /// Whether the work of `unit` was dropped, by itself or with its bolt, so that
 /// it lands nowhere.
-fn never_lands(plan: &Plan, unit: &Unit) -> bool {
+pub(crate) fn never_lands(plan: &Plan, unit: &Unit) -> bool {
     let bolt = unit.bolt.as_ref().and_then(|bolt| plan.bolt(bolt));
     unit.state == UnitState::Dropped || bolt.is_some_and(|bolt| bolt.state == BoltState::Dropped)
 }

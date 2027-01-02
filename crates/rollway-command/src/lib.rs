@@ -94,8 +94,9 @@ mod tests {
     /// naming the event and its example. Each reading of the store that
     /// selects events by name is held to the names that read as its act: a
     /// unit's landing to the merge, the sheet to the whole answer and the
-    /// part's answer, and the acts passed over on a proposal to the acts on
-    /// a proposal and its parts
+    /// part's answer, the acts passed over on a proposal to the acts on a
+    /// proposal and its parts, and those on the milestones to the acts on the
+    /// milestones
     /// (a-reader-names-each-event-by-its-stores-generated-definition).
     #[test]
     fn each_example_reads_as_the_rules_read_it() {
@@ -221,6 +222,14 @@ mod tests {
             )),
             BTreeSet::from(passed::ON_PROPOSALS),
             "an act passed over is on a proposal where the rules read it as an act on one"
+        );
+        assert_eq!(
+            read_as(|act| matches!(
+                act,
+                Act::ChangeMilestones(_) | Act::EndTarget(_) | Act::ReachMilestone(_)
+            )),
+            BTreeSet::from(passed::ON_MILESTONES),
+            "an act passed over is on the milestones where the rules read it as an act on them"
         );
     }
 

@@ -638,6 +638,10 @@ impl Ask for Heard {
         }
         answer
     }
+
+    fn versions(&self, drive: &str, repository: &str) -> Answer {
+        self.timber.versions(drive, repository)
+    }
 }
 
 /// Where a drive's ledger is read from.

@@ -30,9 +30,23 @@ pub const ON_PROPOSALS: [&str; 5] = [
     v1::ProposalPartAnswered::NAME,
 ];
 
+/// The events that are acts on the drive's milestones, each by its generated
+/// name. A test holds them to the names that the rules read as those acts
+/// (a-reader-names-each-event-by-its-stores-generated-definition).
+pub const ON_MILESTONES: [&str; 3] = [
+    v1::MilestonesChanged::NAME,
+    v1::MilestoneTargetEnded::NAME,
+    v1::MilestoneReached::NAME,
+];
+
 /// Whether `act` is an act on a proposal.
 pub fn on_a_proposal(act: &PassedOver) -> bool {
     ON_PROPOSALS.contains(&act.event.as_str())
+}
+
+/// Whether `act` is an act on the drive's milestones.
+pub fn on_milestones(act: &PassedOver) -> bool {
+    ON_MILESTONES.contains(&act.event.as_str())
 }
 
 /// A section of the acts passed over that a read gives: its page, which is
@@ -130,7 +144,8 @@ pub fn act_json(act: &PassedOver, client: &str) -> Value {
 
 /// What `act` is on: each of its proposal, its bolt and its unit, joined
 /// by `, `, each bolt and unit by its name in `plan` where it holds it,
-/// else by its id; `nothing named` where it names none.
+/// else by its id; where it names none, `the milestones` of an act on them,
+/// and `nothing named` of any other.
 pub(crate) fn on(act: &PassedOver, plan: Option<&Plan>) -> String {
     let bolt_name = |id: &str| {
         plan.and_then(|plan| plan.bolt(id))
@@ -152,7 +167,9 @@ pub(crate) fn on(act: &PassedOver, plan: Option<&Plan>) -> String {
     .into_iter()
     .flatten()
     .collect();
-    if named.is_empty() {
+    if named.is_empty() && on_milestones(act) {
+        "the milestones".to_owned()
+    } else if named.is_empty() {
         "nothing named".to_owned()
     } else {
         named.join(", ")
@@ -398,6 +415,21 @@ mod tests {
             "{}",
             both(&nothing, None)
         );
+    }
+
+    /// Each act on the milestones, which names no work of the plan: `the
+    /// milestones`.
+    #[test]
+    fn an_act_on_the_milestones() {
+        for event in ON_MILESTONES {
+            let act = PassedOver {
+                event: event.into(),
+                ..PassedOver::default()
+            };
+            assert!(on_milestones(&act), "{event}");
+            assert_eq!(on(&act, Some(&plan())), "the milestones", "{event}");
+        }
+        assert!(!on_milestones(&a_policy()));
     }
 
     /// An act on a bolt that the plan does not hold: the bolt by its id.

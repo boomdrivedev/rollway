@@ -29,6 +29,7 @@ mod shows;
 mod signed;
 mod since;
 mod starts;
+mod targets;
 mod tries;
 mod waiting;
 mod waits;

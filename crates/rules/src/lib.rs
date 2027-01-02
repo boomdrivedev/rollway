@@ -57,6 +57,7 @@ pub mod shows;
 pub mod signed;
 pub mod since;
 pub mod starts;
+pub mod targets;
 pub mod tries;
 mod turns;
 pub mod verdict;
@@ -98,6 +99,7 @@ pub use proposal::{
     ProposalPart, ProposalState, Proposed, ProposedBolt, ProposedUnit,
 };
 pub use reasons::{LookedAt, NoWork};
+pub use targets::{Amended, Runs, Stands, Step, TargetState, Why, Work};
 pub use tries::{closed_with, launch_id, ClosedBolt, Try, TryEnd};
 pub use turns::{held_back, turns};
 pub use verdict::{Refusal, Rule, Verdict};
