@@ -19,7 +19,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
 
 ## 3. `rollway milestones`
 
-- [ ] 3.1 Write the red tests in `crates/rollway-command/src/commands/milestones/tests.rs`, on the host of `commands/support.rs` with `timber::script::Script`, the kit's scripted `boom`, `flume` and `git`, and a fixed clock (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). Put the milestones into the store by its own events, as `a_milestone_reached_reads_back` does. The three of the brief come first:
+- [x] 3.1 Write the red tests in `crates/rollway-command/src/commands/milestones/tests.rs`, on the host of `commands/support.rs` with `timber::script::Script`, the kit's scripted `boom`, `flume` and `git`, and a fixed clock (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). Put the milestones into the store by its own events, as `a_milestone_reached_reads_back` does. The three of the brief come first:
   - two milestones, one reached: the order, the targets and the day, and a dropped one that is not there;
   - a target whose claim has no unit, and one whose place nobody can tell, with exit 0 for both;
   - a drive with none, as text, with `--drive` given, and as JSON.
