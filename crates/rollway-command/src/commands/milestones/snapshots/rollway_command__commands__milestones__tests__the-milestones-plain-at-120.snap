@@ -1,0 +1,27 @@
+---
+source: crates/rollway-command/src/commands/milestones/tests.rs
+expression: look(120)
+---
+ Your milestones                                                              2 open, 1 reached
+
+ sign-in-by-code                                                                     1 of 4 met
+ A person signs in with a code
+   done           a-person-signs-in-with-a-code                                             met
+     On client/stable, where 0.3.0 holds its 2 units.
+   next           the-api-gives-one-code-per-sign-in                                       left
+     On api/production. 1 of 2 units landed.
+   next           the-api-sends-codes                                           no work planned
+     On api/production.
+   next           The sender's address is confirmed                                        left
+     Ends by the word of member-7f3a.
+
+ codes-by-message                                                                    0 of 1 met
+ A person gets the code as a message
+   next           the-client-shows-the-code                                           not known
+     On client/stable. Its 1 unit landed, and timber's process on this computer gave no answer
+     on its socket.
+
+ the-plan-is-kept                                                         reached on 2026-12-24
+ The plan is kept
+   done           rollway-keeps-the-plan                                                    met
+     On rollway/stable.

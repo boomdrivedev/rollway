@@ -1101,3 +1101,57 @@ fn the_version_at_a_place() {
         assert_eq!(version_at(&value, target), expected, "{what}");
     }
 }
+
+/// The page names no id of a milestone, a target or a unit, and no version of a
+/// claim.
+#[test]
+fn the_page_names_no_id_and_no_version_of_a_claim() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = at_a_version(&kit, true).await;
+        let text = world.listed().await.text();
+        assert!(text.contains("rollway-keeps-the-plan"), "{text}");
+        for no in ["00000000", "@", "unit-c1", "0123456789ab"] {
+            assert!(!text.contains(no), "{no}: {text}");
+        }
+    });
+}
+
+/// Two places of the same words in two repositories are told apart.
+#[test]
+fn one_place_in_two_repositories() {
+    let (one, mut other) = (on_stable(1, CLAIM), on_stable(2, CLAIM));
+    other["repository"] = json!(BOOM);
+    let [one, other]: [Target; 2] =
+        [one, other].map(|target| serde_json::from_value(target).unwrap());
+    let places = [&one, &other].map(|target| Place::of(target).unwrap());
+    assert_eq!(places[0].among(&places[..1]), "rollway/stable");
+    for (place, repository) in places.iter().zip([ROLLWAY, BOOM]) {
+        let words = format!("rollway/stable of {repository}");
+        assert_eq!(place.among(&places), words);
+    }
+}
+
+/// The times of the JSON are RFC 3339 in UTC, whatever the computer's clock says.
+#[test]
+fn the_times_of_the_json() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world.host.offset = Some(UtcOffset::from_hms(9, 0, 0).unwrap());
+        world
+            .change(&[makes(FIRST, "the-plan-is-kept", &[in_words(1)], None)])
+            .await;
+        world.end(FIRST, 1).await;
+        world.reach(FIRST, "2026-12-23T20:00:00Z").await;
+        let listed = world.listed().await;
+        let milestone = &listed.json["milestones"][0];
+        assert_eq!(milestone["reached_at"], "2026-12-23T20:00:00Z");
+        assert_eq!(milestone["targets"][0]["ended_at"], AT);
+        for at in [
+            &milestone["reached_at"],
+            &milestone["targets"][0]["ended_at"],
+        ] {
+            let read = OffsetDateTime::parse(at.as_str().unwrap(), &Rfc3339);
+            assert!(read.unwrap().offset().is_utc(), "{at}");
+        }
+    });
+}

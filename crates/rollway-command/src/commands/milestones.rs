@@ -16,18 +16,60 @@
 
 use std::collections::BTreeMap;
 
+use rollway_rules::plan::intent_name;
 use rollway_rules::{
     Milestone, MilestoneState, Runs, Standing, Stands, Step, Target, TargetState, Unit, Why,
 };
-use serde_json::Value;
+use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::{OffsetDateTime, UtcOffset};
+use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
 use super::run::Clones;
-use super::Host;
+use super::{moment, next_command, Answer, Host, Outcome, Refused};
 use crate::boom;
 use crate::commits;
+use crate::pages;
 use crate::store::drive_store::{MergedBolt, MergedUnit};
 use crate::store::tables::MilestoneTimes;
 use crate::timber::{plain, Answer as Said};
+
+/// The command that makes a milestone from a file.
+pub(crate) const MAKE: &str = "rollway milestone make <file>";
+
+/// How many columns the words of a target stand in, under its name.
+const UNDER: usize = 4;
+
+/// The milestones of the host's store: for a person one page, and as JSON each
+/// with its targets whole. A drive with none says so with the command that makes
+/// one.
+pub async fn milestones(host: &mut Host) -> Outcome {
+    let read = host.store.reading(|reading| {
+        Ok((
+            reading.standing()?,
+            reading.merged()?,
+            reading.merged_units()?,
+            reading.milestone_times()?,
+        ))
+    });
+    let (standing, merged, landed, times) = read.await.map_err(Refused::Words)?;
+    let given = Given {
+        standing: &standing,
+        merged: &merged,
+        landed: &landed,
+        times: &times,
+    };
+    let found = found(host, &given, Which::Each);
+    let page = if found.is_empty() {
+        let make = next_command(host, MAKE);
+        pages::one(pages::command("No milestone yet. Make one: ", &make))
+    } else {
+        page(&found, host.offset)
+    };
+    let listed = found.iter().map(|each| each.json(&standing, host.offset));
+    let json = json!({"milestones": listed.collect::<Vec<_>>()});
+    Ok(Answer::new(page, json))
+}
 
 /// What the facts are found from.
 pub(super) struct Given<'a> {
@@ -280,6 +322,19 @@ impl<'a> Place<'a> {
     fn words(&self) -> String {
         format!("{}/{}", self.component, self.name)
     }
+
+    /// Its words on a page that names `places`, with its repository where
+    /// another one has a place of the same words there.
+    fn among(&self, places: &[Place<'_>]) -> String {
+        let is_shared = places
+            .iter()
+            .any(|other| other.words() == self.words() && other.repository != self.repository);
+        if is_shared {
+            format!("{} of {}", self.words(), self.repository)
+        } else {
+            self.words()
+        }
+    }
 }
 
 /// A version at a place, and the tag of its commit.
@@ -362,6 +417,181 @@ fn ok(answer: &Value) -> Result<&Value, String> {
 /// control no terminal.
 fn part(words: &str) -> String {
     plain(words.trim()).trim_end_matches('.').to_owned()
+}
+
+impl Found<'_> {
+    /// How many of its targets are not known.
+    fn not_known(&self) -> usize {
+        let states = self.targets.iter().map(|known| known.state);
+        states
+            .filter(|state| *state == TargetState::NotKnown)
+            .count()
+    }
+
+    /// How far it is, as its heading says it.
+    fn note(&self, offset: Option<UtcOffset>) -> String {
+        match (self.milestone.state, self.reached_at) {
+            (MilestoneState::Reached, Some(at)) => format!("reached on {}", day(at, offset)),
+            (MilestoneState::Reached, None) => "reached".to_owned(),
+            _ => {
+                let of = self.targets.len();
+                format!("{} of {of} met", of - self.left)
+            }
+        }
+    }
+
+    fn json(&self, standing: &Standing, offset: Option<UtcOffset>) -> Value {
+        let targets = self.targets.iter();
+        let targets = targets.map(|known| known.json(standing, offset));
+        json!({
+            "milestone": self.milestone.milestone,
+            "name": self.milestone.name,
+            "says": self.milestone.says,
+            "state": self.milestone.state,
+            "left": self.left,
+            "not_known": self.not_known(),
+            "reached_at": self.reached_at.map(utc),
+            "targets": targets.collect::<Vec<_>>(),
+        })
+    }
+}
+
+impl Known<'_> {
+    /// Its state in words.
+    fn note(&self) -> &'static str {
+        match self.state {
+            TargetState::Met => "met",
+            TargetState::Left => "left",
+            TargetState::NoWork => "no work planned",
+            TargetState::NotKnown => "not known",
+        }
+    }
+
+    /// Why it is in its state, as a sentence with no point at its end.
+    fn why(&self, offset: Option<UtcOffset>) -> String {
+        match (self.target, &self.why) {
+            (Target::Words { by, .. }, Why::Reached | Why::Ended) => {
+                let on = self.ended_at.map(|at| format!(" on {}", day(at, offset)));
+                format!("{by} ended it{}", on.unwrap_or_default())
+            }
+            (_, Why::Reached) => "Its milestone was reached".to_owned(),
+            (_, Why::Ended) => "It ended".to_owned(),
+            (_, Why::WaitsForWord { by }) => format!("Ends by the word of {by}"),
+            (_, Why::Proposal) => "A proposal waits for its answer".to_owned(),
+            (_, Why::Landed { landed, of }) => format!("{landed} of {of} units landed"),
+            (_, Why::NoWork { other_versions: 0 }) => "No unit names it".to_owned(),
+            (_, Why::NoWork { other_versions: 1 }) => {
+                "1 unit is for another version of it".to_owned()
+            }
+            (_, Why::NoWork { other_versions }) => {
+                format!("{other_versions} units are for another version of it")
+            }
+            (_, Why::Planning { repositories }) => match &repositories[..] {
+                [one] => format!("Planning has not said whether {one} needs work for it"),
+                [first @ .., last] => format!(
+                    "Planning has not said whether {} and {last} need work for it",
+                    first.join(", ")
+                ),
+                [] => "Planning has not said whether it needs more work".to_owned(),
+            },
+            (_, Why::Holds { version }) => {
+                format!("{version} holds its {}", counted(self.units.len()))
+            }
+            (_, Why::NotKnown { why }) => why.clone(),
+        }
+    }
+
+    /// What stands under its name, where `place` is its place in words.
+    fn words(&self, place: Option<&str>, offset: Option<UtcOffset>) -> String {
+        let why = self.why(offset);
+        let Some(place) = place else {
+            return format!("{why}.");
+        };
+        match self.why {
+            // The heading and the note say it already.
+            Why::Reached | Why::NoWork { other_versions: 0 } => format!("On {place}."),
+            Why::Holds { .. } => format!("On {place}, where {why}."),
+            _ => format!("On {place}. {why}."),
+        }
+    }
+
+    fn json(&self, standing: &Standing, offset: Option<UtcOffset>) -> Value {
+        let units = self.units.iter().map(|unit| {
+            json!({
+                "unit": unit.id,
+                "repository": unit.repository,
+                "name": unit.name,
+                "state": unit.state,
+                "landed": standing.plan.has_landed(unit),
+            })
+        });
+        json!({
+            "target": self.target,
+            "state": self.state,
+            "met": self.state == TargetState::Met,
+            "why": self.why(offset),
+            "units": units.collect::<Vec<_>>(),
+            "ended_at": self.ended_at.map(utc),
+        })
+    }
+}
+
+/// The page of the milestones `found`.
+fn page(found: &[Found<'_>], offset: Option<UtcOffset>) -> Page {
+    let reached = found
+        .iter()
+        .filter(|each| each.milestone.state == MilestoneState::Reached);
+    let reached = reached.count();
+    let counts = [(found.len() - reached, "open"), (reached, "reached")];
+    let counts = counts.iter().filter(|(count, _)| *count > 0);
+    let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
+    let mut page = Page::new();
+    page.push(Heading::new("Your milestones").note(counts.join(", ")));
+
+    let targets = found.iter().flat_map(|each| &each.targets);
+    let places: Vec<Place<'_>> = targets
+        .filter_map(|known| Place::of(known.target))
+        .collect();
+    for each in found {
+        page.blank();
+        page.push(Heading::new(&each.milestone.name).note(each.note(offset)));
+        page.push(Words::new(Weight::Plain, &each.milestone.says));
+        if each.milestone.is_open() && each.left == 0 {
+            let words = "Each target is met. Nobody has written it as reached yet.";
+            page.push(Words::new(Weight::Plain, words));
+        }
+        for known in &each.targets {
+            let state = match known.state {
+                TargetState::Met => State::Done,
+                _ => State::Next,
+            };
+            let name = match known.target {
+                Target::Words { words, .. } => words.as_str(),
+                target => target.claim().map_or("", intent_name),
+            };
+            page.push(Item::new(state, name).note(known.note()).inset(2));
+            let place = Place::of(known.target).map(|place| place.among(&places));
+            let words = known.words(place.as_deref(), offset);
+            page.push(Words::new(Weight::Plain, words).inset(UNDER));
+        }
+    }
+    page
+}
+
+/// The moment of `at`, which the store holds in RFC 3339.
+fn read(at: &str) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(at, &Rfc3339).ok()
+}
+
+/// The day of `at` by the computer's clock, or in UTC where it gives no offset.
+fn day(at: &str, offset: Option<UtcOffset>) -> String {
+    let day = read(at).map(|at| at.to_offset(offset.unwrap_or(UtcOffset::UTC)).date());
+    day.map_or_else(|| at.to_owned(), |day| day.to_string())
+}
+
+/// `at` in UTC.
+fn utc(at: &str) -> String {
+    read(at).map_or_else(|| at.to_owned(), moment)
 }
 
 /// How many units there are, in words.
