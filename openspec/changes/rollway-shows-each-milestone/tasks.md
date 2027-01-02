@@ -44,7 +44,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
 
 ## 6. The rules count amended units and name dropped ones
 
-- [ ] 6.1 Write the red tests in `crates/rules/tests/rules/targets.rs`, each with `target` in its name, against the signatures of design, decisions 1 and 8. The rows that stand get an empty `Amended`, and the number of their rule in decision 1 as it is now. New rows of the table:
+- [x] 6.1 Write the red tests in `crates/rules/tests/rules/targets.rs`, each with `target` in its name, against the signatures of design, decisions 1 and 8. The rows that stand get an empty `Amended`, and the number of their rule in decision 1 as it is now. New rows of the table:
   - a started unit on the older version that `gives` has on the target's: left, 0 of 1 landed; the same unit merged: met, where the place holds it;
   - a unit that `gives` has on a newer version, and the target on the one that its plan names: it counts;
   - a unit that `not_judged` has on the target's version: alone, not known by `NotJudged`; beside a queued one that counts, left; beside a landed one, not known;
