@@ -338,10 +338,8 @@ mod tests {
             assert_eq!(given["long_waits"], planned["long_waits"]);
             let long = given["long_waits"].as_array().unwrap();
             let names: Vec<&Value> = long.iter().map(|wait| &wait["name"]).collect();
-            assert!(
-                names.starts_with(&[&json!("oil"), &json!("bell")]),
-                "{names:?}"
-            );
+            // The first was approved on the day before.
+            assert_eq!(names, ["wick", "oil", "bell"]);
             assert!(by_the_plan > 0);
             assert!(
                 by_the_status <= by_the_plan,
