@@ -7,7 +7,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::plan::{is_no_event, Bolt, Plan, Standing, Unit};
-use crate::proposal::ProposalState;
 
 /// One thing that has a place in the order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -139,15 +138,15 @@ impl Standing {
         ordered
     }
 
-    /// The repositories of the plan in the order in which the approved
-    /// proposals name them, then by name.
+    /// The repositories of the plan in the order in which the proposals that made work
+    /// name them, then by name.
     fn named(&self) -> Vec<&str> {
         let bolts = self.plan.bolts.iter().map(|bolt| bolt.repository.as_str());
         let units = self.plan.units.iter().map(|unit| unit.repository.as_str());
         let held: BTreeSet<&str> = bolts.chain(units).collect();
         let approved = self.proposals.iter();
         let approved = approved
-            .filter(|proposal| proposal.state == ProposalState::Approved)
+            .filter(|proposal| proposal.has_work())
             .flat_map(|proposal| proposal.repositories.iter().map(String::as_str));
         let mut named: Vec<&str> = Vec::new();
         for repository in approved.chain(held.iter().copied()) {

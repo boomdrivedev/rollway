@@ -14,16 +14,16 @@ use crate::acts::{
     reason, refuses, takes, AT, HERE, LOADS, SAYS,
 };
 
-const PLAN: u8 = 0xa1;
+pub const PLAN: u8 = 0xa1;
 const ADA: &str = "mbr-ada";
 const SAM: &str = "mbr-sam";
-const LIST: u8 = 0xb1;
-const SHEET: u8 = 0xb2;
-const HELP: u8 = 0xb3;
+pub const LIST: u8 = 0xb1;
+pub const SHEET: u8 = 0xb2;
+pub const HELP: u8 = 0xb3;
 const FIRST: u8 = 0xd1;
 const MADE: &str = "v1.ProposalMade";
-const SET: &str = "v1.ProposalPartsSet";
-const PART: &str = "v1.ProposalPartAnswered";
+pub const SET: &str = "v1.ProposalPartsSet";
+pub const PART: &str = "v1.ProposalPartAnswered";
 const CHANGED: &str = "v1.ProposalChanged";
 const STARTED: &str = "v1.WorkAttemptStarted";
 
@@ -80,7 +80,7 @@ fn waiting(units: &[Value]) -> Standing {
 }
 
 /// Two units in each of the three bolts.
-fn of_three() -> Standing {
+pub fn of_three() -> Standing {
     let units = [
         (1, LIST),
         (2, LIST),
@@ -112,7 +112,7 @@ fn set(standing: &mut Standing, parts: &[PartOf]) {
 }
 
 /// The yes of the part of `owner` for `bolts`, by one who read all of `standing`.
-fn yes(standing: &Standing, owner: Option<&str>, bolts: &[u8]) -> Value {
+pub fn yes(standing: &Standing, owner: Option<&str>, bolts: &[u8]) -> Value {
     let changes = standing.proposal(&id(PLAN)).unwrap().last_change();
     let held = standing.proposed(&id(PLAN), changes).unwrap().units;
     let bolts: Vec<String> = bolts.iter().map(|bolt| id(*bolt)).collect();
@@ -130,13 +130,13 @@ fn yes(standing: &Standing, owner: Option<&str>, bolts: &[u8]) -> Value {
 }
 
 /// Takes the yes of the part of `owner` for `bolts`.
-fn approve(standing: &mut Standing, owner: Option<&str>, bolts: &[u8]) {
+pub fn approve(standing: &mut Standing, owner: Option<&str>, bolts: &[u8]) {
     let yes = yes(standing, owner, bolts);
     takes(standing, PART, yes);
 }
 
 /// Takes the change `change` of the proposal.
-fn change(standing: &mut Standing, change: Value) {
+pub fn change(standing: &mut Standing, change: Value) {
     let args = changed(standing, PLAN, change);
     takes(standing, CHANGED, args);
 }
@@ -414,7 +414,7 @@ fn new_work_in_another_bolt() {
 }
 
 /// The unit `n` in `bolt`, as a change adds it.
-fn new_work(n: u8, bolt: u8) -> Value {
+pub fn new_work(n: u8, bolt: u8) -> Value {
     let mut unit = unit(n, bolt, &[]);
     unit.as_object_mut().unwrap().remove("does");
     unit

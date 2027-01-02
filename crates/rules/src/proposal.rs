@@ -408,15 +408,46 @@ impl Proposal {
         }
     }
 
-    /// Whether any of it became work at an answer.
-    pub(crate) fn has_work(&self) -> bool {
-        self.settled.iter().any(|settled| settled.how == How::Work)
+    /// Whether a yes made work of what it does to the unit `unit`, which it names, also
+    /// while the rest of it waits. One with nothing settled was approved whole, or by an
+    /// older build, and its state says it.
+    pub fn made_work(&self, unit: &str) -> bool {
+        if self.settled.is_empty() {
+            return self.state == ProposalState::Approved;
+        }
+        self.settled_as_work(unit)
     }
 
-    /// Whether an answer made the unit `unit` of it work.
+    /// Whether a yes made work of any of it.
+    pub(crate) fn has_work(&self) -> bool {
+        self.state == ProposalState::Approved || self.work().next().is_some()
+    }
+
+    /// Whether an answer to a part made the unit `unit` of it work.
     pub(crate) fn settled_as_work(&self, unit: &str) -> bool {
-        let mut work = self.settled.iter().filter(|each| each.how == How::Work);
-        work.any(|work| work.units.iter().any(|own| own == unit))
+        self.work_of(unit).is_some()
+    }
+
+    /// The newest answer that made the unit `unit` of it work, as it settled it.
+    pub(crate) fn work_of(&self, unit: &str) -> Option<&Settled> {
+        let mut work = self.work();
+        work.rfind(|work| work.units.iter().any(|own| own == unit))
+    }
+
+    /// What became work, in the order of the answers.
+    fn work(&self) -> impl DoubleEndedIterator<Item = &Settled> {
+        let settled = self.settled.iter();
+        settled.filter(|settled| settled.how == How::Work)
+    }
+
+    /// The parts that hold the unit `unit`, by the newest parts set that names it. One
+    /// of a unit that is work can be older than the newest set.
+    pub(crate) fn parts_with(&self, unit: &str) -> Vec<&Part> {
+        let holds = |part: &&Part| part.units.iter().any(|held| held == unit);
+        let names = |set: &&PartsSet| set.parts.iter().any(|part| holds(&part));
+        let set = self.parts.iter().rfind(names);
+        let parts = set.into_iter().flat_map(|set| &set.parts);
+        parts.filter(holds).collect()
     }
 
     /// The newest answer of the part of `owner`, if it was answered.
@@ -424,6 +455,16 @@ impl Proposal {
         self.answers
             .iter()
             .rfind(|answer| answer.owner.as_deref() == owner)
+    }
+
+    /// Whether a yes of the part of `owner` made work of the unit `unit` of it.
+    pub(crate) fn has_yes_for(&self, owner: Option<&str>, unit: &str) -> bool {
+        match self.work_of(unit) {
+            Some(work) => work.owners.iter().any(|held| held.as_deref() == owner),
+            None => self
+                .answer_of(owner)
+                .is_some_and(|answer| answer.answer == Answer::Approved),
+        }
     }
 
     /// Whether a parts set or a part's answer was taken for it.
