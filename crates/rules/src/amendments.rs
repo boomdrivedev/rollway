@@ -460,6 +460,19 @@ pub fn rests_on(
     rests_on
 }
 
+/// Each version that `amendments` put on an attempt whose unit names `claims`,
+/// also one that a later amendment replaced, without those of `claims`. What
+/// counts is what [`rests_on`] says of each beginning of the list.
+pub fn put_on(
+    claims: &[String],
+    amendments: &[UnitAmendment],
+    refused: &BTreeSet<String>,
+) -> BTreeSet<String> {
+    let ends = 1..=amendments.len();
+    let versions = ends.flat_map(|end| rests_on(claims, &amendments[..end], refused).claims);
+    versions.filter(|claim| !claims.contains(claim)).collect()
+}
+
 /// `claims` with the newer versions of `amendment` in the place of those that
 /// it replaces, or none where it replaces one that is not there, or one twice.
 fn replaced(claims: &[String], amendment: &UnitAmendment) -> Option<Vec<String>> {
