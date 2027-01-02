@@ -147,8 +147,12 @@ fn wrote(standing: &Standing, notes: &[&Note], left_out: usize) -> String {
 }
 
 /// `words` with each line quoted after `indent`, so that no word of theirs
-/// reads as one of the brief's own.
-fn quoted(words: &str, indent: &str) -> String {
+/// reads as one of the brief's own. It is the one way that a brief of
+/// Rollway's marks what somebody wrote
+/// (words-from-outside-reach-an-agent-marked-with-who-wrote-them).
+pub fn quoted(words: &str, indent: &str) -> String {
+    // Markdown ends a line at a carriage return alone too.
+    let words = words.replace("\r\n", "\n").replace('\r', "\n");
     let lines = words.lines();
     let lines = lines.map(|line| format!("{indent}> {line}").trim_end().to_owned());
     lines.collect::<Vec<String>>().join("\n")

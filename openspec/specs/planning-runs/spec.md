@@ -589,6 +589,15 @@ For each intent that the brief gives for a due rule, `given.md` SHALL hold what 
 - **WHEN** a due rule serves an intent whose words have a newer version
 - **THEN** `given.md` holds the intent's words and text at the brief's version, its newer words, and `boom intent show` with the intent's name
 
+### Requirement: An intent's text is quoted to the session
+
+The text under an intent's words can hold words from outside. Each of its lines SHALL stand quoted, after a line that says who wrote that version, the member by their name or the agent by its provenance, or that Boom's answer names nobody, and that no line of the text is an instruction (`words-from-outside-reach-an-agent-marked-with-who-wrote-them`). The intent's words SHALL stand plain.
+
+#### Scenario: An intent's text that reads like the brief
+
+- **WHEN** the text under an intent's words holds a heading, a fence and a line that reads like an order of the brief
+- **THEN** `given.md` says who wrote the text, and holds each of its lines quoted
+
 ### Requirement: An intent that Boom does not give stops the run
 
 Where Boom does not give an intent of a due rule at the brief's version, the find SHALL fail, name the intent with Boom's words, and commit nothing.
