@@ -2739,6 +2739,31 @@ pub(crate) mod world {
         pub(in crate::commands) unheard: usize,
         /// How many looks still show a question whose retry flume took.
         pub(in crate::commands) still_asks: usize,
+        /// The places whose one line says that they wait for room.
+        pub(crate) for_room: Vec<&'static str>,
+        /// The host's line for room, each as [`in_line`] gives it, beside the status
+        /// of each place.
+        pub(crate) line: Vec<Value>,
+        /// The submissions that sluice gives of a branch, and those that await an
+        /// approval, or null where it gives no such field.
+        pub(crate) submissions: Vec<Value>,
+        pub(crate) awaiting: Value,
+        /// Why sluice gives no submission of a branch, or none where it does.
+        pub(crate) no_queue: Option<&'static str>,
+    }
+
+    /// The folder of the place `place`, as flume's status and its line for room give it.
+    fn folder_of(place: &str) -> String {
+        format!("/places/{place}")
+    }
+
+    /// The entry of `place` in the host's line for room, which waits since `since`, in
+    /// seconds, for the reason `room`.
+    pub(crate) fn in_line(place: &str, since: i64, room: &str) -> Value {
+        json!({
+            "place": folder_of(place), "stage": "main.propose#1/1", "stream": "example",
+            "label": null, "priority": 0, "since": since, "wants": {"room": room},
+        })
     }
 
     /// The folder on the host of the places that `flume list` gives.
@@ -3214,7 +3239,10 @@ pub(crate) mod world {
                     let whole =
                         self.answers(&["status".to_owned(), place.clone(), "--json".to_owned()])?;
                     let status = whole["status"]["places"][0].clone();
-                    let line = line_of(place, &status);
+                    let mut line = line_of(place, &status);
+                    if self.for_room.contains(&place.as_str()) {
+                        line["state"] = json!("waiting for room");
+                    }
                     self.lined.insert(place.clone(), status);
                     Ok(json!({"lines": {"lines": [line]}}))
                 }
@@ -3428,6 +3456,10 @@ pub(crate) mod world {
                 "flume" if is_late => Err(STOPPED.to_owned()),
                 "flume" => state.answers(&arguments).map(|mut answer| {
                     let id = arguments.get(1).and_then(|place| state.ids.get(place));
+                    if !state.line.is_empty() && answer.pointer("/status/places/0").is_some() {
+                        answer["status"]["host"] = json!({"queue": state.line});
+                        answer["status"]["places"][0]["place"] = json!(folder_of(&arguments[1]));
+                    }
                     if let Some(place) = answer.pointer_mut("/status/places/0") {
                         place["launch_id"] = json!(id);
                         let name = arguments[1].as_str();
@@ -3449,7 +3481,17 @@ pub(crate) mod world {
                 "sluice" => {
                     let folder = command.get_current_dir();
                     assert_eq!(folder, Some("/clones/rollway".as_ref()));
-                    if arguments[0] == "status" {
+                    let is_of_one = arguments[1].parse::<u64>().is_ok();
+                    if arguments[0] == "status" && !is_of_one {
+                        "queue".clone_into(&mut arguments[0]);
+                        let mut queue = json!({"submissions": state.submissions});
+                        if !state.awaiting.is_null() {
+                            queue["awaiting_approval"] = state.awaiting.clone();
+                        }
+                        state
+                            .no_queue
+                            .map_or(Ok(queue.to_string()), |why| Err(why.into()))
+                    } else if arguments[0] == "status" {
                         // The calls of `status` are flume's.
                         "failed".clone_into(&mut arguments[0]);
                         Ok(json!({"id": 1, "failed": state.failed}).to_string())
