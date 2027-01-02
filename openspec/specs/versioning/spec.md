@@ -80,7 +80,7 @@ The notes SHALL hold one line for each landing whose first line has the type `fe
 
 ### Requirement: The gate checks each commit's message
 
-`cliff.toml` SHALL set `require_conventional`, and its parsers SHALL skip a merge, a revert and the commit named `sluice candidate`, in which sluice joins a base and a submission. The task `root:commits`, tagged `check-static` and `check-fast`, SHALL run git-cliff over the commits since the last `v*` tag, and SHALL fail where one that no parser skips is not a conventional commit.
+`cliff.toml` SHALL set `require_conventional`, and its parsers SHALL skip a merge, a revert and the commit named `sluice candidate`, in which sluice joins a base and a submission. The task `root:commits`, tagged `check-static`, SHALL run git-cliff over the commits since the last `v*` tag, and SHALL fail where one that no parser skips is not a conventional commit.
 
 #### Scenario: A conventional commit, a revert and sluice's candidate
 
@@ -230,7 +230,7 @@ The one step of `.github/workflows/timber.yml` SHALL name `boomdrivedev/timber-a
 
 ### Requirement: Main requires the fast tests
 
-`.config/sluice.toml` SHALL require `#check-fast`, the tag of each project's tests, of `main`, and its `[place]` SHALL put it on `hosts` alone, so a bolt reaches main only once its fast tests passed. A case of `nix:test` SHALL name the table and the tag of each break, and SHALL ask nothing of `bolt/*` for it (`a-check-runs-at-the-gates-that-require-it@6b0f8a630062`).
+`.config/sluice.toml` SHALL require `#check-unit`, `#check-subcutaneous` and `#check-fast`, which each task of those two bears, of `main`, and its `[place]` SHALL put each on `hosts` alone, so a bolt reaches main only once those tests passed. A case of `nix:test` SHALL name the table and the tag of each break of `#check-fast`, and SHALL ask nothing of `bolt/*` for it (`a-check-runs-at-the-gates-that-require-it@6b0f8a630062`).
 
 #### Scenario: The gate's tests as they land
 

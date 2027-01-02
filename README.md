@@ -598,11 +598,12 @@ sluice exec main -- moon run <project>:test           # one project's tests
 
 A merge into a bolt checks format, lint, types and specs, and a merge into
 main runs the tests too, so a bolt reaches main only once they passed. The
-gate requires `check-static`, `check-openspec`, the program's three archives
-and the two modules', of a bolt as of main, and `check-fast`, which holds the
-tests, of main alone. In a merge into a bolt the modules' tasks alone run
-cases of a test, so run the tests of what you touched before it.
-`check-openspec` runs plugin-openspec's program of that name over the
+gate requires `check-static`, the program's three archives and the two
+modules', of a bolt as of main, and `check-unit` and `check-subcutaneous`,
+the tests, of main alone, as the preset that `.config/policy.toml` extends
+asks. In a merge into a bolt the modules' tasks alone run cases of a test,
+so run the tests of what you touched before it. `root:openspec`, in
+`check-static`, runs plugin-openspec's program `check-openspec` over the
 specs and each open change. `root:licenses`, in `check-static`, reads the
 license of each crate that the workspace's build resolves with cargo-deny
 against `deny.toml`, and fails a crate with none or with one off the list.

@@ -30,7 +30,8 @@
       "crates/rollway-command/tests/settings/**",
       "crates/rollway-command/tests/timber/**",
       "plugins/boomdrive/tests/examples/**",
-      "plugins/claude-code/**"
+      "plugins/claude-code/**",
+      "structure/**"
     ]
   },
   "formatter": {

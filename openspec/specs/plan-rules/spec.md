@@ -284,7 +284,7 @@ The rules SHALL merge a unit that has run, whether it runs, came back or is queu
 
 ### Requirement: Work that came back is tried again or dropped
 
-A retry SHALL queue a unit that came back, and SHALL name the unit's last launch that ended. A removal SHALL drop a unit that is queued or came back, with each queued unit that waits for it, directly or through others. The rules SHALL refuse a removal that does not name just those units, or whose work changed since its maker read it.
+A retry SHALL queue a unit that came back, and SHALL name the unit's last launch that ended. A removal SHALL drop a unit that is queued or came back, with each queued unit that waits for it, directly or through others. The rules SHALL refuse a removal that does not name just those units, or whose work changed since its maker read it. All of this SHALL hold of a unit with no bolt too (`a-unit-that-came-back-is-tried-again-or-dropped`).
 
 #### Scenario: A drop with what waits for it
 
@@ -544,6 +544,15 @@ The rules SHALL take `v1.MilestoneReached` of an open milestone only where it na
 
 - **WHEN** a milestone is said to be reached while a target in words has not ended
 - **THEN** the rules refuse it under the rule that a target is not met
+
+### Requirement: No event says that a claim's target is met
+
+That a target which names a claim is met SHALL be no event of the store and SHALL stand in no table. Whoever reads an open milestone SHALL give at each read which of those targets are met. Of a milestone's progress the store SHALL keep only the word that ended each target in words, and when and with which versions the milestone was reached (`a-milestones-state-is-worked-out-and-only-its-reaching-is-stored`). What is left SHALL be a count of targets, and never a percent.
+
+#### Scenario: A target that is met no more
+
+- **WHEN** an open milestone is read with its claim's target named as met, and then read again with no target named
+- **THEN** the second read counts that target among those left
 
 ### Requirement: The start of a unit's try names its launch and its number
 

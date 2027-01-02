@@ -153,6 +153,8 @@ pub struct OnlyThese {
     pub owners: Vec<Option<String>>,
     /// The open bolts that it closes.
     pub closes: Vec<ClosedBolt>,
+    /// The open bolts that it leaves with merged work alone, and so open.
+    pub stays: Vec<ClosedBolt>,
 }
 
 impl OnlyThese {
@@ -162,13 +164,15 @@ impl OnlyThese {
     }
 
     /// Leaves in `proposed` what the yes is for: its bolts with their units, and the
-    /// bolts that it closes.
+    /// bolts that it leaves with nothing to do.
     fn keep(&self, proposed: &mut Proposed) {
         proposed.units.retain(|unit| self.has(unit.bolt.as_ref()));
         proposed.bolts.retain(|bolt| self.has(Some(&bolt.bolt)));
+        let is_left =
+            |bolt: &str| is_of(&self.closes, bolt).is_some() || is_of(&self.stays, bolt).is_some();
         proposed
             .bolt_changes
-            .retain(|bolt| self.has(Some(&bolt.bolt)) || is_of(&self.closes, &bolt.bolt).is_some());
+            .retain(|bolt| self.has(Some(&bolt.bolt)) || is_left(&bolt.bolt));
         for bolt in &mut proposed.bolt_changes {
             bolt.moves.retain(|to| self.has(to.bolt.as_ref()));
         }
@@ -724,8 +728,13 @@ pub fn drawn(
             |only| only.closes.clone(),
         ),
         emptied: standing.closes(id, None),
+        stays: only.map_or_else(
+            || standing.stays_for_merged(id, answering.as_ref()),
+            |only| only.stays.clone(),
+        ),
         given: look.answering.map_or(Given::Approved, |(given, _)| given),
     };
+    let named = [closing.closes.as_slice(), &closing.stays].concat();
     let mut drawing = Drawing {
         proposed: &proposed,
         plan,
@@ -737,7 +746,7 @@ pub fn drawn(
             .values()
             .all(|purpose| purpose.intents.len() == serves.len()),
         look,
-        numbers: numbers(proposal, &proposed, &closing.closes),
+        numbers: numbers(proposal, &proposed, &named),
         cut: false,
     };
 
@@ -769,7 +778,7 @@ pub fn drawn(
         page.blank();
         page.push(Heading::new(short(repository, &proposal.repositories)));
         let mut bolts = Vec::new();
-        for (at, shown) in bolts_of(&proposed, repository, &closing.closes).enumerate() {
+        for (at, shown) in bolts_of(&proposed, repository, &named).enumerate() {
             let units = units_in(&proposed, repository, Some(&shown.bolt));
             if at > 0 {
                 page.blank();
@@ -968,6 +977,9 @@ pub(crate) fn says_closed(answer: &str, bolt: &str) -> String {
     format!("Your {answer} closes {bolt}: nothing of it is left.")
 }
 
+/// That a bolt which an answer leaves with nothing to do does not close.
+const STAYS: &str = "This bolt stays open: work that merged into it is not on main yet.";
+
 /// The one of `closed` that is the bolt `bolt`.
 fn is_of<'a>(closed: &'a [ClosedBolt], bolt: &str) -> Option<&'a ClosedBolt> {
     closed.iter().find(|closed| closed.bolt == bolt)
@@ -979,6 +991,8 @@ struct Closing {
     closes: Vec<ClosedBolt>,
     /// Those that are closed once each part that is not dropped is approved.
     emptied: Vec<ClosedBolt>,
+    /// Those that it leaves with merged work alone, and so open.
+    stays: Vec<ClosedBolt>,
     /// The answer of the sheet: a yes where it is only shown.
     given: Given,
 }
@@ -1000,7 +1014,11 @@ impl Closing {
         if is_dropped || is_of(&self.emptied, &shown.bolt).is_some() {
             return String::new();
         }
-        goes_to_main(plan, shown, units)
+        let goes = goes_to_main(plan, shown, units);
+        if is_of(&self.stays, &shown.bolt).is_some() {
+            return format!("{STAYS}\n{goes}");
+        }
+        goes
     }
 }
 
@@ -1393,18 +1411,18 @@ pub fn listed(standing: &Standing, proposal: &Proposal, columns: &ProposalColumn
 
 /// Each bolt of `repository` that the sheet shows: those that the
 /// proposal makes or names, in its order, then each bolt of the plan that
-/// a unit of the proposal is in, or that is one of `closes`, the bolts that the
-/// answer closes.
+/// a unit of the proposal is in, or that is one of `left`, the bolts that the
+/// answer leaves with nothing to do.
 fn bolts_of<'a>(
     proposed: &'a Proposed,
     repository: &'a str,
-    closes: &'a [ClosedBolt],
+    left: &'a [ClosedBolt],
 ) -> impl Iterator<Item = &'a BoltChange> {
     let is_shown = |bolt: &str| {
         let is_in = |unit: &ProposedUnit| unit.bolt.as_deref() == Some(bolt);
         proposed.bolts.iter().any(|named| named.bolt == bolt)
             || proposed.units.iter().any(is_in)
-            || is_of(closes, bolt).is_some()
+            || is_of(left, bolt).is_some()
     };
     let bolts = proposed.bolt_changes.iter();
     bolts.filter(move |bolt| bolt.repository == repository && is_shown(&bolt.bolt))
@@ -1422,16 +1440,17 @@ fn units_in<'a>(
     units.collect()
 }
 
-/// The number of each unit of the sheet of `proposal`, whose answer closes the
-/// bolts `closes`, by its id, in the order in which the sheet gives them.
+/// The number of each unit of the sheet of `proposal`, whose answer leaves the
+/// bolts `left` with nothing to do, by its id, in the order in which the sheet
+/// gives them.
 fn numbers(
     proposal: &Proposal,
     proposed: &Proposed,
-    closes: &[ClosedBolt],
+    left: &[ClosedBolt],
 ) -> BTreeMap<String, usize> {
     let mut numbers = BTreeMap::new();
     for repository in &proposal.repositories {
-        let bolts = bolts_of(proposed, repository, closes);
+        let bolts = bolts_of(proposed, repository, left);
         let bolts = bolts.map(|shown| Some(&shown.bolt)).chain([None]);
         for unit in bolts.flat_map(|bolt| units_in(proposed, repository, bolt)) {
             numbers.insert(unit.id.clone(), numbers.len() + 1);

@@ -551,6 +551,8 @@ fn only_these(id: &str, judged: &[Judged<'_>], waited: &WaitingBolts) -> OnlyThe
             units: Some(&one.units),
         };
         these.closes.extend(one.standing.closes(id, Some(&given)));
+        let stays = one.standing.stays_for_merged(id, Some(&given));
+        these.stays.extend(stays);
     }
     these
 }
@@ -2357,9 +2359,12 @@ mod tests {
     /// A plan that drops the only unit of an open bolt, or moves it out: the
     /// sheet names the bolt before the key signs, and says that the yes closes
     /// it in place of that it goes to main. A bolt that keeps a unit, queued or
-    /// merged, gets no such line.
+    /// merged, gets no such line, and of one that keeps merged work alone the
+    /// sheet says that it stays open and still goes to main.
     #[test]
     fn the_sheet_names_each_bolt_that_the_yes_closes() {
+        const STAYS: &str = "This bolt stays open: work that merged into it is not on main yet. \
+             The bolt goes to main by itself when each of its units has passed its checks.";
         let first = id(0xc1);
         let drops = json!({"act": "drop", "unit": first});
         let moves = json!({"act": "move", "unit": first, "bolt": id(0xb2)});
@@ -2397,11 +2402,39 @@ mod tests {
                     assert!(!of_bolt.contains("goes to main"), "{told}");
                     assert_eq!(told.matches("goes to main").count(), 1, "{told}");
                 }
+                let is_kept = second == Some("merged");
+                assert_eq!(told.contains(STAYS), is_kept, "{told}");
+                if is_kept {
+                    let (_, under) = told.split_once("open bolt the-bolt").unwrap();
+                    assert!(under.contains(STAYS), "{told}");
+                }
                 let (standing, _) = host.store.read().await.unwrap();
                 let state = standing.plan.bolt(&id(0xb1)).unwrap().state;
                 assert_eq!(state == BoltState::Dropped, is_closed);
             });
         }
+    }
+
+    /// A yes with `--only` that moves the last unit in work out of an open bolt with
+    /// merged work: its sheet names that bolt too, and says that it stays open.
+    #[test]
+    fn only_a_bolt_that_leaves_another_with_merged_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let plan = an_open_bolt_and_a_plan(&host, true).await;
+            support::merges(&host, &id(0xc2)).await;
+            let moves = json!({"act": "move", "unit": id(0xc1), "bolt": id(0xb2)});
+            support::a_member_changes(&host, &plan, moves).await;
+            approve_only(&mut host, &["other-bolt"], None, &path)
+                .await
+                .unwrap();
+            let told = flat(&keys.told());
+            let (_, under) = told.split_once("open bolt the-bolt").unwrap();
+            assert!(under.contains("This bolt stays open:"), "{told}");
+            assert!(!told.contains(CLOSES), "{told}");
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.plan.bolt(&id(0xb1)).unwrap().is_open());
+        });
     }
 
     /// A plan of two parts, of which `ADA`'s drops the only unit of an open

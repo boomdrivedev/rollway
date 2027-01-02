@@ -1,6 +1,10 @@
 # Where a test task takes no argument after `--`, it is a script, so its replay
 # always stands for the whole suite. A narrowed run is its project's
 # test-files, which has no cache, since its answer is not the whole suite's.
+# Each check's tag names its layer, which is what the check touches: check-static,
+# check-unit, check-subcutaneous, check-contract or check-e2e. A task that runs
+# tests of several layers carries the tag of each. check-fast stays beside them on
+# the tests that main asks for, since nix:test holds main to it.
 $schema: 'https://moonrepo.dev/schemas/workspace.json'
 
 projects:
