@@ -373,6 +373,45 @@ fn a_proposal_worked_and_one_refused() {
     held_in_a_store(events);
 }
 
+/// A yes for one of two bolts of a proposal, a start of its unit, and a yes for the
+/// other bolt: the tables hold what is work and what waits after each.
+#[test]
+fn a_proposal_approved_bolt_by_bolt() {
+    let for_one = Seed {
+        kind: 18,
+        a: 1,
+        b: 0,
+        c: 1,
+        d: 1,
+    };
+    let seeds = [
+        // A proposal over both repositories, with a bolt in each.
+        Seed {
+            a: 2,
+            ..Seed::default()
+        },
+        for_one.clone(),
+        Seed {
+            kind: 9,
+            ..Seed::default()
+        },
+        for_one,
+    ];
+    let events = generate::sequence(&seeds);
+    let mut judged = Judged::default();
+    let mut left = Vec::new();
+    for (index, event) in events.iter().enumerate() {
+        judged.take(i64::try_from(index).unwrap() + 1, &event.name, &event.args);
+        let proposal = &judged.standing.proposals[0];
+        left.push((proposal.state, judged.standing.plan.units.len()));
+    }
+    assert_eq!(judged.refused, []);
+    let waits = ProposalState::Waiting;
+    let ended = ProposalState::Approved;
+    assert_eq!(left, [(waits, 0), (waits, 1), (waits, 1), (ended, 2)]);
+    held_in_a_store(events);
+}
+
 /// An elaboration proposed, a second of its name under its intent at another
 /// version refused under `elaboration-name-taken`, a drop of the first, and then
 /// a new one of the name taken: the tables hold the next elaborations that the rules
