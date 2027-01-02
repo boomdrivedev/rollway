@@ -39,6 +39,7 @@ takes the first drive that one of these gives:
 | `rollway approve [<proposal>]`, `send-back [<proposal>]`, `drop [<proposal>]` | A member's answer to one part of a waiting proposal, the one that waits where none is named, the part named with `--part <member>`, or `--part none` for the part of no owner, where the proposal has several, signed on the host by their own key. The command prints the sheet before the key signs, and with `--full` every word of it; its end says what the touch of the key gives, and that Ctrl-C changes nothing. On a drive with no cloud, `rollway host` starts the work of the answer that approves the proposal at once |
 | `rollway status` | What needs a person first: each unit and each bolt that came back, a bolt whose place was dropped among them, with how it ended and the two commands that answer it, and each bolt whose merge failed; then what has waited for over ten minutes, the longest first, as `waited`, with since when and for what; then each started unit as `runs`, `waits` or `not known`, and what is queued in the order in which it starts, what you approved first before the rest; then the next open milestone, with how many of its targets are left; then each amendment that no place took, with its answer |
 | `rollway milestones` | The drive's milestones, the open ones in their order and then the reached ones with the day, each with its sentence and its targets: `met`, `left`, `no work planned` or `not known`, with why. A target names each unit of its claim that a member dropped. "Not known" means that no record on this computer says whether the place of the target holds its work, that planning has not said whether another repository needs work for it, or that nobody on this computer can judge an amendment that would have a unit count, and never that the target is not met |
+| `rollway milestone make <file>`, `describe <milestone>`, `move <milestone>`, `drop <milestone>`, `end <milestone> [<words>]` | A person's changes of the drive's milestones, each command signed once by their own key: `make` takes a file that makes and changes several at once, `describe` takes `--name`, `--says` and `--targets <file>`, `move` takes `--after <milestone>` or `--first`, and `end` ends a target in words that names them. The command says in plain words what it changes before the key signs, and then gives the milestones in their order. An agent's session signs none |
 | `rollway retry <unit>`, `retry --bolt <bolt>` | Tries a unit again that came back, by a member, or by an agent with `--place`, or a bolt that came back, by a member alone; `--words` says something for the next try |
 | `rollway drop --unit <unit>`, `drop --bolt <bolt>` | Takes work that is queued or came back out of the plan, with each unit that goes with it and each bolt that this leaves empty, signed by a member's own key, and the answer names them. A bolt whose merge is asked for has the ask taken back first, and the answer says whether that came in time; a drop that is refused after that says what became of the ask. On a drive with no cloud it also takes out a started unit whose launch flume never confirmed: the same drop takes the launch back, and the next run has flume drop a place that comes later. A started unit whose place flume holds needs `flume drop` first, which ends the place, and the unit then comes back |
 | `rollway approve --bolt <bolt>` | A member's approval of one head of a bolt, signed by their own key: the commit of `--artifact`, else the commit where the bolt's branch stands now, as flume gives it; on a drive with no cloud, `rollway host` then starts the bolt's merge at once |
@@ -47,6 +48,46 @@ takes the first drive that one of these gives:
 | `rollway run --follow` | Shows the work of a drive with no cloud until nothing of the plan is left to run, with what changes of each unit: in a terminal with color under the unit's title, with the time of day, else each change begins with one word of what happened and wraps at the width; `--json` gives one on each line. It shows the lines of the run that `rollway host` started, makes no pass and starts nothing, and Ctrl-C ends the watching alone. Where nothing runs, it says why and ends, and gives `rollway host` where that starts the work |
 | `rollway host` | The computer's resident, which the computer's service starts with `--managed`, and on a computer with no such service the first command that changes something: it holds the store of each drive of the computer and serves it to the commands on `host.sock`. It looks at each drive with no cloud at once at an answer and at the end of a unit, and each minute still, and starts the run of each that has something due and no run: nothing else starts a run that goes on by itself. It takes no `--drive`, and a signal ends it with the runs that it started |
 | `rollway planning find <brief>`, `change <brief>` | The two command stages of a planning run, the flume kind `rollway/plan@9`, each on the brief that its launch gives: the first sorts what is due and writes it whole with the whole plan and the kinds that `flume` can run there, the second checks what the run's models wrote, proposes it, and writes an amendment for each unit that has started and that a changed rule left behind. `walk` and `propose` are those of the versions before it |
+
+**The file of milestones.** `rollway milestone make next.toml` reads a file
+that you write:
+
+```toml
+[[milestones]]
+name    = "sign-in-by-code"
+says    = "A person signs in with a code"
+first   = true
+targets = [
+  { claim = "a-person-signs-in-with-a-code@1f0c", on = "client/stable" },
+  { claim = "the-api-gives-one-code-per-sign-in@77ab", on = "api/production", repository = "acme/api" },
+  { claim = "the-mail-is-sent@5d0c", repository = "acme/mail", component = "mail", channel = "stable" },
+  { words = "The sender's address is confirmed", by = "me" },
+]
+
+[[changes]]
+milestone = "codes-by-message"
+name      = "codes-by-mail"
+says      = "A person gets the code by mail"
+targets   = [{ claim = "a-code-comes-by-mail@0a1b", on = "client/stable" }]
+after     = "sign-in-by-code"
+
+[[changes]]
+milestone = "titles-on-each-screen"
+drop      = true
+```
+
+Each `[[milestones]]` makes one, and each `[[changes]]` changes one that
+stands, of which it gives only what is new; its `targets` are the whole list
+from now on. A `claim` is at its accepted version, whole or its first 4 digits
+or more. `on` is a component and its channel or installation, which Rollway
+looks for with timber in each repository that Boom registers, or in the
+`repository` that the target names. A target with `repository`, `component`
+and `channel` or `installation` in place of `on` is taken as it is written.
+`by` is the member who ends a target in words, and `me` is you. `first` puts
+the milestone first in the order, and `after` puts it after another one, of
+the file or of the drive. With neither, the file's first one comes last in the
+order and each other one after the one before it. The file of
+`describe --targets` holds `targets` alone.
 
 **The rules.** `rollway-rules` judges each act against the plan, its
 proposals, each intent's next elaboration and each bolt's owner as they

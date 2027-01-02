@@ -51,6 +51,7 @@ mod known;
 mod lands;
 #[cfg(test)]
 mod made_up;
+pub mod milestone;
 pub mod milestones;
 mod places;
 pub mod plan;

@@ -668,7 +668,7 @@ pub(super) fn flume_command(act: &str, place: &str, more: &str, folder: &Path) -
 }
 
 /// `path` as a shell reads it back in one word.
-fn quoted(path: &Path) -> String {
+pub(super) fn quoted(path: &Path) -> String {
     let path = path.to_string_lossy();
     let plain = |c: char| c.is_ascii_alphanumeric() || "/._-+@%".contains(c);
     if path.chars().all(plain) {

@@ -23,6 +23,7 @@ mod again;
 pub mod amendments;
 mod brief;
 mod changes;
+pub mod changing;
 pub mod counted;
 pub mod cut_off;
 mod due;

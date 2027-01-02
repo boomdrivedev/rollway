@@ -1,0 +1,5 @@
+{
+  "file": "next.toml",
+  "text": "targets = [{ claim = \"a-person-signs-in-with-a-code@1f0c\", environment = \"stable\" }]\n",
+  "is_targets": true
+}

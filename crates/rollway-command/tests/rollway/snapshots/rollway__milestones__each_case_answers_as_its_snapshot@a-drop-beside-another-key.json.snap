@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-drop-beside-another-key.json
+---
+refused: next.toml: [[changes]] 1 has both `drop` and `says`: give one

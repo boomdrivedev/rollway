@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-claim-that-says-no-place.json
+---
+refused: next.toml: target 1 of [[milestones]] 1 says nowhere that its work must run: give `on`, or `repository`, `component` and one of `channel` and `installation`

@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-target-that-is-no-table.json
+---
+refused: next.toml: target 1 of [[milestones]] 1 is no table: write { claim = "<name>@<version>", on = "<component>/<place>" }

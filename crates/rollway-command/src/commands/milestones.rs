@@ -687,17 +687,22 @@ impl Known<'_> {
     }
 }
 
+/// The heading above `open` and `reached` milestones.
+pub(super) fn heading(open: usize, reached: usize) -> Heading {
+    let counts = [(open, "open"), (reached, "reached")];
+    let counts = counts.iter().filter(|(count, _)| *count > 0);
+    let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
+    Heading::new("Your milestones").note(counts.join(", "))
+}
+
 /// The page of the milestones `found`.
 fn page(found: &[Found<'_>], offset: Option<UtcOffset>) -> Page {
     let reached = found
         .iter()
         .filter(|each| each.milestone.state == MilestoneState::Reached);
     let reached = reached.count();
-    let counts = [(found.len() - reached, "open"), (reached, "reached")];
-    let counts = counts.iter().filter(|(count, _)| *count > 0);
-    let counts: Vec<String> = counts.map(|(count, of)| format!("{count} {of}")).collect();
     let mut page = Page::new();
-    page.push(Heading::new("Your milestones").note(counts.join(", ")));
+    page.push(heading(found.len() - reached, reached));
 
     let targets = found.iter().flat_map(|each| &each.targets);
     let places: Vec<Place<'_>> = targets

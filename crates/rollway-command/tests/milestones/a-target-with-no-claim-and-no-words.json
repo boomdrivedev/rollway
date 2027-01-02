@@ -1,0 +1,4 @@
+{
+  "file": "next.toml",
+  "text": "[[milestones]]\nname = \"sign-in-by-code\"\nsays = \"A person signs in with a code\"\ntargets = [{ on = \"client/stable\" }]\n"
+}

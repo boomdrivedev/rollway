@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/an-on-with-no-place.json
+---
+refused: next.toml: `on` of target 1 of [[milestones]] 1 is client, and not <component>/<channel or installation>

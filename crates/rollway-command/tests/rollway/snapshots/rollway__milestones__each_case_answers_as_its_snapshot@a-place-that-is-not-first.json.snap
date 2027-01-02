@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-place-that-is-not-first.json
+---
+refused: next.toml: `first` of [[milestones]] 1 is not `true`: write `first = true`, or leave it out
