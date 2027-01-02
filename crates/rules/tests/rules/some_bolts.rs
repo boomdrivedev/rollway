@@ -712,3 +712,123 @@ fn closes_no_bolt_that_another_waiting_bolt_fills() {
     let drop = (Answer::Dropped, None);
     assert_eq!(closes(&left, drop, None), [list.clone(), list]);
 }
+
+/// A row of the waiting bolts: the name, how many units, after which, and each part with
+/// its units and whether it approved.
+type Row<'a> = (
+    &'a str,
+    usize,
+    &'a [&'a str],
+    &'a [(Option<&'a str>, usize, bool)],
+);
+
+fn assert_rows(standing: &Standing, rows: &[Row]) {
+    let held = standing.waiting_bolts(&id(PLAN)).unwrap().bolts;
+    let bolts: Vec<&str> = held.iter().map(|bolt| bolt.name.as_str()).collect();
+    let names: Vec<&str> = rows.iter().map(|row| row.0).collect();
+    assert_eq!(bolts, names);
+    for (bolt, (name, units, after, owners)) in held.iter().zip(rows) {
+        assert_eq!(bolt.units.len(), *units, "{name}");
+        assert_eq!(bolt.after, *after, "{name}");
+        assert_eq!(bolt.takes_only(), *units > 0, "{name}");
+        let held = bolt.owners.iter();
+        let held: Vec<_> = held
+            .map(|part| (part.owner.as_deref(), part.units.len(), part.approved))
+            .collect();
+        assert_eq!(held, *owners, "{name}");
+    }
+}
+
+/// The bolts that wait, in the proposal's order: four of two owners,
+/// one after another and one in both parts, a yes of one owner, and then what is work.
+#[test]
+fn waiting_bolts_of_two_owners() {
+    const LAST: u8 = 0xb4;
+    let units = [
+        unit(1, LIST, &[]),
+        unit(2, LIST, &[]),
+        unit(3, LIST, &[]),
+        unit(4, SHEET, &[1]),
+        unit(5, SHEET, &[]),
+        unit(6, HELP, &[]),
+        unit(7, LAST, &[]),
+        unit(8, LAST, &[]),
+        adds(9, SAYS),
+    ];
+    let mut standing = empty();
+    let made = making(PLAN, &[LIST, SHEET, HELP, LAST], &units);
+    takes(&mut standing, MADE, made);
+    let parts: [PartOf; 3] = [
+        (Some(ADA), &[6, 7]),
+        (Some(SAM), &[8]),
+        (None, &[1, 2, 3, 4, 5, 9]),
+    ];
+    set(&mut standing, &parts);
+    let rows = |adas: bool| -> [Row; 4] {
+        let last: &[_] = if adas {
+            &[(Some(ADA), 1, true), (Some(SAM), 1, false)]
+        } else {
+            &[(Some(ADA), 1, false), (Some(SAM), 1, false)]
+        };
+        [
+            ("bolt-b1", 3, &[], &[(None, 3, false)]),
+            ("bolt-b2", 2, &["bolt-b1"], &[(None, 2, false)]),
+            ("bolt-b3", 1, &[], &[(Some(ADA), 1, false)]),
+            ("bolt-b4", 2, &[], last),
+        ]
+    };
+    assert_rows(&standing, &rows(false));
+    let waiting = standing.waiting_bolts(&id(PLAN)).unwrap();
+    assert_eq!(waiting.no_bolt[HERE], 1);
+    assert!(waiting.work.is_empty());
+
+    approve(&mut standing, Some(ADA), &[LAST]);
+    assert_rows(&standing, &rows(true));
+    approve(&mut standing, None, &[LIST]);
+    let after = rows(true);
+    let sheet: Row = ("bolt-b2", 2, &[], &[(None, 2, false)]);
+    assert_rows(&standing, &[sheet, after[2], after[3]]);
+    let work = standing.waiting_bolts(&id(PLAN)).unwrap().work;
+    let work: Vec<&str> = work.iter().map(|bolt| bolt.name.as_str()).collect();
+    assert_eq!(work, ["bolt-b1"]);
+}
+
+/// A bolt that only loses a unit has none for a yes to name.
+#[test]
+fn waiting_bolts_with_no_unit_to_name() {
+    let mut standing = with_an_open_bolt();
+    let mut drops = unit(1, LIST, &[]);
+    drops["does"] = json!("drop");
+    let units = [drops, unit(3, SHEET, &[])];
+    takes(&mut standing, MADE, making(PLAN, &[SHEET], &units));
+    let rows: [Row; 2] = [
+        ("bolt-b2", 1, &[], &[(None, 1, false)]),
+        ("bolt-b1", 0, &[], &[(None, 0, false)]),
+    ];
+    assert_rows(&standing, &rows);
+}
+
+/// The bolts of two repositories stand in the order in which the proposal names them.
+#[test]
+fn waiting_bolts_of_two_repositories() {
+    const THERE: &str = "acme/zephyr";
+    let of_there = |mut of: Value| {
+        of["repository"] = json!(THERE);
+        of
+    };
+    let mut made = making(
+        PLAN,
+        &[LIST, SHEET],
+        &[unit(1, LIST, &[]), of_there(unit(3, SHEET, &[]))],
+    );
+    made["bolts"][1] = of_there(made["bolts"][1].clone());
+    made["repositories"] = json!([THERE, HERE]);
+    let mut standing = empty();
+    takes(&mut standing, MADE, made);
+    let bolts = standing.waiting_bolts(&id(PLAN)).unwrap().bolts;
+    let bolts: Vec<(&str, &str)> = bolts
+        .iter()
+        .map(|bolt| (bolt.repository.as_str(), bolt.name.as_str()))
+        .collect();
+    assert_eq!(bolts, [(THERE, "bolt-b2"), (HERE, "bolt-b1")]);
+}

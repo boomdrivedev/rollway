@@ -9,9 +9,9 @@ use serde_json::json;
 
 use crate::act::Answer;
 use crate::parts::{bolt_of, parts_of};
-use crate::plan::Plan;
+use crate::plan::{Plan, Standing};
 use crate::proposal::{
-    Does, Proposal, ProposalPart, ProposedBolt, ProposedUnit, Settled, Share, ShareYes,
+    Does, How, Proposal, ProposalPart, ProposedBolt, ProposedUnit, Settled, Share, ShareYes,
 };
 use crate::proposing::{Before, View};
 use crate::signed::{canonical, hash_of, sha256, units_of};
@@ -121,6 +121,17 @@ impl Reading {
         let shares = self.shares.iter();
         let own = shares.filter(move |(_, held)| held.owners.contains_key(owner));
         own.map(|(share, _)| share)
+    }
+
+    /// The name of the bolt of `share`, or of its unit.
+    fn name(&self, share: &Share) -> Option<String> {
+        match share {
+            Share::Bolt(_) => {
+                let held = self.shares.get(share)?;
+                held.bolt.as_ref().map(|bolt| bolt.name.clone())
+            }
+            Share::Unit(unit) => self.view.units.get(unit).map(|unit| unit.name.clone()),
+        }
     }
 
     /// `share` in words: a bolt by its id and its name, or a unit that has no bolt.
@@ -311,4 +322,147 @@ pub(crate) fn found_by(settled: &[Settled], rest: Plan) -> Plan {
     found.bolts.sort_by(|a, b| a.bolt.cmp(&b.bolt));
     found.units.sort_by(|a, b| a.id.cmp(&b.id));
     found
+}
+
+/// What waits of a proposal in bolts, and which of its bolts are work, as a member reads
+/// it to say yes to some of them.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WaitingBolts {
+    /// The bolts that wait, in the proposal's order.
+    pub bolts: Vec<WaitingBolt>,
+    /// How many units with no bolt wait in each repository that has one, by the
+    /// repository's name.
+    pub no_bolt: BTreeMap<String, usize>,
+    /// The bolts that became work, in the order of the yeses.
+    pub work: Vec<WorkBolt>,
+}
+
+/// A bolt of a proposal that waits.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WaitingBolt {
+    pub bolt: String,
+    pub repository: String,
+    /// Its name as the proposal leaves it.
+    pub name: String,
+    /// The units that a yes for it names, by their ids: those that the proposal adds,
+    /// changes or moves. With none, it only loses units, and a yes to the whole takes it.
+    pub units: Vec<String>,
+    /// The bolts that wait and that a unit of this one waits for, by their names, and
+    /// each such unit with no bolt by its own.
+    pub after: Vec<String>,
+    /// The parts that it is in, the part of no owner last.
+    pub owners: Vec<BoltOwner>,
+}
+
+impl WaitingBolt {
+    /// Whether a yes can name it.
+    pub fn takes_only(&self) -> bool {
+        !self.units.is_empty()
+    }
+}
+
+/// A part that a waiting bolt is in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoltOwner {
+    /// The part's owner, or none for the part of no owner.
+    pub owner: Option<String>,
+    /// The units that this part's yes for the bolt names, by their ids.
+    pub units: Vec<String>,
+    /// Whether that yes stands.
+    pub approved: bool,
+}
+
+/// A bolt of a proposal that became work.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorkBolt {
+    pub bolt: String,
+    pub repository: String,
+    /// Its name as the plan holds it.
+    pub name: String,
+}
+
+impl Standing {
+    /// The bolts of the proposal `proposal` that wait, and those that are work. None
+    /// where no proposal `proposal` is made.
+    pub fn waiting_bolts(&self, proposal: &str) -> Option<WaitingBolts> {
+        let proposal = self.proposal(proposal)?;
+        let work = work_bolts(proposal, &self.plan);
+        if !proposal.waits() {
+            return Some(WaitingBolts {
+                work,
+                ..WaitingBolts::default()
+            });
+        }
+        let now = Reading::of(proposal, &self.plan, proposal.last_change());
+        let yeses = now.yeses(proposal);
+        let standing = now.standing(&yeses);
+        let named = |units: &mut dyn Iterator<Item = &ProposedUnit>| -> Vec<String> {
+            let staying = units.filter(|unit| unit.does != Does::Drop);
+            staying.map(|unit| unit.id.clone()).collect()
+        };
+        let mut waiting = WaitingBolts {
+            work,
+            ..WaitingBolts::default()
+        };
+        for (share, held) in &now.shares {
+            let Some(bolt) = &held.bolt else {
+                for unit in now.units(share) {
+                    *waiting.no_bolt.entry(unit.repository.clone()).or_default() += 1;
+                }
+                continue;
+            };
+            let after = now.waits_for(&self.plan, share);
+            waiting.bolts.push(WaitingBolt {
+                bolt: bolt.bolt.clone(),
+                repository: bolt.repository.clone(),
+                name: bolt.name.clone(),
+                units: named(&mut now.units(share)),
+                after: after.iter().filter_map(|on| now.name(on)).collect(),
+                owners: now
+                    .owners(share)
+                    .into_iter()
+                    .map(|owner| BoltOwner {
+                        units: named(&mut now.own(share, &owner)),
+                        approved: standing.contains(&(share, &owner)),
+                        owner,
+                    })
+                    .collect(),
+            });
+        }
+        let place = |bolt: &WaitingBolt| {
+            let mut repositories = proposal.repositories.iter();
+            let mut bolts = now.view.bolts.iter();
+            let in_order = bolts.position(|named| named.bolt == bolt.bolt);
+            (
+                repositories.position(|each| *each == bolt.repository),
+                in_order.unwrap_or(usize::MAX),
+            )
+        };
+        waiting.bolts.sort_by_key(place);
+        Some(waiting)
+    }
+}
+
+/// The bolts of `proposal` that became work, each once, in the order of the yeses: each
+/// that got a unit which a yes adds, changes or moves, as `plan` holds it.
+fn work_bolts(proposal: &Proposal, plan: &Plan) -> Vec<WorkBolt> {
+    let whole = View::whole(proposal, plan, proposal.last_change());
+    let mut bolts: Vec<WorkBolt> = Vec::new();
+    let work = proposal.settled.iter().filter(|each| each.how == How::Work);
+    for each in work {
+        let units = each.units.iter().filter_map(|unit| whole.units.get(unit));
+        let staying = units.filter(|unit| unit.does != Does::Drop);
+        let got: BTreeSet<&String> = staying.filter_map(|unit| unit.bolt.as_ref()).collect();
+        let made = each.bolts.iter().filter(|bolt| got.contains(bolt));
+        for bolt in made.filter_map(|bolt| plan.bolt(bolt)) {
+            if !bolts.iter().any(|held| held.bolt == bolt.bolt) {
+                bolts.push(WorkBolt {
+                    bolt: bolt.bolt.clone(),
+                    repository: bolt.repository.clone(),
+                    name: bolt.name.clone(),
+                });
+            }
+        }
+    }
+    bolts
 }

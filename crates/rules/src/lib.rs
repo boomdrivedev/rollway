@@ -101,6 +101,7 @@ pub use proposal::{
     ShareYes,
 };
 pub use reasons::{LookedAt, NoWork};
+pub use shares::{BoltOwner, WaitingBolt, WaitingBolts, WorkBolt};
 pub use tries::{closed_with, launch_id, ClosedBolt, Try, TryEnd};
 pub use turns::{held_back, turns};
 pub use verdict::{Refusal, Rule, Verdict};
