@@ -625,6 +625,15 @@ The store's tables SHALL hold, for each proposal that an answer ended, what the 
 - **WHEN** a proposal that changes a queued unit's words is approved
 - **THEN** the tables give the unit with its new words, and the proposal with the unit's words before
 
+### Requirement: Each planning object has tables of its own
+
+The store SHALL hold bolts, units, proposals, elaborations and milestones each in tables of its own, and the rules SHALL give each its own states. No table SHALL hold two of them told apart by a text, and no kind, plugin or setting SHALL add one or change its form (`planning-objects-are-fixed-in-code`). A table SHALL name an intent by its name or its version and hold none of its words, and SHALL hold no stage of a unit's or an elaboration's kind.
+
+#### Scenario: A unit and an elaboration of one intent
+
+- **WHEN** a unit and a next elaboration of one intent are in the store
+- **THEN** `units` holds the first and `next_elaborations` the second, each with its own state, and the elaboration's row names the intent by its version
+
 ### Requirement: The tables hold the drive's milestones
 
 The store's tables SHALL hold each milestone that the rules leave, by its place in the drive's order, with its targets and its state, a dropped one too. They SHALL hold the word that ended each target in words, with its signature and time, and the targets, each at its version, and the time with which a milestone was reached.

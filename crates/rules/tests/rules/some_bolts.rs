@@ -713,6 +713,52 @@ fn closes_no_bolt_that_another_waiting_bolt_fills() {
     assert_eq!(closes(&left, drop, None), [list.clone(), list]);
 }
 
+/// A yes that takes the last unit in work out of an open bolt with merged work says that
+/// the bolt stays open for it, and says it not where the proposal still puts work into it.
+#[test]
+fn stays_for_merged_work_where_no_waiting_bolt_fills() {
+    let open = || {
+        let mut standing = empty();
+        let units = [unit(1, LIST, &[]), unit(5, LIST, &[])];
+        takes(&mut standing, MADE, making(0xa2, &[LIST], &units));
+        let yes = answered(&standing, 0xa2, "approved");
+        takes(&mut standing, "v1.ProposalAnswered", yes);
+        takes(&mut standing, STARTED, start(5, "bolt/bolt-b1"));
+        takes(&mut standing, "v1.UnitMerged", json!({"unit": id(5)}));
+        standing
+    };
+    let mut moved = unit(1, SHEET, &[]);
+    moved["does"] = json!("move");
+    for (other, expected) in [
+        (unit(2, LIST, &[]), vec![]),
+        (unit(2, 0xb7, &[]), ids(&[LIST])),
+    ] {
+        let mut standing = open();
+        let bolts: &[u8] = if expected.is_empty() {
+            &[SHEET]
+        } else {
+            &[SHEET, 0xb7]
+        };
+        takes(
+            &mut standing,
+            MADE,
+            making(PLAN, bolts, &[moved.clone(), other]),
+        );
+        let args = yes(&standing, None, &[SHEET]);
+        let units: Vec<AnsweredUnit> = serde_json::from_value(args["units"].clone()).unwrap();
+        let given = Given {
+            answer: Answer::Approved,
+            owner: None,
+            units: Some(&units),
+        };
+        let stays = standing.stays_for_merged(&id(PLAN), Some(&given));
+        let stays: Vec<String> = stays.into_iter().map(|bolt| bolt.bolt).collect();
+        assert_eq!(stays, expected);
+        takes(&mut standing, PART, args);
+        assert!(standing.plan.bolt(&id(LIST)).unwrap().is_open());
+    }
+}
+
 /// A row of the waiting bolts: the name, how many units, after which, and each part with
 /// its units and whether it approved.
 type Row<'a> = (

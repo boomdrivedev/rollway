@@ -16,7 +16,7 @@ use crate::proposal::{
 use crate::proposing::{apply, not_waiting, unknown, Before, View};
 use crate::shares::Reading;
 use crate::signed::{hash_of, part_hash, proposal_hash};
-use crate::tries::{closed, drop_empty, ClosedBolt};
+use crate::tries::{closed, drop_empty, left_merged, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, in the reading `view`,
@@ -256,6 +256,24 @@ impl Standing {
     /// judged on a copy, so what a person reads before it is what it does. With none
     /// given, it is a yes to everything that waits.
     pub fn closes(&self, proposal: &str, given: Option<&Given<'_>>) -> Vec<ClosedBolt> {
+        self.left_by(proposal, given, closed)
+    }
+
+    /// The open bolts that such an answer leaves with nothing to do and that
+    /// stay open, since work that merged into them is on no main yet. `given`
+    /// is as in [`Standing::closes`].
+    pub fn stays_for_merged(&self, proposal: &str, given: Option<&Given<'_>>) -> Vec<ClosedBolt> {
+        self.left_by(proposal, given, left_merged)
+    }
+
+    /// The bolts that `which` gives of the plan before and after an answer to
+    /// the waiting proposal `proposal`.
+    fn left_by(
+        &self,
+        proposal: &str,
+        given: Option<&Given<'_>>,
+        which: fn(&Standing, &Standing) -> Vec<ClosedBolt>,
+    ) -> Vec<ClosedBolt> {
         let mut proposals = self.proposals.iter();
         let index = proposals.position(|each| each.proposal == proposal && each.waits());
         let Some(index) = index else {
@@ -268,7 +286,7 @@ impl Standing {
             apply(&mut after, index, &View::waiting(held, &self.plan, last));
             let emptied = emptied(held, &after.plan);
             drop_empty(&mut after, &emptied);
-            return closed(self, &after);
+            return which(self, &after);
         };
         let units = match (given.answer, given.units) {
             (Answer::Approved, Some(units)) => units.to_vec(),
@@ -288,7 +306,7 @@ impl Standing {
             read_up_to: Read { number: u64::MAX },
         };
         match answer_part(&mut after, &act) {
-            Ok(()) => closed(self, &after),
+            Ok(()) => which(self, &after),
             Err(_) => Vec::new(),
         }
     }

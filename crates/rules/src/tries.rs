@@ -559,7 +559,8 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
     Ok(())
 }
 
-/// A bolt that closed with a yes or a removal, since that left nothing of it.
+/// A bolt that closed with a yes or a removal, since that left nothing of it, or
+/// that stays open only for its merged work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ClosedBolt {
     pub bolt: String,
@@ -582,12 +583,36 @@ pub(crate) fn closed(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
     let was_open = |id: &str| before.plan.bolt(id).is_some_and(Bolt::is_open);
     let bolts = after.plan.bolts.iter();
     let closed = bolts.filter(|bolt| bolt.state == BoltState::Dropped && was_open(&bolt.bolt));
-    let named = closed.map(|bolt| ClosedBolt {
+    closed.map(named).collect()
+}
+
+fn named(bolt: &Bolt) -> ClosedBolt {
+    ClosedBolt {
         bolt: bolt.bolt.clone(),
         repository: bolt.repository.clone(),
         name: bolt.name.clone(),
+    }
+}
+
+/// Each bolt that is open in the plan of `before` and of `after`, had a unit in
+/// work before the act between them, and after it holds merged work alone, with no
+/// work that a waiting proposal still puts into it.
+pub(crate) fn left_merged(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
+    let has = |plan: &Plan, bolt: &Bolt, is: fn(&Unit) -> bool| {
+        let mut units = plan.units.iter();
+        units.any(|unit| unit.bolt.as_ref() == Some(&bolt.bolt) && is(unit))
+    };
+    let bolts = after.plan.bolts.iter().filter(|bolt| {
+        bolt.is_open()
+            && before.plan.bolt(&bolt.bolt).is_some_and(Bolt::is_open)
+            && has(&before.plan, bolt, Unit::in_work)
+            && !has(&after.plan, bolt, Unit::in_work)
+            && has(&after.plan, bolt, |unit| unit.state == UnitState::Merged)
     });
-    named.collect()
+    let mut left: Vec<&String> = bolts.map(|bolt| &bolt.bolt).collect();
+    spare_those_with_work_to_come(after, &mut left);
+    let left = left.into_iter().filter_map(|bolt| after.plan.bolt(bolt));
+    left.map(named).collect()
 }
 
 /// The units that go with the work of `remove`, named by `named`, where the
@@ -634,18 +659,26 @@ pub(crate) fn drop_empty(standing: &mut Standing, bolts: &BTreeSet<String>) {
     if empty.is_empty() {
         return;
     }
-    // Work that a waiting proposal still puts into a bolt spares it.
+    spare_those_with_work_to_come(standing, &mut empty);
+    let empty: Vec<String> = empty.into_iter().cloned().collect();
+    for bolt in empty {
+        drop_bolt(&mut standing.plan, &bolt);
+    }
+}
+
+/// Takes out of `bolts` each that a waiting proposal of `standing` still puts work
+/// into.
+fn spare_those_with_work_to_come(standing: &Standing, bolts: &mut Vec<&String>) {
+    if bolts.is_empty() {
+        return;
+    }
     for proposal in standing.proposals.iter().filter(|each| each.waits()) {
-        let view = View::waiting(proposal, plan, proposal.last_change());
+        let view = View::waiting(proposal, &standing.plan, proposal.last_change());
         let gets_work = |bolt: &str| {
             let mut staying = view.staying();
             staying.any(|unit| unit.bolt.as_deref() == Some(bolt))
         };
-        empty.retain(|bolt| !gets_work(bolt));
-    }
-    let empty: Vec<String> = empty.into_iter().cloned().collect();
-    for bolt in empty {
-        drop_bolt(&mut standing.plan, &bolt);
+        bolts.retain(|bolt| !gets_work(bolt));
     }
 }
 

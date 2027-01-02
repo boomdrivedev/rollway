@@ -1,0 +1,165 @@
+// Inside Rollway: one program, started in three ways, the two libraries that it and
+// the cloud share, its kinds, and what it keeps on a computer. A box names the paths
+// of its code, and an arrow goes from what needs something to what it needs.
+// What has no box: the Claude Code plugin, whose one skill is text for an agent; the
+// flake, which installs the program and the plugin and starts nothing; the host's
+// clones, which are Flume's, where Rollway reads commits with git; and `lib.rs`,
+// `made_up.rs`, `support.rs`, `both_ways.rs` and `check.rs`, which hold the modules
+// together or serve tests alone.
+model {
+  extend boomdrive.rollway {
+    command = container 'rollway' {
+      description 'Shows the plan, takes proposals and signed answers'
+      metadata {
+        paths [
+          'crates/rollway/**',
+          'crates/rollway-command/src/address.rs',
+          'crates/rollway-command/src/boom.rs',
+          'crates/rollway-command/src/command.rs',
+          'crates/rollway-command/src/commands/answer.rs',
+          'crates/rollway-command/src/commands/approval.rs',
+          'crates/rollway-command/src/commands/ask.rs',
+          'crates/rollway-command/src/commands/back.rs',
+          'crates/rollway-command/src/commands/idle.rs',
+          'crates/rollway-command/src/commands/known.rs',
+          'crates/rollway-command/src/commands/lands.rs',
+          'crates/rollway-command/src/commands/mod.rs',
+          'crates/rollway-command/src/commands/plan.rs',
+          'crates/rollway-command/src/commands/plan/**',
+          'crates/rollway-command/src/commands/planned.rs',
+          'crates/rollway-command/src/commands/planning.rs',
+          'crates/rollway-command/src/commands/policy.rs',
+          'crates/rollway-command/src/commands/proposals.rs',
+          'crates/rollway-command/src/commands/propose.rs',
+          'crates/rollway-command/src/commands/show.rs',
+          'crates/rollway-command/src/commands/signing.rs',
+          'crates/rollway-command/src/commands/start.rs',
+          'crates/rollway-command/src/commands/starts.rs',
+          'crates/rollway-command/src/commands/status.rs',
+          'crates/rollway-command/src/commands/taken.rs',
+          'crates/rollway-command/src/commands/unit.rs',
+          'crates/rollway-command/src/commands/watch.rs',
+          'crates/rollway-command/src/draft.rs',
+          'crates/rollway-command/src/drive.rs',
+          'crates/rollway-command/src/flume.rs',
+          'crates/rollway-command/src/heads.rs',
+          'crates/rollway-command/src/intents.rs',
+          'crates/rollway-command/src/new_work.rs',
+          'crates/rollway-command/src/not_judged.rs',
+          'crates/rollway-command/src/pages.rs',
+          'crates/rollway-command/src/passed.rs',
+          'crates/rollway-command/src/planning/**',
+          'crates/rollway-command/src/programs.rs',
+          'crates/rollway-command/src/settings.rs',
+          'crates/rollway-command/src/sheet.rs',
+          'crates/rollway-command/src/sign.rs',
+          'crates/rollway-command/src/sluice.rs',
+          'crates/rollway-command/src/timber.rs',
+          'crates/rollway-command/src/version.rs'
+        ]
+      }
+    }
+    resident = container 'rollway host' {
+      description 'Holds the stores open, starts what is due'
+      metadata {
+        paths ['crates/rollway-command/src/resident/**']
+      }
+    }
+    // For a drive with no cloud. In the cloud the broker does this.
+    run = container 'rollway run' {
+      description 'Launches approved work of a drive, records how it ends'
+      metadata {
+        paths [
+          'crates/rollway-command/src/commands/amendments.rs',
+          'crates/rollway-command/src/commands/bolts.rs',
+          'crates/rollway-command/src/commands/follow.rs',
+          'crates/rollway-command/src/commands/places.rs',
+          'crates/rollway-command/src/commands/record.rs',
+          'crates/rollway-command/src/commands/run.rs',
+          'crates/rollway-command/src/commits.rs'
+        ]
+      }
+    }
+    // Each is built into the program, and as a WebAssembly module for the cloud.
+    rules = component 'Rules' {
+      description 'Decides whether the plan takes a change'
+      metadata {
+        paths ['crates/rules/**']
+      }
+    }
+    brief = component 'Brief' {
+      description 'Writes and reads what a planning run is given'
+      metadata {
+        paths ['crates/brief/**']
+      }
+    }
+    // Flume reads them from the plugin's folder.
+    kinds = component 'Kinds' {
+      description 'The steps of a planning run, and the place of a bolt'
+      metadata {
+        paths ['plugins/boomdrive/**']
+      }
+    }
+    plan = store 'Its store' {
+      description 'The plan and its proposals, one store for each drive'
+      metadata {
+        paths ['crates/rollway-command/src/store/**']
+      }
+    }
+    ledger = store 'Ledger copies' {
+      description 'Whose keys count: a copy for each account'
+      metadata {
+        paths ['crates/rollway-command/src/ledger.rs']
+      }
+    }
+    lines = store 'Run folder' {
+      description 'What the run of a drive says, and its lock'
+      metadata {
+        paths ['crates/rollway-command/src/background.rs']
+      }
+    }
+    command -[calls]-> resident 'starts, reaches the store through'
+    command -[calls]-> plan 'opens where no host holds it'
+    command -[calls]-> ledger 'reads and syncs'
+    command -[calls]-> lines 'shows'
+    command -[calls]-> rules 'judges with'
+    command -[calls]-> brief 'writes and reads briefs with'
+    command -[calls]-> boomdrive.boom 'reads claims and intents from'
+    command -[calls]-> boomdrive.flume 'launches planning runs with, asks about places'
+    command -[calls]-> boomdrive.sluice 'takes a merge back from'
+    command -[calls]-> boomdrive.timber 'asks which key signs, gives heads to'
+    command -[calls]-> boomdrive.cloud 'syncs its store with'
+    command -[calls]-> boomdrive.weir 'builds in'
+    resident -[calls]-> run 'starts'
+    resident -[calls]-> plan 'reads and writes'
+    resident -[calls]-> ledger 'reads and syncs'
+    resident -[calls]-> lines 'says why none starts in'
+    resident -[calls]-> rules 'judges with'
+    resident -[calls]-> boomdrive.flume 'hears of each end from'
+    resident -[calls]-> boomdrive.timber 'asks for the ledger'
+    resident -[calls]-> boomdrive.cloud 'syncs its store with'
+    resident -[calls]-> boomdrive.weir 'builds in'
+    run -[calls]-> resident 'reaches the store through'
+    run -[calls]-> plan 'opens where no host holds it'
+    run -[calls]-> lines 'writes'
+    run -[calls]-> rules 'judges with'
+    run -[calls]-> boomdrive.boom 'reads claims from'
+    run -[calls]-> boomdrive.flume 'launches and merges work with'
+    run -[calls]-> boomdrive.sluice 'asks which checks failed'
+    run -[calls]-> boomdrive.timber 'asks for the ledger, gives heads to'
+    run -[calls]-> boomdrive.weir 'builds in'
+    kinds -[calls]-> command 'runs planning steps with'
+    kinds -[calls]-> claude 'plans with'
+  }
+  // From what has no code.
+  you -[calls]-> boomdrive.rollway.command 'runs'
+  claude -[calls]-> boomdrive.rollway.command 'runs'
+}
+
+views {
+  view rollway of boomdrive.rollway {
+    title 'Inside Rollway'
+    include *, -> boomdrive.rollway ->
+    autoLayout LeftRight 90 50
+  }
+}

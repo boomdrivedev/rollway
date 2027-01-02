@@ -31,6 +31,11 @@ for a person to read. Start from
 this repository and Boom disagree, Boom wins. Rollway's own work comes
 through Flume.
 
+## Structure
+
+The drawing of the structure, in C4, is `structure/rollway.c4`, over the shared part that the shell lays in `.structure/`.
+A box or an arrow changes in the commit that changes its code, and `root:lint-structure` checks the drawing.
+
 ## The family
 
 **The family.** This tool works with the others of the Boomdrive
@@ -114,9 +119,12 @@ sluice, `sluice exec main -- <command>`, which runs it in devenv's
 environment
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`). moon
 runs the checks, tagged by layer (`.moon/workspace.yml`).
-`.config/sluice.toml` requires `#check-static` and `#check-openspec` of
-every branch, for the projects a candidate affects, `#check-fast`, which
-holds the tests, of main alone, and of every branch the program's
+`.config/policy.toml` extends the preset `boomdrive/prototype`, and the
+gates ask what it asks
+(`a-preset-is-a-policy-that-a-repository-extends`).
+`.config/sluice.toml` requires `#check-static` of every branch, for the
+projects a candidate affects, `#check-unit` and `#check-subcutaneous` of
+main alone, and of every branch the program's
 three archives, `rollway:dist-x86_64-linux`,
 `rollway:dist-aarch64-linux` and `rollway:dist-aarch64-darwin`, each on
 GitHub's runner of its own system, and the two WebAssembly modules',
@@ -128,25 +136,32 @@ before GitHub builds it:
 builds the same five as a merge into main
 (`a-bolts-merge-builds-the-same-files-as-a-merge-into-main`), and waits
 about six minutes for them.
-A merge into a bolt checks format, lint, types and specs, and runs no tests,
-so a unit merges fast. There the modules' two tasks alone run cases of a
+A merge into a bolt asks for the static checks alone, and runs no crate's
+tests, so a unit merges fast. There the modules' two tasks alone run cases of a
 test, bun's over the module that each then packs. A merge into main runs
-`#check-fast` too, on the hosts, so a bolt reaches main only once its fast
-tests passed. An agent runs the tests of what it touched, through
-`sluice exec`, before its unit merges into its bolt. No slow tier is
+`#check-unit` and `#check-subcutaneous` too, on the hosts, so a bolt reaches
+main only once those tests passed. An agent runs the tests of what it
+touched, through `sluice exec`, before its unit merges into its bolt. No slow tier is
 in any gate: the user, 2026-12-03, "we do not want the slow tests running
 anywhere".
 
 | tag | what | who requires it |
 |---|---|---|
-| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag | main and `bolt/*` |
-| `check-fast` | each crate's format (rustfmt), lint (clippy -D warnings, its type check too) and tests, and `rollway:dist-cases`, the archives' script over its table of cases; the Claude Code plugin's format, lint and strict validation, and its test, which finds its skill at its path; the flake's lint, type check and test, which holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; the root's format (treefmt), the crates' licenses (cargo-deny), and the commits' messages (git-cliff) | main |
-| `check-openspec` | the root's `openspec`: plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive | main and `bolt/*` |
+| `check-static` | each project's format, lint and typecheck: each crate's rustfmt and its clippy, which is its type check too, the rules' and the brief's for the machine and for `wasm32-unknown-unknown`; the Claude Code plugin's Biome format and lint, and its strict validation by the pinned Claude Code; the flake's statix and its evaluation, each git crate's hash held to its tree; the root's treefmt, whose actionlint reads the workflows, its `lint-structure` over the drawing in `structure/`, cargo-deny's read of each crate's license, and git-cliff's check of each commit's message since the last `v*` tag; the root's `openspec`, plugin-openspec's program `check-openspec`, pinned in `devenv.yaml`, over the specs and each open change, validated as it would archive; `nix:test`, an evaluation that holds timber's policy for Rollway, its signers, the workflows, and that no workflow, script or root task makes a version; and `claude-code:test`, which finds the plugin's skill at its path | main and `bolt/*` |
+| `check-unit` | the tests of logic alone, in `command:test`, `rules:test`, `brief:test` and `plugin:test` | main |
+| `check-subcutaneous` | the product's own parts together over stand-ins: `command:test`, whose commands run in process; `rules:test` and `brief:test`, whose built modules answer their cases in bun; and `rollway:dist-cases`, the archives' script over its table of cases | main |
+| `check-contract` | `command:test`, some of whose tests run the real git and `ssh-keygen` | no gate by name |
+| `check-e2e` | the built program from outside: `rollway:test`, and `tests/end_to_end` in `command:test` | no gate by name |
+| `check-fast` | the older tag, on each task of `check-unit` and `check-subcutaneous` and on no other, kept since `nix:test` holds main to it | main |
+| `check-openspec` | the root's `openspec` alone | no gate by name |
+
+`command:test` is one suite of four layers, so main runs its contract and
+end-to-end tests too.
 
 Run the gate's layers through sluice, so the agents on this host take
 turns under its bound: `sluice exec main -- moon run <project>:<task>`
 for one task. `sluice exec main` alone runs each check that main requires,
-the whole fast layer among them, which an agent that writes code leaves to
+its tests among them, which an agent that writes code leaves to
 the merge queue (`a-check-runs-at-the-gates-that-require-it`). The
 projects are those `.moon/workspace.yml` lists: `rollway`
 (`crates/rollway`), `command` (`crates/rollway-command`), which `rollway`
@@ -158,8 +173,9 @@ depends on, `rules` (`crates/rules`) and `brief` (`crates/brief`), which
 flake) and `root`. A quick, narrow call, `cargo check`
 or one unit test, runs through sluice too, as `sluice exec main --
 cargo check`. `sluice exec main -- moon run :#check-static` runs the
-static layer, `sluice exec main -- moon run :#check-fast` the fast
-layer, which holds the tests and which main alone requires, and
+static layer,
+`sluice exec main -- moon run :#check-unit :#check-subcutaneous` the tests
+that main alone requires, and
 `sluice exec main -- check-openspec` the check of the specs
 (`every-build-and-test-of-an-agent-counts-in-its-hosts-room`).
 
@@ -236,9 +252,9 @@ credential `rollway-releases`, the job's own token. It
 publishes each landing and follows it by the one step of timber's own
 action, `boomdrivedev/timber-action@v1`, and holds no step of its own;
 the policy lists it as the signer `main`
-(`timber-signs-in-a-ci-job-by-its-workflow-identity`). deneb runs
-`#check-static`, `#check-openspec` and, for main, `#check-fast`, and GitHub's machines run the
-five archives' tasks alone. The flake at a
+(`timber-signs-in-a-ci-job-by-its-workflow-identity`). The hosts run
+`#check-static` and, for main, `#check-unit` and `#check-subcutaneous`, and
+GitHub's machines run the five archives' tasks alone. The flake at a
 version's tag gives `rollway` built from the commit that the tag names,
 and the Boomdrive set takes it from there. No tag is made or pushed by
 hand. A change that moves a git pin in `Cargo.lock` moves its hash in
