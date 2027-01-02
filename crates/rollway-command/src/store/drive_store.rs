@@ -182,6 +182,46 @@ pub struct Runs {
     pub amended: Vec<v1::WorkAttemptAmended>,
 }
 
+/// The moments from which the plan's work can have waited, as the store holds them,
+/// each none where the store holds none.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WaitedSince {
+    /// Those of each unit, by its id.
+    pub units: BTreeMap<String, UnitSince>,
+    /// Those of each bolt, by its id.
+    pub bolts: BTreeMap<String, BoltSince>,
+}
+
+/// The moments of one unit.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct UnitSince {
+    /// When it came to stand queued: it entered the plan, or was last tried again.
+    pub queued: Option<OffsetDateTime>,
+    /// When its last launch ended, with its work merged or not.
+    pub ended: Option<OffsetDateTime>,
+}
+
+/// The moments of one bolt.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct BoltSince {
+    /// The member or the place that set its policy.
+    pub policy_by: Option<String>,
+    pub policy_at: Option<OffsetDateTime>,
+    /// When its own last launch ended.
+    pub ended: Option<OffsetDateTime>,
+    /// When the last of its units that merged did.
+    pub units_ended: Option<OffsetDateTime>,
+    /// When it was last approved.
+    pub approved: Option<OffsetDateTime>,
+    /// When its merge was last asked for.
+    pub asked: Option<OffsetDateTime>,
+}
+
+/// The moment that `at` gives in RFC 3339, or none.
+fn moment_of(at: Option<&str>) -> Option<OffsetDateTime> {
+    OffsetDateTime::parse(at?, &Rfc3339).ok()
+}
+
 /// What the store holds of where one attempt of a unit ran.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Ran {
@@ -1287,6 +1327,64 @@ impl<'a> Reading<'a> {
             asks.insert(bolt.to_owned(), ask);
         }
         Ok(asks)
+    }
+
+    /// Since when each unit and each bolt of the plan can have waited, by the tables and
+    /// by the events that the rules took.
+    pub fn waited_since(&self) -> Result<WaitedSince, String> {
+        let mut since = WaitedSince::default();
+        let units = tables::unit_columns(|sql, binds| query(self.store, sql, binds))?;
+        for unit in &units {
+            let of_it = since.units.entry(unit.unit.clone()).or_default();
+            of_it.queued = moment_of(unit.entered.as_deref());
+        }
+        for each in tables::try_columns(|sql, binds| query(self.store, sql, binds))? {
+            let of_it = since.units.entry(each.unit).or_default();
+            of_it.queued = of_it.queued.max(moment_of(each.retried.as_deref()));
+        }
+        for bolt in tables::bolt_columns(|sql, binds| query(self.store, sql, binds))? {
+            let of_it = since.bolts.entry(bolt.bolt).or_default();
+            of_it.policy_at = moment_of(bolt.policy_at.as_deref());
+            of_it.policy_by = bolt.policy_by;
+        }
+        for approval in self.approvals()? {
+            let of_it = since.bolts.entry(approval.bolt).or_default();
+            of_it.approved = of_it.approved.max(moment_of(approval.at.as_deref()));
+        }
+        let names = [
+            MERGE,
+            v1::WorkAttemptFinished::NAME,
+            v1::BoltMergeRequested::NAME,
+        ];
+        for (name, args) in self.taken(&names)? {
+            let at = moment_of(args["at"].as_str());
+            let id = |of: &Value| of.as_str().unwrap_or_default().to_owned();
+            let held = if name == MERGE {
+                &mut since.units.entry(id(&args["unit"])).or_default().ended
+            } else if name == v1::BoltMergeRequested::NAME {
+                &mut since.bolts.entry(id(&args["bolt"])).or_default().asked
+            } else if args["work"]["type"] == "bolt" {
+                &mut since
+                    .bolts
+                    .entry(id(&args["work"]["id"]))
+                    .or_default()
+                    .ended
+            } else {
+                &mut since
+                    .units
+                    .entry(id(&args["work"]["id"]))
+                    .or_default()
+                    .ended
+            };
+            *held = (*held).max(at);
+        }
+        for unit in units.iter().filter(|unit| unit.state == UnitState::Merged) {
+            let Some(bolt) = &unit.bolt else { continue };
+            let ended = since.units.get(&unit.unit).and_then(|unit| unit.ended);
+            let of_it = since.bolts.entry(bolt.clone()).or_default();
+            of_it.units_ended = of_it.units_ended.max(ended);
+        }
+        Ok(since)
     }
 
     /// The launch of each `v1.BoltBranchCreated` of the store's log.
@@ -3646,6 +3744,119 @@ mod tests {
                 let bolt = format!("holds the bolt {} started by no launch", id(0xb2));
                 assert!(why.contains(&bolt), "{why}");
             }
+        });
+    }
+
+    /// Since when work can have waited: a unit that merged, one that came back and was
+    /// tried again, and a bolt set to manual, approved and then asked for. An end that
+    /// the rules pass over gives no moment.
+    #[test]
+    fn waited_since_of_units_and_of_a_bolt() {
+        kit::run(Setup::default(), |kit| async move {
+            let store = local_store(&kit);
+            let drive = store.drive().as_str().to_owned();
+            let write = |name: &'static str, args: Value| {
+                let store = store.clone();
+                async move {
+                    let event = filled(&store, name, args).await;
+                    store.write(&event).await.unwrap();
+                }
+            };
+            let at = |hour: u8| format!("2026-12-12T{hour:02}:00:00Z");
+            let (bolt, merged, again) = (id(0xb1), id(0xc1), id(0xc2));
+            let branch = format!("bolt/bolt-{bolt}");
+            let units = [(&merged, "merged"), (&again, "again")]
+                .map(|(unit_id, name)| unit(unit_id, &bolt, name, &[]));
+            write("v1.ProposalMade", proposal_made(&id(0xa1), &bolt, &units)).await;
+            let yes = json!({
+                "proposal": id(0xa1), "answer": "approved", "changes": 0,
+                "units": [
+                    {"unit": merged, "claims": [CLAIM]}, {"unit": again, "claims": [CLAIM]},
+                ],
+                "notes": "", "signature": SIGNATURE, "at": at(1),
+            });
+            write("v1.ProposalAnswered", yes).await;
+            for unit in [&merged, &again] {
+                let work = json!({"type": "unit", "id": unit});
+                let launch = launch_id(&drive, WorkType::Unit, unit, 1);
+                let start = json!({
+                    "work": work, "launch": launch, "attempt": 1, "branch": branch, "at": at(2),
+                });
+                write("v1.WorkAttemptStarted", start).await;
+            }
+            let revision = "a".repeat(40);
+            let merge = |unit: &str, seq: u8, hour: u8| {
+                json!({
+                    "unit": unit, "branch": branch, "revision": revision, "seq": seq,
+                    "at": at(hour),
+                })
+            };
+            write("v1.UnitMerged", merge(&merged, 20, 3)).await;
+            let launch = launch_id(&drive, WorkType::Unit, &again, 1);
+            let end = json!({
+                "work": {"type": "unit", "id": again}, "launch": launch, "outcome": "dropped",
+                "words": null, "head": null, "branch": null, "revision": null, "seq": 21,
+                "at": at(4),
+            });
+            write("v1.WorkAttemptFinished", end).await;
+            let retry = json!({
+                "work": {"type": "unit", "id": again}, "launch": launch, "words": null,
+                "member": "mbr-ada", "place": null, "request_number": null, "at": at(5),
+            });
+            write("v1.WorkRetryRequested", retry).await;
+            let policy =
+                json!({"bolt": bolt, "policy": "manual", "by": "member-7f3a", "at": at(6)});
+            write("v1.BoltPolicySet", policy).await;
+            let approval = json!({
+                "bolt": bolt, "artifact": revision, "approver": "member-7f3a", "at": at(7),
+                "signature": SIGNATURE,
+            });
+            write("v1.BoltApproved", approval).await;
+            for (number, hour) in [(1, 8), (2, 9)] {
+                let ask = json!({
+                    "bolt": bolt, "launch": format!("lch-{}", id(0xd1)), "head": revision,
+                    "request_number": number, "at": at(hour),
+                });
+                write("v1.BoltMergeRequested", ask).await;
+            }
+            // The rules take no second merge of a unit.
+            let passed = Event::read("v1.UnitMerged", merge(&merged, 22, 10)).unwrap();
+            let copy = held(&kit, &local()).await;
+            copy.commit(vec![passed.input().unwrap()]).await.unwrap();
+            copy.shut().await.unwrap();
+
+            let hour = |hour: u8| moment_of(Some(&at(hour)));
+            let since = store.reading(|reading| reading.waited_since()).await;
+            let expected = WaitedSince {
+                units: BTreeMap::from([
+                    (
+                        merged,
+                        UnitSince {
+                            queued: hour(1),
+                            ended: hour(3),
+                        },
+                    ),
+                    (
+                        again,
+                        UnitSince {
+                            queued: hour(5),
+                            ended: hour(4),
+                        },
+                    ),
+                ]),
+                bolts: BTreeMap::from([(
+                    bolt,
+                    BoltSince {
+                        policy_by: Some("member-7f3a".to_owned()),
+                        policy_at: hour(6),
+                        ended: None,
+                        units_ended: hour(3),
+                        approved: hour(7),
+                        asked: hour(9),
+                    },
+                )]),
+            };
+            assert_eq!(since, Ok(expected));
         });
     }
 
