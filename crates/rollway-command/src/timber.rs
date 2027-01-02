@@ -16,7 +16,9 @@
 //! timber's process also says which version each channel of a repository is at
 //! and which one each installation runs
 //! (timber-answers-what-runs-where-and-rollways-rules-take-the-answer). That
-//! is asked on the socket alone, since no command prints the answer.
+//! is asked on the socket alone, since no command prints the answer. Which
+//! channels and installations a component has at all, its command says, asked in
+//! the repository's clone.
 //!
 //! It also gives timber the head of Rollway's store, in the same two ways,
 //! which timber checks, signs and writes into that ledger
@@ -46,6 +48,10 @@ const SOCKET: &str = "timber/drive-store.sock";
 /// The first protocol of the socket whose answers have the form that this
 /// build reads, to the two questions and to a store's head.
 const PROTOCOL: u64 = 15;
+
+/// The command that says which channels and installations a component has, as a
+/// person writes it.
+const STATUS: &str = "timber status";
 
 /// The command that takes a store's head, as a person writes it.
 const HEAD: &str = "timber ledger head";
@@ -150,6 +156,12 @@ pub trait Ask: Send + Sync {
     fn versions(&self, _drive: &str, _repository: &str) -> Answer {
         Answer::Unread(NO_VERSIONS.to_owned())
     }
+
+    /// The channels and the installations that `component` has by the landed
+    /// policy of the repository whose clone is `folder`, in `drive`. Each timber
+    /// says it for itself, so that one that wraps another never answers that
+    /// nobody was asked.
+    fn declared(&self, drive: &str, folder: &Path, component: &str) -> Answer;
 }
 
 /// What a timber says of versions that is not asked for any.
@@ -173,6 +185,10 @@ impl Ask for HandedOver {
 
     fn versions(&self, _: &str, _: &str) -> Answer {
         Answer::Unread("the ledger that was handed over says nothing of versions".to_owned())
+    }
+
+    fn declared(&self, _: &str, _: &Path, _: &str) -> Answer {
+        Answer::Unread("the ledger that was handed over says nothing of a policy".to_owned())
     }
 }
 
@@ -305,8 +321,21 @@ impl Ask for OnHost {
             "repository": {"owner": owner, "name": name},
         });
         let line = self.on_socket(&asked, VERSIONS_FOR);
-        let answer = line.as_ref().ok().and_then(read_versions);
+        let answer = line.as_ref().ok().and_then(read_unversioned);
         answer.unwrap_or_else(|| Answer::Unread(self.not_on_socket(VERSIONS, &line)))
+    }
+
+    /// Its command alone says this, by the folder that it runs in.
+    fn declared(&self, drive: &str, folder: &Path, component: &str) -> Answer {
+        let Some(run) = &self.run else {
+            return Answer::Unread(format!(
+                "`{STATUS}` is not run here, and it alone says what a repository declares"
+            ));
+        };
+        let asked = ["status", "--json", "--component", component, "--drive", drive];
+        let mut command = timber(&asked);
+        command.current_dir(folder);
+        by(&**run, STATUS, command, read_unversioned)
     }
 }
 
@@ -327,7 +356,7 @@ impl Give for OnHost {
 /// timber's command, run by `run`, given `head` on its standard input.
 fn given_to_command(run: &dyn Run, head: &StoreHead) -> Taken {
     let input = serde_json::to_vec(head).expect("a head's JSON is always written");
-    let ended = ended(run, HEAD, &["ledger", "head", "--json"], input, TAKES_FOR);
+    let ended = ended(run, HEAD, timber(&["ledger", "head", "--json"]), input, TAKES_FOR);
     let ended = match ended {
         Ok(ended) => ended,
         Err(why) => return Taken::Unread(why),
@@ -411,8 +440,18 @@ fn line(lines: &mut impl io::BufRead) -> Option<Value> {
 
 /// The answer of timber's command, run by `run`.
 fn by_command(run: &dyn Run, question: Question) -> Answer {
-    let what = question.command();
-    let ended = match ended(run, what, &question.arguments(), Vec::new(), TRY_FOR) {
+    by(run, question.command(), timber(&question.arguments()), read)
+}
+
+/// The answer of `command`, which a person writes as `what` and `run` runs, as
+/// `read` reads its document.
+fn by(
+    run: &dyn Run,
+    what: &str,
+    command: Command,
+    read: fn(&Value) -> Option<Answer>,
+) -> Answer {
+    let ended = match ended(run, what, command, Vec::new(), TRY_FOR) {
         Ok(ended) => ended,
         Err(why) => return Answer::Unread(why),
     };
@@ -421,17 +460,22 @@ fn by_command(run: &dyn Run, question: Question) -> Answer {
     answer.unwrap_or_else(|| Answer::Unread(no_answer(what, &ended)))
 }
 
-/// How timber's command of `arguments`, which a person writes as `what`, ended
-/// within `within`, given `input`; or why it did not run to its end.
+/// timber's command of `arguments`.
+fn timber(arguments: &[&str]) -> Command {
+    let mut command = Command::new(TIMBER);
+    command.args(arguments);
+    command
+}
+
+/// How timber's `command`, which a person writes as `what`, ended within
+/// `within`, given `input`; or why it did not run to its end.
 fn ended(
     run: &dyn Run,
     what: &str,
-    arguments: &[&str],
+    command: Command,
     input: Vec<u8>,
     within: Duration,
 ) -> Result<Ended, String> {
-    let mut command = Command::new(TIMBER);
-    command.args(arguments);
     let mut call = Call::new(what, command, within);
     if !input.is_empty() {
         call = call.with_input(input);
@@ -538,9 +582,10 @@ fn read(document: &Value) -> Option<Answer> {
     form(document).map(answer_of)
 }
 
-/// The answer on a repository's versions that `document` holds, or none where
-/// it is no answer of timber's. This answer alone names no version of its form.
-fn read_versions(document: &Value) -> Option<Answer> {
+/// The answer on a repository's versions, or on what it declares, that
+/// `document` holds, or none where it is no answer of timber's. These two name no
+/// version of their form.
+fn read_unversioned(document: &Value) -> Option<Answer> {
     unversioned(document).map(answer_of)
 }
 
@@ -621,6 +666,7 @@ pub fn signing_key(timber: &dyn Ask) -> Result<SigningKey, String> {
 /// timber as a test scripts it.
 #[cfg(test)]
 pub(crate) mod script {
+    use std::collections::BTreeMap;
     use std::os::unix::net::UnixListener;
     use std::sync::{Arc, Mutex};
 
@@ -636,10 +682,14 @@ pub(crate) mod script {
         ledger: Answer,
         key: Answer,
         versions: Answer,
+        /// What the repository of each clone declares, by the clone's folder.
+        declared: BTreeMap<PathBuf, Answer>,
         /// How often it was asked for the ledger.
         asked: usize,
         /// The repository of each ask for versions.
         asked_versions: Vec<String>,
+        /// The folder and the component of each ask for what is declared.
+        asked_declared: Vec<(PathBuf, String)>,
     }
 
     impl Default for Script {
@@ -653,8 +703,10 @@ pub(crate) mod script {
                 ledger: none(),
                 key: none(),
                 versions: Answer::Unread(NOT_ON_SOCKET.to_owned()),
+                declared: BTreeMap::new(),
                 asked: 0,
                 asked_versions: Vec::new(),
+                asked_declared: Vec::new(),
             })))
         }
     }
@@ -673,6 +725,17 @@ pub(crate) mod script {
         /// The repository of each ask for versions so far.
         pub(crate) fn asked_versions(&self) -> Vec<String> {
             self.0.lock().unwrap().asked_versions.clone()
+        }
+
+        /// Answers with `answer` when asked what the clone `folder` declares.
+        pub(crate) fn declares(&self, folder: &Path, answer: Answer) {
+            let mut held = self.0.lock().unwrap();
+            held.declared.insert(folder.to_path_buf(), answer);
+        }
+
+        /// The folder and the component of each ask for what is declared so far.
+        pub(crate) fn asked_declared(&self) -> Vec<(PathBuf, String)> {
+            self.0.lock().unwrap().asked_declared.clone()
         }
 
         /// Names the key in `file`, whose public half is `key`.
@@ -718,6 +781,14 @@ pub(crate) mod script {
             let mut held = self.0.lock().unwrap();
             held.asked_versions.push(repository.to_owned());
             held.versions.clone()
+        }
+
+        fn declared(&self, _: &str, folder: &Path, component: &str) -> Answer {
+            let mut held = self.0.lock().unwrap();
+            let asked = (folder.to_path_buf(), component.to_owned());
+            held.asked_declared.push(asked);
+            let answer = held.declared.get(folder).cloned();
+            answer.unwrap_or_else(|| Answer::Unread("the repository has no policy".to_owned()))
         }
     }
 
@@ -1347,5 +1418,80 @@ mod tests {
             Box::new(Says(Some((4, NONE, "")))),
         );
         assert_eq!(nothing_listens.ask(Question::Ledger), of_the_command);
+    }
+
+    /// A child call that keeps the arguments and the folder of each call, and
+    /// answers as another one.
+    struct Keeps {
+        says: Says,
+        calls: std::sync::Arc<std::sync::Mutex<Vec<(Vec<String>, Option<PathBuf>)>>>,
+    }
+
+    impl Run for Keeps {
+        fn output(&self, call: Call, halt: &Halt) -> io::Result<Ended> {
+            let command = call.command();
+            let arguments = command.get_args();
+            let arguments = arguments.map(|one| one.to_string_lossy().into_owned());
+            let folder = command.get_current_dir().map(Path::to_path_buf);
+            let asked = (arguments.collect(), folder);
+            self.calls.lock().unwrap().push(asked);
+            self.says.output(call, halt)
+        }
+    }
+
+    /// What a repository declares is asked of timber's command alone, in the
+    /// repository's clone, for the one component and in the drive.
+    #[test]
+    fn declared_is_asked_in_the_clone() {
+        let calls = std::sync::Arc::<std::sync::Mutex<Vec<_>>>::default();
+        let keeps = Keeps {
+            says: Says(Some((
+                0,
+                r#"{"answer":"ok","value":{"branch":"main"},"drive":"local"}"#,
+                "",
+            ))),
+            calls: calls.clone(),
+        };
+        let timber = OnHost::at(None, Box::new(keeps));
+        let answer = timber.declared("local", Path::new("/clones/acme/client"), "client");
+        assert_eq!(answer, Answer::Given(json!({"branch": "main"})));
+        let asked = ["status", "--json", "--component", "client", "--drive", "local"];
+        assert_eq!(
+            *calls.lock().unwrap(),
+            [(
+                asked.map(str::to_owned).to_vec(),
+                Some(PathBuf::from("/clones/acme/client"))
+            )]
+        );
+    }
+
+    /// An error of timber's, a timber that is not there and one that no program
+    /// of this process asks each say why there is no answer, and none reads as a
+    /// repository that declares nothing.
+    #[test]
+    fn declared_says_why_there_is_no_answer() {
+        let error = r#"{"error":{"kind":"unreadable","message":"the policy\ndoes not read"}}"#;
+        let table = [
+            (Some((4, error, "")), "the policy: does not read"),
+            (
+                Some((1, "", "it broke\n")),
+                "`timber status` gave no answer that Rollway reads: it broke",
+            ),
+            (
+                None,
+                "timber, which keeps it, is not on this computer's PATH: install timber",
+            ),
+        ];
+        for (says, why) in table {
+            let timber = OnHost::at(None, Box::new(Says(says)));
+            let answer = timber.declared("local", Path::new("/clones/acme/client"), "client");
+            assert_eq!(answer, Answer::Unread(why.to_owned()), "{says:?}");
+        }
+        let alone = OnHost::socket_alone(None, &Halt::default());
+        let handed = HandedOver(Answer::Given(json!({})));
+        for timber in [&alone as &dyn Ask, &handed] {
+            let answer = timber.declared("local", Path::new("/clones/acme/client"), "client");
+            assert!(matches!(answer, Answer::Unread(_)), "{answer:?}");
+        }
     }
 }

@@ -347,6 +347,10 @@ mod tests {
                 Question::SigningKey => Answer::Absent("it names none".to_owned()),
             }
         }
+
+        fn declared(&self, _: &str, _: &Path, _: &str) -> Answer {
+            Answer::Unread("it says nothing of a policy".to_owned())
+        }
     }
 
     impl Give for Timber {

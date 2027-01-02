@@ -532,6 +532,10 @@ pub(crate) mod tests {
                 }
             }
         }
+
+        fn declared(&self, drive: &str, folder: &std::path::Path, component: &str) -> Answer {
+            self.timber.declared(drive, folder, component)
+        }
     }
 
     /// The timber of one drive takes the call and says nothing: the store of the other
