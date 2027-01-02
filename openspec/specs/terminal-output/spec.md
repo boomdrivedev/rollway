@@ -26,7 +26,7 @@ Where the standard output is no terminal, `NO_COLOR` is set and not empty, or `T
 
 ### Requirement: A record keeps its first word
 
-Each record that `rollway run --follow`, `rollway start`, `rollway ask` or a window that watches prints in the plain look SHALL wrap at the width and start with its first word: `started`, the stage, `goes on`, `merging`, `taken back`, `checks`, `sent back`, `landed`, `dropped`, `came back`, `waits`, `held`, `not started`, `not recorded`, `not read`, `not ended` or `not given`. The unit's title and what happened SHALL follow. In both looks a slow flume's SHALL start `Flume`, a pause's `Nothing`.
+Each record that `rollway run --follow`, `rollway start`, `rollway ask` or a window that watches prints in the plain look SHALL wrap at the width and start with its first word: `started`, the stage, `goes on`, `merging`, `taken back`, `checks`, `sent back`, `landed`, `dropped`, `came back`, `waits`, `not started`, `not recorded`, `not read`, `not ended` or `not given`. The unit's title and what happened SHALL follow. In both looks a slow flume's SHALL start `Flume`, a pause's `Nothing`.
 
 #### Scenario: A landing in two looks
 
@@ -35,8 +35,8 @@ Each record that `rollway run --follow`, `rollway start`, `rollway ask` or a win
 
 #### Scenario: A record longer than the width
 
-- **WHEN** the record of a hold whose reason takes it past 96 columns is printed into a pipe
-- **THEN** its first line starts with `held` and the title, no line is longer than 96 columns, the lines after the first go on with the reason, and with `--json` the record is one line
+- **WHEN** the record of a question whose words take it past 96 columns is printed into a pipe
+- **THEN** its first line starts with `waits` and the title, no line is longer than 96 columns, the lines after the first go on with the question, and with `--json` the record is one line
 
 #### Scenario: Work that goes on after a restart
 

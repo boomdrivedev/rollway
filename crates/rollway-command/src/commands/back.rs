@@ -731,7 +731,8 @@ mod tests {
             assert_eq!(world.calls("retry"), Vec::<Vec<String>>::new());
 
             let shown = status(&mut host).await.unwrap();
-            let expected = format!("came back {BACK} queued third waits for second");
+            let waited = "waited third since 9:00 AM UTC on 10 December, for second";
+            let expected = format!("came back {BACK} {waited} queued third waits for second");
             assert_eq!(shown.text(), flat(&expected));
             assert_eq!(shown.json["waiting"][0]["change"], "came_back");
 

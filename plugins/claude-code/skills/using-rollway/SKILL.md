@@ -39,13 +39,13 @@ Claims: `rollway-is-the-familys-planning-tool-and-keeps-the-plan-alone`,
 | To read | Run |
 |---|---|
 | The plan whole: each repository's line of open bolts, each with its owner, its policy, its approved head, where its merge stands and its units, its units with no bolt, and the bolts that merged last | `rollway --json plan` |
-| The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands, or who holds it, since when, until when and why | `rollway plan` |
+| The plan at a glance, as a member reads it: how many units are done, at work and to come, what waits for the member with the command that answers each, and each unit by its title with where it stands | `rollway plan` |
 | The done units, each with where it landed | `rollway plan --done` |
 | The proposals that need approval, each with its parts, each with its owner and its state | `rollway proposals` |
 | Every proposal, each answered one with its answer | `rollway proposals --all` |
 | The sheet of one proposal: what it asks of a member, the intents that it is for, the bolts that wait by their names and how many are work already, its units by number, and how the member approves it, sends it back or drops it | `rollway show <id or prefix>` |
 | Every word of it, with versions, ids, owners, changes, and each part with its answer | `rollway show <id or prefix> --full` |
-| One unit whole: what its agent asks or why its merge came back, with the command that answers it, or the hold on it with its whole reason, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
+| One unit whole: what its agent asks or why its merge came back, with the command that answers it, its outcome, the intents that it is for with the command that reads each whole, its claims, its bolt with its goal, policy, approval and owner, the units beside it, what merged before it and what waits for it | `rollway show <name, id, title or the start of a title>` |
 
 Add `--json` to any command for one JSON object that a program reads.
 Read the plan with `--json`. Its text is for a member at a glance, so it
@@ -475,9 +475,7 @@ for one of two reasons:
 `rollway run --follow` shows the drive's run, and makes no pass. Read it with `--json`, which
 gives each change as one object on a line. Its text is for a member, so in a
 terminal with color it leaves out the stages and the names. It says what needs
-a person with the command that answers it. It says of a place on hold who
-holds it, since when, until when and why, and its `command` is then `null`:
-tell the member nothing to answer, and start nothing on that place yourself.
+a person with the command that answers it.
 Ctrl-C ends the watching alone. Where nothing runs and work is left, it says why,
 gives the command that helps, and exits 1. `--recipient` and `--priority` change
 nothing there, and it says so. While a run is at work, `rollway run` makes no
@@ -519,14 +517,8 @@ read first. Mend that cause where it is yours to mend, or tell the member.
 The run belongs to the drive, so a question of one of its agents goes to no
 window. `rollway plan` says that an agent asks, `rollway show <unit>` gives the
 question whole with the command that answers it, and `rollway --json plan`
-gives both as a unit's `asks`. A unit that somebody holds on purpose reads
-`held`, with who placed the hold, since when, until when and why, and is
-`hold` in the JSON of a unit and of a follow's record, null where nobody holds
-it. It asks nothing of the member, so its `asks` is empty: bring them no
-question of it. `rollway show <unit>` gives the whole reason and names the
-command that lets the hold go. That starts the work, so leave it to who placed
-the hold. A question that names a role reads `asks <role>` and does not wait
-for the member. A record with `known_since_at` is what a run last found, as
+gives both as a unit's `asks`. A question that names a role reads
+`asks <role>` and does not wait for the member. A record with `known_since_at` is what a run last found, as
 flume is slow now: read how the place stands before you answer it.
 
 A unit whose place landed, or had nothing left to do, is merged. One

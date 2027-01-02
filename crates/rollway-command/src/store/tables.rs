@@ -1588,6 +1588,8 @@ pub fn proposal_columns<E: Display>(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitColumns {
     pub unit: String,
+    /// Its bolt, or none where it is in none.
+    pub bolt: Option<String>,
     pub state: UnitState,
     /// The proposal whose yes made it, or none where a member added it.
     pub proposal: Option<String>,
@@ -1612,12 +1614,13 @@ pub fn unit_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, state, proposal, launch, place, branch, entered FROM units ORDER BY unit",
+        "SELECT unit, bolt, state, proposal, launch, place, branch, entered FROM units ORDER BY unit",
     )?
     .into_iter()
     .map(|row| {
         Ok(UnitColumns {
             unit: text_of(table, &row, "unit")?,
+            bolt: optional_of(table, &row, "bolt")?,
             state: word_of::<UnitState>(table, &row, "state")?,
             proposal: optional_of(table, &row, "proposal")?,
             launch: optional_of(table, &row, "launch")?,
@@ -1629,8 +1632,8 @@ pub fn unit_columns<E: Display>(
     .collect()
 }
 
-/// The start of a bolt's last try, which its row of `bolts` holds beside what
-/// the rules keep of it.
+/// The start of a bolt's last try and who set its policy, which its row of `bolts`
+/// holds beside what the rules keep of it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BoltColumns {
     pub bolt: String,
@@ -1640,6 +1643,10 @@ pub struct BoltColumns {
     pub launch: Option<String>,
     /// The branch that the start named, from which the bolt's own is cut.
     pub base: Option<String>,
+    /// The member or the place that set its policy, or none where no act did.
+    pub policy_by: Option<String>,
+    /// When it was set, in RFC 3339.
+    pub policy_at: Option<String>,
 }
 
 /// Each bolt's own columns, in the order of their ids, read through `query`.
@@ -1647,7 +1654,7 @@ pub fn bolt_columns<E: Display>(
     query: impl Fn(&str, &[SqlValue]) -> Result<Vec<Value>, E>,
 ) -> Result<Vec<BoltColumns>, String> {
     let table = "bolts";
-    let sql = "SELECT bolt, started, launch, base FROM bolts ORDER BY bolt";
+    let sql = "SELECT bolt, started, launch, base, policy_by, policy_at FROM bolts ORDER BY bolt";
     let rows = read(&query, table, sql)?.into_iter();
     rows.map(|row| {
         Ok(BoltColumns {
@@ -1655,6 +1662,8 @@ pub fn bolt_columns<E: Display>(
             started: boolean_of(table, &row, "started")?,
             launch: optional_of(table, &row, "launch")?,
             base: optional_of(table, &row, "base")?,
+            policy_by: optional_of(table, &row, "policy_by")?,
+            policy_at: optional_of(table, &row, "policy_at")?,
         })
     })
     .collect()
@@ -1672,6 +1681,8 @@ pub struct TryColumns {
     pub place: Option<String>,
     /// The branch that its start named, or none where it had no start.
     pub branch: Option<String>,
+    /// When it was tried again, in RFC 3339, or none where it was not.
+    pub retried: Option<String>,
 }
 
 /// Each try's own columns, by unit and in the order of its tries, read
@@ -1683,7 +1694,7 @@ pub fn try_columns<E: Display>(
     read(
         &query,
         table,
-        "SELECT unit, launch, place, branch FROM unit_tries ORDER BY unit, number",
+        "SELECT unit, launch, place, branch, retried FROM unit_tries ORDER BY unit, number",
     )?
     .into_iter()
     .map(|row| {
@@ -1692,6 +1703,7 @@ pub fn try_columns<E: Display>(
             launch: text_of(table, &row, "launch")?,
             place: optional_of(table, &row, "place")?,
             branch: optional_of(table, &row, "branch")?,
+            retried: optional_of(table, &row, "retried")?,
         })
     })
     .collect()

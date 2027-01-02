@@ -18,6 +18,3 @@ expression: run
  waits     Bake the rye at ten  asks you: "Does the rye cool on the rack or in
  the tin?": flume retry change--rye --stage apply --words "<your answer>" \
             --repository /clones/bakery
- started   Count the crates at the gate  from main
- held      Count the crates at the gate  by example/planner, until it is
- started: The orchard gets no new crates before Monday. Then it goes on.
