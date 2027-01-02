@@ -19,14 +19,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use livestore_schema::Event as _;
+use rollway_rules::act::EndTarget;
 use rollway_rules::changing::{
     self, Asked, AskedTarget, At, Change, Facts, NoSpot, On, Place, Spot, What,
 };
 use rollway_rules::milestones::MilestoneChange;
 use rollway_rules::plan::intent_name;
 use rollway_rules::secret;
-use rollway_rules::signed::made;
-use rollway_rules::{Rule, Standing, Target};
+use rollway_rules::signed::{made, milestones_hash};
+use rollway_rules::{judge, Act, Refusal, Rule, Standing, Target};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
 use weir_terminal::Page;
@@ -51,6 +52,9 @@ const SHOWS: &str = "rollway milestones";
 
 /// The change of the milestones, as a refusal names it.
 const CHANGE: &str = "the change of the milestones";
+
+/// The end of a target in words, as a refusal names it.
+const END: &str = "the end of the target";
 
 /// Who typed a command, and the command as they typed it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -573,6 +577,76 @@ fn again(refused: Refused) -> Refused {
         }
         refused => refused,
     }
+}
+
+/// Ends the target in words of the milestone `milestone` that `words` names, its
+/// sentence or the start of it, or the one that is open where there are none.
+/// `says` is what the member adds.
+pub async fn end(
+    host: &mut Host,
+    typed: &Typed,
+    milestone: &str,
+    words: Option<&str>,
+    says: Option<&str>,
+    key: Option<&Path>,
+) -> Outcome {
+    typed.is_a_persons(host)?;
+    for (field, text) in [
+        ("milestone", Some(milestone)),
+        ("words", words),
+        ("says", says),
+    ] {
+        text.map_or(Ok(()), |text| is_taken(field, text))?;
+    }
+    let host = &*host;
+    let read = host.store.reading(|reading| reading.standing());
+    let first = read.await.map_err(Refused::Words)?;
+    let held = changing::named(&first, milestone)?;
+    // The rules refuse a milestone that is not open before they look at the
+    // target.
+    let target = if held.is_open() {
+        Some(changing::to_end(held, words).map_err(Refused::InvalidInput)?)
+    } else {
+        None
+    };
+    let ends = EndTarget {
+        milestone: held.milestone.clone(),
+        target: target.map(|target| target.id().to_owned()).unwrap_or_default(),
+        milestones_hash: milestones_hash(&first),
+    };
+    let (ended, in_milestone) = (ends.target.clone(), ends.milestone.clone());
+    judge(&mut first.clone(), &Act::EndTarget(ends)).map_err(|mut refusal: Refusal| {
+        refusal.next = Some(SHOWS.to_owned());
+        refusal
+    })?;
+    let sentence = match target {
+        Some(Target::Words { words, .. }) => words.as_str(),
+        _ => "",
+    };
+
+    let signer = signing::signer(host, key, END).await?;
+    let member = member(host, signer.as_ref()).await?;
+    let now = (host.clock)();
+    let own = Own {
+        act: "MilestoneTargetEnded",
+        event: v1::MilestoneTargetEnded::NAME,
+        fields: json!({
+            "milestone": in_milestone,
+            "target": ended,
+            "words": says.unwrap_or_default(),
+            "at": moment(now),
+        }),
+        named: END,
+    };
+    let by = told::By::of(&member, signer.public_key());
+    let signed = signed(host, signer.as_ref(), &first, own, |args| {
+        Ok(told::end(&first, args, &by))
+    })
+    .await?;
+    let at = time_of_day(now, host.offset);
+    let waits = format!("The end of the target \"{sentence}\", of {at},");
+    let line = format!("Ended, signed at {at}: {sentence}");
+    Ok(after::answered(host, signed, &waits, &line).await)
 }
 
 #[cfg(test)]

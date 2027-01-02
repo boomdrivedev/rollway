@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use rollway_rules::milestones::MilestoneChange;
 use rollway_rules::{Standing, Target};
+use serde_json::Value;
 use weir_terminal::{Page, Weight, Words};
 
 use super::at_of;
@@ -160,4 +161,31 @@ fn target(page: &mut Page, target: &Target) {
     };
     page.push(Words::new(Weight::Plain, asks).inset(TARGET));
     page.push(Words::new(Weight::Plain, ends).inset(UNDER));
+}
+
+/// The page before the signature of `args`, which end a target in words of a
+/// milestone of `standing`.
+pub(super) fn end(standing: &Standing, args: &Value, by: &By) -> Page {
+    let field = |name: &str| args[name].as_str().unwrap_or_default();
+    let held = Milestones::of(standing);
+    let milestone = field("milestone");
+    let mut page = Page::new();
+    if let Some(Target::Words {
+        words, by: named, ..
+    }) = held.target(milestone, field("target"))
+    {
+        let ends = format!(
+            "This ends a target of {}, by the word of {named}",
+            held.name(milestone)
+        );
+        page.push(Words::new(Weight::Bold, ends));
+        page.push(Words::new(Weight::Plain, words));
+    }
+    if !field("words").is_empty() {
+        page.blank();
+        page.push(Words::new(Weight::Plain, format!("{} adds:", by.member)));
+        page.push(Words::new(Weight::Plain, field("words")));
+    }
+    by.signs(&mut page);
+    page
 }

@@ -1313,3 +1313,135 @@ fn after_it_an_act_waits_for_the_cloud() {
         cloud.let_pushes_go(TOKEN);
     });
 }
+
+/// A milestone with two open targets in words, one that has ended and one of a
+/// claim.
+async fn with_words(world: &World<'_>) {
+    let targets = [
+        in_words(1, "The sender's address is confirmed", ADA),
+        in_words(2, "The mail is read", ADA),
+        in_words(3, "The plan is read", ADA),
+        on_stable(4, SIGNS_IN),
+    ];
+    world
+        .change(&[made_as(FIRST, "sign-in-by-code", &targets, None)])
+        .await;
+    let ended = json!({
+        "milestone": id(FIRST), "target": id(3),
+        "milestones_hash": milestones_hash(&world.standing().await),
+        "words": "", "signature": SIGNATURE, "at": AT,
+    });
+    support::write(&world.host, "v1.MilestoneTargetEnded", ended).await;
+}
+
+/// The start of a sentence names the target, and the member reads the whole of
+/// it, and what they add, before their key signs.
+#[test]
+fn end_by_the_start_of_the_sentence() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        with_words(&world).await;
+        let (words, says) = (Some("The sender"), Some("I sent one mail"));
+        let key = Some(&*world.ada);
+        let ends = end(&mut world.host, &person(), "sign-in-by-code", words, says, key);
+        let answer = ends.await.unwrap();
+        let told = flat(&world.keys.told());
+        for says in [
+            "This ends a target of sign-in-by-code, by the word of mbr-ada",
+            "The sender's address is confirmed",
+            "mbr-ada adds: I sent one mail",
+            "mbr-ada signs this with the key SHA256:",
+        ] {
+            assert!(told.contains(says), "{says}: {told}");
+        }
+        let text = answer.text();
+        let says = "Ended, signed at 9:00 AM UTC: The sender's address is confirmed";
+        assert!(text.starts_with(says), "{text}");
+        assert!(text.contains("sign-in-by-code 4 targets"), "{text}");
+        let args = world.last().await;
+        assert_eq!(args["words"], "I sent one mail");
+        assert_eq!(args["target"], json!(id(1)));
+        assert_eq!(args["milestone"], json!(id(FIRST)));
+        assert_eq!(world.keys.signatures(), 1);
+    });
+}
+
+/// With no words the one open target in words is meant, and nothing is added.
+#[test]
+fn end_with_no_words_where_one_is_open() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let ada = world.ada.clone();
+        world.ends("b-second", &ada).await.unwrap();
+        let told = flat(&world.keys.told());
+        assert!(told.contains("It is second"), "{told}");
+        assert!(!told.contains("adds"), "{told}");
+        let args = world.last().await;
+        assert_eq!(args["words"], "");
+        assert_eq!(args["target"], json!(id(2)));
+    });
+}
+
+/// What no word ends is refused before the touch: several that are meant, one
+/// that has ended, a claim's target, which what runs meets, a sentence that no
+/// target has, and a target of a reached milestone.
+#[test]
+fn end_of_a_target_that_is_refused() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        with_words(&world).await;
+        world
+            .change(&[made_as(
+                SECOND,
+                "the-plan-is-kept",
+                &[in_words(5, "It is kept", ADA)],
+                Some(FIRST),
+            )])
+            .await;
+        world.reach_by_words(SECOND, 5).await;
+        let before = world.logged().await;
+        let table: [(&str, Option<&str>, &[&str]); 5] = [
+            (
+                "sign-in-by-code",
+                None,
+                &["The sender's address is confirmed", "The mail is read"],
+            ),
+            ("sign-in-by-code", Some("The plan"), &["has ended"]),
+            (
+                "sign-in-by-code",
+                Some("a-person-signs-in"),
+                &["met by where its work runs"],
+            ),
+            ("sign-in-by-code", Some("Nobody said"), &["Nobody said"]),
+            ("the-plan-is-kept", None, &["was reached"]),
+        ];
+        for (milestone, words, says) in table {
+            let key = Some(&*world.ada);
+            let ends = end(&mut world.host, &person(), milestone, words, None, key);
+            let refused = refusal(&ends.await);
+            for says in says {
+                assert!(refused.contains(says), "{words:?}: {refused}");
+            }
+        }
+        assert!(world.keys.asked().is_empty());
+        world.is_untouched(&before).await;
+    });
+}
+
+/// A secret in what the member adds is refused by its field and not repeated.
+#[test]
+fn end_with_a_secret() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let before = world.logged().await;
+        let secret = support::with_a_secret();
+        let key = Some(&*world.ada);
+        let ends = end(&mut world.host, &person(), "a-first", None, Some(&secret), key);
+        let refused = ends.await;
+        support::repeats_no_secret(&format!("{refused:?}"));
+        assert_eq!(error(&refused)["secret"]["field"], "/says");
+        world.is_untouched(&before).await;
+    });
+}
