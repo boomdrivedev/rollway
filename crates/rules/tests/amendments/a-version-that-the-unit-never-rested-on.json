@@ -34,25 +34,25 @@
         "claim": "an-export-writes-each-time-in-utc@111111111111",
         "status": "superseded",
         "base": null,
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "an-export-writes-each-time-in-utc@222222222222",
         "status": "accepted",
         "base": "an-export-writes-each-time-in-utc@111111111111",
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "an-exported-order-has-one-row-for-each-line@555555555555",
         "status": "superseded",
         "base": null,
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "an-exported-order-has-one-row-for-each-line@666666666666",
         "status": "accepted",
         "base": "an-exported-order-has-one-row-for-each-line@555555555555",
-        "supersedes": null
+        "supersedes": []
       }
     ],
     "accepts": [

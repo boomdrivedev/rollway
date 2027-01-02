@@ -1,0 +1,74 @@
+{
+  "given": {
+    "attempt": {
+      "stands": "open",
+      "claims": [
+        "an-export-writes-each-time-in-utc@111111111111",
+        "an-exported-order-has-one-row-for-each-line@555555555555"
+      ],
+      "taken": []
+    },
+    "amendments": [
+      {
+        "host": null,
+        "amendment": {
+          "id": "000000000000000000000000000000a1",
+          "follows": null,
+          "made_by": "4bf92f3577b34da6a3ce929d0e0e4736",
+          "claims": [
+            {
+              "claim": "each-row-of-an-export-names-its-order@777777777777",
+              "replaces": "an-export-writes-each-time-in-utc@111111111111"
+            }
+          ],
+          "words": "Write each time in UTC.",
+          "change": "Write the time of each order in UTC, with a `Z` at its end."
+        }
+      }
+    ],
+    "planning_runs": [
+      {
+        "place": "4bf92f3577b34da6a3ce929d0e0e4736",
+        "host": null
+      }
+    ],
+    "versions": [
+      {
+        "claim": "an-export-writes-each-time-in-utc@111111111111",
+        "status": "superseded",
+        "base": null,
+        "supersedes": []
+      },
+      {
+        "claim": "each-row-of-an-export-names-its-order@777777777777",
+        "status": "accepted",
+        "base": null,
+        "supersedes": [
+          "an-export-names-its-time-zone@222222222222",
+          "an-export-writes-each-time-in-utc@111111111111",
+          "an-export-gives-no-local-time@333333333333"
+        ]
+      }
+    ],
+    "accepts": [
+      {
+        "number": 40,
+        "counted": true,
+        "signed": "{\"format\":\"boom-entry/1\",\"act\":\"accepted\",\"at\":1798583318,\"actor\":{\"person\":\"ada\"},\"versions\":[{\"name\":\"each-row-of-an-export-names-its-order\",\"version\":\"777777777777\"}]}",
+        "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgiojj3X\nQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1wAAAAEc3NoOgAAAARib29tAAAAAAAAAAZz\naGE1MTIAAABnAAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAQPCOE11QjOKoGQ\nlc6gaJ5WPVavnjRhwJTaB/RdSRWIvogrhqq2HtchIAqCrQGwmDF38DDnzyTnsxiGrYGOGt\nMg4BAAAAAQ==\n-----END SSH SIGNATURE-----\n"
+      }
+    ]
+  },
+  "ledger": {
+    "keys": [
+      {
+        "member": "mbr-ada",
+        "key": "sk-ssh-ed25519@openssh.com AAAAGnNrLXNzaC1lZDI1NTE5QG9wZW5zc2guY29tAAAAIIqI4910CfGV/VLbLTy6XXLKZwm/HZQSG/N0iAG0D29cAAAABHNzaDo=",
+        "registered": 2,
+        "revoked": null
+      }
+    ],
+    "heads": [],
+    "incomplete": null
+  }
+}

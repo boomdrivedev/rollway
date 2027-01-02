@@ -981,7 +981,7 @@ mod tests {
             json!({"intent": name, "version": version, "subject": "Welcome.", "state": state})
         });
         let answer = json!({
-            "format": "boom-show/3",
+            "format": "boom-show/4",
             "statement": "The words of a claim.",
             "intents": intents.collect::<Vec<Value>>(),
         });

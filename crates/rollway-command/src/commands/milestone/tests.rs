@@ -611,8 +611,8 @@ fn the_start_of_a_version_is_signed_whole() {
 fn a_claim_that_nobody_accepted_or_that_boom_does_not_answer() {
     kit::run(Setup::default(), |kit| async move {
         let mut world = World::new(&kit);
-        let proposed = json!({"format": "boom-show/3", "claim": "a-draft", "accepted": null,
-            "versions": [{"version": "1f0c2b3a4d5e"}], "superseded_by": []});
+        let proposed = json!({"format": "boom-show/4", "claim": "a-draft", "accepted": null,
+            "versions": [{"version": "1f0c2b3a4d5e", "status": "proposed"}], "superseded_by": []});
         let said = Said::code(0).stdout(proposed.to_string());
         world
             .run

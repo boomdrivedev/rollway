@@ -119,7 +119,8 @@ pub fn judge_event(
 /// - `planning_runs` are those that the caller itself gave to a host, each
 ///   with that host;
 /// - `versions` are as Boom's own judge gives them, on to each version that
-///   they replaced;
+///   they replaced, where `supersedes` is a list of each version of another claim
+///   that the version took the place of, empty where there is none;
 /// - an amendment that was answered before is left out, whether the caller
 ///   answered it or the drive did before it joined an account.
 ///
@@ -306,7 +307,9 @@ pub fn owners(standing: &str, log: &str, claims: &str, ledger: &str) -> Result<S
 /// and `in_force` the accepted version of the same rule, or of one that superseded
 /// it, or null where none is. A unit is not due, tried before or not, while it
 /// names a version that another took the place of, and is once its plan names the
-/// version in force. A null holds nothing back. Nor is a unit due that names a
+/// version in force. A null alone holds nothing back. With `"deprecated": true`
+/// beside it, a person took the rule out of force with nothing in its place, and
+/// the unit is not due: only its drop takes it further. Nor is a unit due that names a
 /// version of which the list says nothing, so an empty list holds back each unit
 /// with a rule. With no list a unit starts on replaced words.
 ///

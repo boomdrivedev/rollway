@@ -72,7 +72,7 @@ mod withdrawing;
 mod written;
 
 pub use act::{Act, Unreadable};
-pub use again::{AmendedTry, GoesOn, Newest};
+pub use again::{why_dropped, AmendedTry, GoesOn, Newest};
 pub use amendments::{amendments_json, rests_on, rests_on_json, RestsOn};
 pub use brief::{quoted, unit_brief, unit_brief_with, Serves};
 pub use changes::{

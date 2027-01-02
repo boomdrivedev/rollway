@@ -609,7 +609,7 @@ The rules SHALL take a `v1.WorkAttemptStarted` of a bolt where the bolt is open,
 
 ### Requirement: A unit on a replaced rule waits for planning before its first start
 
-A host SHALL be able to give a standing `newest`, for each version of a rule that a queued unit names `{ "claim", "in_force" }`: the version in force in its place, of the same rule or of one that superseded it, or null where none is. The rules SHALL refuse the start of a queued unit that names a `claim` with another version `in_force`, tried before or not, under `unit-waits-for-planning`, with the `next` that they give for an amendment. A null SHALL hold nothing back.
+A host SHALL be able to give a standing `newest`, for each version of a rule that a queued unit names `{ "claim", "in_force" }`: the version in force in its place, of the same rule or of one that superseded it, or null where none is. The rules SHALL refuse the start of a queued unit that names a `claim` with another version `in_force`, tried before or not, under `unit-waits-for-planning`, with the `next` that they give for an amendment. A null alone SHALL hold nothing back.
 
 #### Scenario: A unit that never started
 
@@ -628,8 +628,17 @@ A host SHALL be able to give a standing `newest`, for each version of a rule tha
 
 #### Scenario: A rule that nothing replaced and that is no longer in force
 
-- **WHEN** `newest` gives null for the one rule that a unit names
+- **WHEN** `newest` gives null for the one rule that a unit names, and does not give it as deprecated
 - **THEN** the rules take the start
+
+### Requirement: No unit starts on a rule that a person took out of force
+
+An entry of `newest` with null SHALL give `"deprecated": true` where a person took the rule, or the last one that superseded it, out of force with nothing in its place. The rules SHALL refuse the start of a queued unit that names such a `claim`, under `unit-waits-for-planning`, with the `rollway drop --unit` of the unit as `next`, in words that say so.
+
+#### Scenario: A rule that a person took out of force
+
+- **WHEN** `newest` gives null for a rule that a queued unit names, with `"deprecated": true`
+- **THEN** the start is refused under `unit-waits-for-planning`, with `rollway drop --unit <name>` as `next`, and the words name the rule as taken out of force
 
 ### Requirement: No start rests on a version that nothing told of
 

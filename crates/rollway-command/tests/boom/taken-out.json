@@ -1,0 +1,59 @@
+{
+  "format": "boom-show/4",
+  "claim": "amounts-as-floats",
+  "kind": "decision",
+  "version": "de5b5557615d",
+  "status": "deprecated",
+  "base": null,
+  "repositories": ["shop"],
+  "contexts": [],
+  "paths": [],
+  "proposer": {
+    "agent": {
+      "provenance": "run-1"
+    }
+  },
+  "proposed_in": 18,
+  "correlation": null,
+  "accepted_by": "ada",
+  "rejected_by": null,
+  "decided_in": 19,
+  "reason": null,
+  "statement": "Amounts are floats",
+  "scenarios": [],
+  "replaces": [],
+  "body_fingerprint": null,
+  "body": null,
+  "imported": {
+    "repository": "shop",
+    "from": "0002-amounts-as-floats.md",
+    "form": "madr",
+    "legacy": "0002",
+    "status": "deprecated",
+    "date": null,
+    "deciders": [],
+    "section": null,
+    "drafted": false
+  },
+  "history": {
+    "status": "deprecated",
+    "by": null
+  },
+  "source": [],
+  "changes": [],
+  "origin": [],
+  "supersedes": [],
+  "intents": [],
+  "paragraphs": [
+    {
+      "number": 0,
+      "fingerprint": "614991e18205",
+      "kind": "statement",
+      "words": "Amounts are floats"
+    }
+  ],
+  "answers": [],
+  "notes": [],
+  "bindings": [],
+  "stopped": null
+}

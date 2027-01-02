@@ -101,7 +101,7 @@ in
   # a proposal was made, and the test of their WebAssembly module, the
   # package.json that pins the modules' binaryen, the command line's tables
   # of cases of a planning run's answers, of a draft, of the file of milestones
-  # and of the settings, its log of an older Rollway, the examples of what an
+  # and of the settings, the answers that Boom wrote, its log of an older Rollway, the examples of what an
   # agent of a planning run writes, and the Claude Code plugin's manifest,
   # by the settings biome.json holds, the ones brief:format, brief:lint,
   # rules:format, rules:lint, command:format,
@@ -134,6 +134,7 @@ in
       "crates/rules/tests/wasm/*.mjs"
       "crates/rules/wasm-opt/package.json"
       "crates/rollway-command/tests/answers/*.json"
+      "crates/rollway-command/tests/boom/*.json"
       "crates/rollway-command/tests/drafts/*.json"
       "crates/rollway-command/tests/drives/*.json"
       "crates/rollway-command/tests/milestones/*.json"

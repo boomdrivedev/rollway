@@ -41,19 +41,19 @@
         "claim": "an-export-writes-each-time-in-utc@111111111111",
         "status": "superseded",
         "base": null,
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "an-export-writes-each-time-in-utc@222222222222",
         "status": "accepted",
         "base": "an-export-writes-each-time-in-utc@111111111111",
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "each-row-of-an-export-names-its-order@777777777777",
         "status": "accepted",
         "base": null,
-        "supersedes": "an-export-writes-each-time-in-utc@111111111111"
+        "supersedes": ["an-export-writes-each-time-in-utc@111111111111"]
       }
     ],
     "accepts": [

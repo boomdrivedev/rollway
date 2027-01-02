@@ -1,0 +1,46 @@
+{
+  "format": "boom-show/4",
+  "claim": "refund-within-payment",
+  "kind": "invariant",
+  "version": "bf5d29205af2",
+  "status": "superseded",
+  "base": null,
+  "repositories": ["shop"],
+  "contexts": [],
+  "paths": [],
+  "proposer": {
+    "agent": {
+      "provenance": "run-1"
+    }
+  },
+  "proposed_in": 14,
+  "correlation": null,
+  "accepted_by": "ada",
+  "rejected_by": null,
+  "decided_in": 15,
+  "reason": null,
+  "statement": "A refund has a payment.",
+  "scenarios": [],
+  "replaces": [],
+  "body_fingerprint": null,
+  "body": null,
+  "imported": null,
+  "history": null,
+  "source": [],
+  "changes": [],
+  "origin": [],
+  "supersedes": [],
+  "intents": [],
+  "paragraphs": [
+    {
+      "number": 0,
+      "fingerprint": "d21eb75c4246",
+      "kind": "statement",
+      "words": "A refund has a payment."
+    }
+  ],
+  "answers": [],
+  "notes": [],
+  "bindings": [],
+  "stopped": null
+}

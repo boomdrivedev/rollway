@@ -1,0 +1,120 @@
+{
+  "format": "boom-show/4",
+  "claim": "refund-within-payment",
+  "kind": "invariant",
+  "accepted": "c9765a811386",
+  "newest": {
+    "version": "c9765a811386",
+    "status": "accepted",
+    "base": "bf5d29205af2",
+    "repositories": ["shop"],
+    "contexts": [],
+    "paths": [],
+    "proposer": {
+      "agent": {
+        "provenance": "run-2"
+      }
+    },
+    "proposed_in": 16,
+    "correlation": null,
+    "accepted_by": "ada",
+    "rejected_by": null,
+    "decided_in": 17,
+    "reason": null,
+    "statement": "A refund is never more than what is left of its payment.",
+    "replaces": [],
+    "body": null,
+    "source": [],
+    "changes": [],
+    "origin": [],
+    "supersedes": [
+      {
+        "claim": "refunds-name-a-payment",
+        "version": "1d757344462f",
+        "statement": "What refunds-name-a-payment says.",
+        "accepted": null,
+        "reason": "It follows."
+      },
+      {
+        "claim": "refunds-are-positive",
+        "version": "8d1441846a69",
+        "statement": "What refunds-are-positive says.",
+        "accepted": null,
+        "reason": "It follows."
+      },
+      {
+        "claim": "refunds-are-checked-by-hand",
+        "version": "57f793194b2a",
+        "statement": "What refunds-are-checked-by-hand says.",
+        "accepted": null,
+        "reason": "It follows."
+      },
+      {
+        "claim": "refunds-stop-at-the-total",
+        "version": "11e9d832bd57",
+        "statement": "What refunds-stop-at-the-total says.",
+        "accepted": null,
+        "reason": "It follows."
+      },
+      {
+        "claim": "payments-settle-in-a-day",
+        "version": "9f1e19ba2f73",
+        "statement": "What payments-settle-in-a-day says.",
+        "accepted": null,
+        "reason": "It follows."
+      },
+      {
+        "claim": "refunds-follow-payments",
+        "version": "23cf314f7f05",
+        "statement": "What refunds-follow-payments says.",
+        "accepted": null,
+        "reason": "It follows."
+      }
+    ]
+  },
+  "versions": [
+    {
+      "version": "bf5d29205af2",
+      "status": "superseded",
+      "base": null,
+      "repositories": ["shop"],
+      "contexts": [],
+      "paths": [],
+      "proposer": {
+        "agent": {
+          "provenance": "run-1"
+        }
+      },
+      "proposed_in": 14,
+      "correlation": null,
+      "accepted_by": "ada",
+      "rejected_by": null,
+      "decided_in": 15,
+      "reason": null
+    },
+    {
+      "version": "c9765a811386",
+      "status": "accepted",
+      "base": "bf5d29205af2",
+      "repositories": ["shop"],
+      "contexts": [],
+      "paths": [],
+      "proposer": {
+        "agent": {
+          "provenance": "run-2"
+        }
+      },
+      "proposed_in": 16,
+      "correlation": null,
+      "accepted_by": "ada",
+      "rejected_by": null,
+      "decided_in": 17,
+      "reason": null
+    }
+  ],
+  "source_of": [],
+  "changed_by": [],
+  "superseded_by": [],
+  "notes": [],
+  "stopped": null
+}

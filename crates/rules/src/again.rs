@@ -56,6 +56,11 @@ pub struct Newest {
     /// `<name>@<version>`, or none where nothing is in force in its place.
     #[serde(deserialize_with = "present")]
     pub in_force: Option<String>,
+    /// Whether nothing is in force since a person took the rule, or the last one
+    /// that superseded it, out of force with nothing in its place. It is left out
+    /// of the text where it is false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deprecated: bool,
 }
 
 impl Standing {
@@ -134,6 +139,16 @@ impl Standing {
         of_it.filter(is_replaced).collect()
     }
 
+    /// The entry of [`Standing::newest`] of each version that `unit` names and
+    /// that a person took out of force with nothing in its place.
+    fn deprecated(&self, unit: &Unit) -> Vec<&Newest> {
+        let newest = self.newest.iter().flatten();
+        let of_it = newest.filter(|one| unit.claims.contains(&one.claim));
+        of_it
+            .filter(|one| one.deprecated && one.in_force.is_none())
+            .collect()
+    }
+
     /// Each version that the queued `unit` names and that [`Standing::newest`]
     /// says nothing of. None where the host gave no such list.
     pub fn not_known<'a>(&self, unit: &'a Unit) -> Vec<&'a str> {
@@ -149,10 +164,13 @@ impl Standing {
     }
 
     /// Whether `unit` is queued and waits for planning before it starts, tried
-    /// before or not.
+    /// before or not. So does one on a rule that a person took out of force with
+    /// nothing in its place, which only a drop takes further.
     pub fn waits_for_planning(&self, unit: &Unit) -> bool {
         unit.state == UnitState::Queued
-            && !(self.unanswered(unit).is_empty() && self.replaced(unit).is_empty())
+            && !(self.unanswered(unit).is_empty()
+                && self.replaced(unit).is_empty()
+                && self.deprecated(unit).is_empty())
     }
 
     /// What lets `unit`, which waits for planning, go on, by a command that is taken.
@@ -170,10 +188,16 @@ impl Standing {
         let amended = self.unanswered(unit).into_iter();
         let pairs: Vec<_> = amended.flat_map(|one| &one.amendment.claims).collect();
         let replaced = self.replaced(unit);
+        let deprecated = self.deprecated(unit);
         let stands_for = self.stands_for.get(&unit.repository);
         let mut rules = BTreeSet::new();
         let mut lost = BTreeSet::new();
+        let mut ended = BTreeSet::new();
         for claim in &unit.claims {
+            if deprecated.iter().any(|one| one.claim == *claim) {
+                ended.insert(claim_name(claim));
+                continue;
+            }
             let is_amended = pairs.iter().any(|pair| pair.replaces == *claim);
             if !is_amended && !replaced.iter().any(|one| one.claim == *claim) {
                 continue;
@@ -198,10 +222,11 @@ impl Standing {
                 None => lost.insert(claim_name(claim)),
             };
         }
-        if !lost.is_empty() {
+        if !(lost.is_empty() && ended.is_empty()) {
             return GoesOn::Drop {
                 command: format!("rollway drop --unit {}", self.named_as(unit)),
                 lost: lost.into_iter().map(str::to_owned).collect(),
+                deprecated: ended.into_iter().map(str::to_owned).collect(),
             };
         }
         let rules: Vec<&str> = rules.into_iter().collect();
@@ -235,8 +260,38 @@ pub enum GoesOn {
     /// The command by which a member asks for the plan of each rule that it waits for.
     Ask(String),
     /// The command that drops it, since no rule stands for its repository in the place
-    /// of `lost`, rules of it by their names.
-    Drop { command: String, lost: Vec<String> },
+    /// of `lost`, or since a person took `deprecated` out of force with nothing in
+    /// their place, each rules of it by their names.
+    Drop {
+        command: String,
+        lost: Vec<String>,
+        deprecated: Vec<String>,
+    },
+}
+
+/// Why only a drop takes a unit of `repository` further, by what
+/// [`GoesOn::Drop`] gives of its rules. The words end with those of `lost`, where
+/// there is one.
+pub fn why_dropped(repository: &str, lost: &[String], deprecated: &[String]) -> String {
+    let mut why = Vec::new();
+    if !deprecated.is_empty() {
+        let their = if deprecated.len() == 1 {
+            "its"
+        } else {
+            "their"
+        };
+        let names = deprecated.join(" and ");
+        why.push(format!(
+            "a person took {names} out of force with nothing in {their} place"
+        ));
+    }
+    if !lost.is_empty() {
+        let names = lost.join(" and ");
+        why.push(format!(
+            "no rule stands for {repository} in the place of {names}"
+        ));
+    }
+    why.join(", and ")
 }
 
 /// That the unit `id` of `standing` does not wait for planning, so that it can
@@ -251,12 +306,13 @@ pub(crate) fn is_answered(standing: &Standing, id: &str) -> Result<(), Refusal> 
             let next = match standing.goes_on(unit) {
                 GoesOn::Proposal => None,
                 GoesOn::Ask(command) => Some(command),
-                GoesOn::Drop { command, lost } => {
-                    words.push_str(&format!(
-                        ", and no rule stands for {} in the place of {}",
-                        unit.repository,
-                        lost.join(" and ")
-                    ));
+                GoesOn::Drop {
+                    command,
+                    lost,
+                    deprecated,
+                } => {
+                    let why = why_dropped(&unit.repository, &lost, &deprecated);
+                    words.push_str(&format!(", and {why}"));
                     Some(command)
                 }
             };

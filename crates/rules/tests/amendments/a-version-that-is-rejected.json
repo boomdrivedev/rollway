@@ -37,13 +37,13 @@
         "claim": "an-export-writes-each-time-in-utc@111111111111",
         "status": "accepted",
         "base": null,
-        "supersedes": null
+        "supersedes": []
       },
       {
         "claim": "an-export-writes-each-time-in-utc@222222222222",
         "status": "rejected",
         "base": "an-export-writes-each-time-in-utc@111111111111",
-        "supersedes": null
+        "supersedes": []
       }
     ],
     "accepts": [

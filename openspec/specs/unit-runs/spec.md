@@ -1568,6 +1568,11 @@ Before it starts anything, a pass SHALL ask Boom which version is in force in th
 - **WHEN** a rule of another name superseded the one that a queued unit names, and was itself amended since
 - **THEN** the unit waits for planning, and its command names the rule in force
 
+#### Scenario: A rule that a person took out of force
+
+- **WHEN** a person took the rule of a queued unit out of force in Boom with nothing in its place, and a pass runs
+- **THEN** flume is asked to run nothing of the unit, and the answer says so, with the unit's `rollway drop --unit`
+
 ### Requirement: A pass asks Boom again right before it writes a start
 
 After it has gathered all else of a unit's launch, and before it writes the unit's start, a pass SHALL ask Boom anew for the unit's rules. It SHALL write no start of a unit that then waits for planning or whose rules Boom does not give.

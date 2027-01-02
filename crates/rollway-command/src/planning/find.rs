@@ -245,6 +245,7 @@ pub fn newest(brief: &Brief, standing: &Standing, supersedes: &Supersedes) -> Ve
                 newest.push(Newest {
                     claim: names.clone(),
                     in_force: Some(claim.claim.clone()),
+                    deprecated: false,
                 });
             }
         }

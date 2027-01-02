@@ -24,6 +24,7 @@
       "crates/rules/tests/wasm/**",
       "crates/rules/wasm-opt/package.json",
       "crates/rollway-command/tests/answers/**",
+      "crates/rollway-command/tests/boom/**",
       "crates/rollway-command/tests/drafts/**",
       "crates/rollway-command/tests/drives/**",
       "crates/rollway-command/tests/milestones/**",

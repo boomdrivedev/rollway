@@ -91,9 +91,9 @@ pub struct Said {
     /// The intents that it names, or none where Boom's answer does not say.
     #[serde(default)]
     pub intents: Option<Vec<NamedIntent>>,
-    /// The version of another claim that it replaces, or none.
+    /// Each version of another claim that it replaces.
     #[serde(default)]
-    pub supersedes: Option<Superseded>,
+    pub supersedes: Vec<Superseded>,
 }
 
 /// A version of a claim that a version of another claim replaces.
@@ -101,6 +101,20 @@ pub struct Said {
 pub struct Superseded {
     pub claim: String,
     pub version: String,
+}
+
+impl Superseded {
+    /// The version, as a record cites it.
+    fn cited(&self) -> String {
+        format!("{}@{}", self.claim, self.version)
+    }
+}
+
+/// What the answer to `boom show <name>@<version>` gives of the claims that the
+/// version replaces: a list, empty where it replaces none.
+#[derive(Deserialize)]
+struct Supersedes {
+    supersedes: Vec<Superseded>,
 }
 
 /// What Boom holds for Rollway's drive `drive` of the claim `claim`,
@@ -438,10 +452,6 @@ pub fn versions(
         status: String,
         base: Option<String>,
     }
-    #[derive(Deserialize)]
-    struct Whole {
-        supersedes: Option<Superseded>,
-    }
     fn name_of(cited: &str) -> &str {
         cited.split_once('@').map_or(cited, |(name, _)| name)
     }
@@ -464,25 +474,24 @@ pub fn versions(
                 claim: cites(&held.version),
                 status: held.status,
                 base: held.base.as_deref().map(cites),
-                supersedes: None,
+                supersedes: Vec::new(),
             }));
         }
         let Some(held) = found.iter_mut().find(|held| held.claim == cited) else {
             continue;
         };
         if name != name_of(older) && held.base.as_deref() != Some(older) {
-            let whole: Whole = asked(run, &["show", &cited], drive)?;
-            let superseded = whole.supersedes;
-            held.supersedes = superseded.map(|one| format!("{}@{}", one.claim, one.version));
+            let whole: Supersedes = asked(run, &["show", &cited], drive)?;
+            held.supersedes = whole.supersedes.iter().map(Superseded::cited).collect();
         }
-        if held.supersedes.as_deref() == Some(older) {
+        let before = held.base.iter().chain(&held.supersedes);
+        // The last is asked first, so a claim of the name that is looked for is.
+        let (of_it, others): (Vec<&String>, Vec<&String>) =
+            before.partition(|one| name_of(one) == name_of(older));
+        if of_it.iter().any(|one| *one == older) {
             break;
         }
-        next.extend(
-            [held.base.clone(), held.supersedes.clone()]
-                .into_iter()
-                .flatten(),
-        );
+        next.extend(others.into_iter().chain(of_it).cloned());
     }
     Ok(found)
 }
@@ -507,10 +516,6 @@ pub fn superseded(run: &dyn Run, rule: &str, drive: &str) -> Result<Vec<String>,
         version: String,
         base: Option<String>,
     }
-    #[derive(Deserialize)]
-    struct Whole {
-        supersedes: Option<Superseded>,
-    }
     let (name, newest) = rule.split_once('@').unwrap_or((rule, ""));
     let answer: Answer = asked(run, &["show", name], drive)?;
     let mut found: Vec<String> = Vec::new();
@@ -518,9 +523,9 @@ pub fn superseded(run: &dyn Run, rule: &str, drive: &str) -> Result<Vec<String>,
     let mut next = Some(newest.to_owned());
     while let Some(version) = next.take().filter(|version| met.insert(version.clone())) {
         let cited = format!("{name}@{version}");
-        let whole: Whole = asked(run, &["show", &cited], drive)?;
-        let of_another = whole.supersedes.filter(|one| one.claim != name);
-        found.extend(of_another.map(|one| format!("{}@{}", one.claim, one.version)));
+        let whole: Supersedes = asked(run, &["show", &cited], drive)?;
+        let of_another = whole.supersedes.iter().filter(|one| one.claim != name);
+        found.extend(of_another.map(Superseded::cited));
         let mut versions = answer.versions.iter();
         let held = versions.find(|held| held.version == version);
         next = held.and_then(|held| held.base.clone());
@@ -554,6 +559,7 @@ struct Standing {
 #[derive(Clone, Debug, Deserialize)]
 struct HeldVersion {
     version: String,
+    status: String,
 }
 
 /// A version of another claim that supersedes one of this claim.
@@ -566,8 +572,9 @@ struct Superseding {
 /// What is in force in the place of each version of `cited`, each
 /// `<name>@<version>`, for Rollway's drive `drive`: the accepted version of its
 /// claim, or, where that has none, of the claim that superseded it, on through
-/// each that was superseded in turn. It calls Boom once for each name, and no more
-/// after a call that Boom did not answer.
+/// each that was superseded in turn. Where nothing is in force, it says whether a
+/// person took one of those claims out of force with nothing in its place. It calls
+/// Boom once for each name, and no more after a call that Boom did not answer.
 pub fn in_force(run: &dyn Run, cited: &BTreeSet<String>, drive: &str) -> InForce {
     let mut asking = Asking {
         run,
@@ -578,10 +585,7 @@ pub fn in_force(run: &dyn Run, cited: &BTreeSet<String>, drive: &str) -> InForce
     let mut found = InForce::default();
     for claim in cited {
         match asking.in_the_place_of(claim) {
-            Ok(in_force) => found.newest.push(rollway_rules::Newest {
-                claim: claim.clone(),
-                in_force,
-            }),
+            Ok(newest) => found.newest.push(newest),
             Err(why) => {
                 found.unread.insert(claim.clone(), why);
             }
@@ -619,28 +623,38 @@ impl Asking<'_> {
     }
 
     /// The version in force in the place of `claim`, or none where nothing is.
-    fn in_the_place_of(&mut self, claim: &str) -> Result<Option<String>, String> {
+    fn in_the_place_of(&mut self, claim: &str) -> Result<rollway_rules::Newest, String> {
         let (name, version) = claim.split_once('@').unwrap_or((claim, ""));
         let own = self.standing(name)?;
         if !own.versions.iter().any(|held| held.version == version) {
             return Err(format!("`boom show {name}` gives no version {version}"));
         }
+        let mut newest = rollway_rules::Newest {
+            claim: claim.to_owned(),
+            in_force: None,
+            deprecated: false,
+        };
         let mut met = BTreeSet::from([name.to_owned()]);
         let mut next = VecDeque::from([(name.to_owned(), own)]);
         while let Some((name, standing)) = next.pop_front() {
             if let Some(accepted) = standing.accepted {
-                return Ok(Some(format!("{name}@{accepted}")));
+                newest.in_force = Some(format!("{name}@{accepted}"));
+                newest.deprecated = false;
+                return Ok(newest);
             }
+            let mut versions = standing.versions.iter();
+            newest.deprecated |= versions.any(|held| held.status == "deprecated");
             for by in standing.superseded_by {
                 // A version that nobody accepted took the place of nothing.
-                let took_its_place = ["accepted", "superseded"].contains(&by.status.as_str());
+                let was_accepted = ["accepted", "superseded", "deprecated"];
+                let took_its_place = was_accepted.contains(&by.status.as_str());
                 if took_its_place && met.insert(by.claim.clone()) {
                     let standing = self.standing(&by.claim)?;
                     next.push_back((by.claim, standing));
                 }
             }
         }
-        Ok(None)
+        Ok(newest)
     }
 }
 
@@ -720,36 +734,38 @@ mod tests {
         let versions = versions.iter().map(|(version, status, base)| {
             json!({"version": version, "status": status, "base": base, "kind": "rule"})
         });
-        let answer = json!({"format": "boom-show/3", "claim": name,
+        let answer = json!({"format": "boom-show/4", "claim": name,
             "versions": versions.collect::<Vec<_>>(), "superseded_by": []});
         let said = Answer::code(0).stdout(answer.to_string());
         boom.script("boom", &["show", name, "--json"], said);
     }
 
-    /// A Boom whose version `cited` supersedes `superseded`, a claim and its
-    /// version.
-    fn supersedes(boom: &Scripted, cited: &str, superseded: Option<(&str, &str)>) {
-        let superseded = superseded.map(|(claim, version)| {
+    /// A Boom whose version `cited` supersedes each of `superseded`, a claim and
+    /// its version.
+    fn supersedes(boom: &Scripted, cited: &str, superseded: &[(&str, &str)]) {
+        let superseded = superseded.iter().map(|(claim, version)| {
             json!({"claim": claim, "version": version, "statement": "The words before.",
                 "accepted": null, "reason": "They say the same."})
         });
-        let answer = json!({"format": "boom-show/3", "supersedes": superseded});
+        let superseded: Vec<Value> = superseded.collect();
+        let answer = json!({"format": "boom-show/4", "supersedes": superseded});
         let said = Answer::code(0).stdout(answer.to_string());
         boom.script("boom", &["show", cited, "--json"], said);
     }
 
-    fn version(claim: &str, status: &str, base: Option<&str>, supersedes: Option<&str>) -> Version {
+    fn version(claim: &str, status: &str, base: Option<&str>, supersedes: &[&str]) -> Version {
         Version {
             claim: claim.to_owned(),
             status: status.to_owned(),
             base: base.map(str::to_owned),
-            supersedes: supersedes.map(str::to_owned),
+            supersedes: supersedes.iter().map(|&one| one.to_owned()).collect(),
         }
     }
 
     /// The versions behind a claim: those of the claim itself with one call,
     /// where the version before is of the same claim, and else on to the
-    /// claim that a version superseded, by the line's own versions alone.
+    /// claim that a version superseded, by the line's own versions alone, with no
+    /// call for a claim that it superseded beside that one.
     #[test]
     fn the_versions_from_one_claim_to_another() {
         let boom = Scripted::default();
@@ -763,8 +779,13 @@ mod tests {
             ("aaaaaaaaaaaa", "superseded", None),
         ];
         gives(&boom, "old", &old);
-        supersedes(&boom, "new@333333333333", None);
-        supersedes(&boom, "new@222222222222", Some(("old", "bbbbbbbbbbbb")));
+        supersedes(&boom, "new@333333333333", &[]);
+        let three = [
+            ("beside", "cccccccccccc"),
+            ("old", "bbbbbbbbbbbb"),
+            ("beside-too", "dddddddddddd"),
+        ];
+        supersedes(&boom, "new@222222222222", &three);
         let calls = || {
             let calls = boom.calls().into_iter();
             calls
@@ -773,25 +794,30 @@ mod tests {
         };
 
         let found = versions(&boom, "new@333333333333", "new@222222222222", LOCAL).unwrap();
-        let newest = |supersedes| {
+        let newest = |supersedes: &[&str]| {
             let base = Some("new@222222222222");
             version("new@333333333333", "accepted", base, supersedes)
         };
-        let second = |supersedes| version("new@222222222222", "superseded", None, supersedes);
-        assert_eq!(found, [newest(None), second(None)]);
+        let second =
+            |supersedes: &[&str]| version("new@222222222222", "superseded", None, supersedes);
+        assert_eq!(found, [newest(&[]), second(&[])]);
         assert_eq!(calls(), ["new"]);
 
         let found = versions(&boom, "new@333333333333", "old@aaaaaaaaaaaa", LOCAL).unwrap();
         let expected = [
-            newest(None),
-            second(Some("old@bbbbbbbbbbbb")),
+            newest(&[]),
+            second(&[
+                "beside@cccccccccccc",
+                "old@bbbbbbbbbbbb",
+                "beside-too@dddddddddddd",
+            ]),
             version(
                 "old@bbbbbbbbbbbb",
                 "superseded",
                 Some("old@aaaaaaaaaaaa"),
-                None,
+                &[],
             ),
-            version("old@aaaaaaaaaaaa", "superseded", None, None),
+            version("old@aaaaaaaaaaaa", "superseded", None, &[]),
         ];
         assert_eq!(found, expected);
         let line = ["new", "new@333333333333", "new@222222222222", "old"];
@@ -818,16 +844,16 @@ mod tests {
             ("111111111111", "superseded", None),
         ];
         gives(&boom, "new", &versions);
-        supersedes(&boom, "new@333333333333", Some(("old", "bbbbbbbbbbbb")));
-        supersedes(&boom, "new@222222222222", None);
-        supersedes(&boom, "new@111111111111", Some(("older", "aaaaaaaaaaaa")));
+        supersedes(&boom, "new@333333333333", &[("old", "bbbbbbbbbbbb")]);
+        supersedes(&boom, "new@222222222222", &[]);
+        supersedes(&boom, "new@111111111111", &[("older", "aaaaaaaaaaaa")]);
         let found = superseded(&boom, "new@333333333333", LOCAL).unwrap();
         assert_eq!(found, ["old@bbbbbbbbbbbb", "older@aaaaaaaaaaaa"]);
         let found = superseded(&boom, "new@222222222222", LOCAL).unwrap();
         assert_eq!(found, ["older@aaaaaaaaaaaa"]);
 
         gives(&boom, "alone", &[("111111111111", "accepted", None)]);
-        supersedes(&boom, "alone@111111111111", None);
+        supersedes(&boom, "alone@111111111111", &[]);
         let found = superseded(&boom, "alone@111111111111", LOCAL).unwrap();
         assert_eq!(found, Vec::<String>::new());
 
@@ -843,6 +869,95 @@ mod tests {
         }
     }
 
+    /// What Boom itself wrote, at its commit a056aa1571, of a rule that took the place
+    /// of six others, of one that took the place of none, and of one that is out of
+    /// force with nothing in its place.
+    #[test]
+    fn what_boom_wrote_of_rules_that_changed() {
+        const NEWER: &str = "refund-within-payment@c9765a811386";
+        const FIRST: &str = "refund-within-payment@bf5d29205af2";
+        const ONE_OF_SIX: &str = "refunds-are-positive@8d1441846a69";
+        const TAKEN_OUT: &str = "amounts-as-floats@de5b5557615d";
+        let boom = Scripted::default();
+        for (asked, wrote) in [
+            (NEWER, include_str!("../tests/boom/replaces-six.json")),
+            (FIRST, include_str!("../tests/boom/replaces-none.json")),
+            (TAKEN_OUT, include_str!("../tests/boom/taken-out.json")),
+            (
+                "refund-within-payment",
+                include_str!("../tests/boom/replaces-six-by-name.json"),
+            ),
+            (
+                "refunds-are-positive",
+                include_str!("../tests/boom/one-of-the-six-by-name.json"),
+            ),
+            (
+                "amounts-as-floats",
+                include_str!("../tests/boom/taken-out-by-name.json"),
+            ),
+        ] {
+            let said = Answer::code(0).stdout(wrote.to_owned());
+            boom.script("boom", &["show", asked, "--json"], said);
+        }
+        let six = [
+            "refunds-name-a-payment@1d757344462f",
+            ONE_OF_SIX,
+            "refunds-are-checked-by-hand@57f793194b2a",
+            "refunds-stop-at-the-total@11e9d832bd57",
+            "payments-settle-in-a-day@9f1e19ba2f73",
+            "refunds-follow-payments@23cf314f7f05",
+        ];
+        assert_eq!(superseded(&boom, NEWER, LOCAL).unwrap(), six);
+        assert_eq!(superseded(&boom, FIRST, LOCAL).unwrap(), [""; 0]);
+        for (cited, count) in [(NEWER, 6), (FIRST, 0), (TAKEN_OUT, 0)] {
+            let said = claim(&boom, cited, LOCAL).unwrap();
+            assert_eq!(said.supersedes.len(), count, "{cited}");
+        }
+        for older in six {
+            let found = versions(&boom, NEWER, older, LOCAL).unwrap();
+            let newer = found.iter().find(|held| held.claim == NEWER).unwrap();
+            assert_eq!(newer.supersedes, six, "{older}");
+        }
+
+        let cited = [NEWER, FIRST, ONE_OF_SIX, TAKEN_OUT].map(str::to_owned);
+        let found = in_force(&boom, &BTreeSet::from(cited), LOCAL);
+        assert_eq!(found.unread, BTreeMap::new());
+        let newest = |claim: &str, in_force: Option<&str>| rollway_rules::Newest {
+            claim: claim.to_owned(),
+            in_force: in_force.map(str::to_owned),
+            deprecated: in_force.is_none(),
+        };
+        let expected = [
+            newest(TAKEN_OUT, None),
+            newest(FIRST, Some(NEWER)),
+            newest(NEWER, Some(NEWER)),
+            newest(ONE_OF_SIX, Some(NEWER)),
+        ];
+        assert_eq!(found.newest, expected);
+        assert_eq!(accepted(&boom, "amounts-as-floats", LOCAL), Ok(None));
+    }
+
+    /// A rule whose place another took that a person then took out of force reads as
+    /// taken out, and one that came back since is in force.
+    #[test]
+    fn a_rule_that_was_taken_out_after_it_took_a_place() {
+        const ONE: &str = "111111111111";
+        for (accepted, in_force_now) in [(None, None), (Some(ONE), Some("newer@111111111111"))] {
+            let boom = Scripted::default();
+            shows(&boom, "older", None, &[ONE], &[("newer", "deprecated")]);
+            let newer = json!({"accepted": accepted, "superseded_by": [], "versions": [
+                {"version": ONE, "status": accepted.map_or("proposed", |_| "accepted")},
+                {"version": "999999999999", "status": "deprecated"},
+            ]});
+            let said = Answer::code(0).stdout(newer.to_string());
+            boom.script("boom", &["show", "newer", "--json"], said);
+            let older = "older@111111111111".to_owned();
+            let found = in_force(&boom, &BTreeSet::from([older]), LOCAL);
+            assert_eq!(found.newest[0].in_force.as_deref(), in_force_now);
+            assert_eq!(found.newest[0].deprecated, in_force_now.is_none());
+        }
+    }
+
     /// The answer to `boom show <name>`: the version in force of the claim, its
     /// versions, and each version that supersedes one of them, with its status.
     fn shows(
@@ -852,12 +967,20 @@ mod tests {
         versions: &[&str],
         superseded_by: &[(&str, &str)],
     ) {
-        let versions = versions.iter().map(|version| json!({"version": version}));
+        let versions = versions.iter().map(|&version| {
+            let is_accepted = accepted == Some(version);
+            let status = if is_accepted {
+                "accepted"
+            } else {
+                "superseded"
+            };
+            json!({"version": version, "status": status})
+        });
         let by = superseded_by.iter().map(|(claim, status)| {
             json!({"claim": claim, "version": "999999999999", "status": status,
                 "meant": "111111111111"})
         });
-        let answer = json!({"format": "boom-show/3", "claim": name, "accepted": accepted,
+        let answer = json!({"format": "boom-show/4", "claim": name, "accepted": accepted,
             "versions": versions.collect::<Vec<_>>(), "superseded_by": by.collect::<Vec<_>>()});
         let said = Answer::code(0).stdout(answer.to_string());
         boom.script("boom", &["show", name, "--json"], said);
@@ -921,7 +1044,7 @@ mod tests {
             "refused": {"reason": "no claim has the name `none`"}});
         let said = Answer::code(2).stdout(refused.to_string());
         boom.script("boom", &["show", "none", "--json"], said);
-        let lacks = json!({"format": "boom-show/3", "versions": [{"version": ONE}],
+        let lacks = json!({"format": "boom-show/4", "versions": [{"version": ONE, "status": "accepted"}],
             "superseded_by": []});
         let said = Answer::code(0).stdout(lacks.to_string());
         boom.script("boom", &["show", "lacks", "--json"], said);
@@ -941,6 +1064,7 @@ mod tests {
             let expected = rollway_rules::Newest {
                 claim: claim.to_owned(),
                 in_force: expected.map(str::to_owned),
+                deprecated: false,
             };
             assert_eq!(found.newest, [expected]);
             assert_eq!(found.unread, BTreeMap::new(), "{claim}");
@@ -968,7 +1092,7 @@ mod tests {
         assert_eq!(in_force(&boom, &cited(&[]), LOCAL), InForce::default());
         assert_eq!(boom.calls().len(), before + 1, "nothing is cited");
 
-        let named = json!({"accepted": ONE, "versions": [{"version": ONE}], "superseded_by": []});
+        let named = json!({"accepted": ONE, "versions": [{"version": ONE, "status": "accepted"}], "superseded_by": []});
         let said = Answer::code(0).stdout(named.to_string());
         let arguments = ["show", "stands", "--drive", "acme", "--json"];
         boom.script("boom", &arguments, said);

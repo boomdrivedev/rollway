@@ -337,7 +337,8 @@ amendments to its run.
 the same way once another version took the place of one that it names, also where
 it never started and where another rule superseded its own. Its line gives the same
 `rollway ask`, and it starts by itself once an approved plan rests on the rule as
-it stands. Rollway asks Boom on this computer which version is in force before it
+it stands. Where a person took its rule out of force with nothing in its place, the
+line says that, and gives the `rollway drop` of the unit. Rollway asks Boom on this computer which version is in force before it
 starts a unit. While Boom does not answer, no unit with a rule starts: its line
 says that it `waits for Boom`, with Boom's words, and a later pass asks again.
 

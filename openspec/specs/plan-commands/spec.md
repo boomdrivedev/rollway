@@ -531,7 +531,7 @@ Where a unit waits for planning, each place that says so SHALL give the whole `r
 
 ### Requirement: The command of a unit that waits for planning is one that is taken
 
-The ask of a unit that waits for planning SHALL name the rules in force, and none whose place another took. Where Boom gives no rule that stands for the repository in the place of one of them, the line SHALL say so and give the `rollway drop --unit` of the unit instead. Where Boom does not say which rules stand there, the line SHALL give the ask.
+The ask of a unit that waits for planning SHALL name the rules in force, and none whose place another took. Where Boom gives no rule that stands for the repository in the place of one of them, the line SHALL say so and give the `rollway drop --unit` of the unit instead. Where a person took one of them out of force with nothing in its place, the line SHALL say that and give the same drop. Where Boom does not say which rules stand there, the line SHALL give the ask.
 
 #### Scenario: A rule that another superseded
 
@@ -542,6 +542,11 @@ The ask of a unit that waits for planning SHALL name the rules in force, and non
 
 - **WHEN** no rule stands for the unit's repository in the place of the one that changed
 - **THEN** the line says so and gives `rollway drop --unit <name>`, which is taken, and no ask
+
+#### Scenario: A rule that a person took out of force
+
+- **WHEN** Boom gives the rule of a queued unit as deprecated, with no accepted version
+- **THEN** the line says that a person took the rule out of force with nothing in its place, and gives `rollway drop --unit <name>` and no ask
 
 ### Requirement: The JSON of a unit says whether it waits for planning
 
