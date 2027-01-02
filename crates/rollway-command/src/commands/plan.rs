@@ -35,7 +35,8 @@ use super::bolts::Stands;
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
 use super::run::LANDED;
-use super::{next_command, standing_now, Answer, Host, Outcome, Refused};
+use super::standing_now::{self, Read};
+use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::new_work;
 use crate::passed;
@@ -57,15 +58,14 @@ const MERGED: usize = 5;
 /// units; its queued and started units with no bolt; and then each act on no
 /// proposal that the store passed over, in the store's order.
 pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
-    let (standing, approvals, (merged, landed), runs, over, starts, client) = host
+    let (standing, approvals, (merged, landed), held, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
                 (reading.merged()?, reading.merged_units()?),
-                reading.runs()?,
-                reading.passed_over()?,
+                Read::of(reading)?,
                 reading.starts()?,
                 reading.client().to_owned(),
             ))
@@ -76,14 +76,14 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
     let has_no_cloud = idle.is_some();
-    let now = standing_now::gathered(host, standing, &runs);
-    let stands = &now.stands;
+    let now = standing_now::gathered(host, standing, &held);
+    let (stands, over) = (&now.stands, &held.over);
     let glance = Glance::of(&Given {
         standing,
         merged: &merged,
         landed: &landed,
         stands,
-        over: &over,
+        over,
         is_slow: now.is_slow,
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
         held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
@@ -96,7 +96,7 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page(&host.look)
     };
-    let mut json = as_json(&known, &approvals, &merged, stands, &over, &client);
+    let mut json = as_json(&known, &approvals, &merged, stands, over, &client);
     if now.is_slow {
         json["slow"] = json!(SLOW_WORK);
     }

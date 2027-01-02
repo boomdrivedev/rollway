@@ -2753,8 +2753,13 @@ pub(crate) mod world {
     }
 
     /// The folder of the place `place`, as flume's status and its line for room give it.
+    /// A fix is named by its folder already.
     fn folder_of(place: &str) -> String {
-        format!("/places/{place}")
+        if place.starts_with('/') {
+            place.to_owned()
+        } else {
+            format!("/places/{place}")
+        }
     }
 
     /// The entry of `place` in the host's line for room, which waits since `since`, in

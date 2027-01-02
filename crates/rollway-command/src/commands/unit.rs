@@ -139,12 +139,17 @@ fn stands(
     }
     let mut clones = Clones::default();
     if unit.state == UnitState::Started {
-        return bolts::unit_stands(&*host.run, unit, &mut clones, unanswered);
+        return Some(bolts::unit_stands(
+            &*host.run,
+            unit,
+            &mut clones,
+            unanswered,
+        ));
     }
     let bolt =
         bolt.filter(|bolt| bolt.is_open() && !bolt.came_back && plan.has_ended_units(&bolt.bolt))?;
     let of = OfMerge::of(runs, &bolt.bolt);
-    bolts::merge_stands(host, bolt, of, &mut clones, unanswered)
+    Some(bolts::merge_stands(host, bolt, of, &mut clones, unanswered))
 }
 
 /// What the store and flume hold on a unit and its bolt, beside the plan.

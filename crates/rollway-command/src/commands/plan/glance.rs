@@ -373,7 +373,7 @@ impl Given<'_> {
             Line::new(State::AtWork, goal, why)
         } else if of(|stands| stands.is_under_test) {
             Line::new(State::AtWork, goal, "checks run")
-        } else if self.is_slow && stands.is_none() {
+        } else if of(|stands| stands.not_known.is_some()) {
             Line::new(State::AtWork, goal, "on its way to main")
         } else {
             Line::next(goal, "goes to main next")

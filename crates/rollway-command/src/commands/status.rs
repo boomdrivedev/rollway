@@ -13,10 +13,12 @@ use serde_json::{json, Value};
 
 use super::amendments::{self, Judged};
 use super::bolts::Bolts;
+use super::follow::What;
 use super::idle::Idle;
 use super::plan::{name_in, new_work_json, waits_words};
 use super::run::Clones;
-use super::{back, bolts, Answer, Host, Outcome, Refused};
+use super::standing_now::{self, Read};
+use super::{back, Answer, Host, Outcome, Refused};
 use crate::ledger::Told;
 use crate::new_work;
 use crate::pages;
@@ -26,10 +28,10 @@ use crate::sheet;
 pub async fn status(host: &mut Host) -> Outcome {
     let read = host.store.reading(|reading| {
         let not_yet = reading.acts_not_yet(|_| true)?;
-        let read = (reading.standing()?, reading.runs()?);
-        Ok((read, not_yet))
+        let held = (reading.standing()?, Read::of(reading)?);
+        Ok((held, not_yet))
     });
-    let ((standing, runs), not_yet) = read.await.map_err(Refused::Words)?;
+    let ((standing, held), not_yet) = read.await.map_err(Refused::Words)?;
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
@@ -39,9 +41,12 @@ pub async fn status(host: &mut Host) -> Outcome {
     let back = back::units(host, standing).into_iter();
     let back = back.chain(back::bolts(host, standing));
     let mut waiting: Vec<_> = back.map(|(_, change)| change).collect();
-    if idle.is_some() {
-        waiting.extend(bolts::waiting(host, standing, &runs));
-    }
+    let now = standing_now::gathered(host, standing, &held);
+    let merges = standing.plan.bolts.iter();
+    let merges = merges.filter_map(|bolt| now.stands.get(&bolt.bolt));
+    let said = merges.flat_map(|stands| &stands.said);
+    let waits = said.filter(|change| matches!(change.change, What::Waits | What::NotRead));
+    waiting.extend(waits.cloned());
     let joins = new_work::of_drive(&standing.new_work, host.now());
     let mut pages: Vec<_> = joins.iter().map(|words| pages::plain(words)).collect();
     let mut waits = Vec::new();
