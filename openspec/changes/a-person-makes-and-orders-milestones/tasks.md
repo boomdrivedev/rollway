@@ -42,7 +42,7 @@ For every task:
 
 ## 5. The words for people and agents
 
-- [ ] 5.1 `README.md`: a row for `rollway milestone` in the table of commands, and after the table the file of decision 1 with what `on`, `repository`, `me`, `first` and `after` mean, in few sentences. Done when `grep -c "rollway milestone make" README.md` counts 1 or more.
+- [x] 5.1 `README.md`: a row for `rollway milestone` in the table of commands, and after the table the file of decision 1 with what `on`, `repository`, `me`, `first` and `after` mean, in few sentences. Done when `grep -c "rollway milestone make" README.md` counts 1 or more.
 - [ ] 5.2 `plugins/claude-code/skills/using-rollway/SKILL.md`: the sentence on what an agent never runs names `rollway milestone`, and says to give a person the file and the command. The table of what to read has `rollway milestones`. Done when `grep -c "rollway milestone" plugins/claude-code/skills/using-rollway/SKILL.md` counts 2 or more.
 
 ## 6. What runs on this computer
