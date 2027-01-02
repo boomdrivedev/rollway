@@ -464,7 +464,8 @@ pub fn owners_json(
 /// `{ "launch", "amendment" }`, which takes the place of the standing's own; with
 /// none given, the standing's own `amended` stands. So it does with `newest`, the
 /// text of a list of which version is in force in the place of each that a queued
-/// unit names, each `{ "claim", "in_force" }`.
+/// unit names, each `{ "claim", "in_force" }`, with `"deprecated": true` where a
+/// person took the rule out of force with nothing in its place.
 pub fn due_json(
     standing: &str,
     places: &str,

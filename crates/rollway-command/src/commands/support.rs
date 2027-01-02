@@ -373,7 +373,7 @@ pub(crate) fn boom_shows(held: &[&str], name: &str) -> (i32, Value) {
         json!({"version": version, "status": status, "base": versions.get(at + 1)})
     });
     let shown = json!({
-        "format": "boom-show/3", "claim": name, "accepted": accepted,
+        "format": "boom-show/4", "claim": name, "accepted": accepted,
         "versions": of_each.collect::<Vec<_>>(), "superseded_by": [],
     });
     (0, shown)

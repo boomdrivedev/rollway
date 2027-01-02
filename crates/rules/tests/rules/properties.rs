@@ -422,6 +422,7 @@ fn told_in_part(standing: &Standing) -> Standing {
     let in_force = |claim: &str, in_force: &str| Newest {
         claim: claim.to_owned(),
         in_force: Some(in_force.to_owned()),
+        deprecated: false,
     };
     let units = standing.plan.units.iter().flat_map(|unit| &unit.claims);
     let kept = units.map(|claim| in_force(claim, claim));

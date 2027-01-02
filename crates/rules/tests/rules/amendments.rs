@@ -135,7 +135,7 @@ fn good(lines: &[usize], taken: usize) -> Value {
                 "claim": version(n, at),
                 "status": if at == newest { "accepted" } else { "superseded" },
                 "base": at.checked_sub(1).map(|before| version(n, before)),
-                "supersedes": null,
+                "supersedes": [],
             })
         }));
         accepts.push(accept(&version(n, newest), 1));
@@ -422,7 +422,7 @@ proptest! {
         let newest = version(last, lines[last] + 1);
         given["accepts"].as_array_mut().unwrap().push(accept(&newest, 2));
         let again = json!({
-            "claim": newest, "status": "withdrawn", "base": null, "supersedes": null,
+            "claim": newest, "status": "withdrawn", "base": null, "supersedes": [],
         });
         given["versions"].as_array_mut().unwrap().push(again);
         let answers = amendments_json(&given.to_string(), &ledger.to_string()).unwrap();

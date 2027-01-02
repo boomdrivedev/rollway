@@ -21,7 +21,7 @@ fn boom_where_it_superseded(rule: &str) -> Scripted {
     let (name, version) = NAMES_OLD.split_once('@').unwrap();
     let whole = json!({
         "statement": format!("The words of {rule}."), "body": "", "contexts": [], "paths": [],
-        "supersedes": {"claim": name, "version": version},
+        "supersedes": [{"claim": name, "version": version}],
     });
     boom.script("boom", &["show", rule, "--json"], gives(&whole));
     boom_after(boom, &[], "none@000000000000")

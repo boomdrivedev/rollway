@@ -2418,6 +2418,7 @@ mod launches {
         let newest = Newest {
             claim: CLAIM.to_owned(),
             in_force: Some("rollway-keeps-the-plan@222222222222".to_owned()),
+            deprecated: false,
         };
         plan.in_force = Some(InForce {
             newest: vec![newest],

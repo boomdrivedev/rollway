@@ -759,7 +759,7 @@ mod tests {
             let boom = Scripted::default();
             let said = json!({
                 "statement": "The new rule.",
-                "supersedes": {"claim": "the-old-rule", "version": "111111111111"},
+                "supersedes": [{"claim": "the-old-rule", "version": "111111111111"}],
             });
             for (claim, said) in [(new, said), (old, json!({"statement": "The old rule."}))] {
                 let said = kit::Answer::code(0).stdout(said.to_string());

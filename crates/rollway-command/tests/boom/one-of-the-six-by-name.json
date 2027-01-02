@@ -1,0 +1,65 @@
+{
+  "format": "boom-show/4",
+  "claim": "refunds-are-positive",
+  "kind": "invariant",
+  "accepted": null,
+  "newest": {
+    "version": "8d1441846a69",
+    "status": "superseded",
+    "base": null,
+    "repositories": ["shop"],
+    "contexts": [],
+    "paths": [],
+    "proposer": {
+      "agent": {
+        "provenance": "run-1"
+      }
+    },
+    "proposed_in": 4,
+    "correlation": null,
+    "accepted_by": "ada",
+    "rejected_by": null,
+    "decided_in": 5,
+    "reason": null,
+    "statement": "What refunds-are-positive says.",
+    "replaces": [],
+    "body": null,
+    "source": [],
+    "changes": [],
+    "origin": [],
+    "supersedes": []
+  },
+  "versions": [
+    {
+      "version": "8d1441846a69",
+      "status": "superseded",
+      "base": null,
+      "repositories": ["shop"],
+      "contexts": [],
+      "paths": [],
+      "proposer": {
+        "agent": {
+          "provenance": "run-1"
+        }
+      },
+      "proposed_in": 4,
+      "correlation": null,
+      "accepted_by": "ada",
+      "rejected_by": null,
+      "decided_in": 5,
+      "reason": null
+    }
+  ],
+  "source_of": [],
+  "changed_by": [],
+  "superseded_by": [
+    {
+      "claim": "refund-within-payment",
+      "version": "c9765a811386",
+      "status": "accepted",
+      "meant": "8d1441846a69"
+    }
+  ],
+  "notes": [],
+  "stopped": null
+}

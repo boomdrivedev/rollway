@@ -890,6 +890,7 @@ fn on_rules(claims: &[&str], newest: &[(&str, Option<&str>)]) -> Standing {
     let newest = newest.iter().map(|&(claim, in_force)| Newest {
         claim: claim.to_owned(),
         in_force: in_force.map(str::to_owned),
+        deprecated: false,
     });
     standing.newest = Some(newest.collect());
     standing
@@ -949,6 +950,53 @@ fn a_queued_unit_on_a_replaced_rule_has_no_start() {
     }
 }
 
+/// A queued unit on a rule that a person took out of force with nothing in its place
+/// has no start, tried before or not, and its drop alone takes it further, also where
+/// another rule of it was replaced. The words say of each rule what became of it.
+#[test]
+fn a_queued_unit_on_a_rule_that_was_taken_out_has_no_start() {
+    const TAKEN_OUT: &str =
+        "a person took a-greeting-names-its-reader out of force with nothing in its place";
+    let others = |rules: &[&str]| {
+        let rules = rules.iter().map(|&rule| rule.to_owned()).collect();
+        [("acme/atlas".to_owned(), rules)].into()
+    };
+    let welcome = "a-welcome-names-its-reader";
+    let lost = format!("{TAKEN_OUT}, and no rule stands for acme/atlas in the place of {welcome}");
+    for (named, claims, stands_for, why) in [
+        ("alone", &[GREETING_1][..], others(&[]), TAKEN_OUT),
+        (
+            "beside one that was replaced",
+            &[GREETING_1, WELCOME_4],
+            others(&[welcome]),
+            TAKEN_OUT,
+        ),
+        (
+            "beside one with none in its place here",
+            &[GREETING_1, WELCOME_4],
+            others(&[]),
+            &lost,
+        ),
+    ] {
+        let newer = "a-welcome-names-its-reader@555555555555";
+        let mut standing = on_rules(claims, &[(GREETING_1, None), (WELCOME_4, Some(newer))]);
+        standing.newest.as_mut().unwrap()[0].deprecated = true;
+        standing.stands_for = stands_for;
+        assert!(
+            standing.waits_for_planning(&standing.plan.units[0]),
+            "{named}"
+        );
+        assert!(turns(&standing).iter().all(|unit| unit.id != id(FIRST)));
+        for (event, args) in starts_of_first() {
+            let refused = refusal(&standing, event, args);
+            assert_eq!(refused.rule, Rule::UnitWaitsForPlanning, "{named}");
+            let drop = "rollway drop --unit first";
+            assert_eq!(refused.next.as_deref(), Some(drop), "{named}");
+            assert!(refused.words.ends_with(why), "{named}: {}", refused.words);
+        }
+    }
+}
+
 /// What lets a unit go on that waits for planning: the ask for the rule in force in
 /// the place of each version that was replaced, and the drop where one of them has none
 /// that stands for the repository. What the host does not know tells nobody to drop work.
@@ -962,6 +1010,7 @@ fn what_lets_a_unit_that_waits_for_planning_go_on() {
     let drop = |lost: &str| GoesOn::Drop {
         command: "rollway drop --unit first".to_owned(),
         lost: vec![lost.to_owned()],
+        deprecated: Vec::new(),
     };
     let both = format!("{GREETING} {WELCOME}");
     let superseded: Told = &[(GREETING_1, Some(WELCOME_4))];

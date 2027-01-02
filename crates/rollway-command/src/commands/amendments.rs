@@ -28,7 +28,9 @@ use rollway_rules::amendments::{
 };
 use rollway_rules::owners::BoomEntry;
 use rollway_rules::records::Places;
-use rollway_rules::{judge, launch_id, AmendedTry, Does, GoesOn, Rule, Standing, Unit, UnitState};
+use rollway_rules::{
+    judge, launch_id, why_dropped, AmendedTry, Does, GoesOn, Rule, Standing, Unit, UnitState,
+};
 use serde::Serialize;
 use serde_json::{json, Value};
 use weir_resident::children::Run;
@@ -676,8 +678,9 @@ pub(super) const WAITS_FOR_PLANNING: &str = "waits for planning: a rule of it ch
 /// the command of that: the answer to the proposal that waits in its repository, or
 /// a member's ask for the plan of each rule that it waits for, which plans them
 /// whatever the state of their intents, or the drop, where no rule stands for the
-/// repository in the place of one of them. On a drive with the cloud, `is_cloud`, a
-/// planning run starts by itself where an intent of the rule is in progress.
+/// repository in the place of one of them, or a person took one out of force. On a
+/// drive with the cloud, `is_cloud`, a planning run starts by itself where an intent of
+/// the rule is in progress.
 pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (String, String) {
     match standing.goes_on(unit) {
         GoesOn::Proposal => (
@@ -689,14 +692,15 @@ pub(super) fn goes_on(standing: &Standing, unit: &Unit, is_cloud: bool) -> (Stri
             command,
         ),
         GoesOn::Ask(command) => ("ask for the rule's plan".to_owned(), command),
-        GoesOn::Drop { command, lost } => (
-            format!(
-                "no rule stands for {} in the place of {} any more, so drop the unit",
-                unit.repository,
-                lost.join(" and ")
-            ),
+        GoesOn::Drop {
             command,
-        ),
+            lost,
+            deprecated,
+        } => {
+            let why = why_dropped(&unit.repository, &lost, &deprecated);
+            let any_more = if lost.is_empty() { "" } else { " any more" };
+            (format!("{why}{any_more}, so drop the unit"), command)
+        }
     }
 }
 
@@ -970,7 +974,7 @@ impl Boom {
                             let held = found
                                 .entry(version.claim.clone())
                                 .or_insert_with(|| version.clone());
-                            if held.supersedes.is_none() {
+                            if held.supersedes.is_empty() {
                                 held.supersedes.clone_from(&version.supersedes);
                             }
                         }
@@ -1014,14 +1018,15 @@ impl Attempt {
     }
 
     /// Has each version of its amendments judged as it settled for a try that is over:
-    /// one that a later one replaced since was in force, and one that is only proposed,
-    /// or that Boom answered that it does not hold, bound nothing.
+    /// one that a later one replaced since, or that a person took out of force, was in
+    /// force, and one that is only proposed, or that Boom answered that it does not hold,
+    /// bound nothing.
     fn is_settled(&mut self) {
         const BOUND_NOTHING: &str = "withdrawn";
         let versions = &mut self.given.versions;
         for version in versions.iter_mut() {
             match version.status.as_str() {
-                "superseded" => "accepted".clone_into(&mut version.status),
+                "superseded" | "deprecated" => "accepted".clone_into(&mut version.status),
                 "proposed" => BOUND_NOTHING.clone_into(&mut version.status),
                 _ => {}
             }
@@ -1031,7 +1036,7 @@ impl Attempt {
             claim,
             status: BOUND_NOTHING.to_owned(),
             base: None,
-            supersedes: None,
+            supersedes: Vec::new(),
         }));
     }
 
@@ -1357,8 +1362,10 @@ mod tests {
         superseded_by: BTreeMap<String, String>,
         /// The claims whose accept Boom's log does not hold.
         not_accepted: Vec<String>,
-        /// The version of another claim that a version supersedes.
-        supersedes: BTreeMap<String, String>,
+        /// The versions of other claims that a version supersedes.
+        supersedes: BTreeMap<String, Vec<String>>,
+        /// The claims that a person took out of force with nothing in their place.
+        deprecated: Vec<String>,
         /// The versions that Boom does not show when it is asked for them.
         not_shown: Vec<String>,
         /// The claims that Boom answers that it does not hold, by their names.
@@ -1561,10 +1568,11 @@ mod tests {
                     json!({"format": "boom-log/2", "entries": entries.collect::<Vec<_>>()})
                 }
                 ["show", cited, "--json"] if cited.contains('@') => {
-                    let older = self.supersedes.get(cited);
-                    let older = older.and_then(|older| older.split_once('@'));
+                    let older = self.supersedes.get(cited).into_iter().flatten();
+                    let older = older.filter_map(|older| older.split_once('@'));
                     let older = older.map(|(name, at)| json!({"claim": name, "version": at}));
-                    json!({"format": "boom-show/3", "supersedes": older, "intents": []})
+                    let older: Vec<Value> = older.collect();
+                    json!({"format": "boom-show/4", "supersedes": older, "intents": []})
                 }
                 ["repo", "show", "--json"] => json!({"repositories": [
                     {"name": "rollway", "remote": format!("github.com/{ROLLWAY}")},
@@ -1572,7 +1580,9 @@ mod tests {
                 ["query", "--repository", "rollway", "--json"] => {
                     let names = (1..=9).map(|n| format!("a-rule-of-{n}"));
                     let stands = names.filter(|name| {
-                        !self.superseded_by.contains_key(name) && !self.binds_nothing.contains(name)
+                        !self.superseded_by.contains_key(name)
+                            && !self.binds_nothing.contains(name)
+                            && !self.deprecated.contains(name)
                     });
                     let claims = stands.map(|name| {
                         let version = self.in_force.get(&name).unwrap_or(&1).to_string();
@@ -1592,6 +1602,10 @@ mod tests {
                     let in_force = self.in_force.get(name).unwrap_or(&1);
                     shown["accepted"] = json!(in_force.to_string().repeat(12));
                     shown["versions"][0]["status"] = json!(status);
+                    if self.deprecated.iter().any(|one| one == name) {
+                        shown["accepted"] = Value::Null;
+                        shown["versions"][0]["status"] = json!("deprecated");
+                    }
                     if let Some(by) = self.superseded_by.get(name) {
                         shown["accepted"] = Value::Null;
                         shown["superseded_by"] = json!([{
@@ -2131,6 +2145,7 @@ mod tests {
         let newest = |of: &str, in_force: &str| Newest {
             claim: of.to_owned(),
             in_force: Some(in_force.to_owned()),
+            deprecated: false,
         };
         kit::run(Setup::default(), |kit| async move {
             let (host, programs) = planned(&kit, 0, 0).await;
@@ -2799,6 +2814,49 @@ mod tests {
         }
     }
 
+    /// A rule that a person took out of force with nothing in its place is said as that
+    /// wherever the plan is shown, with the drop, and a pass starts no unit on it, tried
+    /// before or not.
+    #[test]
+    fn a_unit_on_a_rule_that_was_taken_out_of_force() {
+        let taken_out = |programs: &Programs| {
+            let mut state = programs.state();
+            state.deprecated.push("a-rule-of-1".to_owned());
+        };
+        let says = "person took a-rule-of-1 out of force with nothing in its place, so drop \
+                    the unit";
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = with_no_unit(&kit).await;
+            let queued = on(1, &claim(1, 1), "add");
+            approved(&host, id(0xa1), &[], &[queued]).await;
+            taken_out(&programs);
+            for shown in [
+                plan(&mut host, false).await.unwrap(),
+                status(&mut host).await.unwrap(),
+                show(&mut host, Some("unit-1"), false).await.unwrap(),
+            ] {
+                let text = flat(&shown.text());
+                assert!(text.contains(says), "{text}");
+                assert!(text.contains("rollway drop --unit unit-1"), "{text}");
+                assert!(!text.contains("starts by itself"), "{text}");
+            }
+            let answer = run(&mut host, None).await.unwrap();
+            let [(unit, why)] = not_started_by(&answer.json)[..] else {
+                panic!("one unit waits: {}", answer.json);
+            };
+            assert_eq!(unit, name(1));
+            assert!(why.contains(says), "{why}");
+            assert!(programs.state().launched.is_empty());
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = tried_again(&kit, false).await;
+            taken_out(&programs);
+            let (words, command) = goes_on_by(&mut host).await;
+            assert!(words.contains(says), "{words}");
+            assert_eq!(command, "rollway drop --unit unit-1");
+        });
+    }
+
     /// Where Boom does not say which rules stand for the repository, the line gives the
     /// ask, and tells nobody to drop work.
     #[test]
@@ -3337,7 +3395,7 @@ mod tests {
                     amends(&kit, 1, 1, amendment).await;
                 }
                 let newer = claim(1, 2);
-                let older = (newer.clone(), claim(2, 1));
+                let older = (newer.clone(), vec![claim(2, 1)]);
                 programs.state().supersedes.extend([older]);
                 programs.state().not_shown.push(newer);
                 let answer = run(&mut host, None).await.unwrap();
@@ -3353,6 +3411,35 @@ mod tests {
                 programs.state().not_shown.clear();
                 let answer = run(&mut host, None).await.unwrap();
                 assert_eq!(answers(&answer.json), second, "{named}");
+            });
+        }
+    }
+
+    /// One version of a rule took the place of several claims of a started unit, and the
+    /// amendments that put the unit on it are handed over, in one or in two.
+    #[test]
+    fn one_rule_takes_the_place_of_several_of_a_unit() {
+        let pair = |of| json!({"claim": claim(1, 2), "replaces": claim(of, 1)});
+        let of = |n, follows, claims: &[Value]| {
+            let mut amendment = amendment(n, follows, 3);
+            amendment["claims"] = json!(claims);
+            amendment
+        };
+        for written in [
+            vec![of(1, None, &[pair(2), pair(3)])],
+            vec![of(1, None, &[pair(2)]), of(2, Some(1), &[pair(3)])],
+        ] {
+            kit::run(Setup::default(), |kit| async move {
+                let (mut host, programs) = planned(&kit, 1, 1).await;
+                for amendment in &written {
+                    amends(&kit, 1, 1, amendment).await;
+                }
+                let older = (claim(1, 2), vec![claim(2, 1), claim(3, 1)]);
+                programs.state().supersedes.extend([older]);
+                let answer = run(&mut host, None).await.unwrap();
+                let each = (1..).take(written.len());
+                let expected: Vec<_> = each.map(|n| (n, "handed_over", None)).collect();
+                assert_eq!(answers(&answer.json), expected);
             });
         }
     }

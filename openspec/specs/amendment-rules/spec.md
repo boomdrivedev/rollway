@@ -128,6 +128,11 @@ A unit SHALL rest on the claims that its plan names, as each amendment that its 
 - **WHEN** a unit rests on a claim that a claim of another name superseded, and an amendment names the two
 - **THEN** the amendment is handed over
 
+#### Scenario: A version that a person took out of force
+
+- **WHEN** an amendment names a version whose status in Boom is `deprecated`
+- **THEN** it is refused with `claims`, and the words say that the version is deprecated
+
 #### Scenario: A version that the unit does not rest on
 
 - **WHEN** an amendment replaces a version that the plan named and that an amendment already taken moved, or one that the unit never rested on
@@ -137,6 +142,15 @@ A unit SHALL rest on the claims that its plan names, as each amendment that its 
 
 - **WHEN** an amendment names an accepted version, and the version that it says it replaced is of another claim that nothing superseded
 - **THEN** it is refused with `claims`
+
+### Requirement: A version names each claim that it superseded
+
+A version that the rules are given SHALL give in `supersedes` the list of each version of another claim that it took the place of, empty where there is none. It SHALL count as the newer one of each of them.
+
+#### Scenario: A claim that superseded several
+
+- **WHEN** a unit rests on one of three claims that one version superseded, and an amendment names that version in its place
+- **THEN** the amendment is handed over
 
 ### Requirement: The same records give the same answer
 

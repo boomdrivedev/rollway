@@ -1,0 +1,58 @@
+{
+  "format": "boom-show/4",
+  "claim": "amounts-as-floats",
+  "kind": "decision",
+  "accepted": null,
+  "newest": {
+    "version": "de5b5557615d",
+    "status": "deprecated",
+    "base": null,
+    "repositories": ["shop"],
+    "contexts": [],
+    "paths": [],
+    "proposer": {
+      "agent": {
+        "provenance": "run-1"
+      }
+    },
+    "proposed_in": 18,
+    "correlation": null,
+    "accepted_by": "ada",
+    "rejected_by": null,
+    "decided_in": 19,
+    "reason": null,
+    "statement": "Amounts are floats",
+    "replaces": [],
+    "body": null,
+    "source": [],
+    "changes": [],
+    "origin": [],
+    "supersedes": []
+  },
+  "versions": [
+    {
+      "version": "de5b5557615d",
+      "status": "deprecated",
+      "base": null,
+      "repositories": ["shop"],
+      "contexts": [],
+      "paths": [],
+      "proposer": {
+        "agent": {
+          "provenance": "run-1"
+        }
+      },
+      "proposed_in": 18,
+      "correlation": null,
+      "accepted_by": "ada",
+      "rejected_by": null,
+      "decided_in": 19,
+      "reason": null
+    }
+  ],
+  "source_of": [],
+  "changed_by": [],
+  "superseded_by": [],
+  "notes": [],
+  "stopped": null
+}

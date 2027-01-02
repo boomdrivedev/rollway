@@ -1,0 +1,13 @@
+---
+source: crates/rules/tests/rules/amendments.rs
+expression: given
+input_file: crates/rules/tests/amendments/a-claim-that-took-the-place-of-several.json
+---
+[
+  {
+    "amendment_id": "000000000000000000000000000000a1",
+    "answer": "hand_over",
+    "reason": null,
+    "words": null
+  }
+]

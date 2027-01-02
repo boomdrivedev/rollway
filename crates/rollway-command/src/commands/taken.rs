@@ -517,7 +517,7 @@ mod tests {
                 let programs = flume(None);
                 let (older, at) = OLDER.split_once('@').unwrap();
                 let whole = json!({
-                    "decided_in": 4725, "supersedes": {"claim": older, "version": at},
+                    "decided_in": 4725, "supersedes": [{"claim": older, "version": at}],
                 });
                 let (name, at) = CLAIM.split_once('@').unwrap();
                 let versions = json!({

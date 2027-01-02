@@ -96,9 +96,8 @@ pub struct Version {
     /// The version of the same claim that it amends, or none.
     #[serde(deserialize_with = "present")]
     pub base: Option<String>,
-    /// The version of another claim that it takes the place of, or none.
-    #[serde(deserialize_with = "present")]
-    pub supersedes: Option<String>,
+    /// Each version of another claim that it takes the place of.
+    pub supersedes: Vec<String>,
 }
 
 /// The answer to one amendment.
@@ -302,7 +301,7 @@ impl<'a> Line<'a> {
                 let words = format!("it waits for the accept of {claim}, which is proposed");
                 return Err(Not::Waits(words));
             }
-            status @ ("rejected" | "withdrawn" | "superseded") => {
+            status @ ("rejected" | "withdrawn" | "superseded" | "deprecated") => {
                 return Err(refused_claim(format!("{claim} is {status} in Boom")));
             }
             status => {
@@ -328,7 +327,7 @@ impl<'a> Line<'a> {
         let mut next = vec![newer];
         let mut lacks = BTreeSet::new();
         while let Some(version) = next.pop() {
-            for before in [&version.base, &version.supersedes].into_iter().flatten() {
+            for before in version.base.iter().chain(&version.supersedes) {
                 if before == older {
                     return Ok(());
                 }
