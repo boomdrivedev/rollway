@@ -138,7 +138,16 @@ input_file: crates/rules/tests/cases/a-yes-whose-other-part-changed.json
             "part_hash": "7e06ca03d4a08770a9e28ada81d7f5aec9dc21334a512a4cfabc745f7da02fc0"
           }
         ],
-        "member_signed": true
+        "member_signed": true,
+        "yeses": [
+          {
+            "owner": "mbr-7e2a9c4b-1d6f-4b8e-a3c5-9f0d2e6b4a18",
+            "share": {
+              "bolt": "b0000000000000000000000000000009"
+            },
+            "hash": "3f5aade8143d7121ead2962c27a26e780188a904ae4c326bbbd378f09a383a44"
+          }
+        ]
       }
     ]
   }

@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-for-a-bolt-that-changed-since.json
+---
+{
+  "refused": {
+    "rule": "proposal-changed-since",
+    "words": "bolt b0000000000000000000000000000011 (the-list) of proposal e0000000000000000000000000000001 is not as the maker of this answer read it: they read it at change 0, and the last change is 1; read it again",
+    "offer": []
+  }
+}

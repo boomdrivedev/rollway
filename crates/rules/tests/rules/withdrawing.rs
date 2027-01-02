@@ -136,7 +136,7 @@ fn a_part_that_a_member_answered() {
         assert_eq!(refused(&standing, &given).0, Rule::ProposalSignedByMember);
         change(
             &mut standing,
-            json!({"act": "points", "unit": id(1), "points": 5}),
+            json!({"act": "points", "unit": id(2), "points": 5}),
         );
         assert_eq!(refused(&standing, &given).0, Rule::ProposalSignedByMember);
     }

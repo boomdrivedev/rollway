@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-that-leaves-out-a-bolt-that-it-waits-for.json
+---
+{
+  "refused": {
+    "rule": "bolt-left-out",
+    "words": "the approval leaves out bolt b0000000000000000000000000000011 (the-list), which bolt b0000000000000000000000000000012 (the-sheet) waits for: approve it too, or leave out what waits for it",
+    "offer": []
+  }
+}

@@ -204,7 +204,7 @@ A rule that a run had which wrote a plan, and that no unit of the plan or of a p
 
 ### Requirement: A rule that lost its unit by an approved plan waits again
 
-A caller SHALL give the state `dropped-by-plan` for a unit that an approved proposal dropped from the plan. A rule that such a unit names, and that no unit still in the plan or in a waiting proposal names, SHALL wait again, whatever run or entry of Boom took it before, unless a later run found that it needs no work (`a-member-shapes-a-waiting-proposal-before-answering-it`). A caller SHALL give a run that wrote a plan and found that a rule needs no work once for each.
+A caller SHALL give the state `dropped-by-plan` for a unit that a yes dropped from the plan, also while the rest of its proposal waits. A rule that such a unit names, and that no unit still in the plan or in a waiting proposal names, SHALL wait again, whatever run or entry of Boom took it before, unless a later run found that it needs no work (`a-member-shapes-a-waiting-proposal-before-answering-it`). A caller SHALL give a run that wrote a plan and found that a rule needs no work once for each.
 
 #### Scenario: The other rule of a cancelled unit
 
@@ -214,7 +214,12 @@ A caller SHALL give the state `dropped-by-plan` for a unit that an approved prop
 #### Scenario: A later run that found no work
 
 - **WHEN** a run after that found that the rule needs no work
-- **THEN** the rule is given as `no-work`
+- **THEN** a run is started for the rule
+
+#### Scenario: A yes for one bolt that drops a unit
+
+- **WHEN** a yes for one bolt of a proposal drops a unit, and the rest of the proposal waits
+- **THEN** the unit's state is `dropped-by-plan`
 
 ### Requirement: A rule that no run can plan now is later
 

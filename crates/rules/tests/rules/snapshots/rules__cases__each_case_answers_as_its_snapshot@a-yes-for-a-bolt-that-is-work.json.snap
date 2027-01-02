@@ -1,0 +1,12 @@
+---
+source: crates/rules/tests/rules/cases.rs
+expression: answer
+input_file: crates/rules/tests/cases/a-yes-for-a-bolt-that-is-work.json
+---
+{
+  "refused": {
+    "rule": "bolt-already-work",
+    "words": "bolt b0000000000000000000000000000011 (the-list) is work already: each unit that the approval names is in the plan, and nothing else of the part of no owner of proposal e0000000000000000000000000000001 at change 0 waits for this yes",
+    "offer": []
+  }
+}

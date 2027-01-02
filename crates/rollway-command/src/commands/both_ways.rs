@@ -5,7 +5,7 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Kit, Setup};
 
-use super::answer::{answer, Answering};
+use super::answer::{answer, Answering, ToAnswer};
 use super::back::{drop as drops, retry, Named};
 use super::follow::world::World;
 use super::plan::plan;
@@ -82,7 +82,7 @@ async fn answers(kit: Kit, is_served: bool) -> Vec<Said> {
     all.push(said("a refused retry", of(refused, host)));
     let dropped = drops(host, Named::Unit("second"), None, key).await;
     all.push(said("drop", of(dropped, host)));
-    let yes = answer(host, Answering::Approve, None, None, None, key, false).await;
+    let yes = answer(host, &ToAnswer::of(Answering::Approve, key)).await;
     all.push(said("approve", of(yes, host)));
     all.push(said("run again", run(host, None).await));
     // The computer's clock gives the moment of a run.

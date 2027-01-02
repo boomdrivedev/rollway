@@ -71,6 +71,11 @@ pub enum Rule {
     ProposalChangedSince,
     /// An answer whose units or claims differ from the proposal's.
     AnswerUnitsDiffer,
+    /// A yes that leaves out a bolt of its part that a unit of its bolts waits for
+    /// (a-proposal-takes-a-yes-for-each-owners-part).
+    BoltLeftOut,
+    /// A yes that names nothing but what is work already.
+    BoltAlreadyWork,
     /// A proposal that names one bolt or one unit twice, or that gives one
     /// claim two reasons for one repository or makes one milestone twice, or an
     /// act that names one signal twice.
@@ -246,7 +251,7 @@ pub enum Rule {
 
 impl Rule {
     /// Each rule, in the order of the design's list.
-    pub const ALL: [Rule; 73] = [
+    pub const ALL: [Rule; 75] = [
         Rule::ProposalExists,
         Rule::ProposalUnknown,
         Rule::ProposalNotWaiting,
@@ -256,6 +261,8 @@ impl Rule {
         Rule::ChangeUnknown,
         Rule::ProposalChangedSince,
         Rule::AnswerUnitsDiffer,
+        Rule::BoltLeftOut,
+        Rule::BoltAlreadyWork,
         Rule::NamedTwice,
         Rule::BoltExists,
         Rule::BoltNotOpen,

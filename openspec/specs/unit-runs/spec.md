@@ -129,7 +129,7 @@ The brief of a unit's launch SHALL name each intent that the unit's claims name 
 
 ### Requirement: A brief with no answer from Boom names the intents of its part
 
-Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of its newest approved proposal, by their versions, and SHALL say that they are the part's. A proposal that nobody approved SHALL give none, and nor SHALL a part with no yes, as one that a member dropped.
+Where nobody read the claims' intents in Boom, the brief of a unit's launch SHALL name the intents of the unit's part of the newest proposal that made work of it, also while the rest of that proposal waits, by their versions, and SHALL say that they are the part's. A proposal that nobody approved SHALL give none, and nor SHALL a part with no yes, as one that a member dropped.
 
 #### Scenario: A Boom that does not answer
 
@@ -138,13 +138,18 @@ Where nobody read the claims' intents in Boom, the brief of a unit's launch SHAL
 
 #### Scenario: A waiting proposal that names another intent
 
-- **WHEN** a proposal that waits names another intent for the same unit, and nobody read its claims in Boom
+- **WHEN** a proposal that waits names another intent for the same unit, with no yes for its bolt, and nobody read its claims in Boom
 - **THEN** the brief names the approved proposal's intent alone
 
 #### Scenario: A dropped part that names another intent
 
 - **WHEN** a member dropped the unit's part of a newer proposal, which another part's yes approved, and nobody read the unit's claims in Boom
 - **THEN** the brief names the intent of the earlier proposal's approved part alone
+
+#### Scenario: A unit of a proposal that still waits
+
+- **WHEN** a member approved one bolt of a proposal, new work with a new parts set then joined the rest, and a unit of that bolt is launched
+- **THEN** the brief names the intent that the proposal's parts name for the unit
 
 ### Requirement: A launch's brief gives the path to the unit's context
 
@@ -2016,3 +2021,12 @@ A follow SHALL ask again each minute whether new work may start, while something
 
 - **WHEN** the last started unit of a drive that is joining a cloud lands, and a queued unit is left
 - **THEN** the follow ends with exit 1 and names the unit, the join and its time
+
+### Requirement: A brief gives the notes that were written on the unit's bolt
+
+Where a member wrote notes on a yes for some bolts of a proposal, the brief of a unit's launch SHALL give them only to the units that the yes named. It SHALL give no notes of a send back that came once the unit was work.
+
+#### Scenario: Two yeses with notes
+
+- **WHEN** a member approves bolt A with one note and then bolt B with another, and a unit of each is launched
+- **THEN** each brief holds the note of its own yes alone

@@ -65,6 +65,15 @@ impl Store {
         self.takes("v1.ProposalAnswered", yes);
     }
 
+    /// The yes to the part of no owner of the proposal `n` for `units` alone.
+    fn approved_some(&mut self, n: u8, units: &[u8]) {
+        let mut yes = acts::part_answered(&self.standing, n, None, "approved");
+        let units: Vec<String> = units.iter().map(|unit| id(*unit)).collect();
+        let named = yes["units"].as_array_mut().unwrap();
+        named.retain(|named| units.iter().any(|unit| named["unit"] == *unit));
+        self.takes("v1.ProposalPartAnswered", yes);
+    }
+
     /// A member's move of the bolt `n` to the head of its line.
     fn moved_first(&mut self, n: u8) {
         let own = json!({"bolt": id(n), "to": {"at": "first"}, "place": null, "at": AT});
@@ -224,4 +233,32 @@ fn what_has_no_number_comes_last() {
         bolt.entered_event = 0;
     }
     assert_eq!(store.order(), ids(&[0xb1, 0xb2]));
+}
+
+/// Two yeses of one proposal: what the first made work comes first, whatever the order
+/// of the proposal, and a yes for both has the order in which the proposal names their
+/// repositories, while a third bolt of it waits.
+#[test]
+fn two_yeses_of_one_proposal() {
+    let waiting = || {
+        let mut store = Store::default();
+        store.proposed(
+            0xa1,
+            &[LAST, FIRST],
+            &[bolt(0xb1, FIRST), bolt(0xb2, LAST), bolt(0xb3, LAST)],
+            &[
+                unit(1, FIRST, Some(0xb1)),
+                unit(2, LAST, Some(0xb2)),
+                unit(3, LAST, Some(0xb3)),
+            ],
+        );
+        store
+    };
+    let mut in_turn = waiting();
+    in_turn.approved_some(0xa1, &[1]);
+    in_turn.approved_some(0xa1, &[2]);
+    assert_eq!(in_turn.order(), [id(0xb1), id(0xb2)]);
+    let mut at_once = waiting();
+    at_once.approved_some(0xa1, &[1, 2]);
+    assert_eq!(at_once.order(), [id(0xb2), id(0xb1)]);
 }

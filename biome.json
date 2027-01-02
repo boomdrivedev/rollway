@@ -27,6 +27,7 @@
       "crates/rollway-command/tests/drafts/**",
       "crates/rollway-command/tests/drives/**",
       "crates/rollway-command/tests/milestones/**",
+      "crates/rollway-command/tests/older/**",
       "crates/rollway-command/tests/settings/**",
       "crates/rollway-command/tests/timber/**",
       "plugins/boomdrive/tests/examples/**",

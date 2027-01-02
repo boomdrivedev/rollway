@@ -412,8 +412,8 @@ fn a_dropped_unit_takes_its_place_with_it() {
 }
 
 /// A place is in the hash of each part that holds a unit of its claim, and of
-/// no other; the yes of the last part sets the places of the parts that got
-/// one, and a part that was dropped takes its places with it.
+/// no other; each yes sets the places of its own units' claims, and a part that was
+/// dropped takes its places with it.
 #[test]
 fn the_places_of_a_part() {
     let offer = |channel: &str| {
@@ -438,11 +438,51 @@ fn the_places_of_a_part() {
 
     let yes = part_answered(&standing, PLAN, Some(ADA), "approved");
     takes(&mut standing, "v1.ProposalPartAnswered", yes);
-    assert_eq!(standing.milestones, drive().milestones);
+    assert_eq!(targets(&standing, FIRST), [id(WORD), id(SPOT), id(MORE)]);
+    assert_eq!(targets(&standing, NEXT), [id(SPOT)]);
     let drop = part_answered(&standing, PLAN, Some(SAM), "dropped");
     takes(&mut standing, "v1.ProposalPartAnswered", drop);
     assert_eq!(targets(&standing, FIRST), [id(WORD), id(SPOT), id(MORE)]);
     assert_eq!(targets(&standing, NEXT), [id(SPOT)]);
+}
+
+/// Each yes sets the places of its own units' claims. A new milestone that two bolts
+/// have a place in stands after the first yes with the one's target alone, keeps its
+/// place in the drive's order, and gets the other's at the second. What waits offers
+/// neither the place nor the milestone that the first yes took.
+#[test]
+fn a_place_of_work_that_waits() {
+    let places = [
+        place(SAYS, "beta", NEW, MORE),
+        place(LOADS, "beta", NEW, 0xe4),
+    ];
+    let units = [adds(1, SAYS), adds(2, LOADS)];
+    let mut standing = offered(&units, offers(&[NEW], &places));
+    let hash = proposal_hash(&standing, &id(PLAN));
+    let order = |standing: &Standing| -> Vec<String> {
+        let held = standing.milestones.iter();
+        held.map(|held| held.milestone.clone()).collect()
+    };
+    let yes = |standing: &Standing, unit: u8| {
+        let mut yes = part_answered(standing, PLAN, None, "approved");
+        let units = yes["units"].as_array_mut().unwrap();
+        units.retain(|named| named["unit"] == json!(id(unit)));
+        yes
+    };
+
+    let first = yes(&standing, 1);
+    let second_read_before = yes(&standing, 2);
+    takes(&mut standing, "v1.ProposalPartAnswered", first);
+    assert_eq!(targets(&standing, NEW), [id(MORE)]);
+    assert_eq!(order(&standing), [id(FIRST), id(NEXT), id(NEW)]);
+    let waits = standing.proposed(&id(PLAN), 0).unwrap().milestones;
+    assert!(waits.new.is_empty());
+    assert_eq!(json!(waits.places), json!([places[1]]));
+    assert_eq!(proposal_hash(&standing, &id(PLAN)), hash);
+
+    takes(&mut standing, "v1.ProposalPartAnswered", second_read_before);
+    assert_eq!(targets(&standing, NEW), [id(MORE), id(0xe4)]);
+    assert_eq!(order(&standing), [id(FIRST), id(NEXT), id(NEW)]);
 }
 
 /// The places of a claim are in one order in the proposal's hash, whatever the

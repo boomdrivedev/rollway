@@ -20,6 +20,10 @@
 //! names the proposal and the part by the hashes that the member read, so an
 //! answer to a proposal that changed since is refused, and says so.
 //!
+//! With `--only` an approval is for some bolts alone, each by its name
+//! ([`super::only`]). Bolts of several parts take one signature for each part: all are
+//! judged before the first, and written in one write after the last, or none is.
+//!
 //! An approval names, before the key signs, each unit of an earlier plan
 //! that starts with it ([`super::starts`]), and says after it when it was
 //! signed and how many units start now. Where
@@ -30,22 +34,26 @@
 //! the answer gives the command that gives the place up, as `rollway drop
 //! --bolt` does ([`bolts::gives_up`]).
 
+use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::path::Path;
 
 use livestore_schema::Event as _;
 use rollway_rules::act::{Answer as Given, AnswerPart, AnsweredUnit, Read};
 use rollway_rules::records::Places;
-use rollway_rules::signed::{made, part_hash, proposal_hash};
+use rollway_rules::signed::{act_hash, made, part_hash, proposal_hash};
 use rollway_rules::{
-    judge, turns, Act, Bolt, BoltState, PartState, Proposal, ProposalPart, ProposalState, Standing,
+    judge, turns, Act, Bolt, BoltState, How, PartState, Proposal, ProposalPart, ProposalState,
+    Standing, WaitingBolt, WaitingBolts,
 };
-use serde_json::json;
-use weir_terminal::{Page, Weight, Words};
+use serde_json::{json, Value};
+use weir_terminal::{Item, Page, State, Weight, Words};
 
 use super::amendments;
 use super::bolts;
 use super::idle::Idle;
 use super::lands;
+use super::only::{self, OnlyOf};
 use super::planned;
 use super::proposals::own;
 use super::signing;
@@ -59,8 +67,8 @@ use crate::events::{v1, Event};
 use crate::flume;
 use crate::ledger::Told;
 use crate::pages;
-use crate::sheet::{self, Look, Statements};
-use crate::sign::{self, Signer};
+use crate::sheet::{self, Look, OnlyThese, Statements};
+use crate::sign::{self, PublicKey, Signer};
 use crate::store::drive_store::{Head, Reached, Runs};
 
 /// A member's answer, as its command names it.
@@ -109,7 +117,7 @@ pub(crate) fn part_words(owner: Option<&str>) -> String {
 }
 
 /// `items` in words, joined by commas and a last `and`.
-fn listed(items: &[String]) -> String {
+pub(super) fn listed(items: &[String]) -> String {
     match items {
         [] => "none".to_owned(),
         [one] => one.clone(),
@@ -231,7 +239,9 @@ fn dropped<'a>(before: &'a Standing, after: &Standing) -> Vec<&'a Bolt> {
 /// A member's answer to one part of a proposal, which the rules take on the
 /// standing that it was read from, and that no key has signed yet.
 pub(super) struct Judged<'a> {
-    standing: &'a Standing,
+    /// The standing that it is judged on, which an answer before it in the same write
+    /// left where it is not the first.
+    standing: Cow<'a, Standing>,
     answering: Answering,
     proposal: &'a str,
     owner: Option<String>,
@@ -252,21 +262,59 @@ impl<'a> Judged<'a> {
         proposal: &'a str,
         owner: Option<String>,
     ) -> Result<Judged<'a>, Refused> {
+        Judged::on(Cow::Borrowed(standing), answering, proposal, owner, None)
+    }
+
+    /// The yes for the bolts of `only` of the proposal `proposal`, on `standing`.
+    fn only(standing: &'a Standing, proposal: &'a str, only: &OnlyOf) -> Result<Self, Refused> {
+        let (standing, owner) = (Cow::Borrowed(standing), only.owner.clone());
+        Judged::on(
+            standing,
+            Answering::Approve,
+            proposal,
+            owner,
+            Some(&only.units),
+        )
+    }
+
+    /// The yes for the bolts of `only` that comes after this one in one write.
+    fn then(&self, only: &OnlyOf) -> Result<Self, Refused> {
+        let (standing, owner) = (Cow::Owned(self.after.clone()), only.owner.clone());
+        Judged::on(
+            standing,
+            Answering::Approve,
+            self.proposal,
+            owner,
+            Some(&only.units),
+        )
+    }
+
+    /// The answer on `standing`, a yes for the units `only` alone where they are given.
+    fn on(
+        standing: Cow<'a, Standing>,
+        answering: Answering,
+        proposal: &'a str,
+        owner: Option<String>,
+        only: Option<&BTreeSet<String>>,
+    ) -> Result<Judged<'a>, Refused> {
         let changes = standing.proposal(proposal);
         let changes = changes.map(Proposal::last_change).unwrap_or_default();
-        let units = match answering {
+        let mut units = match answering {
             Answering::Approve => standing
                 .part_yes_units(proposal, owner.as_deref(), changes)
                 .unwrap_or_default(),
             Answering::SendBack | Answering::Drop => Vec::new(),
         };
-        let part = part_hash(standing, proposal, owner.as_deref());
+        if let Some(only) = only {
+            units.retain(|unit| only.contains(&unit.unit));
+        }
+        let part = part_hash(&standing, proposal, owner.as_deref());
         // The rules judge it here on the standing that it reads, which is the
         // newest, and refuse a proposal or a part that is not made before
         // they read its hash.
         let act = Act::AnswerPart(AnswerPart {
             proposal: proposal.to_owned(),
-            proposal_hash: proposal_hash(standing, proposal).unwrap_or_default(),
+            proposal_hash: proposal_hash(&standing, proposal).unwrap_or_default(),
             part_hash: part.unwrap_or_default(),
             owner: owner.clone(),
             answer: answering.given(),
@@ -274,7 +322,7 @@ impl<'a> Judged<'a> {
             units: units.clone(),
             read_up_to: Read { number: u64::MAX },
         });
-        let mut after = standing.clone();
+        let mut after = standing.as_ref().clone();
         judge(&mut after, &act)?;
         Ok(Judged {
             standing,
@@ -287,20 +335,17 @@ impl<'a> Judged<'a> {
         })
     }
 
-    /// The answer's `v1.ProposalPartAnswered` with the notes `notes`, at
-    /// `at`, signed by `signer` as [`signing::signed`] says, for one write
-    /// with the events `before` at `head`: it tells the key's holder what
-    /// `told` holds.
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn signed(
+    /// The arguments of the answer's `v1.ProposalPartAnswered` with the notes `notes`, at
+    /// `at`, which the holder of `key` is yet to sign at `head` after the events `before`
+    /// of the same write. An act of the same signer among those is the last one that it
+    /// names.
+    fn args(
         &self,
-        host: &Host,
         head: &Head,
         before: &[Event],
-        signer: &dyn Signer,
+        key: &PublicKey,
         (notes, at): (&str, &str),
-        told: &[Page],
-    ) -> Result<Event, Refused> {
+    ) -> Result<Value, Refused> {
         let own = json!({
             "proposal": self.proposal,
             "owner": self.owner,
@@ -310,29 +355,230 @@ impl<'a> Judged<'a> {
             "notes": notes,
             "at": at,
         });
-        let maker = head.acts.maker(Some(signer.public_key()));
-        let args =
-            made(self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)?;
+        let mut maker = head.acts.maker(Some(key));
+        let signed = before.iter().map(Event::args);
+        let mut signed = signed.filter(|args| args["signature"].is_string());
+        if let Some(last) = signed.next_back() {
+            maker.signers_last_act = Some(act_hash(&last));
+        }
+        made(&self.standing, "ProposalPartAnswered", own, &maker).map_err(Refused::Words)
+    }
+
+    /// The answer, signed by `signer` as [`signing::signed`] says, for one write
+    /// with the events `before` at `head`: it tells the key's holder what
+    /// `told` holds.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn signed(
+        &self,
+        host: &Host,
+        head: &Head,
+        before: &[Event],
+        signer: &dyn Signer,
+        given: (&str, &str),
+        told: &[Page],
+    ) -> Result<Event, Refused> {
+        let args = self.args(head, before, signer.public_key(), given)?;
         let event = (v1::ProposalPartAnswered::NAME, args);
-        signing::signed(host, signer, head, before, event, told, "the answer")
+        signing::signed(host, signer, head, before, event, told, ACT)
     }
 }
 
-/// Answers the part that `part` names of the proposal that `given` names,
-/// or with none given of the one that waits, as `answering`, with the notes `notes`, signed by the key `key`, else by
+/// What a refusal calls the answer.
+const ACT: &str = "the answer";
+
+/// That the store would take each of `judged` in one write at `head`, before `key` is
+/// asked for the first signature.
+fn all_taken(
+    head: &Head,
+    judged: &[Judged<'_>],
+    key: &PublicKey,
+    given: (&str, &str),
+) -> Result<(), Refused> {
+    let mut events: Vec<Event> = Vec::new();
+    for one in judged {
+        let args = one.args(head, &events, key, given)?;
+        events.push(signing::unsigned(
+            v1::ProposalPartAnswered::NAME,
+            args,
+            ACT,
+        )?);
+    }
+    Ok(head.takes(&events, key)?)
+}
+
+/// What a member asks of an answer.
+#[derive(Clone, Copy, Debug)]
+pub struct ToAnswer<'a> {
+    pub answering: Answering,
+    /// The proposal, or none for the one that waits.
+    pub proposal: Option<&'a str>,
+    /// The owner of the part, or none for the one part.
+    pub part: Option<&'a str>,
+    /// The bolts that an approval is for, by their names, or none for the whole part.
+    pub only: &'a [String],
+    pub notes: Option<&'a str>,
+    /// The key, or none for the one that timber names.
+    pub key: Option<&'a Path>,
+    /// Whether the sheet before the signature has every word.
+    pub full: bool,
+}
+
+impl<'a> ToAnswer<'a> {
+    /// The answer `answering` to the one part of the proposal that waits, with no notes,
+    /// signed by the key `key`, else by the one that timber names.
+    pub fn of(answering: Answering, key: Option<&'a Path>) -> ToAnswer<'a> {
+        ToAnswer {
+            answering,
+            proposal: None,
+            part: None,
+            only: &[],
+            notes: None,
+            key,
+            full: false,
+        }
+    }
+}
+
+/// What an answer did to its proposal's bolts.
+struct Done<'a> {
+    /// Whether it made work of any unit.
+    makes_work: bool,
+    /// The bolts that are work with it.
+    work: Vec<&'a WaitingBolt>,
+    /// The bolts that the yes is for and that wait still.
+    not_yet: Vec<&'a WaitingBolt>,
+    /// What waits after it.
+    waits: &'a WaitingBolts,
+    /// Whether it left some of the proposal for another answer, or an answer before it
+    /// did, so that its words name the bolts.
+    is_in_part: bool,
+}
+
+impl<'a> Done<'a> {
+    /// What the answers `judged` of the proposal `id` did, which leave `after` of
+    /// `standing`, of which `before` waited and `waits` waits still.
+    fn of(
+        (standing, before): (&Standing, &'a WaitingBolts),
+        (after, waits): (&Standing, &'a WaitingBolts),
+        id: &str,
+        judged: &[Judged<'_>],
+    ) -> Done<'a> {
+        let settled = |standing: &Standing| {
+            let proposal = standing.proposal(id);
+            proposal.map_or(0, |proposal| proposal.settled.len())
+        };
+        let had = settled(standing);
+        let proposal = after.proposal(id);
+        let new = proposal.map_or(&[][..], |proposal| &proposal.settled[had..]);
+        let new = || new.iter().filter(|settled| settled.how == How::Work);
+        let is_work = |bolt: &&WaitingBolt| {
+            let mut bolts = new().flat_map(|settled| &settled.bolts);
+            bolt.takes_only() && bolts.any(|work| *work == bolt.bolt)
+        };
+        let named = |unit: &String| {
+            let mut named = judged.iter().flat_map(|judged| &judged.units);
+            named.any(|named| named.unit == *unit)
+        };
+        let still = waits.bolts.iter();
+        let still = still.filter(|bolt| bolt.units.iter().any(named));
+        Done {
+            makes_work: new().next().is_some(),
+            work: before.bolts.iter().filter(is_work).collect(),
+            not_yet: still.collect(),
+            waits,
+            is_in_part: had > 0 || proposal.is_some_and(Proposal::waits),
+        }
+    }
+
+    /// Which bolts are work now, each by its name, or how many where they are more than
+    /// three; nothing where none is.
+    fn work_words(&self) -> String {
+        let names: Vec<String> = self.work.iter().map(|bolt| bolt.name.clone()).collect();
+        match names.len() {
+            0 => String::new(),
+            1 => format!("{} is work now.", names[0]),
+            2 | 3 => format!("{} are work now.", listed(&names)),
+            more => format!("{more} bolts are work now."),
+        }
+    }
+
+    /// For whose yes, or for which bolt, each bolt that the yes is for waits still.
+    fn not_yet_words(&self) -> String {
+        let each = self.not_yet.iter().map(|bolt| {
+            let waits = sheet::waits_on(bolt);
+            format!("{} waits for {}.", bolt.name, listed(&waits))
+        });
+        each.collect::<Vec<String>>().join(" ")
+    }
+
+    /// How many bolts wait, and how many units with no bolt.
+    fn wait_words(&self) -> String {
+        let no_bolt: usize = self.waits.no_bolt.values().sum();
+        let mut said = Vec::new();
+        match self.waits.bolts.len() {
+            0 => {}
+            1 => said.push("1 bolt waits.".to_owned()),
+            more => said.push(format!("{more} bolts wait.")),
+        }
+        match no_bolt {
+            0 => {}
+            1 => said.push("1 unit with no bolt waits.".to_owned()),
+            more => said.push(format!("{more} units with no bolt wait.")),
+        }
+        said.join(" ")
+    }
+
+    /// The bolts that are work with the answer, as JSON.
+    fn json(&self) -> Value {
+        let bolt = |bolt: &&WaitingBolt| json!({"bolt": bolt.bolt, "repository": bolt.repository, "name": bolt.name});
+        self.work.iter().map(bolt).collect()
+    }
+}
+
+/// The bolts of `waited` that the yeses `judged` to the proposal `id` are for, as their
+/// sheet draws them. Each yes closes what it closes on the standing that it is judged on.
+fn only_these(id: &str, judged: &[Judged<'_>], waited: &WaitingBolts) -> OnlyThese {
+    let mut these = OnlyThese::default();
+    for one in judged {
+        let is_named = |unit: &String| one.units.iter().any(|named| named.unit == *unit);
+        let bolts = waited.bolts.iter();
+        let bolts = bolts.filter(|bolt| bolt.units.iter().any(is_named));
+        these.bolts.extend(bolts.map(|bolt| bolt.bolt.clone()));
+        these.owners.push(one.owner.clone());
+        let given = rollway_rules::Given {
+            answer: one.answering.given(),
+            owner: one.owner.as_deref(),
+            units: Some(&one.units),
+        };
+        these.closes.extend(one.standing.closes(id, Some(&given)));
+        let stays = one.standing.stays_for_merged(id, Some(&given));
+        these.stays.extend(stays);
+    }
+    these
+}
+
+/// `sentences` that say something, as one line.
+fn sentences(sentences: &[&str]) -> String {
+    let said = sentences.iter().filter(|words| !words.is_empty());
+    said.copied().collect::<Vec<&str>>().join(" ")
+}
+
+/// Answers the part that `asked` names of its proposal, or with none given of the one
+/// that waits, or approves the bolts that it names, signed by its key, else by
 /// the key that timber names. The member reads the sheet before they
-/// sign, with every word where `full`. An approval of the proposal
+/// sign. An approval of the proposal
 /// starts no run: where the drive has no cloud and something is due, it says whether
 /// a resident is there to start one.
-pub async fn answer(
-    host: &mut Host,
-    answering: Answering,
-    given: Option<&str>,
-    part: Option<&str>,
-    notes: Option<&str>,
-    key: Option<&Path>,
-    full: bool,
-) -> Result<Written, Refused> {
+pub async fn answer(host: &mut Host, asked: &ToAnswer<'_>) -> Result<Written, Refused> {
+    let ToAnswer {
+        answering,
+        proposal: given,
+        part,
+        only,
+        notes,
+        key,
+        full,
+    } = *asked;
     no_secret("/notes", notes.unwrap_or_default())?;
     if answering == Answering::Approve {
         if let Some(idle) = Idle::read(host).await? {
@@ -364,19 +610,47 @@ pub async fn answer(
     })?;
     let changes = proposal.last_change();
     let parts = standing.parts(&id, changes).unwrap_or_default();
-    let owner = if proposal.waits() {
-        chosen(&id, &parts, part)?
+    let judged: Vec<Judged<'_>> = if only.is_empty() || !proposal.waits() {
+        let owner = if proposal.waits() {
+            chosen(&id, &parts, part)?
+        } else {
+            parts.first().and_then(|part| part.owner.clone())
+        };
+        vec![Judged::of(standing, answering, &id, owner)?]
     } else {
-        parts.first().and_then(|part| part.owner.clone())
+        let part = part.map(|part| chosen(&id, &parts, Some(part)));
+        let yeses = only::yeses(host, standing, &id, only, part.transpose()?.as_ref())?;
+        let mut judged: Vec<Judged<'_>> = Vec::new();
+        for yes in &yeses {
+            let next = match judged.last() {
+                None => Judged::only(standing, &id, yes)?,
+                Some(before) => before.then(yes)?,
+            };
+            judged.push(next);
+        }
+        judged
     };
-    let judged = Judged::of(standing, answering, &id, owner)?;
-    let unread = lands::check_yes(host, standing, &id, &judged.units)?;
+    let named: Vec<AnsweredUnit> = judged.iter().flat_map(|one| one.units.clone()).collect();
+    let unread = lands::check_yes(host, standing, &id, &named)?;
 
-    let signer = signing::signer(host, key, "the answer").await?;
+    let signer = signing::signer(host, key, ACT).await?;
 
     let (_, does, done) = answering.words();
-    let whose = part_words(judged.owner.as_deref());
-    let after = &judged.after;
+    let after = &judged[judged.len() - 1].after;
+    let waited = standing.waiting_bolts(&id).unwrap_or_default();
+    let waits = after.waiting_bolts(&id).unwrap_or_default();
+    let of_bolts = Done::of((standing, &waited), (after, &waits), &id, &judged);
+    // What the answer is of: a part, or the bolts that were named.
+    let whose = if only.is_empty() {
+        part_words(judged[0].owner.as_deref())
+    } else {
+        let is_named = |bolt: &&WaitingBolt| {
+            let mut units = named.iter();
+            units.any(|named| bolt.units.contains(&named.unit))
+        };
+        let names = waited.bolts.iter().filter(is_named);
+        listed(&names.map(|bolt| bolt.name.clone()).collect::<Vec<String>>())
+    };
     let now = (host.clock)();
     let fingerprint = sign::fingerprint(signer.public_key());
     let statements = if full {
@@ -384,9 +658,12 @@ pub async fn answer(
     } else {
         Statements::default()
     };
-    let given_by = Some((answering.given(), judged.owner.as_deref()));
+    let given_by = Some((answering.given(), judged[0].owner.as_deref()));
+    let these = (!only.is_empty()).then(|| only_these(&id, &judged, &waited));
     let look = Look {
+        only: these,
         asks_touch: !sign::is_plain(signer.public_key()),
+        touches: judged.len(),
         ..Look::of(host, standing, &id, full, given_by)
     };
     let mut sheet = sheet::drawn(
@@ -401,10 +678,8 @@ pub async fn answer(
     )
     .map(|sheet| sheet.pages)
     .unwrap_or_default();
-    let approves = after
-        .proposal(&id)
-        .is_some_and(|proposal| proposal.state == ProposalState::Approved);
-    let is_yes = approves && answering == Answering::Approve;
+    let makes_work = of_bolts.makes_work;
+    let is_yes = makes_work && answering == Answering::Approve;
     let starts = if is_yes {
         Starts::of(host, (standing, after), Some(&id))
     } else {
@@ -417,14 +692,19 @@ pub async fn answer(
         };
         format!(
             "This {does} {whose} of proposal {id}, reading its changes up to {changes}, and makes or changes {} units. {}{starts_words} ",
-            judged.units.len(),
+            named.len(),
             outcome_words(after, &id, changes),
         )
-    } else if approves {
+    } else if makes_work {
         // The sheet's first line asks it.
         String::new()
-    } else {
+    } else if only.is_empty() {
         outcome_words(after, &id, changes)
+    } else {
+        format!(
+            "The plan does not change with it yet. {}",
+            of_bolts.not_yet_words()
+        )
     };
     let does = if full {
         format!("{does}The key {fingerprint} signs it now.")
@@ -446,7 +726,20 @@ pub async fn answer(
     let tells: Vec<Page> = tells.chain([also]).chain(sheet).collect();
     let signed_at = moment(now);
     let given = (notes.unwrap_or_default(), signed_at.as_str());
-    let event = judged.signed(host, &head, &[], signer.as_ref(), given, &tells)?;
+    if judged.len() > 1 {
+        all_taken(&head, &judged, signer.public_key(), given)?;
+    }
+    let mut events: Vec<Event> = Vec::new();
+    for (at, one) in judged.iter().enumerate() {
+        let tells = if at == 0 {
+            tells.clone()
+        } else {
+            let touch = sheet::touch_words("approve", (at + 1, judged.len()), one.owner.as_deref());
+            vec![pages::one(Item::new(State::Waits, touch).bold())]
+        };
+        let signed = one.signed(host, &head, &events, signer.as_ref(), given, &tells)?;
+        events.push(signed);
+    }
     let dropped = dropped(standing, after);
     let runs = if dropped.is_empty() {
         Ok(Runs::default())
@@ -456,8 +749,12 @@ pub async fn answer(
         host.store.reading(|reading| reading.runs()).await
     };
     let runs = runs.map_err(Refused::Words)?;
-    let reached = host.store.write(&event).await?;
-    let mut args = event.args();
+    let reached = host.store.write_all(&events).await?;
+    let mut args = events[0].args();
+    if events.len() > 1 {
+        let each: Vec<Value> = events.iter().map(Event::args).collect();
+        args["answers"] = json!(each);
+    }
     unread.put(&mut args);
     args["key"] = json!(fingerprint);
     signing::put_touch(&mut args, signer.public_key());
@@ -476,8 +773,15 @@ pub async fn answer(
         answer.pages.extend(of_ledger);
         return Ok(Written::alone(answer));
     }
-    let state = after.proposal(&id).map(|proposal| proposal.state);
+    // Work can have joined the proposal while the key waited, and waits beside the answer.
+    let now_held = host.store.reading(|reading| reading.standing()).await;
+    let held = now_held.as_ref().unwrap_or(after);
+    let waits = held.waiting_bolts(&id).unwrap_or_default();
+    let of_bolts = Done::of((standing, &waited), (held, &waits), &id, &judged);
+    let state = held.proposal(&id).map(|proposal| proposal.state);
     args["state"] = json!(state);
+    args["bolts"] = of_bolts.json();
+    args["bolts_waiting"] = sheet::waiting_json(&waits);
     told.put(&mut args);
     let time = time_of_day(now, host.offset);
     let mut above = Page::new();
@@ -492,7 +796,7 @@ pub async fn answer(
     };
     // On a drive with the cloud its broker takes up the work.
     let has_cloud = host.store.syncing().is_some();
-    let follows = if approves {
+    let follows = if makes_work {
         Follows::of(host).await
     } else {
         None
@@ -515,19 +819,36 @@ pub async fn answer(
             (1, false) => format!("1 unit starts now{from_before}."),
             (_, false) => format!("{} start now{from_before}.", units(count)),
         });
+        let bolts = if of_bolts.is_in_part || !only.is_empty() {
+            let (work, not_yet) = (of_bolts.work_words(), of_bolts.not_yet_words());
+            sentences(&[&work, &not_yet, &of_bolts.wait_words()])
+        } else {
+            String::new()
+        };
         let said = |words: &str| {
-            let words = [starts.not_yet().unwrap_or_default(), words];
-            let words = words.into_iter().filter(|words| !words.is_empty());
-            let words: Vec<&str> = words.collect();
-            format!("Approved, signed at {time}. {}", words.join(" "))
+            let words = sentences(&[&bolts, starts.not_yet().unwrap_or_default(), words]);
+            format!("Approved, signed at {time}. {words}")
         };
         line = said(&words);
         unread = said(watch::UNREAD);
+    } else if !only.is_empty() {
+        line = format!(
+            "Approved, signed at {time}. {} No unit starts yet.",
+            of_bolts.not_yet_words()
+        );
+        unread = line.clone();
+        answer.json["starts"] = json!(0);
     } else {
+        let changes = held.proposal(&id).map_or(changes, Proposal::last_change);
         let signed = format!(
             "Signed at {time}: {whose} {done}, and {}.",
-            proposal_words(after, &id, changes)
+            proposal_words(held, &id, changes)
         );
+        let signed = if makes_work && of_bolts.is_in_part {
+            sentences(&[&signed, &of_bolts.work_words()])
+        } else {
+            signed
+        };
         // A drop of the last part that waited approves the proposal.
         line = match nothing {
             Some(nothing) => format!("{signed} {nothing}"),
@@ -539,7 +860,7 @@ pub async fn answer(
         }
     }
     // The answer stands whatever flume says.
-    if has_place && planned::is_answered(after, &id) {
+    if has_place && planned::is_answered(held, &id) {
         if let Err(why) = end_place(host).await {
             let again = match host.store.syncing() {
                 None => ", and the next `rollway run` asks again",
@@ -599,7 +920,7 @@ async fn end_place(host: &Host) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::path::PathBuf;
     use std::sync::Arc;
     use std::time::Duration;
@@ -608,7 +929,7 @@ mod tests {
     use rollway_rules::signed::act_hash;
     use rollway_rules::{launch_id, Rule, UnitState};
     use serde_json::{json, Value};
-    use ssh_key::{PublicKey, SshSig};
+    use ssh_key::SshSig;
     use time::UtcOffset;
     use weir_resident::kit::cloud::TOKEN;
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
@@ -636,8 +957,28 @@ mod tests {
         key: Option<&Path>,
         full: bool,
     ) -> Outcome {
-        let written = super::answer(host, answering, given, part, notes, key, full).await;
+        let written = written(host, answering, given, part, notes, key, full).await;
         written.map(|written| written.returned(host))
+    }
+
+    /// The written answer of a command.
+    async fn written(
+        host: &mut Host,
+        answering: Answering,
+        given: Option<&str>,
+        part: Option<&str>,
+        notes: Option<&str>,
+        key: Option<&Path>,
+        full: bool,
+    ) -> Result<Written, Refused> {
+        let asked = ToAnswer {
+            proposal: given,
+            part,
+            notes,
+            full,
+            ..ToAnswer::of(answering, key)
+        };
+        super::answer(host, &asked).await
     }
 
     /// The host of a test with keys made in software, and the path of a
@@ -1052,7 +1393,7 @@ mod tests {
             waits["waits"] = json!([{"type": "merged", "unit": first}]);
             support::made(&host, &id(0xa2), &[], &[waits]).await;
             let yes = Answering::Approve;
-            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!((&written.run, looks.get()), (&None, 0));
             let answer = written.returned(&host);
@@ -1173,8 +1514,7 @@ mod tests {
                 assert!(first.is_ok(), "{first:?}");
                 assert_eq!(looks.get(), 0);
                 let part = Some(SAM);
-                let written =
-                    super::answer(&mut host, drop, None, part, None, Some(&path), false).await;
+                let written = written(&mut host, drop, None, part, None, Some(&path), false).await;
                 let written = written.unwrap();
                 assert_eq!(written.run, None);
                 let last = written.returned(&host);
@@ -1204,7 +1544,7 @@ mod tests {
             .await;
             let _cloud = support::with_the_cloud(&kit, &mut host).await;
             let yes = Answering::Approve;
-            let written = super::answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let written = written(&mut host, yes, None, None, None, Some(&path), false).await;
             let written = written.unwrap();
             assert_eq!(written.run, None);
             let answer = written.returned(&host);
@@ -1397,9 +1737,9 @@ mod tests {
 
     /// An answer whose push meets another event that reached the cloud first,
     /// a change of the proposal or its same parts set anew. The answer names
-    /// the store as its sheet read it, so the store passes a yes and a drop
-    /// over, and the command says so with what to do, and nowhere that it is
-    /// signed. A send back counts.
+    /// the store as its sheet read it, so the store passes over a drop, and a yes
+    /// whose bolt changed, and the command says so with what to do, and nowhere that it
+    /// is signed. A yes that the same parts came before counts, and so does a send back.
     #[test]
     fn an_answer_that_another_event_came_before() {
         for (answering, is_change) in [
@@ -1458,6 +1798,11 @@ mod tests {
         let (answered, ()) = tokio::join!(answered, first);
         let (standing, _) = host.store.read().await.unwrap();
         let held = standing.proposal(&proposal).unwrap();
+        if answering == Answering::Approve && !is_change {
+            assert_eq!(answered.unwrap().json["state"], "approved");
+            assert!(!held.waits());
+            return;
+        }
         assert!(held.waits());
         if answering == Answering::SendBack {
             answered.expect("a send back counts whatever changed");
@@ -1663,7 +2008,7 @@ mod tests {
             assert_eq!(after.plan, before.plan);
             assert!(after.proposals[0].waits());
             // The next one to answer reads the first's yes and its notes.
-            let second = super::answer(
+            let second = written(
                 &mut host,
                 Answering::Approve,
                 Some(&proposal),
@@ -1826,6 +2171,97 @@ mod tests {
         });
     }
 
+    /// Makes the proposal `0xa2` beside an open bolt, `loses-one`, of two units: it drops
+    /// one of them, and adds a unit to each of the bolts `at-work`, `shared` and
+    /// `shared` of another repository. The first is work by a yes for it alone.
+    async fn of_each_kind(host: &Host) -> String {
+        let (proposal, open) = (id(0xa2), id(0xb9));
+        let held = [0xd1, 0xd2].map(|n| unit(&id(n), Some(&open), &format!("held-{n:x}"), &[]));
+        support::approved(host, id(0xa1), &[made_bolt(&open, "loses-one")], &held).await;
+        let mut dropped = held[0].clone();
+        dropped["does"] = json!("drop");
+        let [work, here, mut there] = [(0xb1, "at-work"), (0xb2, "shared"), (0xb3, "shared")]
+            .map(|(bolt, name)| made_bolt(&id(bolt), name));
+        let [first, second, mut third] = [(0xc1, 0xb1), (0xc2, 0xb2), (0xc3, 0xb3)]
+            .map(|(n, bolt)| unit(&id(n), Some(&id(bolt)), &format!("unit-{n:x}"), &[]));
+        for of_other in [&mut there, &mut third] {
+            of_other["repository"] = json!("boomdrivedev/weir");
+        }
+        let units = [first, second, third, dropped];
+        support::made(host, &proposal, &[work, here, there], &units).await;
+        support::approved_only(host, &proposal, None, &[&id(0xb1)]).await;
+        proposal
+    }
+
+    /// Each kind of name that `--only` can give: what it finds, or the words of its
+    /// refusal with its kind and the commands that help. No refused one asks for a key
+    /// or writes anything.
+    #[test]
+    fn only_names_a_bolt_that_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let proposal = of_each_kind(&host).await;
+            let (standing, _) = host.store.read().await.unwrap();
+            let logged = support::logged(&kit).await;
+            let mut said = String::new();
+            for name in [
+                "nothing",
+                "Shared Is This",
+                "at-work",
+                "shared",
+                "boomdrivedev/rollway:shared",
+                "boomdrivedev/weir:shared",
+                "loses-one",
+            ] {
+                let names = [name.to_owned()];
+                let found = only::yeses(&host, &standing, &proposal, &names, None);
+                said.push_str(&format!("{name}\n"));
+                let refused = match found {
+                    Ok(yeses) => {
+                        for yes in &yeses {
+                            said.push_str(&format!(
+                                "  takes {} of {:?}\n",
+                                yes.bolts.join(", "),
+                                yes.owner
+                            ));
+                        }
+                        continue;
+                    }
+                    Err(refused) => refused,
+                };
+                let asked = ToAnswer {
+                    only: &names,
+                    ..ToAnswer::of(Answering::Approve, Some(&path))
+                };
+                let again = super::answer(&mut host, &asked).await.unwrap_err();
+                assert_eq!(again, refused, "{name}");
+                let printed = crate::commands::printed(&Err(refused.clone()), false).stderr;
+                let (kind, next) = support::kind::<()>(Err(refused));
+                said.push_str(&format!("  {}\n  {kind}, next {next}\n", printed.trim()));
+            }
+            insta::assert_snapshot!("the-names-of-only", said);
+            assert_eq!((keys.asked(), keys.signatures()), (Vec::new(), 0));
+            assert_eq!(support::logged(&kit).await, logged);
+        });
+    }
+
+    /// `--only` is given once or several times, beside `--part`, and not beside `--bolt`,
+    /// and no other answer takes it.
+    #[test]
+    fn only_names_go_with_an_approval_alone() {
+        for (line, is_taken) in [
+            ("rollway approve --only a", true),
+            ("rollway approve 1234 --only a --only b --part mbr-a", true),
+            ("rollway approve --only a --notes b --full --key c", true),
+            ("rollway approve --only a --bolt b", false),
+            ("rollway approve --only", false),
+            ("rollway send-back --only a", false),
+            ("rollway drop --only a", false),
+        ] {
+            assert_eq!(crate::command::takes(line), is_taken, "{line}");
+        }
+    }
+
     /// A member's signed change gives a unit another kind. A yes is refused
     /// where the kind lands nothing, before the key is told anything, and a
     /// send back is taken. A yes to a kind that flume does not know is taken,
@@ -1979,34 +2415,64 @@ mod tests {
         }
     }
 
+    /// A yes with `--only` that moves the last unit in work out of an open bolt with
+    /// merged work: its sheet names that bolt too, and says that it stays open.
+    #[test]
+    fn only_a_bolt_that_leaves_another_with_merged_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let plan = an_open_bolt_and_a_plan(&host, true).await;
+            support::merges(&host, &id(0xc2)).await;
+            let moves = json!({"act": "move", "unit": id(0xc1), "bolt": id(0xb2)});
+            support::a_member_changes(&host, &plan, moves).await;
+            approve_only(&mut host, &["other-bolt"], None, &path)
+                .await
+                .unwrap();
+            let told = flat(&keys.told());
+            let (_, under) = told.split_once("open bolt the-bolt").unwrap();
+            assert!(under.contains("This bolt stays open:"), "{told}");
+            assert!(!told.contains(CLOSES), "{told}");
+            let (standing, _) = host.store.read().await.unwrap();
+            assert!(standing.plan.bolt(&id(0xb1)).unwrap().is_open());
+        });
+    }
+
     /// A plan of two parts, of which `ADA`'s drops the only unit of an open
-    /// bolt: the sheet says it of the yes to that part, though the other part
-    /// still waits. The other part's sheet says it only where its yes comes
-    /// last, and so makes the change. No sheet says of the bolt that it goes to
-    /// main, and a drop that makes the change says that the drop closes it.
+    /// bolt: the sheet says it of the yes to that part, whether the other part still
+    /// waits or not, and the other part's sheet never, as each has its own bolt. Where
+    /// the other part's unit is in that bolt too, a drop of it, which makes the
+    /// change, says that the drop closes it. No sheet says of that bolt that it goes to
+    /// main.
     #[test]
     fn the_sheet_says_of_the_answered_part_what_it_closes() {
         const DROP_CLOSES: &str = "Your drop closes this bolt: nothing of it is left.";
         let (ada, sam) = (Some(ADA), Some(SAM));
-        for (approved, answering, part, says) in [
-            (None, Answering::Approve, ada, Some(CLOSES)),
-            (None, Answering::Approve, sam, None),
-            (sam, Answering::Approve, ada, Some(CLOSES)),
-            (ada, Answering::Approve, sam, Some(CLOSES)),
-            (ada, Answering::Drop, sam, Some(DROP_CLOSES)),
-            (None, Answering::Drop, ada, None),
-            (None, Answering::SendBack, ada, None),
+        for (approved, answering, part, in_one_bolt, says, lands) in [
+            (None, Answering::Approve, ada, false, Some(CLOSES), 1),
+            (None, Answering::Approve, sam, false, None, 1),
+            (sam, Answering::Approve, ada, false, Some(CLOSES), 0),
+            (ada, Answering::Approve, sam, false, None, 1),
+            (ada, Answering::Drop, sam, true, Some(DROP_CLOSES), 1),
+            (None, Answering::Drop, ada, false, None, 1),
+            (None, Answering::SendBack, ada, false, None, 1),
         ] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, keys, path) = host_with_key(&kit);
                 let plan = an_open_bolt_and_a_plan(&host, false).await;
                 let drops = json!({"act": "drop", "unit": id(0xc1)});
                 support::a_member_changes(&host, &plan, drops).await;
+                let mut of_sam = id(0xb2);
+                if in_one_bolt {
+                    of_sam = id(0xb1);
+                    let moves = json!({"act": "move", "unit": id(0xc3), "bolt": of_sam});
+                    support::a_member_changes(&host, &plan, moves).await;
+                }
                 let parts = json!([
                     {"owner": ADA, "intents": [], "bolts": [id(0xb1)], "units": [id(0xc1)]},
-                    {"owner": SAM, "intents": [], "bolts": [id(0xb2)], "units": [id(0xc3)]},
+                    {"owner": SAM, "intents": [], "bolts": [of_sam], "units": [id(0xc3)]},
                 ]);
-                let set = json!({"proposal": plan, "change": 1, "parts": parts, "at": AT});
+                let change = 1 + u8::from(in_one_bolt);
+                let set = json!({"proposal": plan, "change": change, "parts": parts, "at": AT});
                 support::write(&host, "v1.ProposalPartsSet", set).await;
                 let key = Some(path.as_path());
                 if approved.is_some() {
@@ -2022,7 +2488,7 @@ mod tests {
                     .into_iter()
                     .find(|line| told.contains(line));
                 assert_eq!(said, says, "{approved:?} {part:?} {told}");
-                assert_eq!(told.matches("goes to main").count(), 1, "{told}");
+                assert_eq!(told.matches("goes to main").count(), lands, "{told}");
             });
         }
     }
@@ -2126,10 +2592,431 @@ mod tests {
         }
     }
 
+    /// Approves the bolts `only` of the proposal that waits, of the part of `part` where
+    /// it is given.
+    async fn approve_only(
+        host: &mut Host,
+        only: &[&str],
+        part: Option<&str>,
+        key: &Path,
+    ) -> Outcome {
+        let only: Vec<String> = only.iter().map(|name| (*name).to_owned()).collect();
+        let asked = ToAnswer {
+            only: &only,
+            part,
+            ..ToAnswer::of(Answering::Approve, Some(key))
+        };
+        let written = super::answer(host, &asked).await;
+        written.map(|written| written.returned(host))
+    }
+
+    /// The arguments of each answer that the log holds, in its order.
+    async fn answers(kit: &Kit) -> Vec<Value> {
+        let events = support::events(kit).await.into_iter();
+        let answers = events.filter(|(name, _)| name == v1::ProposalPartAnswered::NAME);
+        answers.map(|(_, args)| args).collect()
+    }
+
+    /// The names of the bolts of the plan, and of those that wait.
+    async fn work_and_waits(host: &Host) -> (Vec<String>, Vec<String>) {
+        let (standing, _) = host.store.read().await.unwrap();
+        let work = standing.plan.bolts.iter().map(|bolt| bolt.name.clone());
+        let waits = standing.waiting_bolts(&id(0xa1)).unwrap().bolts.into_iter();
+        (work.collect(), waits.map(|bolt| bolt.name).collect())
+    }
+
+    /// A yes for one bolt: its event names the units of that bolt alone, which are in
+    /// the plan, queued, and the other bolts wait. A yes with no bolt named then takes
+    /// each of them, and the proposal is approved.
+    #[test]
+    fn only_one_bolt_of_several() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let first = approve_only(&mut host, &support::FOUR[..1], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(first.json["state"], "waiting");
+            let yeses = answers(&kit).await;
+            let named = yeses[0]["units"].as_array().unwrap().iter();
+            let named: Vec<&Value> = named.map(|named| &named["unit"]).collect();
+            assert_eq!(named, [&id(0xc1), &id(0xc2), &id(0xc3)]);
+            let (standing, _) = host.store.read().await.unwrap();
+            let units: Vec<(&str, UnitState)> = standing
+                .plan
+                .units
+                .iter()
+                .map(|unit| (unit.name.as_str(), unit.state))
+                .collect();
+            let queued = UnitState::Queued;
+            assert_eq!(
+                units,
+                [
+                    ("unit-c1", queued),
+                    ("unit-c2", queued),
+                    ("unit-c3", queued)
+                ]
+            );
+            let (work, waits) = work_and_waits(&host).await;
+            assert_eq!(work, support::FOUR[..1]);
+            assert_eq!(waits, support::FOUR[1..]);
+
+            let yes = Answering::Approve;
+            let rest = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            assert_eq!(rest.unwrap().json["state"], "approved");
+            assert_eq!(
+                work_and_waits(&host).await,
+                (support::FOUR.map(str::to_owned).to_vec(), vec![])
+            );
+            assert_eq!(keys.signatures(), 2);
+        });
+    }
+
+    /// Two bolts of one part, one of which waits for the other, are approved by one
+    /// signature, in whichever order they are named.
+    #[test]
+    fn only_two_bolts_by_one_signature() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let [first, second, ..] = support::FOUR;
+            approve_only(&mut host, &[second, first, second], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(keys.signatures(), 1);
+            let (work, waits) = work_and_waits(&host).await;
+            assert_eq!(work, [first, second]);
+            assert_eq!(waits, support::FOUR[2..]);
+        });
+    }
+
+    /// A yes for a bolt that waits for one that it leaves out is refused naming that
+    /// one, and no key is asked.
+    #[test]
+    fn only_a_bolt_that_waits_for_one_left_out() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            let refused = approve_only(&mut host, &support::FOUR[1..2], None, &path).await;
+            let Err(Refused::Rules(refusal)) = refused else {
+                panic!("{refused:?}");
+            };
+            assert_eq!(refusal.rule, Rule::BoltLeftOut);
+            assert!(
+                refusal.words.contains(support::FOUR[0]),
+                "{}",
+                refusal.words
+            );
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+        });
+    }
+
+    /// A part adds a unit to one bolt and drops one of an open bolt: a yes for the first
+    /// bolt alone would be signed as one for the whole, so it is refused naming the
+    /// open bolt and the command that takes both, and no key is asked.
+    #[test]
+    fn only_a_bolt_beside_one_that_loses_a_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let open = id(0xb9);
+            let held = [0xd1, 0xd2].map(|n| unit(&id(n), Some(&open), &format!("held-{n:x}"), &[]));
+            support::approved(&host, id(0xa2), &[made_bolt(&open, "loses-one")], &held).await;
+            let mut dropped = held[0].clone();
+            dropped["does"] = json!("drop");
+            let added = unit(&id(0xc1), Some(&id(0xb1)), "added", &[]);
+            let bolts = [made_bolt(&id(0xb1), "gets-one")];
+            support::made(&host, &id(0xa1), &bolts, &[added, dropped]).await;
+            let refused = approve_only(&mut host, &["gets-one"], None, &path).await;
+            let Err(Refused::NotFound { words, next }) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(
+                words.contains("loses-one") && words.contains("`rollway approve`"),
+                "{words}"
+            );
+            assert_eq!(next, ["rollway approve"]);
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+        });
+    }
+
+    /// A draft puts a unit into another bolt while the key of a yes for one waits for
+    /// its touch: the yes is taken, and the added unit waits with its bolt.
+    #[test]
+    fn only_one_bolt_while_work_joins_another() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            support::four_bolts(&host, None).await;
+            host.keys = Box::new(Meanwhile {
+                keys,
+                bolt: Some(support::FOUR[2]),
+                store: RefCell::new(Some(support::store(&kit))),
+            });
+            approve_only(&mut host, &support::FOUR[..1], None, &path)
+                .await
+                .unwrap();
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.proposals[0].last_change(), 1);
+            assert_eq!(standing.plan.units.len(), 3);
+            let waits = standing.waiting_bolts(&id(0xa1)).unwrap().bolts;
+            let waits: Vec<(&str, usize)> = waits
+                .iter()
+                .map(|bolt| (bolt.name.as_str(), bolt.units.len()))
+                .collect();
+            let [_, second, third, last] = support::FOUR;
+            assert_eq!(waits, [(second, 2), (third, 5), (last, 2)]);
+        });
+    }
+
+    /// One bolt of four while the resident runs, then two more: each answer names what is
+    /// work with it and how many bolts wait, counts the units that start, and ends with the
+    /// commands for what waits and for the work. The units of the first yes are no units
+    /// of the second.
+    #[test]
+    fn only_says_what_is_work_and_what_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            support::four_bolts(&host, None).await;
+            let [first, second, third, last] = support::FOUR;
+            let one = approve_only(&mut host, &[first], None, &path)
+                .await
+                .unwrap();
+            let ends = "See what still waits: rollway show\nSee it: rollway run --follow\n";
+            assert_eq!(
+                one.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {first} is work now. 3 bolts wait. 3 units start now.\n{ends}"))
+            );
+            assert_eq!(looks.get(), 1);
+            assert_eq!(
+                one.json["next"],
+                json!(["rollway run --follow", "rollway show"])
+            );
+            let names = |bolts: &Value| -> Vec<String> {
+                let bolts = bolts.as_array().unwrap().iter();
+                bolts
+                    .map(|bolt| bolt["name"].as_str().unwrap().to_owned())
+                    .collect()
+            };
+            assert_eq!(names(&one.json["bolts"]), [first]);
+            assert_eq!(names(&one.json["bolts_waiting"]), [second, third, last]);
+
+            let two = approve_only(&mut host, &[second, third], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(
+                two.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {second} and {third} are work now. 1 bolt waits. 8 units start now, 3 of them from before.\n{ends}"))
+            );
+            assert_eq!(names(&two.json["bolts"]), [second, third]);
+            assert_eq!(two.json["starts"], 8);
+            assert_eq!(two.json["from_before"].as_array().unwrap().len(), 3);
+        });
+    }
+
+    /// More than three bolts are given by their number, and the yes that ends a proposal
+    /// says nothing of bolts that wait.
+    #[test]
+    fn only_says_how_many_bolts_are_work() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, _, path) = host_with_key(&kit);
+            support::wakes(&mut host, true);
+            support::four_bolts(&host, None).await;
+            let all = approve_only(&mut host, &support::FOUR, None, &path)
+                .await
+                .unwrap();
+            let text = all.text();
+            let says = "4 bolts are work now. 10 units start now.";
+            assert!(
+                text.contains(says) && !text.contains("still waits"),
+                "{text}"
+            );
+            assert_eq!(all.json["state"], "approved");
+            assert_eq!(all.json["bolts_waiting"], json!([]));
+        });
+    }
+
+    /// A yes of one of a bolt's two parts makes no work: the words before the key signs
+    /// and the answer say whose yes it waits for, no resident is looked for, and the
+    /// answer gives no run. The other part's yes then makes it work.
+    #[test]
+    fn only_says_whose_yes_a_bolt_waits_for() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_with_key(&kit);
+            let looks = support::wakes(&mut host, true);
+            support::four_bolts(&host, Some([ADA, SAM])).await;
+            let last = support::FOUR[3];
+            let first = approve_only(&mut host, &[last], Some(ADA), &path)
+                .await
+                .unwrap();
+            let waits = format!("{last} waits for the yes of {SAM}.");
+            assert_eq!(
+                first.text(),
+                flat(&format!("Approved, signed at 9:00 AM UTC. {waits} No unit starts yet.\nSee what still waits: rollway show\n"))
+            );
+            assert!(flat(&keys.told()).contains(&flat(&format!(
+                "The plan does not change with it yet. {waits}"
+            ))));
+            assert_eq!(looks.get(), 0);
+            assert_eq!(first.json["next"], json!(["rollway show"]));
+            assert_eq!(first.json["bolts"], json!([]));
+            let held = &first.json["bolts_waiting"][3]["owners"];
+            assert_eq!(held[0], json!({"owner": ADA, "units": 1, "approved": true}));
+            assert_eq!(held[1]["approved"], false);
+
+            let second = approve_only(&mut host, &[last], Some(SAM), &path)
+                .await
+                .unwrap();
+            let says = format!("{last} is work now. 3 bolts wait. 2 units start now.");
+            assert!(second.text().contains(&flat(&says)), "{}", second.text());
+            assert_eq!(looks.get(), 1);
+        });
+    }
+
+    /// Keys that get `touches` touches and then none. Another process can read the
+    /// drive's store while each is waited for.
+    struct Touches {
+        keys: SoftKeys,
+        touches: Cell<usize>,
+        store: DriveStore,
+    }
+
+    struct Touched<'a>(Box<dyn Signer + 'a>, &'a Touches);
+
+    impl Keys for Touches {
+        fn signer(&self, key: &Key) -> Result<Box<dyn Signer + '_>, SignError> {
+            Ok(Box::new(Touched(self.keys.signer(key)?, self)))
+        }
+    }
+
+    impl Signer for Touched<'_> {
+        fn public_key(&self) -> &PublicKey {
+            self.0.public_key()
+        }
+
+        fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
+            let store = self.1.store.clone();
+            let read = std::thread::spawn(move || {
+                let runtime = tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()
+                    .unwrap();
+                let (standing, _) = runtime.block_on(store.read()).unwrap();
+                standing.plan.units.len()
+            });
+            assert_eq!(read.join().unwrap(), 0);
+            let Some(left) = self.1.touches.get().checked_sub(1) else {
+                return Err(SignError::NotSigned {
+                    program: "a key".into(),
+                    why: "nobody touched it".to_owned(),
+                });
+            };
+            self.1.touches.set(left);
+            self.0.sign(namespace, act)
+        }
+
+        fn tell(&self, words: &str) {
+            self.0.tell(words);
+        }
+    }
+
+    /// The host of a test whose key gets `touches` touches, over the four bolts of `ADA`,
+    /// of `SAM` and of no owner.
+    async fn host_of_owners(kit: &Kit, touches: usize) -> (Host, SoftKeys, PathBuf) {
+        let (mut host, keys, path) = host_with_key(kit);
+        support::four_bolts(&host, Some([ADA, SAM])).await;
+        host.keys = Box::new(Touches {
+            keys: keys.clone(),
+            touches: Cell::new(touches),
+            store: support::store(kit),
+        });
+        (host, keys, path)
+    }
+
+    /// A bolt of `ADA`'s part and one of no owner's: the key signs twice, each time told
+    /// which of how many it is, and the log holds both answers, the second naming the
+    /// first as its signer's last act. Both bolts are work.
+    #[test]
+    fn only_of_parts_two_bolts_of_two_owners() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 2).await;
+            let [first, _, third, _] = support::FOUR;
+            let answer = approve_only(&mut host, &[first, third], None, &path)
+                .await
+                .unwrap();
+            assert_eq!(keys.signatures(), 2);
+            let yeses = answers(&kit).await;
+            let owners: Vec<&Value> = yeses.iter().map(|yes| &yes["owner"]).collect();
+            assert_eq!(owners, [&json!(ADA), &Value::Null]);
+            assert_eq!(yeses[0]["signers_last_act"], Value::Null);
+            assert_eq!(yeses[1]["signers_last_act"], json!(act_hash(&yeses[0])));
+            assert_eq!(answer.json["answers"], json!(yeses));
+            let (mut work, waits) = work_and_waits(&host).await;
+            work.sort_unstable();
+            assert_eq!(work, [third, first]);
+            assert_eq!(waits, [support::FOUR[1], support::FOUR[3]]);
+            let told = flat(&keys.told());
+            let touch = |at: usize, whose: &str| {
+                flat(&format!(
+                    "Touch your key to approve: {at} of 2, for {whose}."
+                ))
+            };
+            assert!(
+                told.contains(&touch(1, &format!("the part of {ADA}"))),
+                "{told}"
+            );
+            assert!(told.contains(&touch(2, "the part of no owner")), "{told}");
+        });
+    }
+
+    /// The second touch does not come: the command is refused, and the store holds the
+    /// events that it held, though the key signed the first.
+    #[test]
+    fn only_of_parts_with_no_second_touch() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 1).await;
+            let before = support::events(&kit).await;
+            let [first, _, third, _] = support::FOUR;
+            let refused = approve_only(&mut host, &[first, third], None, &path).await;
+            let Err(Refused::Words(words)) = refused else {
+                panic!("{refused:?}");
+            };
+            assert!(words.contains("nobody touched it"), "{words}");
+            assert_eq!(keys.signatures(), 1);
+            assert_eq!(support::events(&kit).await, before);
+        });
+    }
+
+    /// A bolt of two parts with no `--part` is refused naming both owners, and with a
+    /// part that it is not in, naming them too. No key is asked. With `--part` the yes
+    /// is for that part.
+    #[test]
+    fn only_of_parts_a_bolt_of_two_owners() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, keys, path) = host_of_owners(&kit, 1).await;
+            let both = &support::FOUR[3..];
+            for (part, kind) in [(None, "ambiguous"), (Some("none"), "not_found")] {
+                let refused = approve_only(&mut host, both, part, &path).await;
+                let printed = crate::commands::printed(&refused, false).stderr;
+                assert!(printed.contains(ADA) && printed.contains(SAM), "{printed}");
+                assert_eq!(support::kind(refused).0, kind);
+            }
+            assert_eq!((keys.asked(), answers(&kit).await), (vec![], vec![]));
+            approve_only(&mut host, both, Some(SAM), &path)
+                .await
+                .unwrap();
+            let yeses = answers(&kit).await;
+            assert_eq!(yeses[0]["owner"], SAM);
+            assert_eq!(yeses[0]["units"].as_array().unwrap().len(), 1);
+            let (standing, _) = host.store.read().await.unwrap();
+            assert_eq!(standing.plan.units, []);
+        });
+    }
+
     /// Keys whose first signature waits until an agent has proposed a draft of
-    /// one unit more to the drive's store.
+    /// one unit more, in `bolt` or in none, to the drive's store.
     struct Meanwhile {
         keys: SoftKeys,
+        bolt: Option<&'static str>,
         store: RefCell<Option<DriveStore>>,
     }
 
@@ -2148,10 +3035,11 @@ mod tests {
 
         fn sign(&self, namespace: &str, act: &[u8]) -> Result<String, SignError> {
             if let Some(store) = self.1.store.take() {
+                let bolt = self.1.bolt;
                 let joined = std::thread::spawn(move || {
                     let draft = json!({"bolts": [], "units": [{
                         "repository": support::ROLLWAY,
-                        "bolt": null,
+                        "bolt": bolt,
                         "name": "third",
                         "kind": "chore",
                         "words": "The words of third.",
@@ -2175,10 +3063,9 @@ mod tests {
         }
     }
 
-    /// A draft joins the proposal while the key of a yes waits for its touch:
-    /// the yes is refused under `proposal-changed-since` in words that say to
-    /// read it again, no answer is written and the plan is as it was. A second
-    /// approve names the added unit too, and is taken.
+    /// A draft joins the proposal while the key of a yes waits for its touch: the
+    /// yes is taken for what its member read, and the answer says that the added unit
+    /// waits. A second approve names that unit, and the proposal is approved.
     #[test]
     fn a_draft_joins_while_the_key_waits() {
         kit::run(Setup::default(), |kit| async move {
@@ -2186,24 +3073,25 @@ mod tests {
             let proposal = waiting(&host).await;
             host.keys = Box::new(Meanwhile {
                 keys,
+                bolt: None,
                 store: RefCell::new(Some(support::store(&kit))),
             });
-            let (before, _) = host.store.read().await.unwrap();
             let yes = Answering::Approve;
-            let refused = answer(&mut host, yes, None, None, None, Some(&path), false).await;
-            let Err(Refused::Rules(refusal)) = &refused else {
-                panic!("{refused:?}");
-            };
-            assert_eq!(refusal.rule, Rule::ProposalChangedSince);
-            assert!(refusal.words.contains("read it again"), "{}", refusal.words);
+            let first = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let first = first.unwrap();
+            assert_eq!(first.json["state"], "waiting");
+            let says = "the-bolt is work now. 1 unit with no bolt waits. 2 units start now.";
+            let text = first.text();
+            assert!(text.contains(says), "{text}");
             let joined = [
                 "v1.ProposalMade",
                 "v1.ProposalChanged",
                 "v1.ProposalPartsSet",
+                "v1.ProposalPartAnswered",
             ];
             assert_eq!(support::logged(&kit).await, joined);
             let (standing, _) = host.store.read().await.unwrap();
-            assert_eq!(standing.plan, before.plan);
+            assert_eq!(standing.plan.units.len(), 2);
             assert!(standing.proposal(&proposal).unwrap().waits());
 
             let sheet = crate::commands::show::show(&mut host, None, false).await;
@@ -2510,6 +3398,85 @@ mod tests {
             );
             assert_eq!(keys.signatures(), 1);
             assert_eq!(support::logged(&kit).await, ["v1.ProposalMade"]);
+        });
+    }
+
+    /// Makes the proposal `id` of `named`'s bolts, `bolts` of them, with `units` units of
+    /// about a thousand characters, of which those past the first `made` came by changes.
+    async fn a_proposal_of(host: &Host, id: usize, named: &str, counts: [usize; 3]) {
+        let [bolts, units, made] = counts;
+        let of = |kind: usize, n: usize| format!("{:032x}", (id << 24) | (kind << 16) | n);
+        let repository = format!("boomdrivedev/{named}");
+        let words = "The page says how much is left on the card, in the shop's money. ".repeat(16);
+        let unit = |n: usize| {
+            let (bolt, name) = (of(1, n % bolts), format!("{named}-unit-{n}"));
+            let before = n.checked_sub(bolts).map(|before| of(2, before));
+            let waits: Vec<&str> = before.iter().map(String::as_str).collect();
+            let mut unit = unit(&of(2, n), Some(&bolt), &name, &waits);
+            unit["words"] = json!(words.trim_end());
+            unit["repository"] = json!(repository);
+            unit
+        };
+        let all: Vec<Value> = (0..bolts)
+            .map(|n| {
+                let mut bolt = made_bolt(&of(1, n), &format!("{named}-bolt-{n}"));
+                bolt["repository"] = json!(repository);
+                bolt
+            })
+            .collect();
+        let first: Vec<Value> = (0..made).map(&unit).collect();
+        support::made(host, &of(0, 0), &all, &first).await;
+        for n in made..units {
+            let mut added = unit(n);
+            added.as_object_mut().unwrap().remove("does");
+            let change = json!({
+                "proposal": of(0, 0),
+                "number": n - made + 1,
+                "change": {"act": "add", "unit": added},
+                "place": PLACE,
+                "signature": null,
+                "at": AT,
+            });
+            support::write(host, "v1.ProposalChanged", change).await;
+        }
+    }
+
+    /// Three proposals wait, one of 444 units in 40 bolts, of which 222 came by changes:
+    /// how long its sheet takes, and a yes for one of its bolts, each from the opening
+    /// of the store, by a key in software that is touched at once.
+    #[test]
+    #[ignore = "it measures the release build by hand, and a busy host would fail a limit in seconds"]
+    fn a_large_plan() {
+        kit::run(Setup::default(), |kit| async move {
+            let (host, keys, path) = host_with_key(&kit);
+            a_proposal_of(&host, 1, "large", [40, 444, 222]).await;
+            a_proposal_of(&host, 2, "second", [6, 60, 30]).await;
+            a_proposal_of(&host, 3, "third", [6, 60, 30]).await;
+            drop(host);
+            let large = format!("{:032x}", 1 << 24);
+            let open = || {
+                let mut host = support::host(&kit, "");
+                host.keys = Box::new(keys.clone());
+                host
+            };
+
+            let start = std::time::Instant::now();
+            let shown = crate::commands::show::show(&mut open(), Some(&large), false).await;
+            let drawn = support::plain(&shown.unwrap().pages);
+            println!("show: {:.2?}", start.elapsed());
+            assert!(drawn.contains("large: 40 bolts wait"), "{drawn}");
+
+            let only = ["large-bolt-7".to_owned()];
+            let asked = ToAnswer {
+                only: &only,
+                proposal: Some(&large),
+                ..ToAnswer::of(Answering::Approve, Some(&path))
+            };
+            let start = std::time::Instant::now();
+            let written = super::answer(&mut open(), &asked).await.unwrap();
+            println!("approve --only: {:.2?}", start.elapsed());
+            let json = written.returned(&open()).json;
+            assert_eq!(json["bolts_waiting"].as_array().unwrap().len(), 39);
         });
     }
 }

@@ -127,7 +127,7 @@ mod tests {
     use serde_json::json;
     use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 
-    use crate::commands::answer::{answer, Answering};
+    use crate::commands::answer::{answer, Answering, ToAnswer};
     use crate::commands::run::run;
     use crate::commands::support::{self, id, made_bolt, unit, PLACE, ROLLWAY};
     use crate::commands::Host;
@@ -186,7 +186,7 @@ mod tests {
         let bolt = id(0xb1);
         let units = [unit(&id(0xc1), Some(&bolt), "first", &[])];
         support::made(&host, &id(0xa1), &[made_bolt(&bolt, "the-bolt")], &units).await;
-        let said = answer(&mut host, answering, None, None, None, Some(&path), false).await;
+        let said = answer(&mut host, &ToAnswer::of(answering, Some(&path))).await;
         let text = said.unwrap().returned(&host).text();
         (host, text)
     }

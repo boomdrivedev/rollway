@@ -53,6 +53,7 @@ mod lands;
 mod made_up;
 pub mod milestone;
 pub mod milestones;
+mod only;
 mod places;
 pub mod plan;
 mod planned;
@@ -605,6 +606,7 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::ChangeUnknown
         | Rule::ProposalChangedSince
         | Rule::AnswerUnitsDiffer
+        | Rule::BoltLeftOut
         | Rule::PartsDiffer
         | Rule::PartUnknown
         | Rule::ProposalHasParts
@@ -633,7 +635,8 @@ fn helping(rule: Rule) -> Option<&'static str> {
         | Rule::WaitWithinBolt
         | Rule::WaitNotMerged
         | Rule::WaitNotRunning
-        | Rule::WaitsSetSince => Some(PLAN),
+        | Rule::WaitsSetSince
+        | Rule::BoltAlreadyWork => Some(PLAN),
         Rule::UnitNotCameBack
         | Rule::BoltNotCameBack
         | Rule::BoltRetryNotAMembers
@@ -1090,6 +1093,7 @@ mod tests {
                     "change-unknown",
                     "proposal-changed-since",
                     "answer-units-differ",
+                    "bolt-left-out",
                     "parts-differ",
                     "part-unknown",
                     "proposal-has-parts",
@@ -1107,6 +1111,7 @@ mod tests {
                     "bolt-has-work",
                     "bolt-manual",
                     "bolt-auto",
+                    "bolt-already-work",
                     "policy-unchanged",
                     "unit-exists",
                     "unit-unknown",
@@ -1264,10 +1269,8 @@ mod tests {
             ] {
                 let named = named.map(|drive| DriveId::new(drive).unwrap());
                 host.store = host.store.clone().naming(named);
-                let approve = answer::Answering::Approve;
-                let approved = answer::answer(&mut host, approve, None, None, None, None, false)
-                    .await
-                    .map(|_| ());
+                let approve = answer::ToAnswer::of(answer::Answering::Approve, None);
+                let approved = answer::answer(&mut host, &approve).await.map(|_| ());
                 let shown = show::show(&mut host, None, false).await.map(|_| ());
                 for outcome in [approved, shown] {
                     match outcome {

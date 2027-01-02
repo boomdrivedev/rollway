@@ -902,6 +902,9 @@ mod tests {
             state: ProposalState::Waiting,
             answers: Vec::new(),
             must_read: 0,
+            settled: Vec::new(),
+            yeses: Vec::new(),
+            last_no: 0,
             found: None,
         };
         standing
