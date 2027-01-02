@@ -1,17 +1,17 @@
 //! A yes for some bolts of a waiting proposal: they become work while the rest waits
 //! (a-proposal-takes-a-yes-for-each-owners-part).
 
-use rollway_rules::act::WorkType;
+use rollway_rules::act::{Answer, AnsweredUnit, WorkType};
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::{
-    judge, judge_at, launch_id, turns, Act, NewWork, PartState, ProposalState, Rule, Standing,
-    UnitState,
+    judge, judge_at, launch_id, turns, Act, Given, NewWork, PartState, ProposalState, Rule,
+    Standing, UnitState,
 };
 use serde_json::{json, Value};
 
 use crate::acts::{
-    act, adds, changed, id, in_words, makes, milestones, offering, offers, part_answered, place,
-    reason, refuses, takes, AT, HERE, LOADS, SAYS,
+    act, adds, answered, changed, id, in_words, makes, milestones, offering, offers, part_answered,
+    place, reason, refuses, takes, AT, HERE, LOADS, SAYS,
 };
 
 pub const PLAN: u8 = 0xa1;
@@ -304,21 +304,20 @@ fn a_bolt_after_another() {
     }
 }
 
+/// A plan with the open bolt [`LIST`], which has one unit, 1.
+fn with_an_open_bolt() -> Standing {
+    let mut standing = empty();
+    let made = making(0xa2, &[LIST], &[unit(1, LIST, &[])]);
+    takes(&mut standing, MADE, made);
+    let yes = answered(&standing, 0xa2, "approved");
+    takes(&mut standing, "v1.ProposalAnswered", yes);
+    standing
+}
+
 /// The open bolt [`LIST`] with its one unit 1, which the proposal moves to [`SHEET`],
 /// and a new unit 2 for [`LIST`].
 fn emptied_and_filled() -> Standing {
-    let mut standing = empty();
-    takes(
-        &mut standing,
-        MADE,
-        making(0xa2, &[LIST], &[unit(1, LIST, &[])]),
-    );
-    let all = json!({
-        "proposal": id(0xa2), "answer": "approved", "changes": 0, "notes": "",
-        "units": standing.yes_units(&id(0xa2), 0).unwrap(),
-    });
-    let all = act(&standing, "ProposalAnswered", all);
-    takes(&mut standing, "v1.ProposalAnswered", all);
+    let mut standing = with_an_open_bolt();
     let mut moved = unit(1, SHEET, &[]);
     moved["does"] = json!("move");
     let units = [moved, unit(2, LIST, &[])];
@@ -641,4 +640,75 @@ fn a_drop_of_what_another_bolt_waits_for() {
     approve(&mut standing, Some(SAM), &[LIST]);
     no(&mut standing, Some(ADA), "dropped");
     assert_eq!(work(&standing), ids(&[1]));
+}
+
+/// The open bolts that the answer `answer` of the part of `owner` closes, by what the
+/// rules say before it, and by what it does.
+fn closes(
+    standing: &Standing,
+    (answer, owner): (Answer, Option<&str>),
+    bolts: Option<&[u8]>,
+) -> [Vec<String>; 2] {
+    let args = match (answer, bolts) {
+        (Answer::Approved, Some(bolts)) => yes(standing, owner, bolts),
+        (Answer::Approved, None) => part_answered(standing, PLAN, owner, "approved"),
+        (Answer::SentBack, _) => part_answered(standing, PLAN, owner, "sent-back"),
+        (Answer::Dropped, _) => part_answered(standing, PLAN, owner, "dropped"),
+    };
+    let units: Vec<AnsweredUnit> = serde_json::from_value(args["units"].clone()).unwrap();
+    let given = Given {
+        answer,
+        owner,
+        units: bolts.map(|_| &units[..]),
+    };
+    let said = standing.closes(&id(PLAN), Some(&given));
+    let mut after = standing.clone();
+    takes(&mut after, PART, args);
+    let open = standing.plan.bolts.iter().filter(|bolt| bolt.is_open());
+    let closed = open.filter(|bolt| !after.plan.bolt(&bolt.bolt).unwrap().is_open());
+    [
+        said.into_iter().map(|closed| closed.bolt).collect(),
+        closed.map(|bolt| bolt.bolt.clone()).collect(),
+    ]
+}
+
+/// The first of two parts' yeses takes the last unit out of an open bolt and closes it,
+/// and a yes that makes no work closes none.
+#[test]
+fn closes_the_bolt_that_one_of_two_parts_empties() {
+    let mut standing = with_an_open_bolt();
+    let mut drops = unit(1, LIST, &[]);
+    drops["does"] = json!("drop");
+    let units = [drops, unit(3, SHEET, &[]), unit(4, SHEET, &[])];
+    takes(&mut standing, MADE, making(PLAN, &[SHEET], &units));
+    set(&mut standing, &[(Some(ADA), &[1, 3]), (Some(SAM), &[4])]);
+    let list = vec![id(LIST)];
+    let adas = (Answer::Approved, Some(ADA));
+    assert_eq!(closes(&standing, adas, None), [list.clone(), list]);
+    let none = [Vec::<String>::new(), Vec::new()];
+    for given in [
+        (Answer::Approved, Some(SAM)),
+        (Answer::SentBack, Some(ADA)),
+        (Answer::Dropped, Some(ADA)),
+    ] {
+        assert_eq!(closes(&standing, given, None), none);
+    }
+}
+
+/// A yes that takes the last unit out of an open bolt closes it not where the proposal
+/// still puts work into it.
+#[test]
+fn closes_no_bolt_that_another_waiting_bolt_fills() {
+    let standing = emptied_and_filled();
+    let given = (Answer::Approved, None);
+    let none = [Vec::<String>::new(), Vec::new()];
+    assert_eq!(closes(&standing, given, Some(&[SHEET])), none);
+    assert_eq!(closes(&standing, given, None), none);
+
+    // Once that work is dropped, the drop closes the bolt.
+    let mut left = standing;
+    approve(&mut left, None, &[SHEET]);
+    let list = vec![id(LIST)];
+    let drop = (Answer::Dropped, None);
+    assert_eq!(closes(&left, drop, None), [list.clone(), list]);
 }
