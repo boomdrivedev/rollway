@@ -58,7 +58,11 @@ pub(crate) fn add(page: &mut Page, waiting: &WaitingBolts, proposal: &Proposal, 
 /// the line, and else each on a line under it, so that no id or name is cut.
 fn put(page: &mut Page, row: &Row, widths: (usize, usize), look: &Look) {
     let (name, units) = widths;
-    let start = format!("{:name$}{GAP}{:units$}", row.name, row.units);
+    let start = match units {
+        // Units with no bolt alone have no column of units.
+        0 => format!("{:name$}", row.name),
+        _ => format!("{:name$}{GAP}{:units$}", row.name, row.units),
+    };
     let whole = format!("{start}{GAP}{}", row.notes.join(GAP));
     let fits = |text: &str| {
         let mut line = Page::new();

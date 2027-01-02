@@ -335,6 +335,12 @@ mod tests {
                      \n\
                      Build these 3 units?   9 points, because you asked\n\
                      \n\
+                     rollway: 1 bolt waits\n\
+                     \x20  a-drive-plans-in-rollway   2 units\n\
+                     \n\
+                     flume: no bolt waits\n\
+                     \x20  1 unit with no bolt   a yes to the whole takes it\n\
+                     \n\
                      rollway\n\
                      A drive plans with Rollway's commands\n\
                      new bolt a-drive-plans-in-rollway\n\
