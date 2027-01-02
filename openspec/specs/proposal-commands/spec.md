@@ -654,6 +654,15 @@ A draft MAY hold `take_out`, a list of units, each by its repository and its nam
 - **WHEN** `take_out` names no unit of the waiting proposal, a unit of a repository with no waiting proposal, a unit of another place, or a unit that the draft gives too
 - **THEN** each is refused naming the unit, and nothing is written
 
+### Requirement: A draft waits for no unit that it takes out
+
+A wait of a draft on a unit that the draft takes out SHALL refuse the draft, naming both units. A unit that was renamed SHALL be found so by its name now and by the name that its proposer gave it.
+
+#### Scenario: A wait for a unit taken out by its other name
+
+- **WHEN** a unit of the waiting proposal was renamed, and its proposer's draft takes it out by one of its two names and gives a new unit that waits for it by the other
+- **THEN** it is refused naming both units, and nothing is written
+
 ### Requirement: What a member changed stays, and the draft is told
 
 A unit that a signed change names, by which a member added, moved, renamed or dropped it, or gave it another kind, other points or other waits, SHALL stay as the member left it, whatever a draft gives or takes out. The rest of the draft SHALL be taken, and the answer SHALL name each unit left so. A wait of the draft on a unit that a member dropped SHALL refuse the draft, naming both.

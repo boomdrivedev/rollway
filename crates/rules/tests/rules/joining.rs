@@ -407,6 +407,42 @@ fn a_unit_taken_out_comes_back_under_its_id() {
     assert_eq!(waiting.unit("f1"), None);
 }
 
+/// A draft that takes out a renamed unit by one of its names and waits for it
+/// by the other is refused, whether or not it gives that unit too.
+#[test]
+fn a_wait_for_a_unit_taken_out_by_its_other_name() {
+    let mut waiting = Waiting::of(&[unit("a1", "first", &[])]);
+    let renamed = Change::RenameUnit {
+        unit: "a1".to_owned(),
+        name: "the-start".to_owned(),
+    };
+    waiting.change(renamed, false).unwrap();
+    for (out, wait) in [("the-start", "first"), ("first", "the-start")] {
+        let second = drafted("a2", "second", &[wait]);
+        let as_it_stands = DraftedUnit {
+            words: "The words of first.".to_owned(),
+            claims: vec!["first-holds@0123456789ab".to_owned()],
+            ..drafted("f1", "the-start", &[])
+        };
+        let mut drafts = vec![vec![second.clone()]];
+        if out == "first" {
+            drafts.push(vec![as_it_stands, second]);
+        }
+        for units in drafts {
+            let draft = Drafted {
+                take_out: vec![TakenOut {
+                    repository: ROLLWAY.to_owned(),
+                    name: out.to_owned(),
+                }],
+                ..draft(units)
+            };
+            let refused = waiting.joining(&draft).unwrap_err();
+            let words = format!("waits for {wait}, which the draft takes out");
+            assert!(refused.contains(&words), "{refused}");
+        }
+    }
+}
+
 /// A unit given as the proposal holds it, and one as a member left it,
 /// change nothing, and neither is named as left.
 #[test]
