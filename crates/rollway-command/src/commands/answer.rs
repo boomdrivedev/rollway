@@ -1713,9 +1713,9 @@ mod tests {
 
     /// An answer whose push meets another event that reached the cloud first,
     /// a change of the proposal or its same parts set anew. The answer names
-    /// the store as its sheet read it, so the store passes a yes and a drop
-    /// over, and the command says so with what to do, and nowhere that it is
-    /// signed. A send back counts.
+    /// the store as its sheet read it, so the store passes over a drop, and a yes
+    /// whose bolt changed, and the command says so with what to do, and nowhere that it
+    /// is signed. A yes that the same parts came before counts, and so does a send back.
     #[test]
     fn an_answer_that_another_event_came_before() {
         for (answering, is_change) in [
@@ -1774,6 +1774,11 @@ mod tests {
         let (answered, ()) = tokio::join!(answered, first);
         let (standing, _) = host.store.read().await.unwrap();
         let held = standing.proposal(&proposal).unwrap();
+        if answering == Answering::Approve && !is_change {
+            assert_eq!(answered.unwrap().json["state"], "approved");
+            assert!(!held.waits());
+            return;
+        }
         assert!(held.waits());
         if answering == Answering::SendBack {
             answered.expect("a send back counts whatever changed");
@@ -2378,33 +2383,41 @@ mod tests {
     }
 
     /// A plan of two parts, of which `ADA`'s drops the only unit of an open
-    /// bolt: the sheet says it of the yes to that part, though the other part
-    /// still waits. The other part's sheet says it only where its yes comes
-    /// last, and so makes the change. No sheet says of the bolt that it goes to
-    /// main, and a drop that makes the change says that the drop closes it.
+    /// bolt: the sheet says it of the yes to that part, whether the other part still
+    /// waits or not, and the other part's sheet never, as each has its own bolt. Where
+    /// the other part's unit is in that bolt too, a drop of it, which makes the
+    /// change, says that the drop closes it. No sheet says of that bolt that it goes to
+    /// main.
     #[test]
     fn the_sheet_says_of_the_answered_part_what_it_closes() {
         const DROP_CLOSES: &str = "Your drop closes this bolt: nothing of it is left.";
         let (ada, sam) = (Some(ADA), Some(SAM));
-        for (approved, answering, part, says) in [
-            (None, Answering::Approve, ada, Some(CLOSES)),
-            (None, Answering::Approve, sam, None),
-            (sam, Answering::Approve, ada, Some(CLOSES)),
-            (ada, Answering::Approve, sam, Some(CLOSES)),
-            (ada, Answering::Drop, sam, Some(DROP_CLOSES)),
-            (None, Answering::Drop, ada, None),
-            (None, Answering::SendBack, ada, None),
+        for (approved, answering, part, in_one_bolt, says, lands) in [
+            (None, Answering::Approve, ada, false, Some(CLOSES), 1),
+            (None, Answering::Approve, sam, false, None, 1),
+            (sam, Answering::Approve, ada, false, Some(CLOSES), 0),
+            (ada, Answering::Approve, sam, false, None, 1),
+            (ada, Answering::Drop, sam, true, Some(DROP_CLOSES), 1),
+            (None, Answering::Drop, ada, false, None, 1),
+            (None, Answering::SendBack, ada, false, None, 1),
         ] {
             kit::run(Setup::default(), move |kit| async move {
                 let (mut host, keys, path) = host_with_key(&kit);
                 let plan = an_open_bolt_and_a_plan(&host, false).await;
                 let drops = json!({"act": "drop", "unit": id(0xc1)});
                 support::a_member_changes(&host, &plan, drops).await;
+                let mut of_sam = id(0xb2);
+                if in_one_bolt {
+                    of_sam = id(0xb1);
+                    let moves = json!({"act": "move", "unit": id(0xc3), "bolt": of_sam});
+                    support::a_member_changes(&host, &plan, moves).await;
+                }
                 let parts = json!([
                     {"owner": ADA, "intents": [], "bolts": [id(0xb1)], "units": [id(0xc1)]},
-                    {"owner": SAM, "intents": [], "bolts": [id(0xb2)], "units": [id(0xc3)]},
+                    {"owner": SAM, "intents": [], "bolts": [of_sam], "units": [id(0xc3)]},
                 ]);
-                let set = json!({"proposal": plan, "change": 1, "parts": parts, "at": AT});
+                let change = 1 + u8::from(in_one_bolt);
+                let set = json!({"proposal": plan, "change": change, "parts": parts, "at": AT});
                 support::write(&host, "v1.ProposalPartsSet", set).await;
                 let key = Some(path.as_path());
                 if approved.is_some() {
@@ -2420,7 +2433,7 @@ mod tests {
                     .into_iter()
                     .find(|line| told.contains(line));
                 assert_eq!(said, says, "{approved:?} {part:?} {told}");
-                assert_eq!(told.matches("goes to main").count(), 1, "{told}");
+                assert_eq!(told.matches("goes to main").count(), lands, "{told}");
             });
         }
     }
@@ -2995,10 +3008,9 @@ mod tests {
         }
     }
 
-    /// A draft joins the proposal while the key of a yes waits for its touch:
-    /// the yes is refused under `proposal-changed-since` in words that say to
-    /// read it again, no answer is written and the plan is as it was. A second
-    /// approve names the added unit too, and is taken.
+    /// A draft joins the proposal while the key of a yes waits for its touch: the
+    /// yes is taken for what its member read, and the answer says that the added unit
+    /// waits. A second approve names that unit, and the proposal is approved.
     #[test]
     fn a_draft_joins_while_the_key_waits() {
         kit::run(Setup::default(), |kit| async move {
@@ -3009,22 +3021,22 @@ mod tests {
                 bolt: None,
                 store: RefCell::new(Some(support::store(&kit))),
             });
-            let (before, _) = host.store.read().await.unwrap();
             let yes = Answering::Approve;
-            let refused = answer(&mut host, yes, None, None, None, Some(&path), false).await;
-            let Err(Refused::Rules(refusal)) = &refused else {
-                panic!("{refused:?}");
-            };
-            assert_eq!(refusal.rule, Rule::ProposalChangedSince);
-            assert!(refusal.words.contains("read it again"), "{}", refusal.words);
+            let first = answer(&mut host, yes, None, None, None, Some(&path), false).await;
+            let first = first.unwrap();
+            assert_eq!(first.json["state"], "waiting");
+            let says = "the-bolt is work now. 1 unit with no bolt waits. 2 units start now.";
+            let text = first.text();
+            assert!(text.contains(says), "{text}");
             let joined = [
                 "v1.ProposalMade",
                 "v1.ProposalChanged",
                 "v1.ProposalPartsSet",
+                "v1.ProposalPartAnswered",
             ];
             assert_eq!(support::logged(&kit).await, joined);
             let (standing, _) = host.store.read().await.unwrap();
-            assert_eq!(standing.plan, before.plan);
+            assert_eq!(standing.plan.units.len(), 2);
             assert!(standing.proposal(&proposal).unwrap().waits());
 
             let sheet = crate::commands::show::show(&mut host, None, false).await;
