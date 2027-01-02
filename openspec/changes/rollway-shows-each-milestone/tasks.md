@@ -93,4 +93,4 @@ For every task: add no dependency, move no pin, and change no file under `crates
 
 - [x] 10.1 The files that you touched are formatted. Done when `sluice exec main -- moon run command:format root:format` passes. Where it fails, format with `sluice exec main -- cargo fmt -p rollway-command` and run it again.
 - [x] 10.2 The crate passes its type check over every target: it compiles the tests and runs none. Done when `sluice exec main -- moon run command:lint` passes.
-- [ ] 10.3 Your report names the tests of group 9 as written and not run, with the commands of 9.1 and 9.2, and each part of `proposal.md` that no planned piece of work holds (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
+- [x] 10.3 Your report names the tests of group 9 as written and not run, with the commands of 9.1 and 9.2, and each part of `proposal.md` that no planned piece of work holds (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`). Done when the report has both.
