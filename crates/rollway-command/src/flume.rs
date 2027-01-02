@@ -33,6 +33,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use rollway_rules::cut_off::{is_the_runs, CutOff, Wait};
+use rollway_rules::long_waits::InLine;
 use rollway_rules::records::{Fact, Record};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -400,6 +401,43 @@ pub struct Place {
     /// them, so a read adds them.
     #[serde(skip)]
     pub failed: Option<FailedChecks>,
+    /// Its entry in the host's line for room, where it stands in it. flume gives that
+    /// line beside the places, so a read adds it.
+    #[serde(skip)]
+    pub for_room: Option<ForRoom>,
+}
+
+/// What a place that waits for room says of it, by its entry in the host's line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForRoom {
+    /// Why there is no room, in flume's word, or none where flume gives none.
+    pub room: Option<String>,
+    /// Since when it waits.
+    pub since: Option<OffsetDateTime>,
+    /// Its place among all that wait for room on the host.
+    pub line: InLine,
+    /// When there is room again, where flume knows it.
+    pub until: Option<OffsetDateTime>,
+}
+
+impl ForRoom {
+    /// The entry of the place whose folder is `place` in `host`, what flume's status
+    /// says of its host, or none where no line there holds it.
+    fn of(host: &Value, place: &Path) -> Option<ForRoom> {
+        let queue = host["queue"].as_array()?;
+        let is_of_it = |entry: &Value| entry["place"].as_str().map(Path::new) == Some(place);
+        let at = queue.iter().position(is_of_it)?;
+        let wants = &queue[at]["wants"];
+        Some(ForRoom {
+            room: wants["room"].as_str().and_then(clean),
+            since: moment_of(&queue[at]["since"]),
+            line: InLine {
+                place: at + 1,
+                of: queue.len(),
+            },
+            until: moment_of(&wants["until"]),
+        })
+    }
 }
 
 /// `role`, `<stream>/<role>`, with no stream; none of an empty one.
@@ -478,6 +516,11 @@ impl Line {
     /// that can wait for a person.
     pub fn goes_on(&self) -> bool {
         matches!(self.state.as_str(), "working" | "waiting for room")
+    }
+
+    /// Whether flume has queued its agent for room, by its state.
+    pub fn is_for_room(&self) -> bool {
+        self.state == "waiting for room"
     }
 
     /// Whether the place waits for a person, its caller or the end of a
@@ -816,6 +859,8 @@ pub struct Submission {
 /// Where a submission stands in the merge queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Queued {
+    /// The merge queue holds it and does not test it yet.
+    Waiting,
     UnderTest,
     /// It failed or it conflicts, in the merge queue's words.
     Failed(String),
@@ -845,6 +890,7 @@ impl Submission {
             .find_map(|word| state[word]["words"].as_str());
         let queued = match (words, state.as_str()) {
             (Some(words), _) => Queued::Failed(words.to_owned()),
+            (None, Some("waiting")) => Queued::Waiting,
             (None, Some("under_test")) => Queued::UnderTest,
             _ => Queued::Other,
         };
@@ -968,6 +1014,8 @@ pub fn status_within(
     #[derive(Deserialize)]
     struct Status {
         places: Vec<Place>,
+        #[serde(default)]
+        host: Value,
     }
     let mut command = Command::new(FLUME);
     command
@@ -978,7 +1026,13 @@ pub fn status_within(
         Err(words) if words.starts_with("no place ") => return Ok(None),
         answer => answer?,
     };
-    read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
+    let Status { places, host } = read::<Answer>(STATUS, answer)?.status;
+    let mut place = places.into_iter().next();
+    if let Some(place) = &mut place {
+        let folder = place.place.as_deref();
+        place.for_room = folder.and_then(|folder| ForRoom::of(&host, folder));
+    }
+    Ok(place)
 }
 
 /// The one line of the place `place`, `<kind>--<name>`, of the repository in
@@ -2367,6 +2421,117 @@ mod tests {
             line(&run, &Halt::default(), TRY_FOR, folder, "change--x"),
             Ok(None)
         );
+    }
+
+    /// Where a submission stands by each state that flume copies from the merge queue.
+    #[test]
+    fn where_a_submission_stands() {
+        for (state, expected) in [
+            (json!("waiting"), Queued::Waiting),
+            (json!("under_test"), Queued::UnderTest),
+            (
+                json!({"failed": {"words": "A test failed."}}),
+                Queued::Failed("A test failed.".to_owned()),
+            ),
+            (
+                json!({"conflict": {"words": "It conflicts."}}),
+                Queued::Failed("It conflicts.".to_owned()),
+            ),
+            (json!("eclipsed"), Queued::Other),
+            (json!(null), Queued::Other),
+        ] {
+            let read = json!({"found": {"submission": {"id": "7", "state": state}}});
+            let given: Submission = serde_json::from_value(json!({"read": read})).unwrap();
+            assert_eq!(given.queued(), Some(("7", expected)), "{state}");
+        }
+    }
+
+    /// The entry of a place in the host's line for room, as flume's status gives the line
+    /// beside the place. An odd line gives none, or an entry with what it does give, and
+    /// the place reads all the same.
+    #[test]
+    fn the_line_for_room() {
+        const FOLDER: &str = "/places/change--tidy";
+        let entry = |place: &str, since: Value, wants: Value| {
+            json!({
+                "place": place, "stage": "main.propose#1/1", "stream": "example",
+                "label": null, "priority": 0, "since": since, "wants": wants,
+            })
+        };
+        let host = || json!({"room": "host", "bound": 2});
+        let other = || entry("/places/change--other", json!(1_798_867_000), host());
+        let since = OffsetDateTime::from_unix_timestamp(1_798_867_213).unwrap();
+        let until = OffsetDateTime::from_unix_timestamp(1_798_870_000).unwrap();
+        let second = ForRoom {
+            room: Some("host".to_owned()),
+            since: Some(since),
+            line: InLine { place: 2, of: 3 },
+            until: None,
+        };
+        let alone = |room: Option<&str>, since, until| ForRoom {
+            room: room.map(str::to_owned),
+            since,
+            line: InLine { place: 1, of: 1 },
+            until,
+        };
+        let seconds = json!(since.unix_timestamp());
+        let its =
+            |since: &Value, wants: Value| json!({"queue": [entry(FOLDER, since.clone(), wants)]});
+        for (what, host, expected) in [
+            ("no host", None, None),
+            ("a host of another form", Some(json!("busy")), None),
+            ("no line", Some(json!({"running": 1})), None),
+            ("an empty line", Some(json!({"queue": []})), None),
+            (
+                "another place alone",
+                Some(json!({"queue": [other()]})),
+                None,
+            ),
+            (
+                "the second of three",
+                Some(json!({"queue": [other(), entry(FOLDER, seconds.clone(), host()), other()]})),
+                Some(second),
+            ),
+            (
+                "no moment",
+                Some(its(&json!(null), host())),
+                Some(alone(Some("host"), None, None)),
+            ),
+            (
+                "a word that Rollway does not know",
+                Some(its(&seconds, json!({"room": "moonlight", "lux": 3}))),
+                Some(alone(Some("moonlight"), Some(since), None)),
+            ),
+            (
+                "no reason",
+                Some(its(&seconds, json!(null))),
+                Some(alone(None, Some(since), None)),
+            ),
+            (
+                "a pool with the time at which it has room",
+                Some(its(
+                    &seconds,
+                    json!({"room": "pool", "until": until.unix_timestamp()}),
+                )),
+                Some(alone(Some("pool"), Some(since), Some(until))),
+            ),
+        ] {
+            let mut answer = json!({"status": {"places": [{"place": FOLDER, "head": "abc"}]}});
+            if let Some(host) = host {
+                answer["status"]["host"] = host;
+            }
+            let run = answering(Answer::code(0).stdout(answer.to_string()));
+            let place = status(&run, "/clones/kit".as_ref(), "change--tidy");
+            let place = place.unwrap().unwrap();
+            assert_eq!(place.head.as_deref(), Some("abc"), "{what}");
+            assert_eq!(place.for_room, expected, "{what}");
+        }
+        let line = Line {
+            state: "waiting for room".to_owned(),
+            ..Line::default()
+        };
+        assert!(line.is_for_room() && line.goes_on());
+        assert!(!Line::default().is_for_room());
     }
 
     /// The hold on the move that a place waits for: on the wait itself, on

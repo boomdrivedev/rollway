@@ -1,45 +1,48 @@
 //! `rollway show <unit>`: one unit of the plan whole, for the agent that
-//! builds it and for a person: where it stands, with the question of its
+//! builds it and for a person: where it stands, with what it waits for and since
+//! when, or that this is not known
+//! (each-wait-names-whom-or-what-it-waits-on), the question of its
 //! agent or the merge queue's words and the command that answers them, or the
 //! hold on it with its whole reason and nothing to answer; its
 //! outcome, the intents that it serves with how to read each whole, its
 //! claims, its bolt with the goal, the policy, the approval and the owner,
-//! the units beside it with their state, what merged before it and what
-//! waits for it, then the acts on it or on its bolt that the store passed
+//! the units beside it with their state and what each started one waits for,
+//! what merged before it and what waits for it, then the acts on it or on its bolt that the store passed
 //! over
 //! (each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //! A person can name it by its title, as the plan does.
 
+use rollway_rules::long_waits::WaitsOn;
 use rollway_rules::{Bolt, BoltState, Plan, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
 use super::amendments::{Known, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
-use super::bolts::{self, OfMerge, Stands, Unanswered};
+use super::bolts::Stands;
 use super::follow::{Change, What, SLOW_WORK};
-use super::plan::glance::title;
+use super::for_what::{by_name, for_what, waits_for};
+use super::plan::glance::{title, NOT_KNOWN};
 use super::plan::{
     approved, asks_and_hold, name_in, owner_words, policy_words, state_words, wait_json,
 };
 use super::record::Asks;
-use super::run::Clones;
-use super::{names, Answer, Host, Refused, PLAN};
+use super::standing_now::{of_work, Read, StandingNow};
+use super::{names, Answer, Host, Now, Refused, PLAN};
 use crate::boom;
+use crate::flume;
 use crate::intents::{Intents, Purpose, Served};
 use crate::ledger::Told;
 use crate::pages;
 use crate::passed;
 use crate::sheet;
-use crate::store::drive_store::{MergedUnit, NotYet, Reading, Runs};
+use crate::store::drive_store::{MergedUnit, NotYet, Reading};
 use crate::store::tables::{ApprovalColumns, PassedOver};
 
 /// A unit that a word names, with what the store holds about it.
 pub(super) struct Found {
     unit: String,
-    merges: Vec<MergedUnit>,
+    read: Read,
     approvals: Vec<ApprovalColumns>,
-    runs: Runs,
-    over: Vec<PassedOver>,
     client: String,
     /// What an act on it or on its bolt that counts, and not for good yet,
     /// waits for.
@@ -65,10 +68,8 @@ pub(super) fn or_unit(
                 reading.acts_not_yet(is_of)?
             },
             unit: unit.id.clone(),
-            merges: reading.merged_units()?,
+            read: Read::of(reading)?,
             approvals: reading.approvals()?,
-            runs: reading.runs()?,
-            over: reading.passed_over()?,
             client: reading.client().to_owned(),
         }),
         Ok(None) => Err(Refused::NotFound {
@@ -96,8 +97,8 @@ pub(super) fn shown(host: &Host, known: &Known, found: &Found) -> Answer {
         drive: drive.as_str(),
     };
     let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
-    let mut unanswered = Unanswered::of(host);
-    let stands = stands(host, plan, unit, bolt, &found.runs, &mut unanswered);
+    let now = standing_now(host, standing, unit, &found.read);
+    let clock = host.now();
     let told = Told {
         not_for_good: host.store.told_not_for_good(found.not_yet),
         ..Told::default()
@@ -107,50 +108,66 @@ pub(super) fn shown(host: &Host, known: &Known, found: &Found) -> Answer {
         unit,
         &serves,
         &On {
-            stands: stands.as_ref(),
-            is_slow: unanswered.is_any(),
+            stands: bolt
+                .and_then(|bolt| now.stands.get(&bolt.bolt))
+                .or_else(|| now.stands.get(&unit.id)),
+            waits: waits(&now, unit, bolt, clock),
+            not_known: bolt
+                .and_then(|bolt| now.not_known(&bolt.bolt))
+                .or_else(|| now.not_known(&unit.id)),
+            now: Some((&now, clock)),
+            is_slow: now.is_slow,
             approvals: &found.approvals,
             why_waits: known.why_waits(host, unit),
             is_for_planning: standing.waits_for_planning(unit),
             is_for_join: known.waits_for_join(unit),
             rules_unread: known.rules_unread(unit),
         },
-        &found.merges,
-        &found.over,
+        &found.read.landed,
+        &found.read.over,
         &found.client,
     );
     sheet::with_ledger(drawn, &told)
 }
 
-/// Where flume says that `unit` stands, or the merge of its `bolt` once its
-/// units have ended: none on a drive with the cloud, which runs its work
-/// itself, and none where nothing of the two is at work. Where flume does not
-/// answer in time, which `unanswered` then says, it is what a run last knew.
-fn stands(
-    host: &Host,
-    plan: &Plan,
-    unit: &Unit,
-    bolt: Option<&Bolt>,
-    runs: &Runs,
-    unanswered: &mut Unanswered,
-) -> Option<Stands> {
-    if host.store.syncing().is_some() {
-        return None;
-    }
-    let mut clones = Clones::default();
-    if unit.state == UnitState::Started {
-        return bolts::unit_stands(&*host.run, unit, &mut clones, unanswered);
-    }
-    let bolt =
-        bolt.filter(|bolt| bolt.is_open() && !bolt.came_back && plan.has_ended_units(&bolt.bolt))?;
-    let of = OfMerge::of(runs, &bolt.bolt);
-    bolts::merge_stands(host, bolt, of, &mut clones, unanswered)
+/// How `unit` of `standing` stands, and then each other unit that its page names, with the
+/// merge of its bolt once the bolt's units have ended, of which the store holds `read`.
+fn standing_now(host: &Host, standing: &Standing, unit: &Unit, read: &Read) -> StandingNow {
+    let plan = &standing.plan;
+    let others = plan.units.iter().filter(|other| {
+        let is_near = unit.beside(other) || unit.waits_for(&other.id) || other.waits_for(&unit.id);
+        other.id != unit.id && is_near
+    });
+    let units: Vec<&Unit> = std::iter::once(unit).chain(others).collect();
+    let bolt = unit.bolt.as_deref().and_then(|id| plan.bolt(id));
+    of_work(host, standing, read, &units, bolt.as_slice())
+}
+
+/// Since when `unit` waits and for what, or its `bolt` once that one waits, or none where
+/// neither does. A hold says both itself.
+fn waits(now: &StandingNow, unit: &Unit, bolt: Option<&Bolt>, clock: Now) -> Option<String> {
+    let of = |id: &str| {
+        let wait = now.waits.get(id)?;
+        let is_held = matches!(wait.on, WaitsOn::Hold { .. });
+        (!is_held).then(|| waits_for(wait, clock))
+    };
+    let own = of(&unit.id).map(|words| format!("it waits {words}"));
+    own.or_else(|| {
+        let words = of(&bolt?.bolt)?;
+        Some(format!("its bolt waits {words}"))
+    })
 }
 
 /// What the store and flume hold on a unit and its bolt, beside the plan.
 #[derive(Default)]
 struct On<'a> {
     stands: Option<&'a Stands>,
+    /// Since when it waits and for what, in words.
+    waits: Option<String>,
+    /// Why it is not known where it stands, in flume's words.
+    not_known: Option<&'a str>,
+    /// How it and the units that its page names stand, and the moment that the person reads.
+    now: Option<(&'a StandingNow, Now)>,
     /// Whether flume was slow, so that `stands` can lack what it did not say.
     is_slow: bool,
     approvals: &'a [ApprovalColumns],
@@ -168,11 +185,21 @@ struct On<'a> {
 impl On<'_> {
     /// Adds to `page` what waits for the person: the question of the unit's
     /// agent or of a fix's, or the merge queue's words, each whole with the
-    /// command that answers it; and that flume is slow, or refuses to say
-    /// where the work stands.
+    /// command that answers it; since when it waits and for what; and that flume is slow,
+    /// or that nobody knows where the work stands.
     fn add(&self, page: &mut Page) {
         if self.is_slow {
             page.push(Words::new(Weight::Plain, SLOW_WORK));
+        }
+        if let Some(waits) = &self.waits {
+            page.push(Words::new(Weight::Plain, waits));
+        }
+        if let Some(why) = self.not_known {
+            page.blank();
+            page.push(Item::new(State::Next, "It is not known where it stands").bold());
+            if !self.is_slow {
+                pages::add(page, Weight::Plain, 2, &flume::plainly(why));
+            }
         }
         if let Some(why) = &self.why_waits {
             let says = if self.is_for_join {
@@ -219,7 +246,6 @@ impl On<'_> {
                 What::Waits if asks => (State::Waits, "Its agent asks"),
                 What::Waits => (State::Waits, "Its agent does not go on"),
                 What::UnderTest => (State::AtWork, "The merge queue tests it"),
-                What::NotRead => (State::AtWork, "Flume does not say where it is"),
                 _ => continue,
             };
             page.blank();
@@ -293,6 +319,64 @@ pub(super) fn word_for(standing: &Standing, over: &[PassedOver], unit: &Unit) ->
         .find(|start| is_its_own(start))
         .unwrap_or(&unit.id)
         .to_owned()
+}
+
+impl On<'_> {
+    /// `unit` on a line of its own, by its title with the mark of its state, and its name.
+    /// A started one that waits says for what, and one not known says so, and neither has
+    /// the mark of work.
+    fn item(&self, unit: &Unit) -> Item {
+        let note = unit.name.clone();
+        let Some((now, clock)) = self.now.filter(|_| unit.state == UnitState::Started) else {
+            return item(unit, note);
+        };
+        let (state, stands) = if let Some(wait) = now.waits.get(&unit.id) {
+            let state = match wait.on {
+                WaitsOn::Person { .. } => State::Waits,
+                _ => State::Next,
+            };
+            let what = for_what(&wait.on, clock, &by_name);
+            (state, format!("waits for {what}"))
+        } else if now.not_known(&unit.id).is_some() {
+            (State::Next, NOT_KNOWN.to_owned())
+        } else {
+            return item(unit, note);
+        };
+        let item = Item::new(state, title(unit));
+        item.note(format!("{note}, {stands}")).inset(2)
+    }
+
+    /// Adds to `page` the section `heading` with an item for each of `units`, where there
+    /// are any.
+    fn section(&self, page: &mut Page, heading: &str, units: &[&Unit]) {
+        if units.is_empty() {
+            return;
+        }
+        page.blank();
+        page.push(Heading::new(heading));
+        for unit in units {
+            page.push(self.item(unit));
+        }
+    }
+
+    /// `unit` of `plan` as JSON, with neither its words nor its claims, and with its wait
+    /// or why it is not known where it stands.
+    fn short_json(&self, plan: &Plan, unit: &Unit) -> Value {
+        let waits = unit.waits.iter();
+        let waits = waits.map(|wait| wait_json(wait, &name_in(plan, wait.unit())));
+        let mut json = json!({
+            "id": unit.id,
+            "name": unit.name,
+            "kind": unit.kind,
+            "points": unit.points,
+            "state": unit.state,
+            "waits": waits.collect::<Vec<_>>(),
+        });
+        if let Some((now, _)) = self.now {
+            now.tell(&unit.id, &mut json);
+        }
+        json
+    }
 }
 
 /// What a unit is for, and the drive on which its intents are read.
@@ -443,19 +527,6 @@ fn item(unit: &Unit, note: String) -> Item {
     Item::new(state, title(unit)).note(note).inset(2)
 }
 
-/// Adds to `page` the section `heading` with an item for each of `units` by
-/// its name, where there are any.
-fn section(page: &mut Page, heading: &str, units: &[&Unit]) {
-    if units.is_empty() {
-        return;
-    }
-    page.blank();
-    page.push(Heading::new(heading));
-    for unit in units {
-        page.push(item(unit, unit.name.clone()));
-    }
-}
-
 /// Adds to `page` the bolt `bolt` of `standing` whole: its goal, its name,
 /// its policy, its newest approval of `approvals` with
 /// each approver, and its owner.
@@ -530,19 +601,19 @@ fn drawn(
     match bolt {
         Some(bolt) => {
             add_bolt(&mut page, standing, bolt, on.approvals);
-            section(&mut page, "beside it in the bolt", &beside);
+            on.section(&mut page, "beside it in the bolt", &beside);
         }
         None => {
             page.push(Heading::new("no bolt"));
             let words = "it lands on its own\nRollway records no owner of it";
             pages::add(&mut page, Weight::Plain, 2, words);
-            section(&mut page, "beside it with no bolt", &beside);
+            on.section(&mut page, "beside it with no bolt", &beside);
         }
     }
     let waits: Vec<&Unit> = (unit.waits.iter())
         .filter_map(|wait| plan.unit(wait.unit()))
         .collect();
-    section(&mut page, "it waits for", &waits);
+    on.section(&mut page, "it waits for", &waits);
     if !merged.is_empty() {
         page.blank();
         page.push(Heading::new("merged before it"));
@@ -551,7 +622,7 @@ fn drawn(
             page.push(item(unit, format!("{}, {short}", unit.name)));
         }
     }
-    section(&mut page, "waits for it", &waiting);
+    on.section(&mut page, "waits for it", &waiting);
     let on_it = |act: &&PassedOver| {
         act.unit.as_deref() == Some(&unit.id)
             || (act.bolt.is_some() && act.bolt == unit.bolt && act.unit.is_none())
@@ -560,9 +631,9 @@ fn drawn(
 
     let listed = |units: &[&Unit]| -> Vec<Value> {
         let each = units.iter();
-        each.map(|unit| short_json(plan, unit)).collect()
+        each.map(|unit| on.short_json(plan, unit)).collect()
     };
-    let mut shown = short_json(plan, unit);
+    let mut shown = on.short_json(plan, unit);
     shown["repository"] = json!(unit.repository);
     shown["words"] = json!(unit.words);
     shown["claims"] = json!(unit.claims);
@@ -602,27 +673,14 @@ fn drawn(
     answer
 }
 
-/// `unit` of `plan` as JSON, with neither its words nor its claims.
-fn short_json(plan: &Plan, unit: &Unit) -> Value {
-    let waits = unit.waits.iter();
-    let waits = waits.map(|wait| wait_json(wait, &name_in(plan, wait.unit())));
-    json!({
-        "id": unit.id,
-        "name": unit.name,
-        "kind": unit.kind,
-        "points": unit.points,
-        "state": unit.state,
-        "waits": waits.collect::<Vec<_>>(),
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use weir_resident::kit::{self, Setup};
 
-    use super::super::follow::world::{Step, World, FIX};
+    use super::super::follow::world::{in_line, Step, World, FIX};
     use super::super::follow::Change;
     use super::super::run::tests::{bolt, plan, unit};
+    use super::super::standing_now::tests::started;
     use super::*;
     use crate::commands::show::show;
     use crate::commands::support::{
@@ -992,6 +1050,66 @@ mod tests {
             let text = answer.text();
             assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
             assert!(!text.contains("does not say"), "{text}");
+        });
+    }
+
+    /// A unit at work beside one that waits for a seat for two minutes: shown, the first
+    /// says what the second waits for, and the second since when too.
+    #[test]
+    fn a_unit_beside_one_that_waits_for_a_seat() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = started(&kit, &["lens", "bell"]).await;
+            let since = host.now().at.unix_timestamp() - 120;
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--bell"];
+                state.line = vec![in_line("chore--bell", since, "host")];
+            }
+            let seat = "a free seat, 1 of 1 in line";
+            let lens = show(&mut host, Some("lens"), false).await.unwrap();
+            let text = lens.text();
+            let beside = format!("beside it with no bolt next bell bell, waits for {seat}");
+            assert!(text.contains(&beside), "{text}");
+            assert!(!text.contains("it waits"), "{text}");
+            assert_eq!(lens.json["unit"]["wait"], Value::Null);
+            assert_eq!(lens.json["unit"]["not_known"], Value::Null);
+            let wait = &lens.json["beside"][0]["wait"];
+            assert_eq!(wait["waits_on"]["kind"], "room");
+
+            let bell = show(&mut host, Some("bell"), false).await.unwrap();
+            let text = bell.text();
+            let own = format!("it waits since 8:58 AM UTC, for {seat}");
+            assert!(text.contains(&own), "{text}");
+            assert!(text.contains("at work lens lens"), "{text}");
+            assert_eq!(&bell.json["unit"]["wait"], wait);
+            assert_eq!(bell.json["beside"][0]["wait"], Value::Null);
+        });
+    }
+
+    /// Of three started units flume gives no answer in time for the line of the one shown:
+    /// none of them reads as at work, and flume is asked for no other.
+    #[test]
+    fn a_slow_flume_is_asked_for_one_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = started(&kit, &["lens", "bell", "oil"]).await;
+            world.goes("chore--lens", &[Step::Slow]);
+            let before = world.calls("status").len();
+            let answer = show(&mut host, Some("lens"), false).await.unwrap();
+            assert_eq!(world.calls("status").len(), before + 1);
+            let text = answer.text();
+            assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
+            for part in [
+                "next It is not known where it stands",
+                "next bell bell, not known next oil oil, not known",
+            ] {
+                assert!(text.contains(part), "{part}: {text}");
+            }
+            assert!(!text.contains("at work"), "{text}");
+            let beside = answer.json["beside"].as_array().unwrap();
+            for unit in beside.iter().chain([&answer.json["unit"]]) {
+                assert!(unit["not_known"].is_string(), "{unit}");
+                assert_eq!(unit["wait"], Value::Null);
+            }
         });
     }
 

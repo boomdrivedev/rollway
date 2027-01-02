@@ -2,34 +2,73 @@
 source: crates/rollway-command/src/commands/plan/glance/tests.rs
 expression: look(120)
 ---
- Your plan                                            6 done, 3 at work, 5 to come, 1 came back
+ Your plan                    6 done, 2 at work, 6 waiting, 1 not known, 8 to come, 1 came back
 
- waits for you  8 wait on you
+ waits for you  10 wait on you
    Nothing runs on this drive since 3:51 PM, and 4 units and 3 bolts wait for it  rollway host
    Build this unit?                rollway approve
+   Send this to main? A stand bears the lamp  rollway show first
    Send this to main? A chain holds in a storm  rollway approve --bolt a-chain
+   Send this to main? A float marks the anchor  rollway approve --bolt a-float
    An agent asks a question        rollway show an-oil
    A merge came back               rollway show a-lighter-shank
    A bolt came back                rollway status
    A unit came back                rollway status
    A bolt landed without its unit  rollway show a-ladder
 
+ Waits for over ten minutes
+   waits for you  A spare lamp stands by                           since 9:30 AM, for your move
+   waits for you  The anchor is lighter                           since 10:00 AM, for your move
+   waits for you  The lamp burns one kind of oil                since 11:20 AM, for your answer
+   next           A hook holds the lamp                               since 12:00 PM, for a run
+   next           A shade turns the light down         since 1:05 PM, for A hook holds the lamp
+   next           A guard keeps a hand from the glass while the lamp burns
+                  since 1:05 PM, for A hook holds the lamp and 1 more
+   next           A spare lamp hangs beside the       since 1:20 PM, for A spare lamp stands by
+                  first
+   next           A mirror stands behind the flame     since 2:00 PM, for an answer from design
+   next           A key winds the clockwork     since 2:30 PM, for the end of a hold by planner
+   next           A gauge shows how much oil is left                since 3:00 PM, for planning
+   next           A flue draws the heat away                            since 3:10 PM, for Boom
+   next           A bracket bears the spare      since 3:20 PM, for the drive's join to a cloud
+                  lamp
+   waits for you  A chain holds in a storm
+                  since 3:51 PM, for approval: member-7f3a set it to wait at 2:10 PM
+   waits for you  A float marks the anchor
+                  since 3:55 PM, for approval: an agent set it to wait at 2:10 PM
+   next           A wire holds the glass         since 4:02 PM, for a free seat, 2 of 3 in line
+   waits for you  A stand bears the lamp
+                  since 4:02 PM, for approval, by the policy of main
+   next           A vent lets the smoke out                  since 4:10 PM, for the merge queue
+
  lantern                                                                                 1 done
    waits for you  The lamp burns one kind of oil                                       asks you
+   waits for you  A stand bears the lamp
+                  needs approval by the policy of main, since 4:02 PM
    at work        A lens throws the light twice as far                                  at work
    at work        A flint lights the lamp                                            checks run
+   next           A wire holds the glass                  waits for a free seat, 2 of 3 in line
+   next           A mirror stands behind the flame                                  asks design
+   next           A vent lets the smoke out                           waits for the merge queue
+   next           A key winds the clockwork               held, by planner, until it is started
+   next           A rope stays dry                                                    not known
    next           A hook holds the lamp                                                    next
+   next           A gauge shows how much oil is left                                       next
+   next           A flue draws the heat away                                               next
+   next           A bracket bears the spare lamp                                           next
    next           A shade turns the light down                      after A hook holds the lamp
    next           A guard keeps a hand from the glass    after A hook holds the lamp and 1 more
                   while the lamp burns
    next           A spare lamp hangs beside the first                            after its bolt
 
  anchor                                                                                  5 done
-   waits for you  A chain holds in a storm                                       needs approval
+   waits for you  A chain holds in a storm
+                  needs approval since 3:51 PM: member-7f3a set it to wait at 2:10 PM
    failed         The anchor is lighter                                               came back
+   waits for you  A float marks the anchor
+                  needs approval since 3:55 PM: an agent set it to wait at 2:10 PM
    at work        The rope stays dry                                                 checks run
    at work        A bell rings in fog                          came back, and an agent mends it
-   next           A float marks the anchor                                    goes to main next
 
  harbor
    failed         A ladder goes down to the water                    its bolt landed without it
