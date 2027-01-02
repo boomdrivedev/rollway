@@ -53,4 +53,4 @@ These hold for each task:
 ## 8. What a reader is told
 
 - [x] 8.1 In `README.md`, say in the rows of `rollway plan`, `rollway status` and `rollway show <unit>` what they now give of a wait, and add a short paragraph with one example of `long_waits` and the kinds of `waits_on`. Name the two sources of a bolt's wait that are built, and do not call them the only ones. The module comments of `status.rs`, `plan.rs`, `glance.rs` and `unit.rs` say the same as the code. Done when `sluice exec main -- moon run root:format` passes.
-- [ ] 8.2 Mend what the lints of the two crates find. Done when `sluice exec main -- moon run rules:lint` and `sluice exec main -- moon run command:lint` pass.
+- [x] 8.2 Mend what the lints of the two crates find. Done when `sluice exec main -- moon run rules:lint` and `sluice exec main -- moon run command:lint` pass.
