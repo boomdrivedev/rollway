@@ -3885,4 +3885,24 @@ mod tests {
             assert_eq!(programs.calls("boom"), Vec::<String>::new());
         });
     }
+
+    /// The status counts the amended unit of the first open milestone, and reads
+    /// flume's records once for it and for the amendments below it.
+    #[test]
+    fn milestones_status_counts_an_amended_unit() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, programs) = planned(&kit, 1, 1).await;
+            with_a_milestone(&host).await;
+            amends(&kit, 1, 1, &amendment(1, None, 1)).await;
+            programs.forgets_calls();
+            let shown = status(&mut host).await.unwrap();
+            let text = shown.text();
+            let line = "the-rule-binds: 1 of 1 targets left";
+            assert!(flat(&text).contains(line), "{text}");
+            // Left, and not for want of an answer.
+            assert_eq!(shown.json["milestone"]["not_known"], 0);
+            assert_eq!(answers(&shown.json), [(1, "due", None)]);
+            assert_eq!(programs.calls("flume launches").len(), 1);
+        });
+    }
 }

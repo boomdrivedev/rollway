@@ -120,14 +120,12 @@ pub async fn status(host: &mut Host) -> Outcome {
         });
         json[key] = Value::Array(listed.collect());
     }
-    let given = milestones::Given {
-        standing,
-        merged: &merged,
-        landed: &landed,
-        times: &times,
-    };
+    // The milestone and the amendments below it read flume's records once.
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let given = milestones::Given::new(standing, &merged, &landed, &times);
     json["milestone"] = Value::Null;
-    if let Some((line, milestone)) = milestones::next(host, &given) {
+    let next = milestones::next(host, given, &mut clones, &mut bolts).await?;
+    if let Some((line, milestone)) = next {
         pages.push(pages::plain(&line));
         json["milestone"] = milestone;
     }
@@ -135,7 +133,6 @@ pub async fn status(host: &mut Host) -> Outcome {
     // does not say what it did.
     json["amendments"] = Value::Null;
     if host.store.syncing().is_none() {
-        let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
         let read = (&host.store, &*host.run);
         let look = amendments::looked(read, &mut clones, &mut bolts).await;
         let given = look.map_err(Refused::Words)?.given();

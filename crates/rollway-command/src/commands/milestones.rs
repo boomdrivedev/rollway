@@ -12,19 +12,24 @@
 //! be in the version through what it pins, which timber does not say, so a
 //! target then reads as not known and never as not met
 //! (timber-answers-what-runs-where-and-rollways-rules-take-the-answer). On a
-//! drive with the cloud no place is asked for. Nothing here writes an event.
+//! drive with the cloud no place is asked for. Before that it has the amendments
+//! judged that would put a unit on a target's claim
+//! ([`super::amendments::amended_to`]). Nothing here writes an event.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::plan::intent_name;
 use rollway_rules::{
-    Milestone, MilestoneState, Runs, Standing, Stands, Step, Target, TargetState, Unit, Why,
+    Amended, Milestone, MilestoneState, Runs, Standing, Stands, Step, Target, TargetState, Unit,
+    Why,
 };
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
 use time::{OffsetDateTime, UtcOffset};
 use weir_terminal::{Heading, Item, Page, State, Weight, Words};
 
+use super::amendments::amended_to;
+use super::bolts::Bolts;
 use super::run::Clones;
 use super::{moment, next_command, Answer, Host, Outcome, Refused};
 use crate::boom;
@@ -56,13 +61,9 @@ pub async fn milestones(host: &mut Host) -> Outcome {
         ))
     });
     let (standing, merged, landed, times, over, client) = read.await.map_err(Refused::Words)?;
-    let given = Given {
-        standing: &standing,
-        merged: &merged,
-        landed: &landed,
-        times: &times,
-    };
-    let found = found(host, &given, Which::Each);
+    let (mut clones, mut bolts) = (Clones::default(), Bolts::default());
+    let given = Given::new(&standing, &merged, &landed, &times);
+    let found = found(host, given, Which::Each, &mut clones, &mut bolts).await?;
     let page = if found.is_empty() {
         let make = next_command(host, MAKE);
         pages::one(pages::command("No milestone yet. Make one: ", &make))
@@ -82,39 +83,47 @@ pub async fn milestones(host: &mut Host) -> Outcome {
 }
 
 /// The first open milestone of the drive's order, as the line of `rollway status`
-/// and as its JSON, or none where no milestone is open.
-pub(super) fn next(host: &Host, given: &Given<'_>) -> Option<(String, Value)> {
-    let found = found(host, given, Which::Next).pop()?;
-    let (name, of) = (&found.milestone.name, found.targets.len());
-    let (left, not_known) = (found.left, found.not_known());
-    let how = match (left, not_known) {
-        (0, _) => "each target is met, and nobody has written it as reached yet".to_owned(),
-        (left, 0) => format!("{left} of {of} targets left"),
-        (left, not_known) => {
-            format!("{left} of {of} targets left, {not_known} of them not known")
-        }
-    };
-    let json = json!({
-        "milestone": found.milestone.milestone,
-        "name": name,
-        "targets": of,
-        "left": left,
-        "not_known": not_known,
-    });
-    Some((format!("milestone  {name}: {how}"), json))
+/// and as its JSON, or none where no milestone is open. `clones` and `bolts` are
+/// those of the whole command, which then reads flume's records once.
+pub(super) async fn next(
+    host: &Host,
+    given: Given<'_>,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+) -> Result<Option<(String, Value)>, Refused> {
+    let mut found = found(host, given, Which::Next, clones, bolts).await?;
+    Ok(found.pop().map(|found| found.line()))
 }
 
 /// What the facts are found from.
 pub(super) struct Given<'a> {
-    pub(super) standing: &'a Standing,
+    standing: &'a Standing,
     /// Each bolt that merged, the newest last.
-    pub(super) merged: &'a [MergedBolt],
+    merged: &'a [MergedBolt],
     /// Each unit that merged, the newest last.
-    pub(super) landed: &'a [MergedUnit],
-    pub(super) times: &'a MilestoneTimes,
+    landed: &'a [MergedUnit],
+    times: &'a MilestoneTimes,
+    /// What the amendments say of the targets that are looked at.
+    amended: Amended,
 }
 
-impl Given<'_> {
+impl<'a> Given<'a> {
+    /// What the store says, where no amendment is judged yet.
+    pub(super) fn new(
+        standing: &'a Standing,
+        merged: &'a [MergedBolt],
+        landed: &'a [MergedUnit],
+        times: &'a MilestoneTimes,
+    ) -> Given<'a> {
+        Given {
+            standing,
+            merged,
+            landed,
+            times,
+            amended: Amended::default(),
+        }
+    }
+
     /// The commit that `unit` landed as: that of its bolt, or its own where it
     /// is in none.
     fn landing(&self, unit: &Unit) -> Option<&str> {
@@ -163,26 +172,38 @@ struct Known<'a> {
 
 /// What is known of the milestones that `which` names. Each thing that it asks
 /// is asked once.
-fn found<'a>(host: &Host, given: &Given<'a>, which: Which) -> Vec<Found<'a>> {
+async fn found<'a>(
+    host: &Host,
+    mut given: Given<'a>,
+    which: Which,
+    clones: &mut Clones,
+    bolts: &mut Bolts,
+) -> Result<Vec<Found<'a>>, Refused> {
     let held = &given.standing.milestones;
     let open = held.iter().filter(|each| each.is_open());
-    let looked_at: Vec<&Milestone> = match which {
+    let looked_at: Vec<&'a Milestone> = match which {
         Which::Next => open.take(1).collect(),
         Which::Each => {
             let is_reached = |each: &&Milestone| each.state == MilestoneState::Reached;
             open.chain(held.iter().filter(is_reached)).collect()
         }
     };
+    let targets = looked_at.iter().flat_map(|each| &each.targets);
+    let wanted: BTreeSet<String> = targets
+        .filter_map(|target| target.claim().map(str::to_owned))
+        .collect();
+    let amended = amended_to((&host.store, &*host.run), &wanted, clones, bolts);
+    given.amended = amended.await.map_err(Refused::Words)?;
     let mut asks = Asks {
         host,
         stands: Stands::new(),
         versions: BTreeMap::new(),
-        clones: Clones::default(),
+        clones,
     };
     let found = looked_at.into_iter();
-    found
-        .map(|milestone| asks.milestone(given, milestone))
-        .collect()
+    Ok(found
+        .map(|milestone| asks.milestone(&given, milestone))
+        .collect())
 }
 
 /// What a command asks of Boom, timber and flume, each answer kept for its
@@ -192,7 +213,7 @@ struct Asks<'h> {
     stands: Stands,
     /// timber's answer on each repository.
     versions: BTreeMap<String, Said>,
-    clones: Clones,
+    clones: &'h mut Clones,
 }
 
 impl Asks<'_> {
@@ -224,10 +245,10 @@ impl Asks<'_> {
         milestone: &Milestone,
         target: &'a Target,
     ) -> Known<'a> {
-        let standing = given.standing;
+        let (standing, amended) = (given.standing, &given.amended);
         let mut runs = None;
         let (state, why) = loop {
-            match standing.target_step(milestone, target, &self.stands, runs.as_ref()) {
+            match standing.target_step(milestone, target, amended, &self.stands, runs.as_ref()) {
                 Step::Is { state, why } => break (state, why),
                 Step::AskBoom { repositories } => {
                     for repository in repositories {
@@ -249,7 +270,7 @@ impl Asks<'_> {
             }
         };
         let claim = target.claim();
-        let units = claim.map_or_else(Vec::new, |claim| standing.work_of(claim).units);
+        let units = claim.map_or_else(Vec::new, |claim| standing.work_of(claim, amended).units);
         let of = (milestone.milestone.clone(), target.id().to_owned());
         Known {
             target,
@@ -459,6 +480,27 @@ impl Found<'_> {
         states
             .filter(|state| *state == TargetState::NotKnown)
             .count()
+    }
+
+    /// How far it is, as the line of `rollway status` and as its JSON.
+    fn line(&self) -> (String, Value) {
+        let (name, of) = (&self.milestone.name, self.targets.len());
+        let (left, not_known) = (self.left, self.not_known());
+        let how = match (left, not_known) {
+            (0, _) => "each target is met, and nobody has written it as reached yet".to_owned(),
+            (left, 0) => format!("{left} of {of} targets left"),
+            (left, not_known) => {
+                format!("{left} of {of} targets left, {not_known} of them not known")
+            }
+        };
+        let json = json!({
+            "milestone": self.milestone.milestone,
+            "name": name,
+            "targets": of,
+            "left": left,
+            "not_known": not_known,
+        });
+        (format!("milestone  {name}: {how}"), json)
     }
 
     /// How far it is, as its heading says it.
