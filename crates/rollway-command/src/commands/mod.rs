@@ -45,6 +45,7 @@ mod bolts;
 #[cfg(test)]
 mod both_ways;
 pub mod follow;
+mod for_what;
 mod idle;
 mod known;
 mod lands;
@@ -62,6 +63,7 @@ pub mod record;
 pub mod run;
 pub mod show;
 pub mod signing;
+mod standing_now;
 pub mod start;
 mod starts;
 pub mod status;

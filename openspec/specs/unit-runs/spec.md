@@ -945,7 +945,7 @@ Where a stage at which a follow said an agent has delivered, the follow SHALL sa
 
 ### Requirement: In a terminal the last line says what an agent does now
 
-Where a window shows a follow's text in a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, how many ask, the person or an agent, and how many are held, with the note `Ctrl-C stops watching, the work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
+Where a window shows a follow's text in a terminal with color, its last line SHALL be the look's live line: how many agents work and for how long the longest, and how many ask, the person or an agent, with the note `Ctrl-C stops watching, the work goes on`. Where one agent alone works and waits for something it started, it SHALL say so, with since when and what. Records SHALL stand above it, and it SHALL be gone at the end. Elsewhere, and with `--json`, there SHALL be none.
 
 #### Scenario: An agent at work
 
@@ -959,8 +959,8 @@ Where a window shows a follow's text in a terminal with color, its last line SHA
 
 #### Scenario: Several agents
 
-- **WHEN** three agents are at work at once, the first for 13 minutes, one unit asks the person and one is on hold
-- **THEN** the live line's words are `3 at work for 13 min, 1 asks you, 1 held`
+- **WHEN** three agents are at work at once, the first for 13 minutes, and one unit asks the person
+- **THEN** the live line's words are `3 at work for 13 min, 1 asks you`
 
 #### Scenario: A pipe
 
@@ -1022,13 +1022,13 @@ With `--json`, each record of an agent SHALL give its facts as fields beside tho
 - **WHEN** a follow with `--json` says that an agent is done with one commit
 - **THEN** the object gives `change` as `done`, `commits` as 1, `started_at` and `finished_at`, and `subject` and `tasks` as null
 
-### Requirement: A follow with --json gives a hold as a field
+### Requirement: A window reads the record of another build
 
-With `--json`, the record of work that somebody holds SHALL give the hold as `hold`: `by`, `since_at`, `until`, what the place waited for `before`, and `let_go`, the command that ends the hold. Every other record SHALL give `hold` as null. A window SHALL read a record that lacks a member, or that has one it does not know.
+A window SHALL read a record that lacks a member, or that has one it does not know.
 
 #### Scenario: A record of another build
 
-- **WHEN** a window reads a run's record with no `hold` and with a member that the window does not know
+- **WHEN** a window reads a run's record with no `tasks` and with a member that the window does not know
 - **THEN** it reads the change that the record gives
 
 ### Requirement: Each call to flume ends at its limit
@@ -1116,7 +1116,7 @@ The text of a follow SHALL name each unit by its title, and a bolt and its fix b
 
 #### Scenario: A made-up run
 
-- **WHEN** a made-up run of six units, with a check that fails, a mended unit, a question and a unit on hold, is printed in color and plain, at 80 and at 120 columns
+- **WHEN** a made-up run of five units, with a check that fails, a mended unit and a question, is printed in color and plain, at 80 and at 120 columns
 - **THEN** each is its snapshot; that in color gives each title above its unit's records and no stage; and in the plain one each record starts with its first word, and a longer one wraps at the width
 
 #### Scenario: Two units in turn
@@ -1146,15 +1146,6 @@ Where the merge queue fails a unit or a bolt, a follow SHALL ask sluice once for
 
 - **WHEN** the merge queue fails a unit, and sluice gives no answer within its limit
 - **THEN** the follow gives the words that flume holds of the failure, and goes on
-
-### Requirement: A follow says a hold as a hold
-
-Where a place that a follow looks at is on hold, the follow SHALL say once `held, by <who>, since <when>, until <what>`, with the hold's reason, as `rollway plan` says it (`each-wait-names-whom-or-what-it-waits-on@0428f3710b9c`), and SHALL give no command that answers it. It SHALL say it again only where the hold changes. In plain text the record's first word SHALL be `held`, and its JSON SHALL give the hold as `hold`, with `command` as null.
-
-#### Scenario: One on hold beside one that asks
-
-- **WHEN** a follow looks at one place that the role `example/planner` holds back and at one whose agent asks a question
-- **THEN** it says the hold with its reason and no command, and the question with the `flume retry` that answers it, and in a terminal the live line says `1 asks you, 1 held`
 
 ### Requirement: A follow says whom a question is for
 
@@ -1906,7 +1897,7 @@ Where the question that a place waits on has `cut_off_by`, a follow SHALL ask fl
 
 ### Requirement: What no restart cut off waits as before
 
-A follow SHALL ask for no retry of a stage whose question has no `cut_off_by`, or one that it does not know, or that somebody holds. That question SHALL be said as before, with the command that answers it, or as a hold. No single pass and no wait of `rollway ask` SHALL ask for such a retry.
+A follow SHALL ask for no retry of a stage whose question has no `cut_off_by`, or one that it does not know. That question SHALL be said as before, with the command that answers it. No single pass and no wait of `rollway ask` SHALL ask for such a retry.
 
 #### Scenario: A question, and an agent lost for another reason
 

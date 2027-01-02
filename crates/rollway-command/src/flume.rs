@@ -4,7 +4,7 @@
 //! one, the hand-over of an amendment, the retry of a stage by the key of the
 //! question that its loss asked, and a place's status:
 //! its stages, the head of its branch, its tasks, what its agent does, and
-//! the hold or the role that its next move waits for.
+//! the role that its next move waits for.
 //! Each is the program `flume` of the
 //! `PATH` with `--json`, run through weir-resident's seam [`Run`]
 //! (each-process-a-tool-starts-goes-through-weir-residents-child-call), and
@@ -33,6 +33,7 @@ use std::process::Command;
 use std::time::Duration;
 
 use rollway_rules::cut_off::{is_the_runs, CutOff, Wait};
+use rollway_rules::long_waits::InLine;
 use rollway_rules::records::{Fact, Record};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -384,9 +385,6 @@ pub struct Place {
     pub take: Option<Take>,
     /// The move that the place waits on its caller for.
     pub waiting_on: Option<Waiting>,
-    /// What somebody holds of the place, whichever move it is on.
-    #[serde(deserialize_with = "or_none")]
-    pub holds: Vec<Held>,
     /// The run of a kind with a statechart.
     pub statechart: Option<Chart>,
     /// Each amendment that the place holds, whole, in the order kept, also once
@@ -400,6 +398,43 @@ pub struct Place {
     /// them, so a read adds them.
     #[serde(skip)]
     pub failed: Option<FailedChecks>,
+    /// Its entry in the host's line for room, where it stands in it. flume gives that
+    /// line beside the places, so a read adds it.
+    #[serde(skip)]
+    pub for_room: Option<ForRoom>,
+}
+
+/// What a place that waits for room says of it, by its entry in the host's line.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForRoom {
+    /// Why there is no room, in flume's word, or none where flume gives none.
+    pub room: Option<String>,
+    /// Since when it waits.
+    pub since: Option<OffsetDateTime>,
+    /// Its place among all that wait for room on the host.
+    pub line: InLine,
+    /// When there is room again, where flume knows it.
+    pub until: Option<OffsetDateTime>,
+}
+
+impl ForRoom {
+    /// The entry of the place whose folder is `place` in `host`, what flume's status
+    /// says of its host, or none where no line there holds it.
+    fn of(host: &Value, place: &Path) -> Option<ForRoom> {
+        let queue = host["queue"].as_array()?;
+        let is_of_it = |entry: &Value| entry["place"].as_str().map(Path::new) == Some(place);
+        let at = queue.iter().position(is_of_it)?;
+        let wants = &queue[at]["wants"];
+        Some(ForRoom {
+            room: wants["room"].as_str().and_then(clean),
+            since: moment_of(&queue[at]["since"]),
+            line: InLine {
+                place: at + 1,
+                of: queue.len(),
+            },
+            until: moment_of(&wants["until"]),
+        })
+    }
 }
 
 /// `role`, `<stream>/<role>`, with no stream; none of an empty one.
@@ -480,10 +515,14 @@ impl Line {
         matches!(self.state.as_str(), "working" | "waiting for room")
     }
 
-    /// Whether the place waits for a person, its caller or the end of a
-    /// hold, by its state alone: also where its agent asks in a dialog, was
-    /// stopped or lost, or stalled. A state that Rollway does not know
-    /// counts as one that waits.
+    /// Whether flume has queued its agent for room, by its state.
+    pub fn is_for_room(&self) -> bool {
+        self.state == "waiting for room"
+    }
+
+    /// Whether the place waits for a person or its caller, by its state
+    /// alone: also where its agent asks in a dialog, was stopped or lost, or
+    /// stalled. A state that Rollway does not know counts as one that waits.
     pub fn waits(&self) -> bool {
         let is_open = self.state.ends_with("open");
         !self.goes_on() && !is_open && !MOVES.contains(&self.state.as_str())
@@ -498,12 +537,6 @@ impl Line {
         )
     }
 
-    /// Whether the place is on hold. The line does not say who holds it, nor
-    /// until when.
-    pub fn is_held(&self) -> bool {
-        self.state == "held"
-    }
-
     /// Whether `other` differs at most in the tasks that are done, which the
     /// line gives whole.
     pub fn is_at_the_same(&self, other: &Line) -> bool {
@@ -516,25 +549,6 @@ impl Line {
         let (done, all): (usize, usize) = (done.parse().ok()?, all.parse().ok()?);
         Some((0..all).map(|at| Task { ticked: at < done }).collect())
     }
-}
-
-/// A hold as flume records it.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
-#[serde(default)]
-pub struct Held {
-    /// `stage`, `submission`, or `waiting` for the move that the place waits
-    /// on its caller for.
-    pub on: String,
-    /// The stage that it is on, `<region>.<stage>`.
-    #[serde(deserialize_with = "or_none")]
-    pub stage: Option<String>,
-    /// Who placed it, `<stream>/<role>`; flume does not know it of each.
-    #[serde(deserialize_with = "or_none")]
-    pub by: Option<String>,
-    #[serde(deserialize_with = "moment")]
-    pub since: Option<OffsetDateTime>,
-    #[serde(deserialize_with = "or_none")]
-    pub words: Option<String>,
 }
 
 /// A field that Rollway shows and does nothing by: one of another form is as
@@ -602,46 +616,16 @@ impl Place {
         )
     }
 
-    /// The hold on the move that the place waits for now, or none. A hold on
-    /// a later stage, or on the submission while a stage asks, holds back
-    /// nothing yet. Where flume gives the wait as on hold and no hold of it,
-    /// the hold has the wait's own words and moment.
-    pub fn hold(&self) -> Option<Held> {
-        let waiting = self.waiting_on.as_ref()?;
-        if let Some(held) = self.holds.iter().find(|held| held.on == "waiting") {
-            return Some(held.cleaned());
-        }
-        if !waiting.is_on_hold() {
-            return None;
-        }
-        let is_of_it = |held: &&Held| match waiting.stage.as_deref() {
-            Some(stage) => {
-                let of = held.stage.as_deref().map(stage_name);
-                held.on == "stage" && of == Some(stage_name(stage))
-            }
-            None => held.on == "submission",
-        };
-        let held = self.holds.iter().find(is_of_it).cloned();
-        let held = held.unwrap_or_default();
-        let held = Held {
-            words: held.words.or_else(|| waiting.words.clone()),
-            since: held.since.or(waiting.since),
-            ..held
-        };
-        Some(held.cleaned())
-    }
-
     /// The stage whose retry the place waits for and that Rollway's run asks
-    /// for itself, since a stop cut it off and nobody holds it; or none. It is
-    /// none too where flume does not say since when the place waits, as no
-    /// question can then be told from an earlier one of the same stage.
+    /// for itself, since a stop cut it off; or none. It is none too where flume
+    /// does not say since when the place waits, as no question can then be told
+    /// from an earlier one of the same stage.
     pub fn cut_off(&self) -> Option<CutOffStage> {
         let waiting = self.waiting_on.as_ref()?;
         let wait = Wait {
             act: &waiting.act,
             stage: waiting.stage.as_deref(),
             cut_off_by: waiting.cut_off_by,
-            is_held: self.hold().is_some(),
         };
         if !is_the_runs(&wait) {
             return None;
@@ -683,16 +667,6 @@ pub struct CutOffStage {
     pub stage: String,
     pub since: OffsetDateTime,
     pub by: CutOff,
-}
-
-impl Held {
-    /// This hold, its words with no character that a terminal obeys.
-    fn cleaned(&self) -> Held {
-        Held {
-            words: self.words.as_deref().and_then(clean),
-            ..self.clone()
-        }
-    }
 }
 
 /// A stage's own name in its session's, `<region>.<stage>#<entry>/<session>`.
@@ -816,6 +790,8 @@ pub struct Submission {
 /// Where a submission stands in the merge queue.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Queued {
+    /// The merge queue holds it and does not test it yet.
+    Waiting,
     UnderTest,
     /// It failed or it conflicts, in the merge queue's words.
     Failed(String),
@@ -845,6 +821,7 @@ impl Submission {
             .find_map(|word| state[word]["words"].as_str());
         let queued = match (words, state.as_str()) {
             (Some(words), _) => Queued::Failed(words.to_owned()),
+            (None, Some("waiting")) => Queued::Waiting,
             (None, Some("under_test")) => Queued::UnderTest,
             _ => Queued::Other,
         };
@@ -879,11 +856,6 @@ impl Waiting {
     /// Whether a base place waits for the ask for its merge.
     pub fn is_for_a_request(&self) -> bool {
         self.why == "unsubmitted"
-    }
-
-    /// Whether the stage or the submission itself waits by a hold.
-    pub fn is_on_hold(&self) -> bool {
-        self.why == "on_hold"
     }
 }
 
@@ -968,6 +940,8 @@ pub fn status_within(
     #[derive(Deserialize)]
     struct Status {
         places: Vec<Place>,
+        #[serde(default)]
+        host: Value,
     }
     let mut command = Command::new(FLUME);
     command
@@ -978,7 +952,13 @@ pub fn status_within(
         Err(words) if words.starts_with("no place ") => return Ok(None),
         answer => answer?,
     };
-    read::<Answer>(STATUS, answer).map(|answer| answer.status.places.into_iter().next())
+    let Status { places, host } = read::<Answer>(STATUS, answer)?.status;
+    let mut place = places.into_iter().next();
+    if let Some(place) = &mut place {
+        let folder = place.place.as_deref();
+        place.for_room = folder.and_then(|folder| ForRoom::of(&host, folder));
+    }
+    Ok(place)
 }
 
 /// The one line of the place `place`, `<kind>--<name>`, of the repository in
@@ -2357,8 +2337,6 @@ mod tests {
                 "{state}"
             );
         }
-        let held = at(json!("main.apply"), Value::Null, "held");
-        assert!(held.is_held() && held.waits() && !held.goes_on());
 
         let none = json!({"refused": {"refusal": {"reason": "no place change--x stands"}}});
         let run = answering(Answer::code(1).stdout(none.to_string()));
@@ -2369,84 +2347,115 @@ mod tests {
         );
     }
 
-    /// The hold on the move that a place waits for: on the wait itself, on
-    /// the next stage and on the submission, with who placed it where flume
-    /// gives that; and none for a hold on a later move, nor for a place that
-    /// waits for nothing.
+    /// Where a submission stands by each state that flume copies from the merge queue.
     #[test]
-    fn the_hold_of_a_place() {
-        let on = |on: &str, stage: Option<&str>, words: &str| {
-            json!({
-                "on": on, "stage": stage, "by": "example/planner", "since": 1_798_321_310,
-                "words": words,
-            })
-        };
-        let waits = |why: &str, stage: Option<&str>| {
-            json!({
-                "act": "retry", "why": why, "stage": stage, "since": 1_798_321_310,
-                "words": "The wait's own.",
-            })
-        };
-        let named = |words: &str| Some((Some("example/planner".to_owned()), words.to_owned()));
-        let apply = Some("main.apply#1/1");
-        let cases = [
+    fn where_a_submission_stands() {
+        for (state, expected) in [
+            (json!("waiting"), Queued::Waiting),
+            (json!("under_test"), Queued::UnderTest),
             (
-                json!({
-                    "holds": [on("submission", None, "Later."), on("waiting", None, "Not yet.")],
-                    "waiting_on": waits("answer", apply),
-                }),
-                named("Not yet."),
+                json!({"failed": {"words": "A test failed."}}),
+                Queued::Failed("A test failed.".to_owned()),
             ),
             (
-                json!({
-                    "holds": [
-                        on("stage", Some("main.propose"), "Over."),
-                        on("stage", Some("main.apply"), "After the first."),
-                    ],
-                    "waiting_on": waits("on_hold", apply),
-                }),
-                named("After the first."),
+                json!({"conflict": {"words": "It conflicts."}}),
+                Queued::Failed("It conflicts.".to_owned()),
             ),
-            (
-                json!({
-                    "holds": [on("submission", None, "Lands \u{1b}[31mlater.\nThen it goes on.")],
-                    "waiting_on": waits("on_hold", None),
-                }),
-                named("Lands [31mlater.\nThen it goes on."),
-            ),
-            (
-                json!({
-                    "holds": [{"on": "submission", "since": 1_798_321_310}],
-                    "waiting_on": waits("on_hold", None),
-                }),
-                Some((None, "The wait's own.".to_owned())),
-            ),
-            (
-                json!({"waiting_on": waits("on_hold", apply)}),
-                Some((None, "The wait's own.".to_owned())),
-            ),
-            (
-                json!({
-                    "holds": [on("submission", None, "Lands later.")],
-                    "waiting_on": waits("answer", apply),
-                }),
-                None,
-            ),
-            (
-                json!({"holds": [on("submission", None, "Lands later.")]}),
-                None,
-            ),
-        ];
-        for (given, hold) in cases {
-            let place: Place = serde_json::from_value(given.clone()).unwrap();
-            let found = place.hold();
-            if let Some(held) = &found {
-                let since = held.since.map(OffsetDateTime::unix_timestamp);
-                assert_eq!(since, Some(1_798_321_310), "{given}");
-            }
-            let found = found.map(|held| (held.by, held.words.unwrap()));
-            assert_eq!(found, hold, "{given}");
+            (json!("eclipsed"), Queued::Other),
+            (json!(null), Queued::Other),
+        ] {
+            let read = json!({"found": {"submission": {"id": "7", "state": state}}});
+            let given: Submission = serde_json::from_value(json!({"read": read})).unwrap();
+            assert_eq!(given.queued(), Some(("7", expected)), "{state}");
         }
+    }
+
+    /// The entry of a place in the host's line for room, as flume's status gives the line
+    /// beside the place. An odd line gives none, or an entry with what it does give, and
+    /// the place reads all the same.
+    #[test]
+    fn the_line_for_room() {
+        const FOLDER: &str = "/places/change--tidy";
+        let entry = |place: &str, since: Value, wants: Value| {
+            json!({
+                "place": place, "stage": "main.propose#1/1", "stream": "example",
+                "label": null, "priority": 0, "since": since, "wants": wants,
+            })
+        };
+        let host = || json!({"room": "host", "bound": 2});
+        let other = || entry("/places/change--other", json!(1_798_867_000), host());
+        let since = OffsetDateTime::from_unix_timestamp(1_798_867_213).unwrap();
+        let until = OffsetDateTime::from_unix_timestamp(1_798_870_000).unwrap();
+        let second = ForRoom {
+            room: Some("host".to_owned()),
+            since: Some(since),
+            line: InLine { place: 2, of: 3 },
+            until: None,
+        };
+        let alone = |room: Option<&str>, since, until| ForRoom {
+            room: room.map(str::to_owned),
+            since,
+            line: InLine { place: 1, of: 1 },
+            until,
+        };
+        let seconds = json!(since.unix_timestamp());
+        let its =
+            |since: &Value, wants: Value| json!({"queue": [entry(FOLDER, since.clone(), wants)]});
+        for (what, host, expected) in [
+            ("no host", None, None),
+            ("a host of another form", Some(json!("busy")), None),
+            ("no line", Some(json!({"running": 1})), None),
+            ("an empty line", Some(json!({"queue": []})), None),
+            (
+                "another place alone",
+                Some(json!({"queue": [other()]})),
+                None,
+            ),
+            (
+                "the second of three",
+                Some(json!({"queue": [other(), entry(FOLDER, seconds.clone(), host()), other()]})),
+                Some(second),
+            ),
+            (
+                "no moment",
+                Some(its(&json!(null), host())),
+                Some(alone(Some("host"), None, None)),
+            ),
+            (
+                "a word that Rollway does not know",
+                Some(its(&seconds, json!({"room": "moonlight", "lux": 3}))),
+                Some(alone(Some("moonlight"), Some(since), None)),
+            ),
+            (
+                "no reason",
+                Some(its(&seconds, json!(null))),
+                Some(alone(None, Some(since), None)),
+            ),
+            (
+                "a pool with the time at which it has room",
+                Some(its(
+                    &seconds,
+                    json!({"room": "pool", "until": until.unix_timestamp()}),
+                )),
+                Some(alone(Some("pool"), Some(since), Some(until))),
+            ),
+        ] {
+            let mut answer = json!({"status": {"places": [{"place": FOLDER, "head": "abc"}]}});
+            if let Some(host) = host {
+                answer["status"]["host"] = host;
+            }
+            let run = answering(Answer::code(0).stdout(answer.to_string()));
+            let place = status(&run, "/clones/kit".as_ref(), "change--tidy");
+            let place = place.unwrap().unwrap();
+            assert_eq!(place.head.as_deref(), Some("abc"), "{what}");
+            assert_eq!(place.for_room, expected, "{what}");
+        }
+        let line = Line {
+            state: "waiting for room".to_owned(),
+            ..Line::default()
+        };
+        assert!(line.is_for_room() && line.goes_on());
+        assert!(!Line::default().is_for_room());
     }
 
     /// Whom an agent asks: the role alone, and nobody where it names none or
