@@ -75,7 +75,7 @@ For every task: add no dependency, move no pin, and change no file under `crates
   - the sentence for two and for three dropped units, and the one for a unit that nobody can judge, which the page gives once.
 
   The made-up milestones have the dropped unit `the-code-mail` at `the-api-sends-codes`, as the mockup of decision 6 has it, and the four snapshots in `commands/milestones/snapshots/` get its sentence by hand, and no other change. A dropped unit is dropped only by a member's signed act, so the words say a member and name nobody. Then the code. Done when the tests, the four files, the page and the JSON are written. They are run by `sluice exec main -- moon run command:test-files -- --lib commands::milestones`
-- [ ] 7.4 The row of `rollway milestones` in `README.md` says that a target names each unit of its claim that a member dropped, and that "not known" can also mean that nobody on this computer can judge an amendment. Done when `grep "rollway milestones" README.md | grep -c dropped` counts 1.
+- [x] 7.4 The row of `rollway milestones` in `README.md` says that a target names each unit of its claim that a member dropped, and that "not known" can also mean that nobody on this computer can judge an amendment. Done when `grep "rollway milestones" README.md | grep -c dropped` counts 1.
 
 ## 8. What runs on this computer, over groups 6 and 7
 
