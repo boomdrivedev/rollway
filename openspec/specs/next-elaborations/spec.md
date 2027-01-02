@@ -100,7 +100,7 @@ The id of an elaboration's launch SHALL be `lch-` and the first 32 hexadecimal d
 
 ### Requirement: An elaboration ends by a member, its intents or its kind
 
-`v1.ElaborationEnded` SHALL close an elaboration that waits or is open, and the rules SHALL refuse the end of a closed one. They SHALL refuse the end by a kind whose launch is not the one that ran last, so that an older launch that ends late closes nothing. A yes made before the end SHALL start nothing after it.
+`v1.ElaborationEnded` SHALL close an elaboration that waits or is open, and the rules SHALL refuse the end of a closed one. They SHALL refuse the end by a kind whose launch is not the one that ran last, so that an older launch that ends late closes nothing. A yes made before the end SHALL start nothing after it. No other event and no time SHALL close one (`an-elaboration-stays-open-until-it-is-closed`).
 
 #### Scenario: An older launch ends late
 
