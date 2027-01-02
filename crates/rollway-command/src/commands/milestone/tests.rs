@@ -4,9 +4,11 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
+use std::time::Duration;
 
 use proptest::prelude::*;
 use rollway_rules::MilestoneState;
+use weir_resident::kit::cloud::TOKEN;
 use weir_resident::kit::{self, Answer as Said, Kit, Scripted, Setup};
 use weir_terminal::Look;
 
@@ -1200,4 +1202,114 @@ fn what_is_signed_of_one_milestone() {
     ] {
         assert!(shown.contains(says), "{says}: {shown}");
     }
+}
+
+/// The page after the touch as a terminal of 80 columns shows it: the open
+/// milestones in their order and then the reached one, each with how many targets
+/// it has.
+#[test]
+fn after_it_the_milestones_as_they_stand() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world
+            .change(&[
+                made_as(
+                    FIRST,
+                    "the-plan-is-kept",
+                    &[in_words(1, "It is kept", ADA)],
+                    None,
+                ),
+                made_as(
+                    SECOND,
+                    "codes-by-message",
+                    &[on_stable(2, BY_MESSAGE)],
+                    Some(FIRST),
+                ),
+            ])
+            .await;
+        world.reach_by_words(FIRST, 1).await;
+        let file = r#"
+[[milestones]]
+name = "sign-in-by-code"
+says = "A person signs in with a code"
+first = true
+targets = [
+  { claim = "a-person-signs-in-with-a-code@1f0c", repository = "acme/client", component = "client", channel = "stable" },
+  { claim = "the-api-gives-one-code-per-sign-in@77ab", repository = "acme/api", component = "api", installation = "production" },
+  { words = "The sender's address is confirmed", by = "me" },
+]
+"#;
+        let answer = world.makes(file).await.unwrap();
+        let look = Look::plain(80);
+        let pages = answer.pages.iter().map(|page| page.render(&look));
+        insta::assert_snapshot!("after-it-plain-at-80", pages.collect::<String>());
+    });
+}
+
+/// The JSON after a move: the event's arguments, the key and the milestones in
+/// the order of the page.
+#[test]
+fn after_it_as_json() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        three(&world).await;
+        let key = Some(&*world.ada);
+        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        let answer = moved.await.unwrap();
+        let first = answer.text();
+        assert!(first.starts_with("Signed at 9:00 AM UTC."), "{first}");
+        let mut written = world.last().await;
+        let own = ["key", "milestones", "next"].map(|name| (name, answer.json[name].clone()));
+        for (name, value) in &own {
+            written[*name] = value.clone();
+        }
+        assert_eq!(answer.json, written);
+        let listed = |n: u8, name: &str| json!({"milestone": id(n), "name": name, "state": "open", "targets": 1});
+        let [(_, key), (_, milestones), (_, next)] = own;
+        assert!(key.as_str().unwrap().starts_with("SHA256:"), "{key}");
+        assert_eq!(
+            milestones,
+            json!([
+                listed(THIRD, "c-third"),
+                listed(FIRST, "a-first"),
+                listed(SECOND, "b-second"),
+            ])
+        );
+        assert_eq!(next, json!(["rollway milestones"]));
+        assert_eq!(answer.json["changes"][0]["act"], "move");
+    });
+}
+
+/// An act that waits to reach the cloud says so, and lists no milestone as if it
+/// stood.
+#[test]
+fn after_it_an_act_waits_for_the_cloud() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        let (store, cloud) = support::synced(&kit).await;
+        world.host.store = store;
+        let ada = PublicKey::clone(world.keys.signer(&Key::at(&world.ada)).unwrap().public_key());
+        support::by_ledger(&mut world.host, &[(ada, ADA)]);
+        three(&world).await;
+        let push_for = Duration::from_millis(200);
+        world.host.store = world
+            .host
+            .store
+            .clone()
+            .waiting(Duration::from_secs(5), push_for);
+        cloud.hold_pushes_of(TOKEN);
+        let key = Some(&*world.ada);
+        let moved = move_to(&mut world.host, &person(), "c-third", Place::First, key);
+        let answer = moved.await.unwrap();
+        let text = answer.text();
+        let says = "The change of the milestones, of 9:00 AM UTC, waits to reach the cloud";
+        assert!(text.contains(says), "{text}");
+        for not in ["Signed", "Your milestones"] {
+            assert!(!text.contains(not), "{text}");
+        }
+        assert_eq!(answer.json["waits_for_cloud"], true);
+        assert_eq!(answer.json["milestones"], Value::Null);
+        assert_eq!(answer.json["next"], json!(["rollway milestones"]));
+        cloud.let_pushes_go(TOKEN);
+    });
 }
