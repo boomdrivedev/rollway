@@ -514,7 +514,10 @@ mod tests {
             let listed: Vec<&Value> = listed.map(|each| &each["repository"]).collect();
             assert_eq!(listed, [ROLLWAY, FLUME]);
             let text = answer.text();
-            assert!(text.find("of rollway") < text.find("of flume"), "{text}");
+            assert!(
+                text.contains("rollway next of rollway next flume next of flume next"),
+                "{text}"
+            );
             let status = crate::commands::status::status(&mut host).await.unwrap();
             let queued = status.json["queued"].as_array().unwrap().iter();
             let queued: Vec<&Value> = queued.map(|each| &each["name"]).collect();
@@ -683,6 +686,11 @@ mod tests {
                 answer.text(),
                 "Your plan 4 to come waits for you 1 waits on you \
                  Nothing runs on this drive, and 3 units wait for it rollway host \
+                 Waits for over ten minutes \
+                 next first since 9:00 AM UTC on 10 December, for a run \
+                 next second since 9:00 AM UTC on 10 December, for first \
+                 next third since 9:00 AM UTC on 10 December, for a run \
+                 next tidy up since 9:00 AM UTC on 10 December, for a run \
                  rollway next first next next third next next tidy up next \
                  next second after first One unit: rollway show <name>"
             );
@@ -719,6 +727,7 @@ mod tests {
             assert_eq!(printed.exit, 0);
             assert_eq!(printed.stderr, "");
             let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
+            let wait = json!({"waits_on": {"kind": "run"}, "since_at": AT});
             assert_eq!(
                 value,
                 json!({"repositories": [{
@@ -731,6 +740,8 @@ mod tests {
                         "approved": null,
                         "owner": null,
                         "merge": [],
+                        "wait": null,
+                        "not_known": null,
                             "units": [{
                             "id": first,
                             "name": "first",
@@ -746,11 +757,21 @@ mod tests {
                             "asks": [],
                             "hold": null,
                             "owner": null,
+                            "wait": wait,
+                            "not_known": null,
                             "priority": null,
                         }],
                     }],
                     "merged": [],
                         "no_bolt": [],
+                }], "long_waits": [{
+                    "work": "unit",
+                    "id": first,
+                    "repository": ROLLWAY,
+                    "name": "first",
+                    "title": "first",
+                    "waits_on": {"kind": "run"},
+                    "since_at": AT,
                 }], "passed_over": [], "run": idle([1, 0, 0]), "new_work": starts()})
             );
         });
@@ -1062,7 +1083,8 @@ mod tests {
             assert_eq!(answer.text(), "Your plan Nothing is left to do.");
             let run = idle([0, 0, 0]);
             let plan = json!({
-                "repositories": [], "passed_over": [], "run": run, "new_work": starts(),
+                "repositories": [], "long_waits": [], "passed_over": [], "run": run,
+                "new_work": starts(),
             });
             assert_eq!(answer.json, plan);
         });
