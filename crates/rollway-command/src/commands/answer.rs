@@ -1923,9 +1923,12 @@ mod tests {
     /// A plan that drops the only unit of an open bolt, or moves it out: the
     /// sheet names the bolt before the key signs, and says that the yes closes
     /// it in place of that it goes to main. A bolt that keeps a unit, queued or
-    /// merged, gets no such line.
+    /// merged, gets no such line, and of one that keeps merged work alone the
+    /// sheet says that it stays open and still goes to main.
     #[test]
     fn the_sheet_names_each_bolt_that_the_yes_closes() {
+        const STAYS: &str = "This bolt stays open: work that merged into it is not on main yet. \
+             The bolt goes to main by itself when each of its units has passed its checks.";
         let first = id(0xc1);
         let drops = json!({"act": "drop", "unit": first});
         let moves = json!({"act": "move", "unit": first, "bolt": id(0xb2)});
@@ -1962,6 +1965,12 @@ mod tests {
                     let (of_bolt, _) = under.split_once(CLOSES).unwrap();
                     assert!(!of_bolt.contains("goes to main"), "{told}");
                     assert_eq!(told.matches("goes to main").count(), 1, "{told}");
+                }
+                let is_kept = second == Some("merged");
+                assert_eq!(told.contains(STAYS), is_kept, "{told}");
+                if is_kept {
+                    let (_, under) = told.split_once("open bolt the-bolt").unwrap();
+                    assert!(under.contains(STAYS), "{told}");
                 }
                 let (standing, _) = host.store.read().await.unwrap();
                 let state = standing.plan.bolt(&id(0xb1)).unwrap().state;

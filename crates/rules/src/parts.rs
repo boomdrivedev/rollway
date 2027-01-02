@@ -21,7 +21,7 @@ use crate::proposing::{apply, check, not_waiting, read_change, units_agree, unkn
 use crate::signed::{
     counts_always, has_read_each_no, hash_of, part_hash, part_unchanged, proposal_hash, unchanged,
 };
-use crate::tries::{closed, ClosedBolt};
+use crate::tries::{closed, left_merged, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
 /// The parts of `proposal` as its change `at` leaves it, over `plan`:
@@ -208,6 +208,28 @@ impl Standing {
         proposal: &str,
         answered: Option<(Answer, Option<&str>)>,
     ) -> Vec<ClosedBolt> {
+        self.left_by(proposal, answered, closed)
+    }
+
+    /// The open bolts that such an answer leaves with nothing to do and that
+    /// stay open, since work that merged into them is on no main yet. `answered`
+    /// is as in [`Standing::closes`].
+    pub fn stays_for_merged(
+        &self,
+        proposal: &str,
+        answered: Option<(Answer, Option<&str>)>,
+    ) -> Vec<ClosedBolt> {
+        self.left_by(proposal, answered, left_merged)
+    }
+
+    /// The bolts that `which` gives of the plan before and after an answer to
+    /// the waiting proposal `proposal`.
+    fn left_by(
+        &self,
+        proposal: &str,
+        answered: Option<(Answer, Option<&str>)>,
+        which: fn(&Standing, &Standing) -> Vec<ClosedBolt>,
+    ) -> Vec<ClosedBolt> {
         let mut proposals = self.proposals.iter();
         let index = proposals.position(|each| each.proposal == proposal && each.waits());
         let Some(index) = index else {
@@ -235,7 +257,7 @@ impl Standing {
             // nothing by itself.
             let _ = answer_part(&mut after, &act);
             if answer != Answer::Approved || !after.proposals[index].waits() {
-                return closed(self, &after);
+                return which(self, &after);
             }
         }
 
@@ -265,7 +287,7 @@ impl Standing {
         let kept = without(&view, &out.collect());
         let mut after = self.clone();
         apply(&mut after, index, &kept);
-        let mut closed = closed(self, &after);
+        let mut left = which(self, &after);
         if answered.is_some() {
             let mut of_part = kept;
             of_part.units.retain(|id, _| own.contains(id));
@@ -274,9 +296,9 @@ impl Standing {
                 let mut stays = waiting.iter().filter(|unit| unit.does != Does::Drop);
                 stays.any(|unit| unit.bolt.as_deref() == Some(bolt))
             };
-            closed.retain(|each| takes_from.contains(&each.bolt) && !gets_work(&each.bolt));
+            left.retain(|each| takes_from.contains(&each.bolt) && !gets_work(&each.bolt));
         }
-        closed
+        left
     }
 }
 
