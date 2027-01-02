@@ -4,11 +4,15 @@
 use rollway_rules::act::WorkType;
 use rollway_rules::signed::proposal_hash;
 use rollway_rules::{
-    judge, launch_id, turns, Act, NewWork, ProposalState, Rule, Standing, UnitState,
+    judge, judge_at, launch_id, turns, Act, NewWork, PartState, ProposalState, Rule, Standing,
+    UnitState,
 };
 use serde_json::{json, Value};
 
-use crate::acts::{act, adds, changed, id, part_answered, refuses, takes, AT, HERE, SAYS};
+use crate::acts::{
+    act, adds, changed, id, in_words, makes, milestones, offering, offers, part_answered, place,
+    reason, refuses, takes, AT, HERE, LOADS, SAYS,
+};
 
 const PLAN: u8 = 0xa1;
 const ADA: &str = "mbr-ada";
@@ -16,6 +20,7 @@ const SAM: &str = "mbr-sam";
 const LIST: u8 = 0xb1;
 const SHEET: u8 = 0xb2;
 const HELP: u8 = 0xb3;
+const FIRST: u8 = 0xd1;
 const MADE: &str = "v1.ProposalMade";
 const SET: &str = "v1.ProposalPartsSet";
 const PART: &str = "v1.ProposalPartAnswered";
@@ -253,18 +258,26 @@ fn two_owners_bolts_in_order() {
     assert_eq!(state(&standing), ProposalState::Approved);
 }
 
+/// Ada's own bolt [`LIST`], Sam's own [`SHEET`], and [`HELP`] with a unit of each.
+fn of_two_owners() -> Standing {
+    let units = [(1, LIST), (3, SHEET), (5, HELP), (6, HELP)];
+    let mut standing = waiting(&units.map(|(n, bolt)| unit(n, bolt, &[])));
+    set(&mut standing, &[(Some(ADA), &[1, 5]), (Some(SAM), &[3, 6])]);
+    standing
+}
+
+/// Where each part that waits stands.
+fn states(standing: &Standing) -> Vec<PartState> {
+    let last = standing.proposal(&id(PLAN)).unwrap().last_change();
+    let parts = standing.part_standings(&id(PLAN), last).unwrap();
+    parts.iter().map(|part| part.state).collect()
+}
+
 /// A bolt of two owners is work once both said yes, and the first yes makes work of its
 /// own bolt alone.
 #[test]
 fn a_bolt_of_two_owners() {
-    let units = [
-        unit(1, LIST, &[]),
-        unit(3, SHEET, &[]),
-        unit(5, HELP, &[]),
-        unit(6, HELP, &[]),
-    ];
-    let mut standing = waiting(&units);
-    set(&mut standing, &[(Some(ADA), &[1, 5]), (Some(SAM), &[3, 6])]);
+    let mut standing = of_two_owners();
     approve(&mut standing, Some(ADA), &[LIST, HELP]);
     assert_eq!(work(&standing), ids(&[1]));
     approve(&mut standing, Some(SAM), &[HELP]);
@@ -382,4 +395,147 @@ fn the_hash_through_each_yes() {
         approve(&mut standing, None, &[bolt]);
         assert_eq!(proposal_hash(&standing, &id(PLAN)), hash);
     }
+}
+
+/// A draft adds a unit to another bolt and sets the parts after a member read the
+/// proposal: their yes counts, and the other bolt waits with the new unit.
+#[test]
+fn new_work_in_another_bolt() {
+    let mut standing = of_three();
+    let read = yes(&standing, None, &[LIST]);
+    change(
+        &mut standing,
+        json!({"act": "add", "unit": new_work(7, SHEET)}),
+    );
+    set(&mut standing, &[(None, &[1, 2, 3, 4, 5, 6, 7])]);
+    takes(&mut standing, PART, read);
+    assert_eq!(work(&standing), ids(&[1, 2]));
+    assert_eq!(left(&standing), ids(&[3, 4, 5, 6, 7]));
+}
+
+/// The unit `n` in `bolt`, as a change adds it.
+fn new_work(n: u8, bolt: u8) -> Value {
+    let mut unit = unit(n, bolt, &[]);
+    unit.as_object_mut().unwrap().remove("does");
+    unit
+}
+
+/// A yes is refused, naming the bolt, where its bolt is another than the one that its
+/// member read, and one for another bolt that was read at the same time counts.
+#[test]
+fn a_bolt_that_changed_since_its_yes_was_read() {
+    let offered = |target: u8| {
+        offers(
+            &[],
+            &[
+                place(SAYS, "beta", FIRST, target),
+                place(LOADS, "beta", FIRST, 0xe9),
+            ],
+        )
+    };
+    let start = || {
+        let mut standing = empty();
+        let first = makes(FIRST, &[in_words(0xe1, ADA)], None);
+        let first = milestones(&standing, &[first]);
+        takes(&mut standing, "v1.MilestonesChanged", first);
+        let mut other = unit(3, SHEET, &[]);
+        other["claims"] = json!([LOADS]);
+        let units = [unit(1, LIST, &[]), unit(2, LIST, &[]), other];
+        let made = offering(making(PLAN, &[LIST, SHEET], &units), offered(0xe2));
+        takes(&mut standing, MADE, made);
+        standing
+    };
+    let each: [(&str, Value); 4] = [
+        ("new work", json!({"act": "add", "unit": new_work(7, LIST)})),
+        (
+            "a name",
+            json!({"act": "rename-bolt", "bolt": id(LIST), "name": "another"}),
+        ),
+        (
+            "points",
+            json!({"act": "points", "unit": id(2), "points": 8}),
+        ),
+        (
+            "a place",
+            json!({"act": "milestones", "milestones": offered(0xe3)}),
+        ),
+    ];
+    for (what, came) in each {
+        let mut standing = start();
+        let read = yes(&standing, None, &[LIST]);
+        let other = yes(&standing, None, &[SHEET]);
+        change(&mut standing, came);
+        let refusal = refuses(&standing, PART, read);
+        assert_eq!(refusal.rule, Rule::ProposalChangedSince, "{what}");
+        assert!(
+            refusal.words.contains(&id(LIST)),
+            "{what}: {}",
+            refusal.words
+        );
+        takes(&mut standing, PART, other);
+        assert_eq!(work(&standing), ids(&[3]), "{what}");
+    }
+
+    // A unit of the bolt is in another part, by a set at a later change.
+    let mut standing = start();
+    let read = yes(&standing, None, &[LIST]);
+    change(
+        &mut standing,
+        json!({"act": "points", "unit": id(3), "points": 8}),
+    );
+    set(&mut standing, &[(Some(SAM), &[2]), (None, &[1, 3])]);
+    let refusal = refuses(&standing, PART, read);
+    assert_eq!(refusal.rule, Rule::ProposalChangedSince);
+    assert!(refusal.words.contains(&id(LIST)), "{}", refusal.words);
+}
+
+/// A yes that stood for a bolt of two owners falls with a change to it, whoever's unit
+/// the change is of.
+#[test]
+fn a_change_takes_away_a_yes_for_its_bolt() {
+    let mut standing = of_two_owners();
+    approve(&mut standing, Some(ADA), &[LIST, HELP]);
+    assert_eq!(states(&standing), [PartState::Approved, PartState::Waiting]);
+    change(
+        &mut standing,
+        json!({"act": "points", "unit": id(6), "points": 8}),
+    );
+    assert_eq!(states(&standing), [PartState::Waiting, PartState::Waiting]);
+    approve(&mut standing, Some(SAM), &[HELP]);
+    assert_eq!(work(&standing), ids(&[1]));
+    approve(&mut standing, Some(ADA), &[HELP]);
+    assert_eq!(work(&standing), ids(&[1, 5, 6]));
+}
+
+/// A yes that its member signed before another sent a part back is refused.
+#[test]
+fn a_yes_that_a_send_back_overtook() {
+    let mut standing = of_three();
+    let mut read = yes(&standing, None, &[LIST]);
+    read["read_up_to"]["number"] = json!(4);
+    let back = part_answered(&standing, PLAN, None, "sent-back");
+    let back = Act::from_event(PART, back).unwrap();
+    judge_at(&mut standing, &back, 5).unwrap();
+    let refusal = refuses(&standing, PART, read.clone());
+    assert_eq!(refusal.rule, Rule::ProposalChangedSince);
+    read["read_up_to"]["number"] = json!(5);
+    takes(&mut standing, PART, read);
+    assert_eq!(work(&standing), ids(&[1, 2]));
+}
+
+/// The yes that would end the proposal must have read a changed reason, and a yes that
+/// leaves some of it waiting need not.
+#[test]
+fn a_reason_that_the_last_yes_did_not_read() {
+    let mut standing = of_three();
+    let one = yes(&standing, None, &[LIST]);
+    let all = yes(&standing, None, &[LIST, SHEET, HELP]);
+    let why = reason(HERE, LOADS, "Each page is fast.");
+    change(&mut standing, json!({"act": "no-work", "no_work": [why]}));
+    let refusal = refuses(&standing, PART, all);
+    assert_eq!(refusal.rule, Rule::ProposalChangedSince);
+    takes(&mut standing, PART, one);
+    assert!(standing.reasons_that_stand().next().is_none());
+    approve(&mut standing, None, &[SHEET, HELP]);
+    assert_eq!(standing.reasons_that_stand().count(), 1);
 }
