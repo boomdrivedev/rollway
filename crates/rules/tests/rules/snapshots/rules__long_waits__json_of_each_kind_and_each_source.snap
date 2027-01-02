@@ -1,0 +1,19 @@
+---
+source: crates/rules/tests/rules/long_waits.rs
+expression: "lines.join(\"\\n\")"
+---
+{"waits_on":{"kind":"person","for":"answer","command":"flume retry an-oil"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"person","for":"move","command":null},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"person","for":"approval","command":"rollway approve --bolt a-chain","made_by":{"source":"member","member":"member-7f3a","set_at":"1970-01-01T03:00:00Z"}},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"person","for":"approval","command":"rollway approve --bolt a-chain","made_by":{"source":"agent","place":"0af7651916cd43dd8448eb211c80319c","set_at":"1970-01-01T03:00:00Z"}},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"person","for":"approval","command":"rollway approve --bolt a-chain","made_by":{"source":"branch","branch":"main","approvers":["@release"]}},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"agent","role":"design","for":"answer"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"work","work":[{"work":"bolt","id":"b1","name":"a-chain"},{"work":"unit","id":"c1","name":"a-hook","runs":"on the channel beta of hook"}]},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"merge-queue"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"room","room":"pool","place_in_line":2,"in_line":3,"until_at":"1970-01-01T03:00:00Z"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"room","room":null,"place_in_line":null,"in_line":null},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"planning"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"boom"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"join"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"run"},"since_at":"1970-01-01T03:00:00Z"}
+{"waits_on":{"kind":"merge-queue"},"since_at":null,"since_unread":"sluice: the queue does not answer"}

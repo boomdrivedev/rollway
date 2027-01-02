@@ -13,10 +13,12 @@
 //! an-approval-lets-through-only-the-artifact-it-names;
 //! each-of-rollways-reads-shows-the-acts-the-store-passed-over-on-what-it-shows).
 //!
-//! On a drive with no cloud, flume says where the merge of a bolt whose units
-//! have ended stands, since Rollway's store holds its end alone, and what
-//! the agent of each started unit waits for from a person
-//! (each-wait-names-whom-or-what-it-waits-on). flume's record of a
+//! Each unit and each bolt has what it waits for and since when, and those that
+//! have waited for over ten minutes stand together, the longest first
+//! (each-wait-names-whom-or-what-it-waits-on). The store gives a part of these
+//! waits. On a drive with no cloud, flume and sluice give the others, with where
+//! each started unit and the merge of each bolt whose units have ended stand, or
+//! that this is not known ([`super::standing_now`]). flume's record of a
 //! unit's launch gives the priority that the unit was launched with. Where
 //! approved work is left there and nothing runs it, that is the first of what
 //! waits for the person ([`super::idle`]).
@@ -30,10 +32,10 @@ use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
 use super::amendments::{self, Known};
-use super::bolts::{self, Stands, Unanswered};
 use super::follow::{Change, SLOW_WORK};
 use super::idle::Idle;
-use super::run::{Clones, LANDED};
+use super::run::LANDED;
+use super::standing_now::{self, Read, StandingNow};
 use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::new_work;
@@ -56,15 +58,14 @@ const MERGED: usize = 5;
 /// units; its queued and started units with no bolt; and then each act on no
 /// proposal that the store passed over, in the store's order.
 pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
-    let (standing, approvals, (merged, landed), runs, over, starts, client) = host
+    let (standing, approvals, merged, held, starts, client) = host
         .store
         .reading(|reading| {
             Ok((
                 reading.standing()?,
                 reading.approvals()?,
-                (reading.merged()?, reading.merged_units()?),
-                reading.runs()?,
-                reading.passed_over()?,
+                reading.merged()?,
+                Read::of(reading)?,
                 reading.starts()?,
                 reading.client().to_owned(),
             ))
@@ -74,25 +75,18 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     let known = amendments::known(host, &standing).await?;
     let standing = &known.standing;
     let idle = Idle::of(host, standing);
-    let mut unanswered = Unanswered::of(host);
     let has_no_cloud = idle.is_some();
-    let stands = match idle {
-        Some(_) => {
-            let mut clones = Clones::default();
-            let mut stands = bolts::merges(host, standing, &runs, &mut clones, &mut unanswered);
-            let units = units_stand(&*host.run, standing, &mut clones, &mut unanswered);
-            stands.extend(units);
-            stands
-        }
-        None => BTreeMap::new(),
-    };
+    let now = standing_now::gathered(host, standing, &held);
+    let (stands, over) = (&now.stands, &held.over);
     let glance = Glance::of(&Given {
         standing,
         merged: &merged,
-        landed: &landed,
-        stands: &stands,
-        over: &over,
-        is_slow: unanswered.is_any(),
+        landed: &held.landed,
+        stands,
+        waits: &now.waits,
+        now: host.now(),
+        over,
+        is_slow: now.is_slow,
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
         held_back: idle.as_ref().and_then(|idle| idle.held_back(host)),
         joins: new_work::of_drive(&standing.new_work, host.now()),
@@ -104,8 +98,9 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page()
     };
-    let mut json = as_json(&known, &approvals, &merged, &stands, &over, &client);
-    if unanswered.is_any() {
+    let mut json = as_json(&known, &approvals, &merged, &now, over, &client);
+    json["long_waits"] = now.long_json(&standing.plan, host.now().at);
+    if now.is_slow {
         json["slow"] = json!(SLOW_WORK);
     }
     let drive = has_no_cloud.then(|| host.store.drive().as_str());
@@ -173,26 +168,6 @@ fn prioritized(
     }
 }
 
-/// Where each started unit of `standing` stands, by its id. A run's places
-/// belong to the drive, so no window is told of it. Once a place's one line
-/// gets no answer in time, which `unanswered` says, no other is asked for,
-/// and each stands as a run last knew it.
-fn units_stand(
-    run: &dyn Run,
-    standing: &Standing,
-    clones: &mut Clones,
-    unanswered: &mut Unanswered,
-) -> BTreeMap<String, Stands> {
-    let units = standing.plan.units.iter();
-    let mut all = BTreeMap::new();
-    for unit in units.filter(|unit| unit.state == UnitState::Started) {
-        if let Some(stands) = bolts::unit_stands(run, unit, clones, unanswered) {
-            all.insert(unit.id.clone(), stands);
-        }
-    }
-    all
-}
-
 /// The owner of the bolt `bolt` that `standing` holds, as JSON: the
 /// member, or null for none, where it came from and its intent; null where
 /// Rollway recorded no owner of the bolt.
@@ -238,13 +213,13 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
 
 /// The plan of `known` as JSON, with each bolt's owner and its approvals
 /// of `approvals`, each bolt that merged by `merged`, what flume says of an
-/// open bolt's merge and of a unit by `stands`, and the acts of `over` on no
+/// open bolt's merge and of a unit, and what each waits for, by `now`, and the acts of `over` on no
 /// proposal, as read by the copy whose client id is `client`.
 fn as_json(
     known: &Known,
     approvals: &[ApprovalColumns],
     merged: &[MergedBolt],
-    stands: &BTreeMap<String, Stands>,
+    now: &StandingNow,
     over: &[PassedOver],
     client: &str,
 ) -> Value {
@@ -255,6 +230,7 @@ fn as_json(
         json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
         json["waits_for_join"] = json!(known.waits_for_join(unit));
         json["rules_unread"] = json!(known.rules_unread(unit));
+        now.tell(&unit.id, &mut json);
         json
     };
     let mut repositories: BTreeSet<&str> = plan
@@ -281,7 +257,7 @@ fn as_json(
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
     repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
-    let changes_of = |id: &str| stands.get(id).map_or(&[][..], |stands| &stands.said);
+    let changes_of = |id: &str| now.stands.get(id).map_or(&[][..], |stands| &stands.said);
     let said_of = |id: &str| -> Vec<Value> {
         let said = changes_of(id).iter();
         said.map(|change| json!(change)).collect()
@@ -293,7 +269,7 @@ fn as_json(
             let units = units_of(plan, &bolt.bolt);
             let approved = approved(approvals, &bolt.bolt);
             let owner = owner_json(standing, &bolt.bolt);
-            bolts.push(json!({
+            let mut json = json!({
                 "bolt": bolt.bolt,
                 "name": bolt.name,
                 "goal": bolt.goal,
@@ -311,7 +287,9 @@ fn as_json(
                     .iter()
                     .map(|unit| unit_json(unit, &owner, changes_of(&unit.id)))
                     .collect::<Vec<_>>(),
-            }));
+            });
+            now.tell(&bolt.bolt, &mut json);
+            bolts.push(json);
         }
         let no_bolt = with_no_bolt(plan, Some(repository));
         let merged = merged_of(repository);
@@ -484,7 +462,7 @@ mod tests {
 
     use super::*;
     use crate::background::Lines;
-    use crate::commands::follow::world::{works, Step, World, FIX};
+    use crate::commands::follow::world::{in_line, works, Step, World, FIX};
     use crate::commands::follow::{Change, What};
     use crate::commands::record::{Asks, Works};
     use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
@@ -525,7 +503,10 @@ mod tests {
             let listed: Vec<&Value> = listed.map(|each| &each["repository"]).collect();
             assert_eq!(listed, [ROLLWAY, FLUME]);
             let text = answer.text();
-            assert!(text.find("of rollway") < text.find("of flume"), "{text}");
+            assert!(
+                text.contains("rollway next of rollway next flume next of flume next"),
+                "{text}"
+            );
             let status = crate::commands::status::status(&mut host).await.unwrap();
             let queued = status.json["queued"].as_array().unwrap().iter();
             let queued: Vec<&Value> = queued.map(|each| &each["name"]).collect();
@@ -694,6 +675,11 @@ mod tests {
                 answer.text(),
                 "Your plan 4 to come waits for you 1 waits on you \
                  Nothing runs on this drive, and 3 units wait for it rollway host \
+                 Waits for over ten minutes \
+                 next first since 9:00 AM UTC on 10 December, for a run \
+                 next second since 9:00 AM UTC on 10 December, for first \
+                 next third since 9:00 AM UTC on 10 December, for a run \
+                 next tidy up since 9:00 AM UTC on 10 December, for a run \
                  rollway next first next next third next next tidy up next \
                  next second after first One unit: rollway show <name>"
             );
@@ -730,6 +716,7 @@ mod tests {
             assert_eq!(printed.exit, 0);
             assert_eq!(printed.stderr, "");
             let value: Value = serde_json::from_str(&printed.stdout()).unwrap();
+            let wait = json!({"waits_on": {"kind": "run"}, "since_at": AT});
             assert_eq!(
                 value,
                 json!({"repositories": [{
@@ -742,6 +729,8 @@ mod tests {
                         "approved": null,
                         "owner": null,
                         "merge": [],
+                        "wait": null,
+                        "not_known": null,
                             "units": [{
                             "id": first,
                             "name": "first",
@@ -756,11 +745,21 @@ mod tests {
                             "rules_unread": null,
                             "asks": [],
                             "owner": null,
+                            "wait": wait,
+                            "not_known": null,
                             "priority": null,
                         }],
                     }],
                     "merged": [],
                         "no_bolt": [],
+                }], "long_waits": [{
+                    "work": "unit",
+                    "id": first,
+                    "repository": ROLLWAY,
+                    "name": "first",
+                    "title": "first",
+                    "waits_on": {"kind": "run"},
+                    "since_at": AT,
                 }], "passed_over": [], "run": idle([1, 0, 0]), "new_work": starts()})
             );
         });
@@ -1072,7 +1071,8 @@ mod tests {
             assert_eq!(answer.text(), "Your plan Nothing is left to do.");
             let run = idle([0, 0, 0]);
             let plan = json!({
-                "repositories": [], "passed_over": [], "run": run, "new_work": starts(),
+                "repositories": [], "long_waits": [], "passed_over": [], "run": run,
+                "new_work": starts(),
             });
             assert_eq!(answer.json, plan);
         });
@@ -1534,8 +1534,8 @@ mod tests {
             assert_eq!(answer.json["slow"], SLOW_WORK);
             let text = answer.text();
             assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
-            let goes_on = "at work first at work at work tidy at work";
-            assert!(text.contains(goes_on), "{text}");
+            let not_known = "next first not known next tidy not known";
+            assert!(text.contains(not_known), "{text}");
             for lost in ["not recorded", "not read", "does not say"] {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
@@ -1690,7 +1690,7 @@ mod tests {
     /// A slow flume beside what the drive's run found before: a unit whose
     /// agent asked and a bolt whose merge came back show that with since when
     /// it is known, and no command that answers it. One of which the run said
-    /// nothing is at work. Where flume gives the line of a stopped one alone,
+    /// nothing is not known. Where flume gives the line of a stopped one alone,
     /// that state stands.
     #[test]
     fn a_slow_flume_shows_what_was_last_known() {
@@ -1734,7 +1734,7 @@ mod tests {
             for line in [
                 "An agent asks a question rollway show asks".to_owned(),
                 format!("asks asks you, {known}"),
-                "works at work".to_owned(),
+                "works not known".to_owned(),
             ] {
                 assert!(text.contains(&line), "{line}: {text}");
             }
@@ -1871,6 +1871,62 @@ mod tests {
                 assert!(shown.contains(&line), "{line}: {shown}");
                 assert!(!shown.contains("asks"), "{shown}");
             }
+        });
+    }
+
+    /// A unit that waited 20 minutes for a seat, one that waited 2 and one at work, all
+    /// started: the JSON gives the wait of the first two, and the first alone as long.
+    #[test]
+    fn each_wait_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let names = ["long", "short", "works"];
+            let units: Vec<Value> = (0xc1..)
+                .zip(names)
+                .map(|(n, name)| no_bolt(&id(n), name))
+                .collect();
+            support::approved(&host, id(0xa1), &[], &units).await;
+            for name in names {
+                world.goes(&format!("chore--{name}"), &[works(1)]);
+            }
+            crate::commands::run::run(&mut host, None).await.unwrap();
+            let now = host.now().at;
+            let ago = |minutes: i64| now - time::Duration::minutes(minutes);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--long", "chore--short"];
+                state.line = vec![
+                    in_line("chore--long", ago(20).unix_timestamp(), "host"),
+                    in_line("chore--short", ago(2).unix_timestamp(), "host"),
+                ];
+            }
+            let json = plan(&mut host, false).await.unwrap().json;
+            let wait = |place: usize, minutes: i64| {
+                json!({
+                    "waits_on": {
+                        "kind": "room", "room": "host", "place_in_line": place, "in_line": 2,
+                    },
+                    "since_at": crate::commands::moment(ago(minutes)),
+                })
+            };
+            let given = &json["repositories"][0]["no_bolt"];
+            for (at, expected) in [(0, wait(1, 20)), (1, wait(2, 2)), (2, Value::Null)] {
+                assert_eq!(given[at]["wait"], expected, "{}", names[at]);
+                assert_eq!(given[at]["not_known"], Value::Null, "{}", names[at]);
+            }
+            let mut long = wait(1, 20);
+            for (key, value) in [
+                ("work", "unit"),
+                ("id", &id(0xc1)),
+                ("repository", support::ROLLWAY),
+                ("name", "long"),
+                ("title", "long"),
+            ] {
+                long[key] = json!(value);
+            }
+            assert_eq!(json["long_waits"], json!([long]));
         });
     }
 
