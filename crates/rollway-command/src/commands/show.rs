@@ -207,6 +207,77 @@ mod tests {
         });
     }
 
+    /// What the sheets of `host` in 80 and in 120 columns give above their sections.
+    async fn lists(host: &mut Host) -> String {
+        let mut lists = String::new();
+        for width in [80, 120] {
+            host.look = weir_terminal::Look::plain(width);
+            let sheet = show(host, None, false).await.unwrap();
+            let text: String = sheet
+                .pages
+                .iter()
+                .map(|page| page.render(&host.look))
+                .collect();
+            let (list, _) = text.split_once("The goal of").unwrap();
+            let end = list.trim_end().rfind("\n\n").unwrap();
+            lists.push_str(&format!("== {width} columns\n{}\n", &list[..end]));
+        }
+        lists
+    }
+
+    /// The list under the question: four bolts of two owners and of none, one after
+    /// another and one in two parts; and then those of two repositories, one that has
+    /// one yes of two, one that only loses a unit, and units with no bolt. Each row is
+    /// one line where it fits, and no name or id is cut.
+    #[test]
+    fn the_list_of_bolts() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            support::four_bolts(&host, Some([ADA, SAM])).await;
+            insta::assert_snapshot!("the-list-of-four-bolts", lists(&mut host).await);
+        });
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let open = id(0xb9);
+            let held = [0xd1, 0xd2].map(|n| unit(&id(n), Some(&open), &format!("held-{n:x}"), &[]));
+            support::approved(&host, id(0xa2), &[made_bolt(&open, "loses-one")], &held).await;
+            let mut dropped = held[0].clone();
+            dropped["does"] = json!("drop");
+            let (shared, other) = (id(0xb1), id(0xb2));
+            let mut of_flume = made_bolt(&other, "asks-once");
+            let mut in_flume = unit(&id(0xc4), Some(&other), "ask", &[]);
+            let mut alone = [0xc5, 0xc6].map(|n| no_bolt(&id(n), &format!("alone-{n:x}")));
+            for each in [&mut of_flume, &mut in_flume].into_iter().chain(&mut alone) {
+                each["repository"] = json!(FLUME);
+            }
+            let [first, second] = alone;
+            let units = [
+                unit(&id(0xc1), Some(&shared), "one", &[]),
+                unit(&id(0xc2), Some(&shared), "two", &[]),
+                no_bolt(&id(0xc3), "tidy"),
+                in_flume,
+                first,
+                second,
+                dropped,
+            ];
+            let bolts = [made_bolt(&shared, "two-owners-share-it"), of_flume];
+            support::made(&host, &id(0xa1), &bolts, &units).await;
+            let part = |owner: Option<&str>, bolts: &[&String], units: &[u8]| {
+                let units: Vec<String> = units.iter().map(|n| id(*n)).collect();
+                json!({"owner": owner, "intents": [], "bolts": bolts, "units": units})
+            };
+            let parts = [
+                part(Some(ADA), &[&shared], &[0xc1]),
+                part(Some(SAM), &[&shared], &[0xc2]),
+                part(None, &[&open, &other], &[0xc3, 0xc4, 0xc5, 0xc6, 0xd1]),
+            ];
+            let set = json!({"proposal": id(0xa1), "change": 0, "parts": parts, "at": AT});
+            support::write(&host, "v1.ProposalPartsSet", set).await;
+            support::approved_only(&host, &id(0xa1), Some(ADA), &[&shared]).await;
+            insta::assert_snapshot!("the-list-of-two-repositories", lists(&mut host).await);
+        });
+    }
+
     /// A drive whose ledger does not read: the sheet says so on its first
     /// line, with why, before what it asks, and its JSON says it too. Where
     /// the ledger reads, neither does.

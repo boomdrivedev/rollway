@@ -1,0 +1,32 @@
+---
+source: crates/rollway-command/src/commands/show.rs
+expression: lists(&mut host).await
+---
+== 80 columns
+ Build these 6 units, and change your plan like this?
+    12 points, because you asked
+
+ flume: 1 bolt waits
+   asks-once              1 unit
+   2 units with no bolt            a yes to the whole takes them
+
+ rollway: 2 bolts wait
+   two-owners-share-it   1 + 1
+     approved for mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40, waits for the yes
+     of mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a
+   loses-one             0 units
+     it only loses units: a yes to the whole takes it
+   1 unit with no bolt             a yes to the whole takes it
+== 120 columns
+ Build these 6 units, and change your plan like this?              12 points, because you asked
+
+ flume: 1 bolt waits
+   asks-once              1 unit
+   2 units with no bolt            a yes to the whole takes them
+
+ rollway: 2 bolts wait
+   two-owners-share-it   1 + 1
+     approved for mbr-0b6f4d2e-5c1a-4e8b-9f3d-7a2c6e1b8d40, waits for the yes of
+     mbr-7a2c6e1b-8d40-4e8b-9f3d-0b6f4d2e5c1a
+   loses-one             0 units   it only loses units: a yes to the whole takes it
+   1 unit with no bolt             a yes to the whole takes it

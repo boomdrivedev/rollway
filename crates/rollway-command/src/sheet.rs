@@ -1,7 +1,8 @@
 //! A proposal's sheet, drawn by code from the proposal as its changes
 //! leave it and from the plan, for each command that shows one. Its first
 //! line asks the person for their answer, with the points that it adds and why
-//! beside it. The intents that the units serve stand under it, whole. Then
+//! beside it. The intents that the units serve stand under it, whole. Of a
+//! proposal that waits it then lists the bolts that wait, by their names. Then
 //! comes a section for each repository by its name, with its bolts, each by its
 //! goal, the units of each, what goes to main by itself or that the answer
 //! closes the bolt, and the units with no bolt. A unit has a number, counted
@@ -54,6 +55,7 @@ use crate::passed;
 use crate::planning::answered::ANSWERED;
 use crate::store::acts::Signed;
 use crate::store::tables::{PassedOver, ProposalColumns, Reason};
+use crate::waiting_list;
 
 /// The statement and the intents of each claim that a proposal's units
 /// name, by its version, as Boom gives it, and why one is missing.
@@ -330,7 +332,7 @@ fn counted(count: usize, one: &str) -> String {
 }
 
 /// `items` joined by commas and a last `and`.
-fn listing(items: &[String]) -> String {
+pub(crate) fn listing(items: &[String]) -> String {
     match items {
         [] => String::new(),
         [one] => one.clone(),
@@ -640,6 +642,11 @@ pub fn drawn(
         numbers: numbers(proposal, &proposed, &closing.closes),
         cut: false,
     };
+
+    let waiting = standing.waiting_bolts(id)?;
+    if proposal.waits() {
+        waiting_list::add(&mut page, &waiting, proposal, &look.terminal);
+    }
 
     let (mut sections, mut closes) = (Vec::new(), Vec::new());
     for repository in &proposal.repositories {
