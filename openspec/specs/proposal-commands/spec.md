@@ -266,6 +266,15 @@ A sheet SHALL name each open bolt that the person's yes closes, since the yes dr
 - **WHEN** a proposal drops or moves a unit out of an open bolt that holds another unit, queued or merged
 - **THEN** no line of the sheet says that the bolt closes, and `closes` is empty
 
+### Requirement: A sheet says of a bolt with merged work alone that it stays open
+
+Where the person's answer takes the last unit in work out of an open bolt that holds merged work, the bolt SHALL stay open. The sheet SHALL name it, also where the unit moves out, and SHALL say under it `This bolt stays open: work that merged into it is not on main yet.` and then how it goes to main.
+
+#### Scenario: The last queued unit beside a merged one goes
+
+- **WHEN** a proposal drops the one queued unit of an open bolt that holds a merged unit, or moves it to another bolt, and a member approves it
+- **THEN** the sheet names the bolt with that line before the key signs, and the bolt stays open
+
 ### Requirement: The sheet's JSON gives the bolts that the answer closes
 
 The sheet's JSON SHALL give the bolts that the answer closes as `closes`, each by its id, its repository and its name, in the form that `closed_bolts` of a drop has. The function of the rules that closes the bolts at the yes SHALL say which they are.

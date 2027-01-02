@@ -559,7 +559,8 @@ pub(crate) fn remove(standing: &mut Standing, remove: &Remove) -> Result<(), Ref
     Ok(())
 }
 
-/// A bolt that closed with a yes or a removal, since that left nothing of it.
+/// A bolt that closed with a yes or a removal, since that left nothing of it, or
+/// that stays open only for its merged work.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ClosedBolt {
     pub bolt: String,
@@ -582,12 +583,32 @@ pub(crate) fn closed(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
     let was_open = |id: &str| before.plan.bolt(id).is_some_and(Bolt::is_open);
     let bolts = after.plan.bolts.iter();
     let closed = bolts.filter(|bolt| bolt.state == BoltState::Dropped && was_open(&bolt.bolt));
-    let named = closed.map(|bolt| ClosedBolt {
+    closed.map(named).collect()
+}
+
+fn named(bolt: &Bolt) -> ClosedBolt {
+    ClosedBolt {
         bolt: bolt.bolt.clone(),
         repository: bolt.repository.clone(),
         name: bolt.name.clone(),
+    }
+}
+
+/// Each bolt that is open in the plan of `before` and of `after`, had a unit in
+/// work before the act between them, and after it holds merged work alone.
+pub(crate) fn left_merged(before: &Standing, after: &Standing) -> Vec<ClosedBolt> {
+    let has = |plan: &Plan, bolt: &Bolt, is: fn(&Unit) -> bool| {
+        let mut units = plan.units.iter();
+        units.any(|unit| unit.bolt.as_ref() == Some(&bolt.bolt) && is(unit))
+    };
+    let bolts = after.plan.bolts.iter().filter(|bolt| {
+        bolt.is_open()
+            && before.plan.bolt(&bolt.bolt).is_some_and(Bolt::is_open)
+            && has(&before.plan, bolt, Unit::in_work)
+            && !has(&after.plan, bolt, Unit::in_work)
+            && has(&after.plan, bolt, |unit| unit.state == UnitState::Merged)
     });
-    named.collect()
+    bolts.map(named).collect()
 }
 
 /// The units that go with the work of `remove`, named by `named`, where the
