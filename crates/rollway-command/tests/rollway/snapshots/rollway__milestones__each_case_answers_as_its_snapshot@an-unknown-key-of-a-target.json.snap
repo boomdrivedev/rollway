@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/an-unknown-key-of-a-target.json
+---
+refused: next.toml: target 1 of the file has the key `environment`, which Rollway does not know: it takes `claim`, `on`, `repository`, `component`, `channel`, `installation`, `words`, `by`

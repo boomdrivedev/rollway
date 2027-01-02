@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-text-with-space-twice.json
+---
+refused: next.toml: `says` of [[milestones]] 1 has space twice in a row

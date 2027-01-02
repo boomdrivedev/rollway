@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/no-toml.json
+---
+refused: next.toml is no TOML: unclosed inline table, expected `}`

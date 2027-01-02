@@ -10,5 +10,6 @@
 mod answers;
 mod drafts;
 mod drives;
+mod milestones;
 mod properties;
 mod settings;

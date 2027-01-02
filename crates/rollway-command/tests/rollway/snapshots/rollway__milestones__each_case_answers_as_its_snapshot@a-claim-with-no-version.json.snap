@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-claim-with-no-version.json
+---
+refused: next.toml: `claim` of target 1 of [[milestones]] 1 is a-person-signs-in-with-a-code, and not <name>@<version> with 4 digits of the version or more

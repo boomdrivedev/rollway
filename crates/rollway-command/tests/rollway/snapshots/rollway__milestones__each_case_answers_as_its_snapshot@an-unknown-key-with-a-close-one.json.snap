@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/an-unknown-key-with-a-close-one.json
+---
+refused: next.toml: [[milestones]] 1 has the key `tragets`, which Rollway does not know: did you mean `targets`?

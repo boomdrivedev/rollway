@@ -1,0 +1,4 @@
+{
+  "file": "next.toml",
+  "text": "[[milestones]]\nname = \"sign-in-by-code\"\nsays = \"A person signs in with a code\"\nfirst = true\ntargets = [\n  { claim = \"a-person-signs-in-with-a-code@1f0c\", on = \"client/stable\" },\n  { claim = \"the-api-gives-one-code-per-sign-in@77ab\", on = \"api/production\", repository = \"acme/api\" },\n  { claim = \"the-mail-is-sent@5d0c\", repository = \"acme/mail\", component = \"mail\", channel = \"stable\" },\n  { words = \"The sender's address is confirmed\", by = \"me\" },\n]\n\n[[changes]]\nmilestone = \"codes-by-message\"\nname = \"codes-by-mail\"\nsays = \"A person gets the code by mail\"\ntargets = [{ claim = \"a-code-comes-by-mail@0a1b\", on = \"client/stable\" }]\nafter = \"sign-in-by-code\"\n\n[[changes]]\nmilestone = \"titles-on-each-screen\"\ndrop = true\n"
+}

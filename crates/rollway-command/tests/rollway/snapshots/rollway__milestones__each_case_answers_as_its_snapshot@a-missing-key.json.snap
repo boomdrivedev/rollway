@@ -1,0 +1,6 @@
+---
+source: crates/rollway-command/tests/rollway/milestones.rs
+expression: answer(&case)
+input_file: crates/rollway-command/tests/milestones/a-missing-key.json
+---
+refused: next.toml: [[milestones]] 2 lacks the key `says`

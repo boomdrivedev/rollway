@@ -1,0 +1,4 @@
+{
+  "file": "next.toml",
+  "text": "[[changes]]\nmilestone = \"sign-in-by-code\"\n"
+}
