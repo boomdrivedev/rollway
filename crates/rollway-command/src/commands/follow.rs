@@ -2608,6 +2608,8 @@ pub(crate) mod world {
         Fixes(Value),
         /// flume gives no answer to this look in time.
         Slow,
+        /// flume refuses this look with these words.
+        Refuses(&'static str),
         /// The session `stage` of the place, which stood as at the look before,
         /// was lost at the moment `since`, in seconds, because of what `by`
         /// names, where flume names it. It stands until a retry names the key
@@ -3325,6 +3327,7 @@ pub(crate) mod world {
                             Ok(json!({"status": {"places": [status]}}))
                         }
                         Step::Slow => Err(STOPPED.into()),
+                        Step::Refuses(why) => Err(why.into()),
                         Step::Unasked(_) => panic!("the merge of {place} was asked for"),
                         Step::CutOff { .. } => unreachable!("its question stands"),
                         Step::Lands(_) | Step::Drops | Step::Done => {

@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 use rollway_rules::act::WorkType;
 use rollway_rules::long_waits::{self, For, MadeBy, Since, Waits, WaitsOn};
+use rollway_rules::records::branch;
 use rollway_rules::{Bolt, Plan, Policy, Standing, Unit, UnitState};
 use serde_json::{json, Value};
 use time::OffsetDateTime;
@@ -146,6 +147,14 @@ pub(super) enum Piece<'a> {
 }
 
 impl Piece<'_> {
+    /// Its name, as the lines of `rollway status` give it: of a bolt its branch.
+    pub(super) fn name(self) -> String {
+        match self {
+            Piece::Unit(unit) => unit.name.clone(),
+            Piece::Bolt(bolt) => branch(&bolt.name),
+        }
+    }
+
     /// Its title, as the plan's page gives it.
     pub(super) fn title(self) -> String {
         match self {
@@ -361,7 +370,7 @@ fn with_show(mut on: WaitsOn, show: impl Fn() -> String) -> WaitsOn {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use rollway_rules::launch_id;
     use rollway_rules::long_waits::InLine;
     use time::format_description::well_known::Rfc3339;
@@ -373,14 +382,14 @@ mod tests {
     use crate::ledger::given::ADA;
 
     /// A moment in seconds, before which each wait of these tests began.
-    const SINCE: i64 = 1_798_867_213;
+    pub(in crate::commands) const SINCE: i64 = 1_798_867_213;
 
     fn at(seconds: i64) -> Since {
         Since::At(OffsetDateTime::from_unix_timestamp(seconds).unwrap())
     }
 
     /// A host over a flume where the chores `names` have started.
-    async fn started(kit: &Kit, names: &[&str]) -> (Host, World) {
+    pub(in crate::commands) async fn started(kit: &Kit, names: &[&str]) -> (Host, World) {
         let mut host = support::host(kit, "");
         let world = World::default();
         host.run = Box::new(world.clone());
@@ -426,7 +435,7 @@ mod tests {
     }
 
     /// A place that waits for a move `why` since `since`, whose agent asked `role`.
-    fn waits(why: &str, since: i64, role: Option<&str>) -> Step {
+    pub(in crate::commands) fn waits(why: &str, since: i64, role: Option<&str>) -> Step {
         Step::Is(json!({
             "current": "code",
             "stages": [{
@@ -667,7 +676,7 @@ mod tests {
     }
 
     /// Starts the unit `unit` from `branch` at 2 o'clock, by its first launch.
-    async fn starts(host: &Host, unit: &str, branch: &str) -> String {
+    pub(in crate::commands) async fn starts(host: &Host, unit: &str, branch: &str) -> String {
         let launch = launch_id(host.store.drive().as_str(), WorkType::Unit, unit, 1);
         let start = json!({
             "work": {"type": "unit", "id": unit}, "launch": launch, "attempt": 1,

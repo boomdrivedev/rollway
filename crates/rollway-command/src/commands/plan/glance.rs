@@ -214,7 +214,7 @@ pub(in crate::commands) fn title(unit: &Unit) -> String {
 }
 
 /// What is said of a unit or a bolt of which nobody knows where it stands.
-const NOT_KNOWN: &str = "not known";
+pub(in crate::commands) const NOT_KNOWN: &str = "not known";
 
 /// What a queued unit of `plan` comes after: the title of the first unit
 /// that it waits for and that has not merged, or whose work must run

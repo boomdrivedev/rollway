@@ -1,28 +1,106 @@
 //! `rollway status`: first what waits for a person, each unit and each bolt that
 //! came back with how its launch ended, and each bolt whose merge failed, with
 //! the commands that answer it
-//! (a-unit-that-came-back-is-tried-again-or-dropped); then what runs, and
-//! what is still to start; then each amendment that no place took
+//! (a-unit-that-came-back-is-tried-again-or-dropped); then each unit and each bolt that
+//! has waited for over ten minutes, the longest first, with since when and for what
+//! (each-wait-names-whom-or-what-it-waits-on); then each started unit as one that runs,
+//! one that waits or one not known, and what is still to start; then each amendment that no place took
 //! ([`super::amendments`]). Rollway's store holds each end of a unit's launch
-//! and of a bolt's, and flume says where a bolt's merge stands, on a drive with
-//! no cloud. Before all of it stands that the drive is joining a cloud, where it is.
+//! and of a bolt's, and flume says where a started unit and a bolt's merge stand, on a
+//! drive with no cloud ([`super::standing_now`]). Before all of it stands that the drive is joining a cloud, where it is.
 
+use rollway_rules::act::WorkType;
+use rollway_rules::long_waits::{For, Named, Waits, WaitsOn};
 use rollway_rules::records::branch;
-use rollway_rules::UnitState;
+use rollway_rules::{Bolt, Plan, UnitState};
 use serde_json::{json, Value};
 
 use super::amendments::{self, Judged};
 use super::bolts::Bolts;
 use super::follow::What;
+use super::for_what::{since, with_command};
 use super::idle::Idle;
+use super::plan::glance::NOT_KNOWN;
 use super::plan::{name_in, new_work_json, waits_words};
 use super::run::Clones;
-use super::standing_now::{self, Read};
-use super::{back, Answer, Host, Outcome, Refused};
+use super::standing_now::{self, long, Piece, Read, StandingNow};
+use super::{back, Answer, Host, Now, Outcome, Refused};
+use crate::flume;
 use crate::ledger::Told;
 use crate::new_work;
 use crate::pages;
 use crate::sheet;
+
+/// The line of the work `name`, which begins with `word`.
+fn line(word: &str, name: &str, words: &str) -> String {
+    let line = format!("{word:<9} {name}  {words}");
+    line.trim_end().to_owned()
+}
+
+/// The name of other work that work waits for, as the lines give it.
+fn named(named: &Named) -> String {
+    match named.work {
+        WorkType::Unit => named.name.clone(),
+        WorkType::Bolt => branch(&named.name),
+    }
+}
+
+/// Since when `wait` is, and for what, with the command that answers it.
+fn waits_for(wait: &Waits, clock: Now) -> String {
+    let what = with_command(&wait.on, clock, &named);
+    match since(&wait.since, clock) {
+        Some(since) => format!("{since}, {what}"),
+        None => what,
+    }
+}
+
+/// The line of each unit and each bolt of `plan` that has waited for over ten minutes, the
+/// longest first; then that of each ended bolt that waits for an approval for less than
+/// that, and of each of which nobody knows where its merge stands.
+fn waited(plan: &Plan, now: &StandingNow, clock: Now) -> Vec<String> {
+    let long = long(plan, &now.waits, clock.at);
+    let lines = long.iter();
+    let lines = lines.map(|(piece, wait)| line("waited", &piece.name(), &waits_for(wait, clock)));
+    let mut lines: Vec<String> = lines.collect();
+    let is_long = |bolt: &Bolt| {
+        let mut long = long.iter();
+        long.any(|(piece, _)| matches!(piece, Piece::Bolt(each) if each.bolt == bolt.bolt))
+    };
+    for bolt in plan.bolts.iter().filter(|bolt| !is_long(bolt)) {
+        let wait = now.waits.get(&bolt.bolt).filter(|wait| {
+            let WaitsOn::Person { act, .. } = &wait.on else {
+                return false;
+            };
+            *act == For::Approval
+        });
+        let name = branch(&bolt.name);
+        if let Some(wait) = wait {
+            lines.push(line("waits", &name, &waits_for(wait, clock)));
+        } else if let Some(why) = now.not_known(&bolt.bolt) {
+            lines.push(line(NOT_KNOWN, &name, &in_one_line(why)));
+        }
+    }
+    lines
+}
+
+/// The first word of the line of the started unit `id` that does not run, with what it
+/// waits for or flume's words of why that is not known; none of one that runs.
+fn stands(now: &StandingNow, id: &str, clock: Now) -> Option<(&'static str, String)> {
+    if let Some(wait) = now.waits.get(id) {
+        let known = now.stands.get(id).and_then(|stands| stands.known.as_ref());
+        let known = known.map(|known| format!("{known}, "));
+        let what = with_command(&wait.on, clock, &named);
+        return Some(("waits", format!("{}{what}", known.unwrap_or_default())));
+    }
+    let why = now.not_known(id)?;
+    Some((NOT_KNOWN, in_one_line(why)))
+}
+
+/// Flume's words `why`, as a person reads them, on one line.
+fn in_one_line(why: &str) -> String {
+    let why = flume::plainly(why);
+    why.split_whitespace().collect::<Vec<_>>().join(" ")
+}
 
 /// What waits, runs and is still to start of the plan of the host's store.
 pub async fn status(host: &mut Host) -> Outcome {
@@ -56,7 +134,10 @@ pub async fn status(host: &mut Host) -> Outcome {
         change.answer()
     });
     for answer in named {
-        pages.extend(answer.pages);
+        // One of which flume refuses to say it has its own line below.
+        if answer.json["change"] != json!(What::NotRead) {
+            pages.extend(answer.pages);
+        }
         waits.push(answer.json);
     }
     if waits.is_empty() {
@@ -66,6 +147,13 @@ pub async fn status(host: &mut Host) -> Outcome {
     let mut json = json!({"waiting": waits, "run": run});
     json["new_work"] = new_work_json(host, standing);
     let plan = &standing.plan;
+    let clock = host.now();
+    json["long_waits"] = now.long_json(plan, clock.at);
+    pages.extend(
+        waited(plan, &now, clock)
+            .iter()
+            .map(|line| pages::plain(line)),
+    );
     for (key, word, state) in [
         ("started", "runs", UnitState::Started),
         ("queued", "queued", UnitState::Queued),
@@ -106,10 +194,14 @@ pub async fn status(host: &mut Host) -> Outcome {
                 Some(why) => format!("{of_units}, and {why}"),
                 None => of_units,
             };
-            let line = format!("{word:<9} {}  {words}", unit.name);
-            pages.push(pages::plain(line.trim_end()));
+            let started = match state {
+                UnitState::Started => stands(&now, &unit.id, clock),
+                _ => None,
+            };
+            let (word, words) = started.unwrap_or((word, words));
+            pages.push(pages::plain(&line(word, &unit.name, &words)));
             waits.splice(0..0, for_whom);
-            json!({
+            let mut json = json!({
                 "unit": unit.id,
                 "repository": unit.repository,
                 "name": unit.name,
@@ -117,7 +209,9 @@ pub async fn status(host: &mut Host) -> Outcome {
                 "waits_for_planning": for_planning,
                 "waits_for_join": for_join,
                 "rules_unread": known.rules_unread(unit),
-            })
+            });
+            now.tell(&unit.id, &mut json);
+            json
         });
         json[key] = Value::Array(listed.collect());
     }
@@ -145,4 +239,75 @@ pub async fn status(host: &mut Host) -> Outcome {
         record: None,
     };
     Ok(sheet::with_ledger(answer, &told))
+}
+
+#[cfg(test)]
+mod tests {
+    use weir_resident::kit::{self, Setup};
+
+    use super::*;
+    use crate::commands::follow::world::{in_line, Step};
+    use crate::commands::standing_now::tests::{started, waits};
+    use crate::commands::support::{flat, plain};
+
+    /// The lines of the status of `host` that begin with one of `words`, each with one
+    /// space between two words.
+    async fn lines(host: &mut Host, words: &[&str]) -> Vec<String> {
+        let pages = status(host).await.unwrap().pages.into_iter();
+        let lines = pages.map(|page| flat(&plain(&[page])));
+        let lines = lines.filter(|line| words.iter().any(|word| line.starts_with(word)));
+        lines.collect()
+    }
+
+    /// Two long waits, the longer first though its unit stands second in the plan.
+    #[test]
+    fn two_long_waits() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = started(&kit, &["bell", "oil"]).await;
+            let now = host.now().at.unix_timestamp();
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--bell"];
+                state.line = vec![in_line("chore--bell", now - 20 * 60, "host")];
+            }
+            world.goes("chore--oil", &[waits("answer", now - 3 * 3600, None)]);
+            let lines = lines(&mut host, &["waited"]).await;
+            let [oil, bell] = &lines[..] else {
+                panic!("{lines:?}")
+            };
+            assert!(
+                oil.starts_with("waited oil since 6:00 AM UTC, for your answer: flume retry"),
+                "{oil}"
+            );
+            assert_eq!(
+                bell,
+                "waited bell since 8:40 AM UTC, for a free seat, 1 of 1 in line"
+            );
+        });
+    }
+
+    /// Of three started units one is at work, one waits for a seat for two minutes, and
+    /// flume refuses to say where the third stands. None has waited long.
+    #[test]
+    fn started_units_that_do_not_run() {
+        kit::run(Setup::default(), |kit| async move {
+            let (mut host, world) = started(&kit, &["lens", "bell", "rope"]).await;
+            let now = host.now().at.unix_timestamp();
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--bell"];
+                state.line = vec![in_line("chore--bell", now - 120, "host")];
+            }
+            world.goes("chore--rope", &[Step::Refuses("its journal does not read")]);
+            let words = ["waited", "runs", "waits", "not known"];
+            assert_eq!(
+                lines(&mut host, &words).await,
+                [
+                    "runs lens",
+                    "waits bell for a free seat, 1 of 1 in line",
+                    "not known rope its journal does not read",
+                ]
+            );
+        });
+    }
 }

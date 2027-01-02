@@ -110,3 +110,16 @@ pub(super) fn for_what(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String)
         WaitsOn::Run => "a run".to_owned(),
     }
 }
+
+/// `for` and what stands on `on`, as [`for_what`] gives it, with the command that answers
+/// it where it waits for the person.
+pub(super) fn with_command(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String) -> String {
+    let what = for_what(on, now, named);
+    match on {
+        WaitsOn::Person {
+            command: Some(command),
+            ..
+        } => format!("for {what}: {command}"),
+        _ => format!("for {what}"),
+    }
+}
