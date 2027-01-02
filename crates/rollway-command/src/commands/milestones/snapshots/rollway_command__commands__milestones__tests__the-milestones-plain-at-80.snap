@@ -11,7 +11,7 @@ expression: look(80)
    next           the-api-gives-one-code-per-sign-in                       left
      On api/production. 1 of 2 units landed.
    next           the-api-sends-codes                           no work planned
-     On api/production.
+     On api/production. A member dropped the-code-mail.
    next           The sender's address is confirmed                        left
      Ends by the word of member-7f3a.
 

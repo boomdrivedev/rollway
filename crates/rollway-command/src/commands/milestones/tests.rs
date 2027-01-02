@@ -2,6 +2,7 @@
 //! stands for timber, Boom, flume and git, and how often it asks each.
 
 use rollway_rules::signed::milestones_hash;
+use rollway_rules::UnitState;
 use serde_json::{json, Value};
 use weir_resident::kit::{self, Answer as Gives, Kit, Scripted, Setup};
 
@@ -96,6 +97,13 @@ impl World {
             "unit": id(n), "revision": landing(n), "branch": "main", "at": AT, "seq": seq + 1,
         });
         support::write(&self.host, "v1.UnitMerged", merged).await;
+    }
+
+    /// A member drops the unit `n`, which never started.
+    async fn drops(&self, n: u8) {
+        let work = json!({"type": "unit", "id": id(n)});
+        let removal = support::removal(&self.host, work, Value::Null).await;
+        self.host.store.write(&removal).await.unwrap();
     }
 
     /// Plans and lands one unit for [`CLAIM`] in Rollway, `0xc1`.
@@ -438,6 +446,158 @@ fn work_on_another_version() {
             .contains(&format!("On rollway/stable. {why}.")));
         world.asked_for_nothing();
     });
+}
+
+/// The names of the units of the first target of the first milestone under `field`.
+fn named<'a>(listed: &'a Answer, field: &str) -> Vec<&'a str> {
+    let units = &listed.json["milestones"][0]["targets"][0][field];
+    let units = units.as_array().unwrap().iter();
+    units.map(|unit| unit["name"].as_str().unwrap()).collect()
+}
+
+/// A target whose one unit a member dropped names that unit, and does not say that
+/// no unit names its claim.
+#[test]
+fn the_one_unit_was_dropped() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world
+            .change(&[makes(
+                FIRST,
+                "the-plan-is-kept",
+                &[on_stable(1, CLAIM)],
+                None,
+            )])
+            .await;
+        world.plans(0xa1, &[work(0xc1, ROLLWAY, CLAIM)]).await;
+        world.drops(0xc1).await;
+        let listed = world.listed().await;
+        assert_eq!(
+            target(&listed, 0, 0),
+            is("no-work", "No unit is left for it")
+        );
+        assert_eq!(named(&listed, "units"), Vec::<&str>::new());
+        let dropped = json!([{"unit": id(0xc1), "repository": ROLLWAY, "name": "unit-c1"}]);
+        let held = &listed.json["milestones"][0]["targets"][0]["dropped"];
+        assert_eq!(*held, dropped);
+        let text = listed.text();
+        let words = "no work planned On rollway/stable. A member dropped unit-c1.";
+        assert!(text.contains(words), "{text}");
+        assert!(!text.contains("No unit names it"), "{text}");
+        world.asked_for_nothing();
+    });
+}
+
+/// A dropped unit keeps no target from being met, and the target names it still.
+#[test]
+fn a_dropped_unit_beside_one_that_landed() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world
+            .change(&[makes(
+                FIRST,
+                "the-plan-is-kept",
+                &[on_stable(1, CLAIM)],
+                None,
+            )])
+            .await;
+        let units = [work(0xc1, ROLLWAY, CLAIM), work(0xc2, ROLLWAY, CLAIM)];
+        world.plans(0xa1, &units).await;
+        world.lands(0xc1).await;
+        world.drops(0xc2).await;
+        world.timber.gives_versions(Said::Given(at_0_3_0()));
+        world.git_holds(&[0xc1], true);
+        let listed = world.listed().await;
+        assert_eq!(target(&listed, 0, 0), is("met", "0.3.0 holds its 1 unit"));
+        assert_eq!(named(&listed, "units"), ["unit-c1"]);
+        assert_eq!(named(&listed, "dropped"), ["unit-c2"]);
+        let words = "On rollway/stable, where 0.3.0 holds its 1 unit. A member dropped unit-c2.";
+        assert!(listed.text().contains(words), "{}", listed.text());
+    });
+}
+
+/// Where planning said that a repository needs no work for a claim that no unit
+/// names, the target shows that reason and is not met.
+#[test]
+fn planning_said_that_no_work_is_needed() {
+    kit::run(Setup::default(), |kit| async move {
+        let mut world = World::new(&kit);
+        world
+            .change(&[makes(
+                FIRST,
+                "the-plan-is-kept",
+                &[on_stable(1, CLAIM)],
+                None,
+            )])
+            .await;
+        let units = [work(0xc2, BOOM, OTHER_CLAIM)];
+        let mut made = support::proposal_made(&id(0xa1), &[], &units);
+        made["no_work"] = json!([{
+            "repository": BOOM, "claim": CLAIM, "why": "It holds no plan.",
+            "looked_at": {"revision": "a".repeat(40), "paths": []},
+        }]);
+        support::write(&world.host, "v1.ProposalMade", made).await;
+        let yes = support::yes_of(&world.host, &id(0xa1), &support::a_key()).await;
+        support::write(&world.host, "v1.ProposalAnswered", yes).await;
+        let listed = world.listed().await;
+        let why = format!("{BOOM} needs no work for it: It holds no plan");
+        assert_eq!(target(&listed, 0, 0), is("no-work", &why));
+        let met = &listed.json["milestones"][0]["targets"][0]["met"];
+        assert_eq!(*met, false);
+        let words = format!("no work planned On rollway/stable. {why}.");
+        assert!(listed.text().contains(&words), "{}", listed.text());
+        world.asked_for_nothing();
+    });
+}
+
+/// The sentences for what does not count: for two and for three dropped units, and
+/// for a unit that nobody can judge, which the page gives once.
+#[test]
+fn what_does_not_count_in_words() {
+    let target: Target = serde_json::from_value(on_stable(1, CLAIM)).unwrap();
+    let units: Vec<Unit> = [1, 2, 3].map(|n| held(n, &format!("unit-{n}"))).into();
+    let known = |why: Why<'static>, dropped: usize, is_judged: bool| {
+        let why_not = "the cloud judges its amendment".to_owned();
+        let not_judged = (!is_judged).then(|| (&units[2], why_not));
+        let known = Known {
+            target: &target,
+            state: TargetState::NotKnown,
+            why,
+            units: Vec::new(),
+            dropped: units[..dropped].iter().collect(),
+            not_judged: not_judged.into_iter().collect(),
+            no_work: Vec::new(),
+            ended_at: None,
+        };
+        known.words(Some("rollway/stable"), None)
+    };
+    let left = || Why::Landed { landed: 0, of: 1 };
+    let whether = "Whether unit-3 counts is not known: the cloud judges its amendment.";
+    for (why, dropped, is_judged, expected) in [
+        (
+            left(),
+            2,
+            true,
+            "0 of 1 units landed. A member dropped unit-1 and unit-2.".to_owned(),
+        ),
+        (
+            left(),
+            3,
+            true,
+            "0 of 1 units landed. A member dropped unit-1, unit-2 and unit-3.".to_owned(),
+        ),
+        (left(), 0, false, format!("0 of 1 units landed. {whether}")),
+        (Why::NotJudged, 0, false, whether.to_owned()),
+        (
+            Why::NotJudged,
+            1,
+            false,
+            format!("A member dropped unit-1. {whether}"),
+        ),
+    ] {
+        let words = known(why, dropped, is_judged);
+        assert_eq!(words, format!("On rollway/stable. {expected}"));
+    }
 }
 
 /// A unit that merged into a bolt which is still open has not landed.
@@ -937,8 +1097,23 @@ fn made_up() -> [Milestone; 3] {
     ]
 }
 
-/// What is known of the made-up `milestones`, whose work is `units`.
-fn known_of<'a>(milestones: &'a [Milestone; 3], units: &'a [Unit]) -> Vec<Found<'a>> {
+/// The merged unit `n`, named `name`, as the plan holds it.
+fn held(n: u8, name: &str) -> Unit {
+    let mut unit = work(n, ROLLWAY, CLAIM);
+    let fields = unit.as_object_mut().unwrap();
+    fields.remove("does");
+    fields.insert("name".to_owned(), json!(name));
+    fields.insert("state".to_owned(), json!("merged"));
+    serde_json::from_value(unit).unwrap()
+}
+
+/// What is known of the made-up `milestones`, whose work is `units`, and of whose
+/// one target with no work a member dropped the unit `dropped`.
+fn known_of<'a>(
+    milestones: &'a [Milestone; 3],
+    units: &'a [Unit],
+    dropped: &'a Unit,
+) -> Vec<Found<'a>> {
     let landed = format!("Its 1 unit landed, and {NO_ANSWER}");
     let whys = [
         vec![
@@ -966,12 +1141,18 @@ fn known_of<'a>(milestones: &'a [Milestone; 3], units: &'a [Unit]) -> Vec<Found<
                 .targets
                 .iter()
                 .zip(whys)
-                .map(|(target, (state, why))| Known {
-                    target,
-                    state,
-                    why,
-                    units: units.iter().collect(),
-                    ended_at: None,
+                .map(|(target, (state, why))| {
+                    let is_dropped = state == TargetState::NoWork;
+                    Known {
+                        target,
+                        state,
+                        why,
+                        units: units.iter().filter(|_| !is_dropped).collect(),
+                        dropped: is_dropped.then_some(dropped).into_iter().collect(),
+                        not_judged: Vec::new(),
+                        no_work: Vec::new(),
+                        ended_at: None,
+                    }
                 })
                 .collect(),
         }
@@ -986,16 +1167,12 @@ fn known_of<'a>(milestones: &'a [Milestone; 3], units: &'a [Unit]) -> Vec<Found<
 fn the_milestones_in_the_one_look() {
     use weir_terminal::Look;
     let milestones = made_up();
-    let units: Vec<Unit> = [1, 2]
-        .map(|n| {
-            let mut unit = work(n, ROLLWAY, CLAIM);
-            let fields = unit.as_object_mut().unwrap();
-            fields.remove("does");
-            fields.insert("state".to_owned(), json!("merged"));
-            serde_json::from_value(unit).unwrap()
-        })
-        .into();
-    let page = page(&known_of(&milestones, &units), None);
+    let units: Vec<Unit> = [1, 2].map(|n| held(n, &format!("unit-{n}"))).into();
+    let dropped = Unit {
+        state: UnitState::Dropped,
+        ..held(3, "the-code-mail")
+    };
+    let page = page(&known_of(&milestones, &units, &dropped), None);
     let look = |width: usize| page.render(&Look::plain(width));
     let color = |width: usize| tagged(std::slice::from_ref(&page), width);
     insta::assert_snapshot!("the-milestones-in-color-at-80", color(80));

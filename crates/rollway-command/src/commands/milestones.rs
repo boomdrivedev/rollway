@@ -20,8 +20,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rollway_rules::plan::intent_name;
 use rollway_rules::{
-    Amended, Milestone, MilestoneState, Runs, Standing, Stands, Step, Target, TargetState, Unit,
-    Why,
+    Amended, Milestone, MilestoneState, NoWork, Runs, Standing, Stands, Step, Target, TargetState,
+    Unit, Why,
 };
 use serde_json::{json, Value};
 use time::format_description::well_known::Rfc3339;
@@ -167,6 +167,12 @@ struct Known<'a> {
     why: Why<'a>,
     /// The units that count for its claim.
     units: Vec<&'a Unit>,
+    /// Those for its claim that a member dropped, by themselves or with their bolt.
+    dropped: Vec<&'a Unit>,
+    /// Those of which nobody here can tell whether they count, each with why.
+    not_judged: Vec<(&'a Unit, String)>,
+    /// Planning's reason why a repository needs no work for it, one for each.
+    no_work: Vec<&'a NoWork>,
     ended_at: Option<&'a str>,
 }
 
@@ -269,14 +275,21 @@ impl Asks<'_> {
                 }
             }
         };
-        let claim = target.claim();
-        let units = claim.map_or_else(Vec::new, |claim| standing.work_of(claim, amended).units);
+        let work = target.claim().map(|claim| standing.work_of(claim, amended));
+        let (units, dropped, not_judged, no_work) = work.map_or_else(Default::default, |work| {
+            let not_judged = work.not_judged.into_iter();
+            let not_judged = not_judged.map(|(unit, why)| (unit, part(&why)));
+            (work.units, work.dropped, not_judged.collect(), work.no_work)
+        });
         let of = (milestone.milestone.clone(), target.id().to_owned());
         Known {
             target,
             state,
             why,
             units,
+            dropped,
+            not_judged,
+            no_work,
             ended_at: given.times.ended.get(&of).map(String::as_str),
         }
     }
@@ -554,26 +567,65 @@ impl Known<'_> {
             (_, Why::WaitsForWord { by }) => format!("Ends by the word of {by}"),
             (_, Why::Proposal) => "A proposal waits for its answer".to_owned(),
             (_, Why::Landed { landed, of }) => format!("{landed} of {of} units landed"),
-            (_, Why::NoWork { other_versions: 0 }) => "No unit names it".to_owned(),
-            (_, Why::NoWork { other_versions: 1 }) => {
-                "1 unit is for another version of it".to_owned()
-            }
+            (_, Why::NotJudged) => self.whether_they_count().join(". "),
             (_, Why::NoWork { other_versions }) => {
-                format!("{other_versions} units are for another version of it")
+                let said = self.no_work_planned(*other_versions);
+                match (said.is_empty(), self.dropped.is_empty()) {
+                    (false, _) => said.join(". "),
+                    (true, false) => "No unit is left for it".to_owned(),
+                    (true, true) => "No unit names it".to_owned(),
+                }
             }
-            (_, Why::Planning { repositories }) => match &repositories[..] {
-                [one] => format!("Planning has not said whether {one} needs work for it"),
-                [first @ .., last] => format!(
-                    "Planning has not said whether {} and {last} need work for it",
-                    first.join(", ")
-                ),
-                [] => "Planning has not said whether it needs more work".to_owned(),
-            },
+            (_, Why::Planning { repositories }) => {
+                let needs = match repositories.len() {
+                    0 => return "Planning has not said whether it needs more work".to_owned(),
+                    1 => "needs",
+                    _ => "need",
+                };
+                let repositories = together(repositories);
+                format!("Planning has not said whether {repositories} {needs} work for it")
+            }
             (_, Why::Holds { version }) => {
                 format!("{version} holds its {}", counted(self.units.len()))
             }
             (_, Why::NotKnown { why }) => why.clone(),
         }
+    }
+
+    /// What is known where no unit counts, as sentences with no point at their
+    /// ends: planning's reason for each repository that needs no work, and how many
+    /// units are for another version.
+    fn no_work_planned(&self, other_versions: usize) -> Vec<String> {
+        let reasons = self.no_work.iter().map(|reason| {
+            let why = part(&reason.why);
+            format!("{} needs no work for it: {why}", reason.repository)
+        });
+        let others = match other_versions {
+            0 => None,
+            1 => Some("1 unit is for another version of it".to_owned()),
+            more => Some(format!("{more} units are for another version of it")),
+        };
+        reasons.chain(others).collect()
+    }
+
+    /// That nobody here can tell whether a unit counts, one sentence for each, with
+    /// no point at its end.
+    fn whether_they_count(&self) -> Vec<String> {
+        let each = self.not_judged.iter();
+        each.map(|(unit, why)| format!("Whether {} counts is not known: {why}", unit.name))
+            .collect()
+    }
+
+    /// What does not count for it, or can: the units that a member dropped, and those
+    /// that nobody here can judge. Nothing where there is none.
+    fn does_not_count(&self) -> String {
+        let dropped: Vec<&str> = self.dropped.iter().map(|unit| unit.name.as_str()).collect();
+        let dropped = (!dropped.is_empty()).then(|| {
+            let dropped = together(&dropped);
+            format!("A member dropped {dropped}")
+        });
+        let said = dropped.into_iter().chain(self.whether_they_count());
+        said.map(|sentence| format!(" {sentence}.")).collect()
     }
 
     /// What stands under its name, where `place` is its place in words.
@@ -582,12 +634,21 @@ impl Known<'_> {
         let Some(place) = place else {
             return format!("{why}.");
         };
-        match self.why {
-            // The heading and the note say it already.
-            Why::Reached | Why::NoWork { other_versions: 0 } => format!("On {place}."),
+        let is_said = match self.why {
+            // The heading says it already.
+            Why::Reached => true,
+            // The note says it already, and the names of what was dropped.
+            Why::NoWork { other_versions } => self.no_work_planned(other_versions).is_empty(),
+            // The sentences after it say it.
+            Why::NotJudged => true,
+            _ => false,
+        };
+        let words = match self.why {
+            _ if is_said => format!("On {place}."),
             Why::Holds { .. } => format!("On {place}, where {why}."),
             _ => format!("On {place}. {why}."),
-        }
+        };
+        words + &self.does_not_count()
     }
 
     fn json(&self, standing: &Standing, offset: Option<UtcOffset>) -> Value {
@@ -600,12 +661,27 @@ impl Known<'_> {
                 "landed": standing.plan.has_landed(unit),
             })
         });
+        let named = |unit: &Unit| {
+            json!({
+                "unit": unit.id,
+                "repository": unit.repository,
+                "name": unit.name,
+            })
+        };
+        let dropped = self.dropped.iter().map(|unit| named(unit));
+        let not_judged = self.not_judged.iter().map(|(unit, why)| {
+            let mut unit = named(unit);
+            unit["why"] = json!(why);
+            unit
+        });
         json!({
             "target": self.target,
             "state": self.state,
             "met": self.state == TargetState::Met,
             "why": self.why(offset),
             "units": units.collect::<Vec<_>>(),
+            "dropped": dropped.collect::<Vec<_>>(),
+            "not_judged": not_judged.collect::<Vec<_>>(),
             "ended_at": self.ended_at.map(utc),
         })
     }
@@ -667,6 +743,14 @@ fn day(at: &str, offset: Option<UtcOffset>) -> String {
 /// `at` in UTC.
 fn utc(at: &str) -> String {
     read(at).map_or_else(|| at.to_owned(), moment)
+}
+
+/// `names` as a sentence lists them: `a`, `a and b`, `a, b and c`.
+fn together(names: &[&str]) -> String {
+    match names {
+        [first @ .., last] if !first.is_empty() => format!("{} and {last}", first.join(", ")),
+        _ => names.concat(),
+    }
 }
 
 /// How many units there are, in words.
