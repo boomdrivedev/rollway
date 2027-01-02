@@ -3510,8 +3510,8 @@ mod tests {
 
     /// A unit of an approved proposal entered the plan at the approval, not
     /// at a later answer that the rules passed over; a unit that a member
-    /// added, at its adding; and a unit of a proposal approved by parts, at
-    /// the last part's answer. Once the first starts, the read gives its
+    /// added, at its adding; and a unit of a bolt that is in two parts, at the
+    /// last part's answer. Once the first starts, the read gives its
     /// place and its branch.
     #[test]
     fn when_a_unit_entered_the_plan() {
@@ -3555,14 +3555,12 @@ mod tests {
             )
             .await;
 
-            // Two repositories' bolts, each the part of its own owner.
+            // One bolt of two units, each the part of its own owner.
             let mut parted = proposal(2, BOOM).args();
-            let mut second = proposal(3, "boomdrivedev/sluice").args();
-            parted["repositories"] = json!([BOOM, "boomdrivedev/sluice"]);
-            for list in ["bolts", "units"] {
-                let other = second[list][0].take();
-                parted[list].as_array_mut().unwrap().push(other);
-            }
+            let mut second = unit(&id(0xc3), &id(0xb2), "two", &[]);
+            second["repository"] = json!(BOOM);
+            second["does"] = json!("add");
+            parted["units"].as_array_mut().unwrap().push(second);
             write("v1.ProposalMade", parted).await;
             write(
                 "v1.ProposalPartsSet",
@@ -3571,7 +3569,7 @@ mod tests {
                     "change": 0,
                     "parts": [
                         {"owner": "mbr-ada", "intents": [], "bolts": [id(0xb2)], "units": [id(0xc2)]},
-                        {"owner": "mbr-sam", "intents": [], "bolts": [id(0xb3)], "units": [id(0xc3)]},
+                        {"owner": "mbr-sam", "intents": [], "bolts": [id(0xb2)], "units": [id(0xc3)]},
                     ],
                     "at": AT,
                 }),
