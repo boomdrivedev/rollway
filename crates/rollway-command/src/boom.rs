@@ -259,6 +259,24 @@ pub struct IntentVersion {
     pub subject: String,
     #[serde(default)]
     pub body: Option<String>,
+    /// Who wrote it, or none where Boom's answer does not say.
+    #[serde(default)]
+    pub proposer: Option<Proposer>,
+}
+
+/// Who proposed a version: a person by their name, or an agent by its
+/// provenance. Each is none where Boom names a proposer of another sort.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+pub struct Proposer {
+    #[serde(default)]
+    pub person: Option<String>,
+    #[serde(default)]
+    pub agent: Option<ByAgent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct ByAgent {
+    pub provenance: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
