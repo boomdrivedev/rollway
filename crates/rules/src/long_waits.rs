@@ -3,7 +3,10 @@
 //! its store and from the tools that own it, and this module calls nothing
 //! (decision-logic-is-in-a-crate-with-no-runtime-network-git-or-database).
 
-use time::{Duration, OffsetDateTime};
+use serde::Serialize;
+use serde_json::{json, Value};
+use time::format_description::well_known::Rfc3339;
+use time::{Duration, OffsetDateTime, UtcOffset};
 
 use crate::act::WorkType;
 
@@ -62,7 +65,8 @@ pub enum WaitsOn {
 }
 
 /// What a person or an agent is to do.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum For {
     Answer,
     Move,
@@ -104,6 +108,94 @@ pub struct Named {
     pub name: String,
     /// Where the work must run, in words, or none where it need only merge.
     pub runs: Option<String>,
+}
+
+impl WaitsOn {
+    /// The wait as JSON, by its `kind`, with the fields of that kind.
+    fn json(&self) -> Value {
+        match self {
+            WaitsOn::Person {
+                act,
+                command,
+                made_by,
+            } => {
+                let mut person = json!({"kind": "person", "for": act, "command": command});
+                if let Some(made_by) = made_by {
+                    person["made_by"] = made_by.json();
+                }
+                person
+            }
+            WaitsOn::Agent { role, act } => json!({"kind": "agent", "role": role, "for": act}),
+            WaitsOn::Work { work } => {
+                let work: Vec<Value> = work.iter().map(Named::json).collect();
+                json!({"kind": "work", "work": work})
+            }
+            WaitsOn::MergeQueue => json!({"kind": "merge-queue"}),
+            WaitsOn::Room { room, line, until } => {
+                let mut of_room = json!({
+                    "kind": "room",
+                    "room": room,
+                    "place_in_line": line.map(|line| line.place),
+                    "in_line": line.map(|line| line.of),
+                });
+                if let Some(until) = until {
+                    of_room["until_at"] = in_utc(*until);
+                }
+                of_room
+            }
+            WaitsOn::Hold { by } => json!({"kind": "hold", "by": by}),
+            WaitsOn::Planning => json!({"kind": "planning"}),
+            WaitsOn::Boom => json!({"kind": "boom"}),
+            WaitsOn::Join => json!({"kind": "join"}),
+            WaitsOn::Run => json!({"kind": "run"}),
+        }
+    }
+}
+
+impl MadeBy {
+    fn json(&self) -> Value {
+        match self {
+            MadeBy::Member { member, set_at } => {
+                json!({"source": "member", "member": member, "set_at": in_utc(*set_at)})
+            }
+            MadeBy::Agent { place, set_at } => {
+                json!({"source": "agent", "place": place, "set_at": in_utc(*set_at)})
+            }
+            MadeBy::Branch { branch, approvers } => {
+                json!({"source": "branch", "branch": branch, "approvers": approvers})
+            }
+        }
+    }
+}
+
+impl Named {
+    fn json(&self) -> Value {
+        let mut named = json!({"work": self.work, "id": self.id, "name": self.name});
+        if let Some(runs) = &self.runs {
+            named["runs"] = json!(runs);
+        }
+        named
+    }
+}
+
+impl Waits {
+    /// The wait as JSON: what it `waits_on`, and `since_at`, null with the reason as
+    /// `since_unread` where nobody gives it
+    /// (a-figure-a-tool-cannot-measure-is-absent-with-its-reason).
+    pub fn json(&self) -> Value {
+        let mut waits = json!({"waits_on": self.on.json(), "since_at": null});
+        match &self.since {
+            Since::At(at) => waits["since_at"] = in_utc(*at),
+            Since::Unread(why) => waits["since_unread"] = json!(why),
+        }
+        waits
+    }
+}
+
+/// `at` in RFC 3339 and UTC (a-recorded-time-is-rfc-3339-in-a-field-named-at).
+fn in_utc(at: OffsetDateTime) -> Value {
+    let at = at.to_offset(UtcOffset::UTC);
+    at.format(&Rfc3339).map_or(Value::Null, Value::String)
 }
 
 /// Those of `waits` that began more than [`LONG`] before `now`, the longest first, and
