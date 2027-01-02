@@ -243,12 +243,14 @@ pub async fn status(host: &mut Host) -> Outcome {
 
 #[cfg(test)]
 mod tests {
+    use weir_bounded::Halt;
+    use weir_resident::children::{Call, Ended, Run};
     use weir_resident::kit::{self, Setup};
 
     use super::*;
-    use crate::commands::follow::world::{in_line, Step};
+    use crate::commands::follow::world::{in_line, Step, World};
     use crate::commands::plan::plan;
-    use crate::commands::standing_now::tests::{started, waits};
+    use crate::commands::standing_now::tests::{started, starts, waits};
     use crate::commands::support::{self, flat, id, no_bolt, plain};
 
     /// The lines of the status of `host` that begin with one of `words`, each with one
@@ -357,6 +359,57 @@ mod tests {
                     .unwrap();
                 assert!(unit["wait"].is_object(), "{unit}");
                 assert_eq!(unit["wait"], planned["wait"]);
+                assert_eq!(unit["not_known"], Value::Null);
+            }
+        });
+    }
+
+    /// A computer on which flume does not run: the status and the plan answer with exit 0,
+    /// say of the started unit that it is not known, with flume's words in the JSON, and
+    /// give the queued one whole.
+    #[test]
+    fn a_flume_that_does_not_run() {
+        const WHY: &str = "flume is not on this computer";
+        struct NoFlume(World);
+        impl Run for NoFlume {
+            fn output(&self, call: Call, halt: &Halt) -> std::io::Result<Ended> {
+                if call.command().get_program() == "flume" {
+                    return Err(std::io::Error::other(WHY));
+                }
+                self.0.output(call, halt)
+            }
+        }
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let (tidy, lamp) = (id(0xc1), id(0xc2));
+            let mut after = no_bolt(&lamp, "lamp");
+            after["waits"] = json!([{"type": "merged", "unit": tidy}]);
+            support::approved(&host, id(0xa1), &[], &[no_bolt(&tidy, "tidy"), after]).await;
+            starts(&host, &tidy, "main").await;
+            host.run = Box::new(NoFlume(World::default()));
+            let given = status(&mut host).await;
+            assert_eq!(crate::commands::printed(&given, true).exit, 0);
+            let planned = plan(&mut host, false).await;
+            assert_eq!(crate::commands::printed(&planned, true).exit, 0);
+            let (given, planned) = (given.unwrap(), planned.unwrap());
+
+            let text = given.text();
+            let not_known = text.contains("not known tidy") && text.contains(WHY);
+            assert!(not_known, "{text}");
+            assert!(text.contains("queued lamp waits for tidy"), "{text}");
+            let text = planned.text();
+            assert!(text.contains("next tidy not known"), "{text}");
+            assert!(text.contains("1 not known, 1 to come"), "{text}");
+
+            let units = &planned.json["repositories"][0]["no_bolt"];
+            for unit in [&given.json["started"][0], &units[0]] {
+                let why = unit["not_known"].as_str().unwrap();
+                assert!(why.contains(WHY), "{why}");
+                assert_eq!(unit["wait"], Value::Null);
+            }
+            for unit in [&given.json["queued"][0], &units[1]] {
+                assert_eq!(unit["wait"]["waits_on"]["kind"], "work", "{unit}");
+                assert_eq!(unit["wait"]["waits_on"]["work"][0]["name"], "tidy");
                 assert_eq!(unit["not_known"], Value::Null);
             }
         });
