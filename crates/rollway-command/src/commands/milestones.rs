@@ -30,6 +30,7 @@ use super::{moment, next_command, Answer, Host, Outcome, Refused};
 use crate::boom;
 use crate::commits;
 use crate::pages;
+use crate::passed;
 use crate::store::drive_store::{MergedBolt, MergedUnit};
 use crate::store::tables::MilestoneTimes;
 use crate::timber::{plain, Answer as Said};
@@ -41,8 +42,8 @@ pub(crate) const MAKE: &str = "rollway milestone make <file>";
 const UNDER: usize = 4;
 
 /// The milestones of the host's store: for a person one page, and as JSON each
-/// with its targets whole. A drive with none says so with the command that makes
-/// one.
+/// with its targets whole, and then each act on them that the store passed over. A
+/// drive with none says so with the command that makes one.
 pub async fn milestones(host: &mut Host) -> Outcome {
     let read = host.store.reading(|reading| {
         Ok((
@@ -50,9 +51,11 @@ pub async fn milestones(host: &mut Host) -> Outcome {
             reading.merged()?,
             reading.merged_units()?,
             reading.milestone_times()?,
+            reading.passed_over()?,
+            reading.client().to_owned(),
         ))
     });
-    let (standing, merged, landed, times) = read.await.map_err(Refused::Words)?;
+    let (standing, merged, landed, times, over, client) = read.await.map_err(Refused::Words)?;
     let given = Given {
         standing: &standing,
         merged: &merged,
@@ -67,8 +70,15 @@ pub async fn milestones(host: &mut Host) -> Outcome {
         page(&found, host.offset)
     };
     let listed = found.iter().map(|each| each.json(&standing, host.offset));
-    let json = json!({"milestones": listed.collect::<Vec<_>>()});
-    Ok(Answer::new(page, json))
+    let over = over.iter().filter(|act| passed::on_milestones(act));
+    let over = passed::section(over, Some(&standing.plan), &client);
+    let json = json!({
+        "milestones": listed.collect::<Vec<_>>(),
+        "passed_over": over.json,
+    });
+    let mut answer = Answer::new(page, json);
+    answer.then(over.page);
+    Ok(answer)
 }
 
 /// What the facts are found from.
