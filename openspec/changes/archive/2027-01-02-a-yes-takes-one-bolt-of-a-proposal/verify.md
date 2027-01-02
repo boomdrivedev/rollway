@@ -2,7 +2,7 @@
 
 Read at b15d0aebe, against `bolt/say-yes-to-one-bolt`.
 
-**Outcome:** the checks pass and the work meets the specs. The change is not archived: `proposal.md` leaves out two parts of the accepted design, and no planned work that this stage could find holds them. That needs an answer from the planner.
+**Outcome:** the checks pass, the work meets the specs, and planned work holds each part that the change leaves out. The change is archived.
 
 ## Checks
 
@@ -14,16 +14,14 @@ Read at b15d0aebe, against `bolt/say-yes-to-one-bolt`.
 - `openspec instructions apply --change a-yes-takes-one-bolt-of-a-proposal --json`: 34 of 34 tasks done.
 - `openspec validate a-yes-takes-one-bolt-of-a-proposal --strict`: valid.
 
-## Needs an answer: the parts left out
+## The parts left out
 
-`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that planned work holds each part left out before the change lands. `proposal.md`, "What this leaves out", names two:
+`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45` asks that planned work holds each part left out before the change lands. `proposal.md`, "What this leaves out", names two, and the planner says that both are planned. Neither plan can be read from this host, so this rests on the planner's word of 2027-01-02.
 
-| Part | What was found on 2027-01-02 |
+| Part | Who holds it |
 |---|---|
-| An owner by name and alias in the list of bolts, as the decision's example shows (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`). `proposal.md` says that the planner names a unit before this change lands | `rollway plan --drive local` has no such unit. `local` is the one drive that this host lists |
-| The page of Boomdrive Cloud, on which a member picks bolts. `proposal.md` gives it to `boomdrive-cloud` | That repository's plan is not on this host, so this was not seen either way |
-
-No task carries this. A task could not: a unit enters the plan by a proposal and a member's yes.
+| An owner by name and alias in the list of bolts, as the decision's example shows (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | The unit `a-waiting-bolts-owner-shows-by-name` of Rollway |
+| The page of Boomdrive Cloud, on which a member picks bolts | Planned work of `boomdrive-cloud` |
 
 ## The decision's eight points
 

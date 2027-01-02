@@ -19,7 +19,7 @@ See `proposal.md` for why. What shapes the approach:
 **Non-Goals:**
 
 - A yes for one unit of a bolt, and a send back or a drop of one bolt. Each stays for a whole part.
-- Members' names, and the cloud's page (`proposal.md`, "What this leaves out").
+- Members' names, which the unit `a-waiting-bolts-owner-shows-by-name` holds, and the cloud's page, which is planned in `boomdrive-cloud` (`proposal.md`, "What this leaves out").
 - When planning runs while a proposal waits. `planning-briefs` stands as it is.
 
 ## Decisions

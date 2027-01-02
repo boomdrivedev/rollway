@@ -57,8 +57,8 @@ None.
 
 | Part | What stands meanwhile | Who holds it |
 |---|---|---|
-| The words `yours` and `Amy's` of the decision's example. A screen gives a member by name and alias (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | The list gives an owner by the member's id, as every line of the sheet does today. Neither the store nor the ledger that Rollway reads holds a name | No unit of the drive `local` holds it on 2027-01-02. The planner names one before this change lands (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`) |
-| The page of Boomdrive Cloud, on which a member picks bolts | The page answers a whole part, which the rules take as today | `boomdrive-cloud`, which the same decision binds |
+| The words `yours` and `Amy's` of the decision's example. A screen gives a member by name and alias (`a-member-is-named-by-id-in-records-and-by-alias-to-people@c078bd263153`) | The list gives an owner by the member's id, as every line of the sheet does today. Neither the store nor the ledger that Rollway reads holds a name | The unit `a-waiting-bolts-owner-shows-by-name` of Rollway (`a-change-that-leaves-a-part-of-a-design-out-plans-that-part@202a00f68a45`) |
+| The page of Boomdrive Cloud, on which a member picks bolts | The page answers a whole part, which the rules take as today | Planned work of `boomdrive-cloud`, which the same decision binds |
 
 ## Impact
 
