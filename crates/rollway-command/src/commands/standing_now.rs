@@ -7,8 +7,10 @@
 
 use std::collections::BTreeMap;
 
+use rollway_rules::act::WorkType;
 use rollway_rules::long_waits::{self, For, MadeBy, Since, Waits, WaitsOn};
 use rollway_rules::{Bolt, Plan, Policy, Standing, Unit, UnitState};
+use serde_json::{json, Value};
 use time::OffsetDateTime;
 
 use super::bolts::{self, goal_of, since_or, OfMerge, Stands, Unanswered};
@@ -55,6 +57,33 @@ impl StandingNow {
     /// Why it is not known where the unit or the bolt `id` stands, or none.
     pub(super) fn not_known(&self, id: &str) -> Option<&str> {
         self.stands.get(id)?.not_known.as_deref()
+    }
+
+    /// Gives `json`, that of the unit or the bolt `id`, its `wait`, long or not, and why it
+    /// is `not_known` where it stands, each null where there is none.
+    pub(super) fn tell(&self, id: &str, json: &mut Value) {
+        json["wait"] = self.waits.get(id).map_or(Value::Null, Waits::json);
+        json["not_known"] = json!(self.not_known(id));
+    }
+
+    /// Each unit and each bolt of `plan` that has waited for over ten minutes at `now`, as
+    /// JSON, the longest first.
+    pub(super) fn long_json(&self, plan: &Plan, now: OffsetDateTime) -> Value {
+        let waits = long(plan, &self.waits, now).into_iter();
+        let waits = waits.map(|(piece, wait)| {
+            let (work, id, repository, name) = match piece {
+                Piece::Unit(unit) => (WorkType::Unit, &unit.id, &unit.repository, &unit.name),
+                Piece::Bolt(bolt) => (WorkType::Bolt, &bolt.bolt, &bolt.repository, &bolt.name),
+            };
+            let mut json = wait.json();
+            json["work"] = json!(work);
+            json["id"] = json!(id);
+            json["repository"] = json!(repository);
+            json["name"] = json!(name);
+            json["title"] = json!(piece.title());
+            json
+        });
+        waits.collect()
     }
 }
 
@@ -333,10 +362,8 @@ fn with_show(mut on: WaitsOn, show: impl Fn() -> String) -> WaitsOn {
 
 #[cfg(test)]
 mod tests {
-    use rollway_rules::act::WorkType;
     use rollway_rules::launch_id;
     use rollway_rules::long_waits::InLine;
-    use serde_json::{json, Value};
     use time::format_description::well_known::Rfc3339;
     use weir_resident::kit::{self, Kit, Setup};
 

@@ -31,11 +31,10 @@ use weir_resident::children::Run;
 
 use self::glance::{Given, Glance};
 use super::amendments::{self, Known};
-use super::bolts::Stands;
 use super::follow::{Change, What, SLOW_WORK};
 use super::idle::Idle;
 use super::run::LANDED;
-use super::standing_now::{self, Read};
+use super::standing_now::{self, Read, StandingNow};
 use super::{next_command, Answer, Host, Outcome, Refused};
 use crate::flume;
 use crate::new_work;
@@ -98,7 +97,8 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
     } else {
         glance.page(&host.look)
     };
-    let mut json = as_json(&known, &approvals, &merged, stands, over, &client);
+    let mut json = as_json(&known, &approvals, &merged, &now, over, &client);
+    json["long_waits"] = now.long_json(&standing.plan, host.now().at);
     if now.is_slow {
         json["slow"] = json!(SLOW_WORK);
     }
@@ -219,13 +219,13 @@ pub(crate) fn owner_words(standing: &Standing, bolt: &str, repository: &str) -> 
 
 /// The plan of `known` as JSON, with each bolt's owner and its approvals
 /// of `approvals`, each bolt that merged by `merged`, what flume says of an
-/// open bolt's merge and of a unit by `stands`, and the acts of `over` on no
+/// open bolt's merge and of a unit, and what each waits for, by `now`, and the acts of `over` on no
 /// proposal, as read by the copy whose client id is `client`.
 fn as_json(
     known: &Known,
     approvals: &[ApprovalColumns],
     merged: &[MergedBolt],
-    stands: &BTreeMap<String, Stands>,
+    now: &StandingNow,
     over: &[PassedOver],
     client: &str,
 ) -> Value {
@@ -236,6 +236,7 @@ fn as_json(
         json["waits_for_planning"] = json!(standing.waits_for_planning(unit));
         json["waits_for_join"] = json!(known.waits_for_join(unit));
         json["rules_unread"] = json!(known.rules_unread(unit));
+        now.tell(&unit.id, &mut json);
         json
     };
     let mut repositories: BTreeSet<&str> = plan
@@ -262,7 +263,7 @@ fn as_json(
     };
     let bolts = merged.iter().filter_map(|merge| plan.bolt(&merge.bolt));
     repositories.extend(bolts.map(|bolt| bolt.repository.as_str()));
-    let changes_of = |id: &str| stands.get(id).map_or(&[][..], |stands| &stands.said);
+    let changes_of = |id: &str| now.stands.get(id).map_or(&[][..], |stands| &stands.said);
     let said_of = |id: &str| -> Vec<Value> {
         let said = changes_of(id).iter();
         said.map(|change| json!(change)).collect()
@@ -274,7 +275,7 @@ fn as_json(
             let units = units_of(plan, &bolt.bolt);
             let approved = approved(approvals, &bolt.bolt);
             let owner = owner_json(standing, &bolt.bolt);
-            bolts.push(json!({
+            let mut json = json!({
                 "bolt": bolt.bolt,
                 "name": bolt.name,
                 "goal": bolt.goal,
@@ -292,7 +293,9 @@ fn as_json(
                     .iter()
                     .map(|unit| unit_json(unit, &owner, changes_of(&unit.id)))
                     .collect::<Vec<_>>(),
-            }));
+            });
+            now.tell(&bolt.bolt, &mut json);
+            bolts.push(json);
         }
         let no_bolt = with_no_bolt(plan, Some(repository));
         let merged = merged_of(repository);
@@ -467,7 +470,7 @@ mod tests {
 
     use super::*;
     use crate::background::Lines;
-    use crate::commands::follow::world::{works, Step, World, FIX};
+    use crate::commands::follow::world::{in_line, works, Step, World, FIX};
     use crate::commands::follow::{Change, Hold, What};
     use crate::commands::record::{Asks, Works};
     use crate::commands::run::scripts::{launch_of_bolt, starts_bolt};
@@ -1867,6 +1870,62 @@ mod tests {
                 assert!(shown.contains(&line), "{line}: {shown}");
                 assert!(!shown.contains("asks"), "{shown}");
             }
+        });
+    }
+
+    /// A unit that waited 20 minutes for a seat, one that waited 2 and one at work, all
+    /// started: the JSON gives the wait of the first two, and the first alone as long.
+    #[test]
+    fn each_wait_as_json() {
+        kit::run(Setup::default(), |kit| async move {
+            let mut host = support::host(&kit, "");
+            let world = World::default();
+            host.run = Box::new(world.clone());
+            let names = ["long", "short", "works"];
+            let units: Vec<Value> = (0xc1..)
+                .zip(names)
+                .map(|(n, name)| no_bolt(&id(n), name))
+                .collect();
+            support::approved(&host, id(0xa1), &[], &units).await;
+            for name in names {
+                world.goes(&format!("chore--{name}"), &[works(1)]);
+            }
+            crate::commands::run::run(&mut host, None).await.unwrap();
+            let now = host.now().at;
+            let ago = |minutes: i64| now - time::Duration::minutes(minutes);
+            {
+                let mut state = world.0.lock().unwrap();
+                state.for_room = vec!["chore--long", "chore--short"];
+                state.line = vec![
+                    in_line("chore--long", ago(20).unix_timestamp(), "host"),
+                    in_line("chore--short", ago(2).unix_timestamp(), "host"),
+                ];
+            }
+            let json = plan(&mut host, false).await.unwrap().json;
+            let wait = |place: usize, minutes: i64| {
+                json!({
+                    "waits_on": {
+                        "kind": "room", "room": "host", "place_in_line": place, "in_line": 2,
+                    },
+                    "since_at": crate::commands::moment(ago(minutes)),
+                })
+            };
+            let given = &json["repositories"][0]["no_bolt"];
+            for (at, expected) in [(0, wait(1, 20)), (1, wait(2, 2)), (2, Value::Null)] {
+                assert_eq!(given[at]["wait"], expected, "{}", names[at]);
+                assert_eq!(given[at]["not_known"], Value::Null, "{}", names[at]);
+            }
+            let mut long = wait(1, 20);
+            for (key, value) in [
+                ("work", "unit"),
+                ("id", &id(0xc1)),
+                ("repository", support::ROLLWAY),
+                ("name", "long"),
+                ("title", "long"),
+            ] {
+                long[key] = json!(value);
+            }
+            assert_eq!(json["long_waits"], json!([long]));
         });
     }
 
