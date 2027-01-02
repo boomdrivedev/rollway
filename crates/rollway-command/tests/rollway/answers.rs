@@ -103,7 +103,7 @@ fn answer(case: &Case) -> String {
             ids: &mut ids,
         };
         let amendments = acts::amendments(&brief, &checked, amending)?;
-        Ok(acts::with_amendments(composed, &amendments))
+        Ok(acts::with_amendments(composed.composed, &amendments))
     });
     match composed {
         Ok(composed) => {

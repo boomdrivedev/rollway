@@ -7,7 +7,9 @@
 //! on (a-proposal-covers-one-or-more-repositories-and-each-bolt-belongs-to-one),
 //! joins the new work of a repository that a proposal waits on to that
 //! proposal (a-repository-is-in-at-most-one-waiting-proposal), and proposes
-//! each due intent's next elaboration. Each new bolt takes its owner from
+//! each due intent's next elaboration, but one whose name another that waits
+//! or is open has, which it leaves out and says
+//! (rollway-takes-each-elaboration-of-an-intent-with-its-own-answer). Each new bolt takes its owner from
 //! the brief, by code, in a `v1.BoltOwnerSet` after the act that proposes it
 //! (a-planning-run-gives-each-new-bolt-its-owner-as-it-proposes-it;
 //! work-takes-the-owner-of-the-intent-it-comes-from). Each unit of a
@@ -21,8 +23,8 @@ use livestore_schema::Event as _;
 use rollway_brief::{Brief, ClaimIntent};
 use rollway_rules::signed::{made as act_made, Maker};
 use rollway_rules::{
-    judge, parts_to_set, with_missing, Act, Does, OwnedIntent, Part, Proposal, ProposedUnit,
-    Standing, UnitState,
+    judge, parts_to_set, with_missing, Act, Does, ElaborationState, OwnedIntent, Part, Proposal,
+    ProposedUnit, Refusal, Rule, Standing, UnitState,
 };
 use serde_json::{json, Value};
 
@@ -55,6 +57,48 @@ pub struct Composed {
     pub event: Event,
     pub questions: Vec<u32>,
     pub write: usize,
+}
+
+/// What a run writes: its acts, and one line for each elaboration that has
+/// the name of a due one and waits or is open, so that no other is proposed.
+#[derive(Clone, Debug, Default)]
+pub struct Acts {
+    pub composed: Vec<Composed>,
+    pub already_there: Vec<String>,
+}
+
+/// Whether `refusal` refuses the event named `event` only since an
+/// elaboration that waits or is open has its name: then it is left out, and
+/// the run goes on.
+pub fn is_already_there(event: &str, refusal: &Refusal) -> bool {
+    event == v1::ElaborationProposed::NAME && refusal.rule == Rule::ElaborationNameTaken
+}
+
+/// The elaboration of `standing` for which the rules refused the one that
+/// `args` proposes, by `refusal`, in one line; or the refusal's own words,
+/// where `standing` holds it no more.
+pub fn already_there(standing: &Standing, args: &Value, refusal: &Refusal) -> String {
+    let intents = args["intents"].as_array().into_iter().flatten();
+    let intents: Vec<&str> = intents.filter_map(Value::as_str).collect();
+    let held = standing.elaborations.iter().find_map(|held| {
+        let is = match held.state {
+            ElaborationState::Waiting => "waits",
+            ElaborationState::Approved => "is open",
+            _ => return None,
+        };
+        let has_the_name = args["subject"] == held.subject.as_str();
+        let covers = intents.iter().any(|intent| held.covers(intent));
+        (has_the_name && covers).then_some((held, is))
+    });
+    match held {
+        Some((held, is)) => format!(
+            "no second elaboration is proposed by the name {:?}: {} of {} {is} already",
+            held.subject,
+            held.elaboration,
+            held.intents.join(" and "),
+        ),
+        None => format!("no elaboration is proposed: {}", refusal.words),
+    }
 }
 
 /// Why no acts were composed.
@@ -345,13 +389,14 @@ fn questions_of(work: &Work) -> Vec<u32> {
 /// standing: the acts, or every refusal as a clash. Each new bolt's
 /// `v1.BoltOwnerSet` comes after the act that proposes the bolt: the
 /// proposal's after it in the order of its bolts, and a joined bolt's after
-/// its `new-bolt` change.
+/// its `new-bolt` change. A next elaboration whose name is taken is no clash:
+/// it is left out, and the acts say which one has the name.
 pub fn composed(
     brief: &Brief,
     walked: &Questions,
     checked: &Checked,
     against: Against<'_>,
-) -> Result<Vec<Composed>, Failed> {
+) -> Result<Acts, Failed> {
     let Against {
         standing,
         maker,
@@ -592,6 +637,7 @@ pub fn composed(
 
     let mut clashes = Vec::new();
     let mut composed = Vec::new();
+    let mut there: Vec<String> = Vec::new();
     let mut trial = standing.clone();
     for (write, made) in made.made {
         let (name, args, questions) = match made {
@@ -627,6 +673,12 @@ pub fn composed(
                 clashes.push(refused(None, format!("{name} is no act: {unreadable:?}")));
             }
             Ok(act) => match judge(&mut trial, &act) {
+                Err(refusal) if is_already_there(name, &refusal) => {
+                    let line = already_there(&trial, &event.args(), &refusal);
+                    if !there.contains(&line) {
+                        there.push(line);
+                    }
+                }
                 Err(refusal) => clashes.push(refused(Some(rule_word(&refusal)), refusal.words)),
                 Ok(()) => composed.push(Composed {
                     event,
@@ -637,7 +689,10 @@ pub fn composed(
         }
     }
     if clashes.is_empty() {
-        Ok(composed)
+        Ok(Acts {
+            composed,
+            already_there: there,
+        })
     } else {
         Err(Failed::Clashes(clashes))
     }
