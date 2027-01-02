@@ -83,6 +83,8 @@ pub async fn plan(host: &mut Host, is_done: bool) -> Outcome {
         merged: &merged,
         landed: &held.landed,
         stands,
+        waits: &now.waits,
+        now: host.now(),
         over,
         is_slow: now.is_slow,
         idle: idle.as_ref().and_then(|idle| idle.words(host)),
@@ -1516,8 +1518,8 @@ mod tests {
             assert_eq!(answer.json["slow"], SLOW_WORK);
             let text = answer.text();
             assert_eq!(text.matches(SLOW_WORK).count(), 1, "{text}");
-            let goes_on = "at work first at work at work tidy at work";
-            assert!(text.contains(goes_on), "{text}");
+            let not_known = "next first not known next tidy not known";
+            assert!(text.contains(not_known), "{text}");
             for lost in ["not recorded", "not read", "does not say"] {
                 assert!(!text.contains(lost), "{lost}: {text}");
             }
@@ -1725,7 +1727,7 @@ mod tests {
                 "An agent asks a question rollway show asks".to_owned(),
                 format!("asks asks you, {known}"),
                 format!("held held, by example/planner, until it is started, {known}"),
-                "works at work".to_owned(),
+                "works not known".to_owned(),
             ] {
                 assert!(text.contains(&line), "{line}: {text}");
             }

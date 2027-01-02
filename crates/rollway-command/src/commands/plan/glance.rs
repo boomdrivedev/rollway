@@ -8,15 +8,17 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use rollway_rules::long_waits::{MadeBy, Waits as Wait, WaitsOn};
 use rollway_rules::{turns, Bolt, Plan, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
+use super::super::for_what::{in_a_tool, needs_approval};
 use super::super::standing_now::{head, needs_a_yes, yes};
 use super::super::unit::word_for;
-use super::super::{PLAN, STATUS};
+use super::super::{Now, PLAN, STATUS};
 use super::{left_in, line, units_of, with_no_bolt};
 use crate::new_work;
 use crate::pages;
@@ -41,6 +43,10 @@ pub(super) struct Given<'a> {
     pub(super) landed: &'a [MergedUnit],
     /// Where flume says that a started unit or an ended bolt stands, by its id.
     pub(super) stands: &'a BTreeMap<String, Stands>,
+    /// What each unit and each bolt waits for, by its id.
+    pub(super) waits: &'a BTreeMap<String, Wait>,
+    /// The moment that the person reads.
+    pub(super) now: Now,
     pub(super) over: &'a [PassedOver],
     /// Whether flume was slow, so that `stands` lacks what it did not say.
     pub(super) is_slow: bool,
@@ -104,7 +110,8 @@ struct Line {
 enum Need {
     Person,
     Nothing,
-    /// The end of a hold, or the answer of a role.
+    /// The end of a hold, the answer of a role, a seat or the merge queue, or that flume
+    /// says where it stands.
     Another,
     Turn,
     Later,
@@ -153,12 +160,17 @@ impl Line {
         }
     }
 
-    /// The line of one whose agent asks `role`.
-    fn asks(title: &str, role: &str) -> Line {
+    /// The line of one that started and waits, as `note` says, for what is not the person's.
+    fn waits(title: &str, note: impl Into<String>) -> Line {
         Line {
             need: Need::Another,
-            ..Line::new(State::Next, title, format!("asks {role}"))
+            ..Line::new(State::Next, title, note)
         }
+    }
+
+    /// The line of one whose agent asks `role`.
+    fn asks(title: &str, role: &str) -> Line {
+        Line::waits(title, format!("asks {role}"))
     }
 }
 
@@ -184,13 +196,8 @@ pub(in crate::commands) fn title(unit: &Unit) -> String {
     title_of(&unit.words, &unit.name)
 }
 
-/// What is said of a unit or a bolt of which flume refuses to say where it
-/// stands.
-fn unsaid(stands: &Stands) -> Option<&'static str> {
-    stands
-        .is_unsaid()
-        .then_some("flume does not say where it is")
-}
+/// What is said of a unit or a bolt of which nobody knows where it stands.
+const NOT_KNOWN: &str = "not known";
 
 /// What a queued unit of `plan` comes after: the title of the first unit
 /// that it waits for and that has not merged, or whose work must run
@@ -224,6 +231,28 @@ impl Given<'_> {
         (self.on_drive)(STATUS)
     }
 
+    /// The line, by `title`, of the started unit or the ended bolt `id` where a tool holds
+    /// it back or the policy of a branch asks for an approval of it, whose command
+    /// [`Waits`] then takes. None where it waits for neither.
+    fn in_a_tool(&self, id: &str, title: &str, waits: &mut Waits) -> Option<Line> {
+        let wait = self.waits.get(id)?;
+        if let Some(note) = in_a_tool(&wait.on) {
+            return Some(Line::waits(title, note));
+        }
+        let WaitsOn::Person {
+            command: Some(command),
+            made_by: Some(by @ MadeBy::Branch { branch, .. }),
+            ..
+        } = &wait.on
+        else {
+            return None;
+        };
+        let words = format!("Send this to {branch}? {title}");
+        waits.yeses.push((words, command.clone()));
+        let note = needs_approval(wait, by, self.now);
+        Some(Line::new(State::Waits, title, note))
+    }
+
     /// The line of `unit`, whose turn has come where `has_turn`, and what of
     /// it waits for the person, put into `waits`. None of a unit that ended.
     fn unit(&self, unit: &Unit, has_turn: bool, waits: &mut Waits) -> Option<Line> {
@@ -253,10 +282,12 @@ impl Given<'_> {
                     let words = "An agent asks a question".to_owned();
                     waits.questions.push((words, self.show(unit)));
                     Line::new(State::Waits, &title, "asks you")
-                } else if let Some(why) = unsaid(stands) {
-                    Line::new(State::AtWork, &title, why)
+                } else if stands.not_known.is_some() {
+                    Line::waits(&title, NOT_KNOWN)
                 } else if stands.is_under_test {
                     Line::new(State::AtWork, &title, "checks run")
+                } else if let Some(line) = self.in_a_tool(&unit.id, &title, waits) {
+                    line
                 } else {
                     Line::new(State::AtWork, &title, "at work")
                 };
@@ -320,7 +351,15 @@ impl Given<'_> {
             let words = format!("Send this to main? {goal}");
             let yes = (self.on_drive)(&yes(plan, bolt, head, self.landed));
             waits.yeses.push((words, yes));
-            return Some(Line::new(State::Waits, goal, "needs approval"));
+            let wait = self.waits.get(&bolt.bolt);
+            let note = wait.and_then(|wait| match &wait.on {
+                WaitsOn::Person {
+                    made_by: Some(by), ..
+                } => Some(needs_approval(wait, by, self.now)),
+                _ => None,
+            });
+            let note = note.unwrap_or_else(|| "needs approval".to_owned());
+            return Some(Line::new(State::Waits, goal, note));
         } else if let Some(hold) = stands.and_then(|stands| stands.hold.as_ref()) {
             Line::held(goal, hold)
         } else if of(|stands| stands.is_fix_asking) {
@@ -338,18 +377,24 @@ impl Given<'_> {
             stands.fix_role.as_ref().or(own)
         }) {
             Line::asks(goal, role)
+        } else if of(|stands| stands.not_known.is_some()) {
+            Line::waits(goal, NOT_KNOWN)
         } else if of(|stands| stands.is_mended) {
-            Line::new(State::AtWork, goal, "came back, and an agent mends it")
+            match self.in_a_tool(&bolt.bolt, goal, waits) {
+                Some(line) => Line {
+                    note: format!("came back, and its fix {}", line.note),
+                    ..line
+                },
+                None => Line::new(State::AtWork, goal, "came back, and an agent mends it"),
+            }
         } else if of(|stands| stands.is_sent_back || stands.is_for_a_person) {
             let words = "A merge came back".to_owned();
             waits.merges.push((words, self.show(first)));
             Line::new(State::Failed, goal, "came back")
-        } else if let Some(why) = stands.and_then(unsaid) {
-            Line::new(State::AtWork, goal, why)
         } else if of(|stands| stands.is_under_test) {
             Line::new(State::AtWork, goal, "checks run")
-        } else if of(|stands| stands.not_known.is_some()) {
-            Line::new(State::AtWork, goal, "on its way to main")
+        } else if let Some(line) = self.in_a_tool(&bolt.bolt, goal, waits) {
+            line
         } else {
             Line::next(goal, "goes to main next")
         };

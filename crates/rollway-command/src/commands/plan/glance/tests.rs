@@ -1,13 +1,14 @@
+use rollway_rules::long_waits::{For, InLine, Since};
 use rollway_rules::{
     AmendedTry, Approval, BoltState, Does, Policy, Proposal, ProposalState, ProposedUnit, Try,
     TryEnd,
 };
 use serde_json::{json, Value};
+use time::OffsetDateTime;
 use weir_resident::kit::{self, Kit, Setup};
 
 use super::*;
 use crate::commands::follow::world::{Step, World};
-use crate::commands::follow::{Change, What};
 use crate::commands::plain_look;
 use crate::commands::plan::plan;
 use crate::commands::run::tests::{bolt, unit};
@@ -23,6 +24,8 @@ struct Made {
     merged: Vec<MergedBolt>,
     landed: Vec<MergedUnit>,
     stands: BTreeMap<String, Stands>,
+    /// What waits beside what `stands` gives.
+    waits: BTreeMap<String, Wait>,
     over: Vec<PassedOver>,
     is_slow: bool,
     idle: Option<String>,
@@ -44,6 +47,7 @@ impl Made {
             merged: Vec::new(),
             landed: Vec::new(),
             stands: BTreeMap::new(),
+            waits: BTreeMap::new(),
             over: Vec::new(),
             is_slow: false,
             idle: None,
@@ -55,7 +59,17 @@ impl Made {
     }
 
     fn on(&self, on_drive: &dyn Fn(&str) -> String) -> Glance {
+        let stands = self.stands.iter();
+        let mut waits: BTreeMap<String, Wait> = stands
+            .filter_map(|(id, stands)| Some((id.clone(), stands.wait.clone()?)))
+            .collect();
+        waits.extend(self.waits.clone());
         Glance::of(&Given {
+            waits: &waits,
+            now: crate::commands::Now {
+                at: moment(16, 30),
+                offset: Some(time::UtcOffset::UTC),
+            },
             standing: &self.standing,
             merged: &self.merged,
             landed: &self.landed,
@@ -77,6 +91,12 @@ impl Made {
             revision: revision.to_owned(),
         });
     }
+}
+
+/// The moment of the day on which a [`Made`] is read at 4:30 PM.
+fn moment(hour: u8, minute: u8) -> OffsetDateTime {
+    let day = time::Date::from_calendar_date(2027, time::Month::January, 2).unwrap();
+    day.with_hms(hour, minute, 0).unwrap().assume_utc()
 }
 
 /// `unit` in `state`.
@@ -132,19 +152,60 @@ fn a_proposal(proposal: &str) -> Proposal {
     }
 }
 
-/// That the place of a unit waits for the person.
-fn asks() -> Stands {
+/// That a place waits on `on` since 4:02 PM.
+fn waits_on(on: WaitsOn) -> Stands {
     Stands {
-        is_for_a_person: true,
+        wait: Some(Wait {
+            on,
+            since: Since::At(moment(16, 2)),
+        }),
         ..Stands::default()
     }
+}
+
+/// That a place waits for a seat, second of three in flume's line.
+fn for_a_seat() -> Stands {
+    waits_on(WaitsOn::Room {
+        room: Some("host".to_owned()),
+        line: Some(InLine { place: 2, of: 3 }),
+        until: None,
+    })
+}
+
+/// That a submission waits for an approval that the policy of `main` asks.
+fn by_its_branch() -> Stands {
+    waits_on(WaitsOn::Person {
+        act: For::Approval,
+        command: Some("rollway show first".to_owned()),
+        made_by: Some(MadeBy::Branch {
+            branch: "main".to_owned(),
+            approvers: vec!["@release".to_owned()],
+        }),
+    })
+}
+
+/// That a place waits for the person, for `act`.
+fn for_the_person(act: For) -> Stands {
+    Stands {
+        is_for_a_person: true,
+        ..waits_on(WaitsOn::Person {
+            act,
+            command: Some("flume retry a-place".to_owned()),
+            made_by: None,
+        })
+    }
+}
+
+/// That the agent of a unit asks the person.
+fn asks() -> Stands {
+    for_the_person(For::Answer)
 }
 
 /// That a merge came back, and that flume waits on the person for it.
 fn came_back() -> Stands {
     Stands {
         is_sent_back: true,
-        ..asks()
+        ..for_the_person(For::Move)
     }
 }
 
@@ -155,10 +216,10 @@ fn under_test() -> Stands {
     }
 }
 
-/// That flume refuses to say where the work stands.
-fn unsaid() -> Stands {
+/// That flume does not say where the work stands.
+fn not_known() -> Stands {
     Stands {
-        said: vec![Change::of(ROLLWAY, "a-unit", What::NotRead)],
+        not_known: Some("flume host answers on no socket".to_owned()),
         ..Stands::default()
     }
 }
@@ -226,14 +287,20 @@ fn each_unit_says_where_it_stands() {
         unit(12, Some(3), "left", &[]),
         is(UnitState::CameBack, unit(13, Some(1), "returned", &[])),
         unit(14, None, "with-no-bolt", &[]),
+        is(Started, unit(15, Some(1), "seat", &[])),
+        is(Started, unit(16, Some(1), "queue", &[])),
+        is(Started, unit(17, Some(1), "branch", &[])),
     ];
     let mut made = Made::of(vec![bolt(1, "the-bolt"), back, closed], units);
     for (n, stands) in [
         (1, asks()),
         (2, Stands::default()),
         (3, under_test()),
-        (4, unsaid()),
+        (4, not_known()),
         (5, came_back()),
+        (15, for_a_seat()),
+        (16, waits_on(WaitsOn::MergeQueue)),
+        (17, by_its_branch()),
     ] {
         made.stands.insert(id(0xc0 + n), stands);
     }
@@ -242,11 +309,24 @@ fn each_unit_says_where_it_stands() {
         (State::Waits, "asks", "asks you", Need::Person),
         (State::AtWork, "works", "at work", Need::Nothing),
         (State::AtWork, "tested", "checks run", Need::Nothing),
+        (State::Next, "unsaid", "not known", Need::Another),
         (
-            State::AtWork,
-            "unsaid",
-            "flume does not say where it is",
-            Need::Nothing,
+            State::Next,
+            "seat",
+            "waits for a free seat, 2 of 3 in line",
+            Need::Another,
+        ),
+        (
+            State::Next,
+            "queue",
+            "waits for the merge queue",
+            Need::Another,
+        ),
+        (
+            State::Waits,
+            "branch",
+            "needs approval by the policy of main, since 4:02 PM",
+            Need::Person,
         ),
         (State::Failed, "back", "came back", Need::Person),
         (State::Next, "turn", "next", Need::Turn),
@@ -280,7 +360,7 @@ fn each_unit_says_where_it_stands() {
         assert_eq!(found, (state, note, need), "{title}");
     }
     let counts = (glance.done, glance.at_work, glance.to_come);
-    assert_eq!((counts, glance.came_back), ((1, 5, 6), 1));
+    assert_eq!((counts, glance.came_back), ((1, 8, 6), 1));
 }
 
 /// Where a bolt stands once its units have ended: its line, by its goal, and
@@ -302,10 +382,20 @@ fn each_ended_bolt_says_where_it_stands() {
     fn stands(made: &mut Made, stands: Stands) {
         made.stands.insert(id(0xb1), stands);
     }
+    /// That the bolt waits since 3:51 PM for the approval that `by` had it wait for at 2:10 PM.
+    fn set_by(made: &mut Made, by: fn(OffsetDateTime) -> MadeBy) {
+        let on = WaitsOn::Person {
+            act: For::Approval,
+            command: Some("rollway approve --bolt the-bolt".to_owned()),
+            made_by: Some(by(moment(14, 10))),
+        };
+        let since = Since::At(moment(15, 51));
+        made.waits.insert(id(0xb1), Wait { on, since });
+    }
     let yes = Some("Send this to main? The goal of the-bolt");
     let asked = Some("An agent asks a question");
     let back = Some("A merge came back");
-    let cases: [Case; 13] = [
+    let cases: [Case; 17] = [
         (|_| {}, State::Next, "goes to main next", None),
         (manual, State::Waits, "needs approval", yes),
         (approved, State::Next, "goes to main next", None),
@@ -344,6 +434,7 @@ fn each_ended_bolt_says_where_it_stands() {
                     made,
                     Stands {
                         is_mended,
+                        wait: None,
                         ..came_back()
                     },
                 );
@@ -390,16 +481,62 @@ fn each_ended_bolt_says_where_it_stands() {
             Some("A bolt came back"),
         ),
         (
-            |made| stands(made, unsaid()),
-            State::AtWork,
-            "flume does not say where it is",
+            |made| stands(made, not_known()),
+            State::Next,
+            "not known",
             None,
         ),
         (
-            |made| made.is_slow = true,
-            State::AtWork,
-            "on its way to main",
+            |made| stands(made, waits_on(WaitsOn::MergeQueue)),
+            State::Next,
+            "waits for the merge queue",
             None,
+        ),
+        (
+            |made| stands(made, by_its_branch()),
+            State::Waits,
+            "needs approval by the policy of main, since 4:02 PM",
+            yes,
+        ),
+        (
+            |made| {
+                let (is_mended, is_sent_back) = (true, true);
+                stands(
+                    made,
+                    Stands {
+                        is_mended,
+                        is_sent_back,
+                        ..for_a_seat()
+                    },
+                );
+            },
+            State::Next,
+            "came back, and its fix waits for a free seat, 2 of 3 in line",
+            None,
+        ),
+        (
+            |made| {
+                manual(made);
+                set_by(made, |set_at| MadeBy::Member {
+                    member: "member-7f3a".to_owned(),
+                    set_at,
+                });
+            },
+            State::Waits,
+            "needs approval since 3:51 PM: member-7f3a set it to wait at 2:10 PM",
+            yes,
+        ),
+        (
+            |made| {
+                manual(made);
+                set_by(made, |set_at| MadeBy::Agent {
+                    place: PLACE.to_owned(),
+                    set_at,
+                });
+            },
+            State::Waits,
+            "needs approval since 3:51 PM: an agent set it to wait at 2:10 PM",
+            yes,
         ),
         (
             |made| {
@@ -432,8 +569,8 @@ fn each_ended_bolt_says_where_it_stands() {
     }
 }
 
-/// What waits or failed stands first, then what is at work, what has its
-/// turn, and what comes later; within each, the bolts by the repository's
+/// What waits for the person or failed stands first, then what is at work, what started and
+/// waits for something else or is not known, what has its turn, and what comes later; within each, the bolts by the repository's
 /// line and then the units with no bolt.
 #[test]
 fn the_order_under_a_repository() {
@@ -447,10 +584,14 @@ fn the_order_under_a_repository() {
         unit(6, Some(2), "second-next", &[]),
         is(Started, unit(7, Some(2), "second-asks", &[])),
         is(Started, unit(8, Some(2), "second-works", &[])),
+        is(Started, unit(9, Some(1), "first-waits", &[])),
+        is(Started, unit(10, None, "alone-unsaid", &[])),
     ];
     let mut made = Made::of(vec![bolt(1, "the-first"), bolt(2, "the-second")], units);
     made.stands.insert(id(0xc2), asks());
     made.stands.insert(id(0xc7), asks());
+    made.stands.insert(id(0xc9), for_a_seat());
+    made.stands.insert(id(0xca), not_known());
     assert_eq!(
         lines(&made.glance()),
         [
@@ -458,6 +599,8 @@ fn the_order_under_a_repository() {
             ("alone asks", "asks you"),
             ("first works", "at work"),
             ("second works", "at work"),
+            ("first waits", "waits for a free seat, 2 of 3 in line"),
+            ("alone unsaid", "not known"),
             ("first next", "next"),
             ("second next", "next"),
             ("alone next", "next"),
@@ -800,6 +943,7 @@ fn made_up() -> Made {
             id(0xb6),
             Stands {
                 is_mended: true,
+                wait: None,
                 ..came_back()
             },
         ),

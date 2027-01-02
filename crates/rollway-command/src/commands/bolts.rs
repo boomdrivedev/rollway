@@ -1499,12 +1499,6 @@ impl Stands {
             ..Stands::default()
         }
     }
-
-    /// Whether flume refuses to say where it stands.
-    pub(super) fn is_unsaid(&self) -> bool {
-        let mut said = self.said.iter();
-        said.any(|change| change.change == What::NotRead)
-    }
 }
 
 /// What a slow flume did not answer a command that does not wait for it, and what sluice
