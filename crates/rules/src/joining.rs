@@ -155,22 +155,22 @@ fn puts(proposal: &Proposal, plan: &Plan, makers: Makers<'_>) -> Vec<Put> {
                         is_held: true,
                     }),
                 }
-                &unit.id
+                Some(&unit.id)
             }
             Change::Move { unit, .. }
             | Change::RenameUnit { unit, .. }
             | Change::Kind { unit, .. }
             | Change::Points { unit, .. }
             | Change::Waits { unit, .. }
-            | Change::Drop { unit } => unit,
+            | Change::Drop { unit } => Some(unit),
             Change::NewBolt { .. }
             | Change::RenameBolt { .. }
             | Change::NoWork { .. }
-            | Change::Milestones { .. } => continue,
+            | Change::Milestones { .. } => None,
         };
-        if let Some(put) = puts.iter_mut().find(|put| put.unit.id == *id) {
+        if let Some(put) = puts.iter_mut().find(|put| Some(&put.unit.id) == id) {
             put.is_members |= signed;
-            let now = view.units.get(id);
+            let now = view.units.get(&put.unit.id);
             put.is_held = now.is_some();
             if let Some(now) = now {
                 put.unit.clone_from(now);

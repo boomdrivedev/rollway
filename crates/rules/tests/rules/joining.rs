@@ -14,6 +14,9 @@ use rollway_rules::{
     judge, Act, Change, Does, Milestone, MilestonePlace, MilestoneState, NewUnit, Offered,
     Proposal, Proposed, ProposedUnit, Refusal, Rule, Standing, Target, Wait,
 };
+use serde_json::json;
+
+use crate::acts::{act, takes, AT};
 
 const ROLLWAY: &str = "boomdrivedev/rollway";
 const PROPOSAL: &str = "e0000000000000000000000000000001";
@@ -441,6 +444,47 @@ fn a_wait_for_a_unit_taken_out_by_its_other_name() {
             assert!(refused.contains(&words), "{refused}");
         }
     }
+}
+
+/// A unit that a part's drop settled is none of the proposal's, also where the
+/// last change before the drop names no unit: a draft can't take it out, and one
+/// that gives its name adds a new unit.
+#[test]
+fn a_unit_that_a_drop_settled_after_a_change_to_a_bolt() {
+    let mut waiting = Waiting::of(&[unit("a1", "first", &[]), unit("a2", "second", &[])]);
+    waiting.member(Change::NewBolt {
+        bolt: "b1".to_owned(),
+        repository: ROLLWAY.to_owned(),
+        name: "the-bolt".to_owned(),
+        goal: "The bolt lands.".to_owned(),
+    });
+    let part = |owner: &str, unit: &str| json!({"owner": owner, "intents": [], "bolts": [], "units": [unit]});
+    let parts = json!({
+        "proposal": PROPOSAL, "change": 1, "at": AT,
+        "parts": [part("mbr-ada", "a1"), part("mbr-sam", "a2")],
+    });
+    takes(&mut waiting.standing, "v1.ProposalPartsSet", parts);
+    let drop = json!({
+        "proposal": PROPOSAL, "owner": "mbr-ada", "answer": "dropped", "changes": 1,
+        "units": [], "notes": "",
+    });
+    let drop = act(&waiting.standing, "ProposalPartAnswered", drop);
+    takes(&mut waiting.standing, "v1.ProposalPartAnswered", drop);
+    assert_eq!(waiting.unit("a1"), None);
+
+    let out = Drafted {
+        take_out: vec![TakenOut {
+            repository: ROLLWAY.to_owned(),
+            name: "first".to_owned(),
+        }],
+        ..draft(Vec::new())
+    };
+    let refused = waiting.joining(&out).unwrap_err();
+    assert!(refused.contains("which is no unit"), "{refused}");
+
+    let joining = waiting.join(&draft(vec![drafted("f1", "first", &[])]));
+    assert_eq!(counts(&joining), (1, 0, 0));
+    assert_eq!(waiting.unit("f1").unwrap().name, "first");
 }
 
 /// A unit given as the proposal holds it, and one as a member left it,
