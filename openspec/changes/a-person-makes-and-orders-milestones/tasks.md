@@ -14,7 +14,7 @@ For every task:
 
 ## 1. The red tests of the brief
 
-- [ ] 1.1 Write the tests in `crates/rollway-command/src/commands/milestone/tests.rs` against the calls of design, decision 6. Use the host of `commands/support.rs`, `SoftKeys` with a ledger by `support::by_ledger` that holds one key for `mbr-ada` and another for `mbr-sam`, `timber::script::Script`, and the kit's scripted `boom` with `support::holds_in_boom` (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). Write each file of a test into the kit's own folder. The first three:
+- [x] 1.1 Write the tests in `crates/rollway-command/src/commands/milestone/tests.rs` against the calls of design, decision 6. Use the host of `commands/support.rs`, `SoftKeys` with a ledger by `support::by_ledger` that holds one key for `mbr-ada` and another for `mbr-sam`, `timber::script::Script`, and the kit's scripted `boom` with `support::holds_in_boom` (`each-command-runs-through-a-library-call-that-takes-its-outside-services@884771e851c3`). Write each file of a test into the kit's own folder. The first three:
   - `two_milestones_by_one_touch`: one file, `signatures()` is 1, the store's log gains one `v1.MilestonesChanged`, and the order is the file's;
   - `each_refusal_comes_before_the_touch`: a claim that is not accepted, a name that stands, other targets for a reached milestone, and milestones that changed between `prepared` and the signature. For each, `signatures()` is 0, `told()` is empty and `support::logged` is as before;
   - `a_target_in_words_ends_by_its_member`: `mbr-sam` is refused with `mbr-ada` in the words, no signature and nothing written, and then `mbr-ada` ends it.
