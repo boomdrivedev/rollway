@@ -1,3 +1,4 @@
+use rollway_rules::act::WorkType;
 use rollway_rules::long_waits::{For, InLine, Since};
 use rollway_rules::{
     AmendedTry, Approval, BoltState, Does, Policy, Proposal, ProposalState, ProposedUnit, Try,
@@ -9,6 +10,7 @@ use weir_resident::kit::{self, Kit, Setup};
 
 use super::*;
 use crate::commands::follow::world::{Step, World};
+use crate::commands::follow::{Change, Hold, What};
 use crate::commands::plain_look;
 use crate::commands::plan::plan;
 use crate::commands::run::tests::{bolt, unit};
@@ -844,6 +846,66 @@ fn the_done_units() {
     assert_eq!(flat(&plain(&[none])), "Your plan No unit is done yet.");
 }
 
+/// Since when each work of [`made_up`] waits and for what: one of each kind, and of each
+/// source of an approval.
+fn long_waits_of_each_kind() -> BTreeMap<String, Wait> {
+    let person = |act: For, made_by: Option<MadeBy>| WaitsOn::Person {
+        act,
+        command: Some("rollway show a-unit".to_owned()),
+        made_by,
+    };
+    let named = |work: WorkType, id: String| Named {
+        work,
+        id,
+        name: "a-name".to_owned(),
+        runs: None,
+    };
+    let after = |units: &[u8]| {
+        let units = units.iter();
+        let work = units.map(|n| named(WorkType::Unit, id(0xc0 + n))).collect();
+        WaitsOn::Work { work }
+    };
+    let set_at = moment(14, 10);
+    let by_a_member = MadeBy::Member {
+        member: "member-7f3a".to_owned(),
+        set_at,
+    };
+    let by_an_agent = MadeBy::Agent {
+        place: PLACE.to_owned(),
+        set_at,
+    };
+    let bolt = vec![named(WorkType::Bolt, id(0xb2))];
+    let of_design = WaitsOn::Agent {
+        role: "design".to_owned(),
+        act: For::Answer,
+    };
+    let by = Some("planner".to_owned());
+    let waits = [
+        (0xb2, (9, 30), person(For::Move, None)),
+        (0xb4, (10, 0), person(For::Move, None)),
+        (0xc2, (11, 20), person(For::Answer, None)),
+        (0xc5, (12, 0), WaitsOn::Run),
+        (0xc6, (13, 5), after(&[5])),
+        (0xc7, (13, 5), after(&[5, 6])),
+        (0xc8, (13, 20), WaitsOn::Work { work: bolt }),
+        (0xd1, (14, 0), of_design),
+        (0xd3, (14, 30), WaitsOn::Hold { by }),
+        (0xd6, (15, 0), WaitsOn::Planning),
+        (0xd7, (15, 10), WaitsOn::Boom),
+        (0xd8, (15, 20), WaitsOn::Join),
+        (0xb3, (15, 51), person(For::Approval, Some(by_a_member))),
+        (0xb7, (15, 55), person(For::Approval, Some(by_an_agent))),
+        (0xd2, (16, 10), WaitsOn::MergeQueue),
+        // Ten minutes and no more.
+        (0xcf, (16, 20), person(For::Move, None)),
+    ];
+    let waits = waits.into_iter().map(|(n, (hour, minute), on)| {
+        let since = Since::At(moment(hour, minute));
+        (id(n), Wait { on, since })
+    });
+    waits.collect()
+}
+
 /// A made-up plan with a line of each kind, in three repositories.
 fn made_up() -> Made {
     use UnitState::{Dropped, Merged, Started};
@@ -864,6 +926,8 @@ fn made_up() -> Made {
     back.came_back = true;
     let mut manual = bolt(3, ANCHOR, "a-chain", "A chain holds in a storm.");
     manual.policy = Some(Policy::Manual);
+    let mut float = bolt(7, ANCHOR, "a-float", "A float marks the anchor.");
+    float.policy = Some(Policy::Manual);
     let mut closed = bolt(8, HARBOR, "a-pier", "A pier stands.");
     closed.state = BoltState::Closed;
     let bolts = vec![
@@ -873,7 +937,7 @@ fn made_up() -> Made {
         bolt(4, ANCHOR, "a-lighter-anchor", "The anchor is lighter."),
         bolt(5, ANCHOR, "a-dry-rope", "The rope stays dry."),
         bolt(6, ANCHOR, "a-bell", "A bell rings in fog."),
-        bolt(7, ANCHOR, "a-float", "A float marks the anchor."),
+        float,
         closed,
     ];
     let anchor = |n: u8, bolt: u8, name: &str| {
@@ -967,8 +1031,52 @@ fn made_up() -> Made {
             unit(0, HARBOR, None, "a-flag", &[], "A flag flies"),
         ),
     ];
+    let mut units: Vec<Unit> = units;
+    for (n, name, words) in [
+        (16, "a-wire", "A wire holds the glass"),
+        (17, "a-mirror", "A mirror stands behind the flame"),
+        (18, "a-vent", "A vent lets the smoke out"),
+        (19, "a-key", "A key winds the clockwork"),
+        (20, "a-rope", "A rope stays dry"),
+        (21, "a-stand", "A stand bears the lamp"),
+    ] {
+        units.push(is(Started, unit(n, LANTERN, Some(1), name, &[], words)));
+    }
+    for (n, name, words) in [
+        (22, "a-gauge", "A gauge shows how much oil is left"),
+        (23, "a-flue", "A flue draws the heat away"),
+        (24, "a-bracket", "A bracket bears the spare lamp"),
+    ] {
+        units.push(unit(n, LANTERN, Some(1), name, &[], words));
+    }
     let mut made = Made::of(bolts, units);
+    let held = Change {
+        hold: Some(Hold {
+            by: Some("planner".to_owned()),
+            until: "it is started".to_owned(),
+            ..Hold::default()
+        }),
+        ..Change::of(LANTERN, "a-key", What::Held)
+    };
     for (id, stands) in [
+        (id(0xd0), for_a_seat()),
+        (
+            id(0xd1),
+            Stands {
+                role: Some("design".to_owned()),
+                ..Stands::default()
+            },
+        ),
+        (
+            id(0xd3),
+            Stands {
+                hold: Some(held),
+                ..Stands::default()
+            },
+        ),
+        (id(0xd2), waits_on(WaitsOn::MergeQueue)),
+        (id(0xd4), not_known()),
+        (id(0xd5), by_its_branch()),
         (id(0xc2), asks()),
         (id(0xc4), under_test()),
         (id(0xb4), came_back()),
@@ -987,6 +1095,7 @@ fn made_up() -> Made {
     for n in [1, 9, 10, 11, 12, 13] {
         made.lands(n, HEAD);
     }
+    made.waits = long_waits_of_each_kind();
     let mut first = a_proposal(&id(0xa1));
     first.repositories = vec![LANTERN.into(), ANCHOR.into(), HARBOR.into()];
     first.state = ProposalState::Approved;

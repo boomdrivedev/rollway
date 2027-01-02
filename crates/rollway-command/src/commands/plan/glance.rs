@@ -1,6 +1,6 @@
 //! The plan as a person reads it at a glance: how much is done, what waits
-//! for them with the one command that answers each, then each repository's
-//! units by title with where each stands. [`Glance::of`] finds these facts,
+//! for them with the one command that answers each, then what has waited for
+//! over ten minutes, and then each repository's units by title with where each stands. [`Glance::of`] finds these facts,
 //! and calls nothing; [`Glance::page`] and [`Glance::done_page`] draw them.
 //! No line holds an id, a commit, a stage or an event's name, but for the
 //! start of an id or a commit in a command that cannot run without it. The
@@ -8,15 +8,16 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rollway_rules::long_waits::{MadeBy, Waits as Wait, WaitsOn};
+use rollway_rules::act::WorkType;
+use rollway_rules::long_waits::{MadeBy, Named, Waits as Wait, WaitsOn};
 use rollway_rules::{turns, Bolt, Plan, Standing, Unit, UnitState};
 use weir_terminal::{Command, Heading, Item, Page, State, Weight, Words};
 
 use super::super::amendments::{goes_on, is_for_boom, WAITS_FOR_BOOM, WAITS_FOR_PLANNING};
 use super::super::bolts::{goal_of, Stands};
 use super::super::follow::{Change, SLOW_WORK};
-use super::super::for_what::{in_a_tool, needs_approval};
-use super::super::standing_now::{head, needs_a_yes, yes};
+use super::super::for_what::{for_what, in_a_tool, needs_approval, since};
+use super::super::standing_now::{head, long, needs_a_yes, yes};
 use super::super::unit::word_for;
 use super::super::{Now, PLAN, STATUS};
 use super::{left_in, line, units_of, with_no_bolt};
@@ -79,6 +80,8 @@ pub(super) struct Glance {
     held_back: Option<String>,
     /// What waits for the person: its words and the command that answers it.
     waits: Vec<(String, String)>,
+    /// What has waited for over ten minutes, the longest first.
+    long: Vec<LongWait>,
     repositories: Vec<Repository>,
     /// Each act passed over: what it was on, with the rule's words.
     over: Vec<String>,
@@ -95,6 +98,15 @@ struct Repository {
     /// The title of each done unit, in the order in which they merged, and
     /// where it landed.
     done: Vec<(String, String)>,
+}
+
+/// A unit or a bolt that has waited for over ten minutes.
+#[derive(Debug, PartialEq, Eq)]
+struct LongWait {
+    state: State,
+    title: String,
+    /// Since when, and for what.
+    note: String,
 }
 
 /// A line of a unit, or of a bolt whose units have ended.
@@ -422,6 +434,34 @@ impl Given<'_> {
         asked.collect()
     }
 
+    /// Each unit and each bolt that has waited for over ten minutes, the longest first, with
+    /// each work that it waits for by its title.
+    fn long(&self) -> Vec<LongWait> {
+        let plan = self.plan();
+        let titled = |named: &Named| {
+            let found = match named.work {
+                WorkType::Unit => plan.unit(&named.id).map(title),
+                WorkType::Bolt => plan.bolt(&named.id).map(goal_of),
+            };
+            found.unwrap_or_else(|| named.name.clone())
+        };
+        let waits = long(plan, self.waits, self.now.at).into_iter();
+        let waits = waits.map(|(piece, wait)| {
+            let state = match wait.on {
+                WaitsOn::Person { .. } => State::Waits,
+                _ => State::Next,
+            };
+            let what = for_what(&wait.on, self.now, &titled);
+            let since = since(&wait.since, self.now);
+            LongWait {
+                state,
+                title: piece.title(),
+                note: format!("{}, for {what}", since.unwrap_or_default()),
+            }
+        });
+        waits.collect()
+    }
+
     /// The repositories with a unit that was not dropped, the one whose open
     /// work was approved first before the others.
     fn repositories(&self) -> Vec<&str> {
@@ -559,6 +599,7 @@ impl Glance {
                 .chain(waits.back)
                 .chain(waits.left)
                 .collect(),
+            long: given.long(),
             repositories,
             over: given.passed_over(),
             show: (given.on_drive)("rollway show <name>"),
@@ -632,6 +673,13 @@ impl Glance {
                     format!("{words:<LABEL$}")
                 };
                 page.push(pages::command(&label, command).inset(2));
+            }
+        }
+        if !self.long.is_empty() {
+            page.blank();
+            page.push(Heading::new("Waits for over ten minutes"));
+            for wait in &self.long {
+                page.push(Item::new(wait.state, &wait.title).note(&wait.note).inset(2));
             }
         }
         for repository in &self.repositories {

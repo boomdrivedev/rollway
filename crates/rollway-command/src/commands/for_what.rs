@@ -1,7 +1,7 @@
 //! What work waits for, in words, as each command that shows the plan says it
 //! (each-wait-names-whom-or-what-it-waits-on).
 
-use rollway_rules::long_waits::{InLine, MadeBy, Since, Waits, WaitsOn};
+use rollway_rules::long_waits::{For, InLine, MadeBy, Named, Since, Waits, WaitsOn};
 
 use super::idle::when;
 use super::Now;
@@ -64,4 +64,49 @@ pub(super) fn in_a_tool(on: &WaitsOn) -> Option<String> {
         WaitsOn::MergeQueue => "waits for the merge queue".to_owned(),
         _ => return None,
     })
+}
+
+/// What stands on `on`, as it reads after `for`: `your answer`, or `a free seat, 2 of 3 in
+/// line`. Each work that it waits for goes by what `named` gives of it.
+pub(super) fn for_what(on: &WaitsOn, now: Now, named: &dyn Fn(&Named) -> String) -> String {
+    match on {
+        WaitsOn::Person { act, made_by, .. } => match (act, made_by) {
+            (For::Answer, _) => "your answer".to_owned(),
+            (For::Move, _) => "your move".to_owned(),
+            (For::Approval, None) => "approval".to_owned(),
+            (For::Approval, Some(by @ MadeBy::Branch { .. })) => {
+                format!("approval, {}", made(by, now))
+            }
+            (For::Approval, Some(by)) => format!("approval: {}", made(by, now)),
+        },
+        WaitsOn::Agent { role, act } => {
+            let act = match act {
+                For::Answer => "an answer",
+                For::Move => "a move",
+                For::Approval => "approval",
+            };
+            format!("{act} from {role}")
+        }
+        WaitsOn::Work { work } => {
+            let Some((first, others)) = work.split_first() else {
+                return "other work".to_owned();
+            };
+            let runs = first.runs.as_ref().map(|runs| format!(" to run {runs}"));
+            let first = format!("{}{}", named(first), runs.unwrap_or_default());
+            match others.len() {
+                0 => first,
+                more => format!("{first} and {more} more"),
+            }
+        }
+        WaitsOn::MergeQueue => "the merge queue".to_owned(),
+        WaitsOn::Room {
+            room: word, line, ..
+        } => room(word.as_deref(), *line),
+        WaitsOn::Hold { by: Some(by) } => format!("the end of a hold by {by}"),
+        WaitsOn::Hold { by: None } => "the end of a hold".to_owned(),
+        WaitsOn::Planning => "planning".to_owned(),
+        WaitsOn::Boom => "Boom".to_owned(),
+        WaitsOn::Join => "the drive's join to a cloud".to_owned(),
+        WaitsOn::Run => "a run".to_owned(),
+    }
 }

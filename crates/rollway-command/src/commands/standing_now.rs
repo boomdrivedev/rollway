@@ -9,8 +9,10 @@ use std::collections::BTreeMap;
 
 use rollway_rules::long_waits::{self, For, MadeBy, Since, Waits, WaitsOn};
 use rollway_rules::{Bolt, Plan, Policy, Standing, Unit, UnitState};
+use time::OffsetDateTime;
 
-use super::bolts::{self, since_or, OfMerge, Stands, Unanswered};
+use super::bolts::{self, goal_of, since_or, OfMerge, Stands, Unanswered};
+use super::plan::glance::title;
 use super::run::Clones;
 use super::unit::word_for;
 use super::{back, next_command, Host, STATUS};
@@ -105,6 +107,39 @@ pub(super) fn of_work(
         .filter_map(|bolt| Some((bolt.bolt.clone(), of.bolt(bolt)?)));
     now.waits = of_units.chain(of_bolts).collect();
     now
+}
+
+/// A unit or a bolt of the plan.
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Piece<'a> {
+    Unit(&'a Unit),
+    Bolt(&'a Bolt),
+}
+
+impl Piece<'_> {
+    /// Its title, as the plan's page gives it.
+    pub(super) fn title(self) -> String {
+        match self {
+            Piece::Unit(unit) => title(unit),
+            Piece::Bolt(bolt) => goal_of(bolt),
+        }
+    }
+}
+
+/// Each unit and each bolt of `plan` that has waited by `waits` for over ten minutes at
+/// `now`, the longest first.
+pub(super) fn long<'a>(
+    plan: &'a Plan,
+    waits: &BTreeMap<String, Waits>,
+    now: OffsetDateTime,
+) -> Vec<(Piece<'a>, Waits)> {
+    let bolts = plan.bolts.iter();
+    let bolts = bolts.map(|bolt| (Piece::Bolt(bolt), &bolt.bolt));
+    let units = plan.units.iter();
+    let units = units.map(|unit| (Piece::Unit(unit), &unit.id));
+    let waiting = bolts.chain(units);
+    let waiting = waiting.filter_map(|(piece, id)| Some((piece, waits.get(id)?.clone())));
+    long_waits::long(waiting.collect(), now)
 }
 
 /// Whether the units of the open `bolt` of `plan` have ended, and it did not come back.
@@ -303,7 +338,6 @@ mod tests {
     use rollway_rules::long_waits::InLine;
     use serde_json::{json, Value};
     use time::format_description::well_known::Rfc3339;
-    use time::OffsetDateTime;
     use weir_resident::kit::{self, Kit, Setup};
 
     use super::*;
