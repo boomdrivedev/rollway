@@ -359,8 +359,42 @@ fn each_unit_says_where_it_stands() {
         let found = (line.state, &*line.note, line.need);
         assert_eq!(found, (state, note, need), "{title}");
     }
-    let counts = (glance.done, glance.at_work, glance.to_come);
-    assert_eq!((counts, glance.came_back), ((1, 8, 6), 1));
+    let started = (glance.at_work, glance.waiting, glance.not_known);
+    assert_eq!(started, (2, 5, 1));
+    let others = (glance.done, glance.to_come, glance.came_back);
+    assert_eq!(others, (1, 6, 1));
+}
+
+/// A started unit at work, one that waits and one not known are each counted apart, in the
+/// order of the first line, and a plan with one of them alone names how to show it.
+#[test]
+fn the_counts_of_started_units() {
+    use UnitState::{CameBack, Merged, Started};
+    let units = vec![
+        is(Merged, unit(1, None, "merged", &[])),
+        is(Started, unit(2, None, "works", &[])),
+        is(Started, unit(3, None, "seat", &[])),
+        is(Started, unit(4, None, "unsaid", &[])),
+        unit(5, None, "turn", &[]),
+        is(CameBack, unit(6, None, "returned", &[])),
+    ];
+    let mut made = Made::of(Vec::new(), units);
+    made.stands.insert(id(0xc2), Stands::default());
+    made.stands.insert(id(0xc3), for_a_seat());
+    made.stands.insert(id(0xc4), not_known());
+    let first = |made: &Made| {
+        let text = plain(&[made.glance().page(&plain_look())]);
+        flat(text.lines().next().unwrap())
+    };
+    let all = "1 done, 1 at work, 1 waiting, 1 not known, 1 to come, 1 came back";
+    assert_eq!(first(&made), format!("Your plan {all}"));
+    for (at, count) in [(1, "1 at work"), (2, "1 waiting"), (3, "1 not known")] {
+        let mut alone = Made::of(Vec::new(), vec![made.standing.plan.units[at].clone()]);
+        alone.stands = made.stands.clone();
+        assert_eq!(first(&alone), format!("Your plan {count}"));
+        let text = flat(&plain(&[alone.glance().page(&plain_look())]));
+        assert!(text.ends_with("One unit: rollway show <name>"), "{text}");
+    }
 }
 
 /// Where a bolt stands once its units have ended: its line, by its goal, and

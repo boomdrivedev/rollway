@@ -66,7 +66,12 @@ pub(super) struct Given<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Glance {
     done: usize,
+    /// The started units that neither wait nor are not known.
     at_work: usize,
+    /// The started units that wait for something.
+    waiting: usize,
+    /// The started units of which nobody knows where they stand.
+    not_known: usize,
     to_come: usize,
     came_back: usize,
     is_slow: bool,
@@ -528,9 +533,19 @@ impl Glance {
         let idle = given.idle.iter();
         let idle = idle.map(|words| (words.clone(), super::super::RESIDENT.to_owned()));
         let of = |state: UnitState| plan.units.iter().filter(|unit| unit.state == state).count();
+        let started = plan.units.iter();
+        let started = started.filter(|unit| unit.state == UnitState::Started);
+        let (waiting, others): (Vec<&Unit>, Vec<&Unit>) =
+            started.partition(|unit| given.waits.contains_key(&unit.id));
+        let (unsaid, at_work): (Vec<&Unit>, Vec<&Unit>) = others.into_iter().partition(|unit| {
+            let stands = given.stands.get(&unit.id);
+            stands.is_some_and(|stands| stands.not_known.is_some())
+        });
         Glance {
             done: of(UnitState::Merged),
-            at_work: of(UnitState::Started),
+            at_work: at_work.len(),
+            waiting: waiting.len(),
+            not_known: unsaid.len(),
             to_come: of(UnitState::Queued),
             came_back: of(UnitState::CameBack),
             is_slow: given.is_slow,
@@ -552,11 +567,14 @@ impl Glance {
         }
     }
 
-    /// The first line: `Your plan` and how much is done, at work and to come.
+    /// The first line: `Your plan` and how much is done, at work, waiting, not known, to
+    /// come and came back.
     fn first(&self) -> Heading {
         let counts = [
             (self.done, "done"),
             (self.at_work, "at work"),
+            (self.waiting, "waiting"),
+            (self.not_known, "not known"),
             (self.to_come, "to come"),
             (self.came_back, "came back"),
         ];
@@ -649,10 +667,9 @@ impl Glance {
     /// The last line: the commands that show one unit, and the done ones.
     fn last(&self) -> Option<Command> {
         let (show, done) = (pages::pieces(&self.show), pages::pieces(&self.show_done));
-        match (
-            self.at_work + self.to_come + self.came_back > 0,
-            self.done > 0,
-        ) {
+        let started = self.at_work + self.waiting + self.not_known;
+        let is_left = started + self.to_come + self.came_back > 0;
+        match (is_left, self.done > 0) {
             (true, true) => {
                 let one = Command::new("One unit: ", show);
                 Some(one.and("   the done ones: ", done))
