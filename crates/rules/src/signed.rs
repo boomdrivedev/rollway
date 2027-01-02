@@ -18,8 +18,10 @@ use sha2::{Digest as _, Sha256};
 
 use crate::act::{Act, Answer, AnswerElaboration, AnswerPart, ChangeMilestones, EndTarget, Work};
 use crate::milestones::Target;
-use crate::plan::{Elaboration, Standing, Wait};
+use crate::parts::whole_parts;
+use crate::plan::{Elaboration, Plan, Standing, Wait};
 use crate::proposal::{Proposal, ProposalPart, ProposedBolt, ProposedUnit};
+use crate::proposing::View;
 use crate::reasons;
 use crate::tries;
 use crate::verdict::{Refusal, Rule};
@@ -123,29 +125,36 @@ fn units_of(units: &[ProposedUnit]) -> Vec<ProposedUnit> {
 }
 
 /// The hash of the proposal `proposal` of `standing` as its last change
-/// leaves it, without its answers and its parts, so that two owners' answers
-/// side by side refuse neither. None where no proposal `proposal` is made.
+/// leaves it, whole, without its answers and its parts, so that two owners' answers
+/// side by side refuse neither. It holds what its answers settled, so no answer
+/// changes it. None where no proposal `proposal` is made.
 pub fn proposal_hash(standing: &Standing, proposal: &str) -> Option<String> {
     let held = standing.proposal(proposal)?;
-    let proposed = standing.proposed(proposal, held.last_change())?;
-    Some(sha256(&canonical(&json!({
+    Some(proposal_hash_at(&standing.plan, held, held.last_change()))
+}
+
+/// The hash of `proposal` over `plan` as its change `at` left it.
+pub(crate) fn proposal_hash_at(plan: &Plan, proposal: &Proposal, at: u64) -> String {
+    let whole = View::whole(proposal, plan, at);
+    let units: Vec<ProposedUnit> = whole.units.into_values().collect();
+    sha256(&canonical(&json!({
         "format": "rollway-proposal/1",
-        "proposal": held.proposal,
-        "repositories": sorted(&held.repositories),
-        "changes": held.last_change(),
-        "bolts": bolts_of(&proposed.bolts),
-        "units": units_of(&proposed.units),
-        "no_work": reasons::in_order(&proposed.no_work),
-        "milestones": proposed.milestones.in_order(),
-    }))))
+        "proposal": proposal.proposal,
+        "repositories": sorted(&proposal.repositories),
+        "changes": at,
+        "bolts": bolts_of(&whole.bolts),
+        "units": units_of(&units),
+        "no_work": reasons::in_order(&whole.no_work),
+        "milestones": whole.milestones.in_order(),
+    })))
 }
 
 /// The hash of the part of `owner` of the proposal `proposal` of `standing`
-/// as the proposal's last change leaves it. None where the proposal is not
-/// made or has no such part.
+/// as the proposal's last change leaves it, whole, as [`proposal_hash`] holds the
+/// proposal. None where the proposal is not made or has no such part.
 pub fn part_hash(standing: &Standing, proposal: &str, owner: Option<&str>) -> Option<String> {
-    let last = standing.proposal(proposal)?.last_change();
-    let parts = standing.parts(proposal, last)?;
+    let held = standing.proposal(proposal)?;
+    let parts = whole_parts(held, &standing.plan, held.last_change());
     let part = parts.iter().find(|part| part.owner.as_deref() == owner)?;
     Some(hash_of(proposal, part))
 }

@@ -17,18 +17,20 @@ use crate::proposal::{
     Does, Part, PartAnswer, PartStanding, PartState, PartsSet, Proposal, ProposalPart,
     ProposalState, ProposedBolt, ProposedUnit,
 };
-use crate::proposing::{apply, check, not_waiting, read_change, units_agree, unknown, View};
+use crate::proposing::{
+    apply, check, not_waiting, read_change, units_agree, unknown, Before, View,
+};
 use crate::signed::{
     counts_always, has_read_each_no, hash_of, part_hash, part_unchanged, proposal_hash, unchanged,
 };
 use crate::tries::{closed, ClosedBolt};
 use crate::verdict::{Refusal, Rule};
 
-/// The parts of `proposal` as its change `at` leaves it, over `plan`:
-/// those of its newest parts set at or before `at`, each with its units
-/// that the proposal then touches, and each unit that no part names in the
-/// part of no owner. A part with no unit is no part.
-fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<ProposalPart> {
+/// The parts of `proposal` as its change `at` leaves it, in the reading `view`,
+/// which finds a bolt that it does not hold in `before`: those of its newest parts
+/// set at or before `at`, each with its units that the reading holds, and each unit
+/// that no part names in the part of no owner. A part with no unit is no part.
+fn parts_of(proposal: &Proposal, before: &Before<'_>, view: &View, at: u64) -> Vec<ProposalPart> {
     let set = proposal.parts.iter().rfind(|set| set.change <= at);
     let mut named: BTreeSet<&str> = BTreeSet::new();
     let mut parts: Vec<(Option<String>, Vec<String>, BTreeSet<String>)> = Vec::new();
@@ -69,7 +71,7 @@ fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<Propo
                 .collect();
             let bolts = held
                 .into_iter()
-                .filter_map(|bolt| bolt_of(view, plan, bolt))
+                .filter_map(|bolt| bolt_of(view, before, bolt))
                 .collect();
             let milestones = view.milestones.of_units(&units);
             ProposalPart {
@@ -85,14 +87,14 @@ fn parts_of(proposal: &Proposal, plan: &Plan, view: &View, at: u64) -> Vec<Propo
 }
 
 /// The bolt `id` as the proposal, as `view` holds it, makes or names it,
-/// else as `plan` holds it.
-fn bolt_of(view: &View, plan: &Plan, id: &str) -> Option<ProposedBolt> {
+/// else as `before` holds it.
+fn bolt_of(view: &View, before: &Before<'_>, id: &str) -> Option<ProposedBolt> {
     view.bolts
         .iter()
         .find(|bolt| bolt.bolt == id)
         .cloned()
         .or_else(|| {
-            plan.bolt(id).map(|open| ProposedBolt {
+            before.bolt(id).map(|open| ProposedBolt {
                 bolt: open.bolt.clone(),
                 repository: open.repository.clone(),
                 name: open.name.clone(),
@@ -102,9 +104,21 @@ fn bolt_of(view: &View, plan: &Plan, id: &str) -> Option<ProposedBolt> {
         })
 }
 
-/// The parts of `proposal` as its change `at` leaves it.
+/// The parts of `proposal` as its change `at` leaves it, each with what a reader of
+/// the proposal is shown.
 fn parts_at(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<ProposalPart> {
-    parts_of(proposal, plan, &View::shown(proposal, plan, at), at)
+    if !proposal.waits() {
+        return whole_parts(proposal, plan, at);
+    }
+    let view = View::waiting(proposal, plan, at);
+    parts_of(proposal, &Before::plan(plan), &view, at)
+}
+
+/// The parts of `proposal` as its change `at` leaves it, each with what its answers
+/// settled, whose hashes no answer changes.
+pub(crate) fn whole_parts(proposal: &Proposal, plan: &Plan, at: u64) -> Vec<ProposalPart> {
+    let view = View::whole(proposal, plan, at);
+    parts_of(proposal, &Before::whole(proposal, plan), &view, at)
 }
 
 /// Where `part` of `proposal` stands at the change that left it as it is,
@@ -522,7 +536,7 @@ pub(crate) fn answer_part(standing: &mut Standing, answer: &AnswerPart) -> Resul
     };
     let plan = &standing.plan;
     let view = View::waiting(proposal, plan, changes);
-    let parts = parts_of(proposal, plan, &view, changes);
+    let parts = parts_of(proposal, &Before::plan(plan), &view, changes);
     let whose = part_words(answer.owner.as_deref());
     let at = format!(
         "{whose} of proposal {} at change {changes}",

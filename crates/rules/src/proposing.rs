@@ -41,7 +41,7 @@ impl<'a> Before<'a> {
 
     /// The plan before `proposal`, whatever its answers have settled, where `plan`
     /// is the one that stands.
-    fn whole(proposal: &'a Proposal, plan: &'a Plan) -> Before<'a> {
+    pub fn whole(proposal: &'a Proposal, plan: &'a Plan) -> Before<'a> {
         Before {
             plan: changes::before(proposal, plan).unwrap_or(plan),
             settled: &proposal.settled,
@@ -161,7 +161,8 @@ impl View {
         for settled in proposal.settled_at(last) {
             let out = settled.units.iter();
             let out: Vec<ProposedUnit> = out.filter_map(|unit| self.units.remove(unit)).collect();
-            self.bolts.retain(|bolt| !settled.bolts.contains(&bolt.bolt));
+            self.bolts
+                .retain(|bolt| !settled.bolts.contains(&bolt.bolt));
             if settled.how == How::Work {
                 let work: Vec<ProposedUnit> = out
                     .into_iter()
@@ -1476,9 +1477,8 @@ mod tests {
     /// plan then does to the unit.
     #[test]
     fn the_whole_is_unchanged_by_what_became_work() {
-        let whole = |standing: &Standing, last| {
-            View::whole(&standing.proposals[0], &standing.plan, last)
-        };
+        let whole =
+            |standing: &Standing, last| View::whole(&standing.proposals[0], &standing.plan, last);
         let before = standing();
         let mut after = settled();
         assert_eq!(whole(&after, 2), whole(&before, 2));
